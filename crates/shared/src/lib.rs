@@ -1,0 +1,1 @@
+//! Error dasar, ID, Clock, konfigurasi, util waktu zona tenant (BE §2.1).
