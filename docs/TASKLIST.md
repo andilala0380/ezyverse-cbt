@@ -58,7 +58,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 
 | ID | Tugas | Bergantung | Rujukan | Kriteria selesai khusus | Status | Pelaksana |
 | --- | --- | --- | --- | --- | --- | --- |
-| F0-01 | Inisialisasi monorepo: workspace Cargo (crate §2.1), `bins/`, `xtask/`, `frontend/` kosong, `docs/` (salin dokumen kontrak, `QUESTIONS.md` dari §1, templat ADR) | – | BE §2 | `cargo build` dan `pnpm install` berhasil; struktur sesuai BE §2.1 | READY | – |
+| F0-01 | Inisialisasi monorepo: workspace Cargo (crate §2.1), `bins/`, `xtask/`, `frontend/` kosong, `docs/` (salin dokumen kontrak, `QUESTIONS.md` dari §1, templat ADR) | – | BE §2 | `cargo build` dan `pnpm install` berhasil; struktur sesuai BE §2.1 | REVIEW | agen-claude-code |
 | F0-02 | Pipeline CI: fmt, clippy `-D warnings`, test, `cargo deny`, `cargo audit`, `sqlx prepare --check`, `xtask check-layers`; frontend lint/typecheck/test/size-check | F0-01 | AGENT.md §5, BE §2.3 | PR yang melanggar salah satu pemeriksaan gagal; SBOM dihasilkan per build | WAITING | – |
 | F0-03 | Lingkungan dev (Docker Compose): PostgreSQL, PgBouncer, Dragonfly, object storage hasil S-04, Mailpit | F0-01, S-04 | BE §19 | `make dev-up` menjalankan semua layanan; seed 2 tenant sintetis | WAITING | – |
 | F0-04 | Role database (`ezcbt_owner`, `ezcbt_migrator`, `ezcbt_app`, `ezcbt_platform`, `ezcbt_worker`), binary `ezcbt-migrator`, `ALTER DEFAULT PRIVILEGES` | F0-03 | BE §5.1, §10.1 | Tes: `ezcbt_app` tidak punya `BYPASSRLS` dan bukan pemilik tabel mana pun; migrasi idempoten | WAITING | – |
