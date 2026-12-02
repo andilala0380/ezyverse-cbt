@@ -1,5 +1,6 @@
 # Klaster Garage untuk spike S-04. g1 dan g2 = host data 1 dan 2 (BE §19.1);
-# g3 = node saksi (profil "witness"), hanya untuk skenario 3 node.
+# g3 = node saksi (profil "witness"), hanya untuk skenario 3 node; gw = gateway node tanpa
+# kapasitas (profil "gateway"), mewakili host app.
 name: s04-garage
 services:
   g1: &node
@@ -18,7 +19,13 @@ services:
     profiles: ["witness"]
     volumes: ["./run/g3.toml:/etc/garage.toml:ro", "g3:/var/lib/garage"]
     networks: { net: { ipv4_address: 172.28.4.13 } }
-volumes: { g1: {}, g2: {}, g3: {} }
+  gw:
+    <<: *node
+    hostname: gw
+    profiles: ["gateway"]
+    volumes: ["./run/gw.toml:/etc/garage.toml:ro", "gw:/var/lib/garage"]
+    networks: { net: { ipv4_address: 172.28.4.20 } }
+volumes: { g1: {}, g2: {}, g3: {}, gw: {} }
 networks:
   net:
     ipam: { config: [{ subnet: 172.28.4.0/24 }] }

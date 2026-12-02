@@ -13,10 +13,10 @@ export S3_ACCESS_KEY=$(echo "$INFO" | awk -F': *' '/Key ID/{print $2}')
 export S3_SECRET_KEY=$(echo "$INFO" | awk -F': *' '/Secret key/{print $2}')
 export S3_BUCKET=spike
 STEP=upload probe $NET http://g1:3900 garage aws required upload big 100 >/dev/null
-docker compose --profile witness stop g1 >/dev/null 2>&1
+docker compose --profile witness --profile gateway stop g1 >/dev/null 2>&1
 for wait in 0 30 60; do
   sleep $wait
   STEP="g1-down+${wait}s" probe $NET http://g2:3900 garage aws required verify big 100
 done
 [ "$SC" = 3n ] && STEP=g1-down-via-g3 probe $NET http://g3:3900 garage aws required verify big 100
-docker compose --profile witness down -v >/dev/null 2>&1
+docker compose --profile witness --profile gateway down -v >/dev/null 2>&1
