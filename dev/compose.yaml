@@ -1,0 +1,72 @@
+# Lingkungan dev F0-03 (BE §19). Jalankan lewat `make dev-up`, bukan langsung:
+# dev/up.sh membuat dev/.env (secret acak) dan menginisialisasi Garage.
+# Semua port hanya terbuka di 127.0.0.1 (BE §19.3); nomor port host diatur di dev/.env.
+name: ezcbt-dev
+
+services:
+  postgres:
+    image: postgres:18.7 # Q-017
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?jalankan make dev-up}
+      POSTGRES_DB: ezcbt
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+    volumes: [pg-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ezcbt"]
+      interval: 2s
+      retries: 30
+
+  # Mode transaksi (BE §5.6). Migrator terhubung langsung ke postgres:5432.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    environment:
+      DB_HOST: postgres
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?jalankan make dev-up}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      LISTEN_PORT: "6432"
+    ports: ["127.0.0.1:${PGBOUNCER_PORT:-6432}:6432"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "6432"]
+      interval: 2s
+      retries: 30
+
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.1.0
+    ulimits:
+      memlock: -1
+    ports: ["127.0.0.1:${DRAGONFLY_PORT:-6379}:6379"]
+    volumes: [dragonfly-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/healthcheck.sh"]
+      interval: 2s
+      retries: 30
+
+  # Garage 1 node (ADR-0003, versi yang diuji). Topologi produksi 2 node + gateway ada di F4.
+  garage:
+    image: dxflrs/garage:v2.3.0
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?jalankan make dev-up}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?jalankan make dev-up}
+    ports: ["127.0.0.1:${S3_PORT:-3900}:3900"]
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 2s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports: ["127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025", "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"]
+
+volumes:
+  pg-data:
+  dragonfly-data:
+  garage-meta:
+  garage-data:

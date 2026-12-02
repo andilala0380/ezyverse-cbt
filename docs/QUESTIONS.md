@@ -122,3 +122,19 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: replikasi 2 node bukan backup. Penghapusan, kerusakan, atau ransomware ikut tereplikasi ke kedua node, sehingga file tenant bisa hilang permanen. Pemulihan satu tenant (PRD 10.4) juga membutuhkan file di prefix `tenants/{tenant_id}/`.
 - Opsi yang terlihat: (a) masukkan ke cakupan S-07 (HA dan backup) dengan target RPO/RTO sendiri untuk file; (b) tugas baru di F4.
 - Jawaban: (diisi pemilik produk)
+
+## Q-016 · APPLIED · 2026-12-02
+- Tugas: F0-03, F0-05
+- Dokumen: TASKLIST.md F0-03 ("seed 2 tenant sintetis"), F0-04, F0-05
+- Pertanyaan: Bagaimana F0-03 men-seed 2 tenant sintetis, padahal tabel `tenants` baru dibuat di F0-05 (F0-03 → F0-04 → F0-05)?
+- Dampak bila salah: F0-03 harus mengarang skema `tenants` sebelum F0-05, atau kriteria selesainya tidak bisa dipenuhi.
+- Opsi yang terlihat: (a) F0-03 menyediakan `make dev-seed` yang menjalankan file seed SQL (masih kosong), dan F0-05 mengisi seed 2 tenant; (b) kriteria seed dihapus dari F0-03 dan sepenuhnya pindah ke F0-05; (c) F0-03 `BLOCKED` sampai TASKLIST direvisi.
+- Jawaban: (a). Kriteria F0-03 dan F0-05 di TASKLIST.md disesuaikan di PR F0-03.
+
+## Q-017 · ANSWERED · 2026-12-02
+- Tugas: F0-03; memengaruhi S-07 dan infrastruktur produksi F4
+- Dokumen: PRD 5 (baris Database: "PostgreSQL (17/18)")
+- Pertanyaan: Versi mayor PostgreSQL mana yang dipakai?
+- Dampak bila salah: lingkungan dev dan produksi berbeda versi, atau upgrade mayor tak terencana.
+- Opsi yang terlihat: (a) PostgreSQL 18; (b) PostgreSQL 17.
+- Jawaban: (a) PostgreSQL 18, untuk dev dan produksi. Dipakai di lingkungan dev F0-03.

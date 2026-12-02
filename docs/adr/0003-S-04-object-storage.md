@@ -207,4 +207,4 @@ Catatan:
 
 ## Status
 
-Proposed — menunggu keputusan pemilik produk.
+Accepted — disetujui pemilik produk pada 2026-12-02 (sebelum F0-03).

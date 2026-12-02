@@ -1,0 +1,16 @@
+# Garage dev 1 node (ADR-0003). rpc_secret dan admin_token dibaca dari
+# GARAGE_RPC_SECRET dan GARAGE_ADMIN_TOKEN (dev/.env), tidak ditulis di sini.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "lmdb"
+replication_factor = 1
+consistency_mode = "consistent"
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+
+[admin]
+api_bind_addr = "[::]:3903"
