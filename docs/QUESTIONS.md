@@ -114,3 +114,11 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: log terlalu ramai (biaya, risiko data) atau terlalu sepi saat insiden.
 - Opsi yang terlihat: (a) `RUST_LOG`, bawaan `info`; (b) variabel baru khusus aplikasi.
 - Jawaban: (a). `RUST_LOG` ditambahkan ke `shared::config` di F0-09.
+
+## Q-015 · OPEN · 2026-12-02
+- Tugas: S-04 (temuan); memengaruhi S-07 dan infrastruktur produksi F4
+- Dokumen: ARCHITECTURE-BACKEND.md §19.1 ("lokasi kedua: salinan backup terenkripsi"); PRD 10.4 (hanya merinci backup PostgreSQL); TASKLIST S-07 (hanya PostgreSQL); ADR-0003
+- Pertanyaan: Bagaimana object storage (media soal, foto, ekspor, impor, tanda tangan) di-backup ke lokasi kedua (cara, frekuensi, enkripsi, target RPO/RTO), dan tugas mana yang memilikinya?
+- Dampak bila salah: replikasi 2 node bukan backup. Penghapusan, kerusakan, atau ransomware ikut tereplikasi ke kedua node, sehingga file tenant bisa hilang permanen. Pemulihan satu tenant (PRD 10.4) juga membutuhkan file di prefix `tenants/{tenant_id}/`.
+- Opsi yang terlihat: (a) masukkan ke cakupan S-07 (HA dan backup) dengan target RPO/RTO sendiri untuk file; (b) tugas baru di F4.
+- Jawaban: (diisi pemilik produk)
