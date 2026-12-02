@@ -1,0 +1,5 @@
+{
+  "name": "ezcbt-frontend",
+  "private": true,
+  "packageManager": "pnpm@12.25.1"
+}

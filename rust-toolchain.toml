@@ -1,0 +1,4 @@
+# Rust stable terbaru saat F0-01 (BE §3).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
