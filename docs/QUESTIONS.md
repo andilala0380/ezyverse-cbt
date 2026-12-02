@@ -50,3 +50,27 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (a) dipertahankan, (b) dihapus.
 - Jawaban: (diisi pemilik produk)
+
+## Q-007 · ANSWERED · 2026-12-02
+- Tugas: F0-02
+- Dokumen: TASKLIST.md F0-02 (platform CI tidak disebut di dokumen kontrak)
+- Pertanyaan: Platform CI apa yang dipakai?
+- Dampak bila salah: pemeriksaan DoD tidak berjalan otomatis pada PR, atau harus dipindah ke platform lain.
+- Opsi yang terlihat: (a) GitHub Actions (repo sudah di GitHub), (b) platform lain.
+- Jawaban: (a) GitHub Actions.
+
+## Q-008 · ANSWERED · 2026-12-02
+- Tugas: F0-02
+- Dokumen: PRD 10.2 (`cargo deny`); daftar lisensi yang diizinkan tidak disebut
+- Pertanyaan: Lisensi dependensi apa saja yang diizinkan oleh `cargo deny`?
+- Dampak bila salah: dependensi berlisensi copyleft masuk ke produk SaaS tanpa keputusan hukum, atau dependensi sah ditolak.
+- Opsi yang terlihat: (a) hanya permisif: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0; copyleft ditolak sampai ada keputusan terpisah, (b) daftar lain.
+- Jawaban: (a).
+
+## Q-009 · ANSWERED · 2026-12-02
+- Tugas: F0-02
+- Dokumen: PRD 10.2 (SBOM per rilis); TASKLIST.md F0-02 (SBOM per build); BE §19.4
+- Pertanyaan: Tool dan format SBOM apa yang dipakai?
+- Dampak bila salah: SBOM tidak dapat dibaca alat audit yang dipakai sekolah atau auditor.
+- Opsi yang terlihat: (a) `syft` lewat `anchore/sbom-action`, format CycloneDX JSON, artefak di setiap run CI (per build mencakup per rilis), (b) lainnya.
+- Jawaban: (a).

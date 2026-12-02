@@ -1,0 +1,113 @@
+# Pipeline CI Ezyverse CBT v2.0 (TASKLIST F0-02, keputusan Q-007..Q-009).
+# Setiap pemeriksaan DoD (AGENT.md §5) yang sudah punya alat dijalankan di sini; jangan dimatikan
+# untuk meloloskan PR (AGENT.md §8.6). Action dikunci ke SHA commit; tag versi ada di komentar.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  backend:
+    name: Backend (fmt, clippy, test, check-layers, sqlx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pasang toolchain dari rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo xtask check-layers
+
+      # Aktif otomatis begitu sqlx masuk Cargo.lock (mulai F0-04). Tugas yang menambahkan sqlx wajib
+      # menyediakan PostgreSQL + DATABASE_URL di job ini; tanpa itu langkah ini gagal, bukan dilewati.
+      - name: Deteksi sqlx
+        id: sqlx
+        run: |
+          if grep -q '^name = "sqlx"$' Cargo.lock; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.sqlx.outputs.present == 'true'
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: sqlx-cli
+      - if: steps.sqlx.outputs.present == 'true'
+        run: cargo sqlx prepare --workspace --check
+
+  supply-chain:
+    name: Supply chain (cargo deny, cargo audit, pnpm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny,cargo-audit
+      - run: cargo deny check
+      - run: cargo audit --deny warnings
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm --dir frontend audit
+
+  frontend:
+    name: Frontend (lint, typecheck, test, build, size-check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile
+
+      # Skrip di bawah dijalankan dengan --if-present karena tooling frontend baru dibuat di F0-23.
+      # Penjaga ini memastikan begitu kode frontend ada, tidak satu pun skrip boleh hilang.
+      - name: Wajibkan skrip frontend bila frontend/src ada
+        working-directory: frontend
+        run: |
+          node -e '
+            const fs = require("fs");
+            if (!fs.existsSync("src")) process.exit(0);
+            const scripts = JSON.parse(fs.readFileSync("package.json", "utf8")).scripts ?? {};
+            const missing = ["lint", "typecheck", "test", "build", "size-check"].filter((s) => !scripts[s]);
+            if (missing.length) {
+              console.error(`frontend/src ada, tetapi skrip berikut belum ada di package.json: ${missing.join(", ")}`);
+              process.exit(1);
+            }
+          '
+      - run: pnpm --dir frontend run --if-present lint
+      - run: pnpm --dir frontend run --if-present typecheck
+      - run: pnpm --dir frontend run --if-present test --run
+      - run: pnpm --dir frontend run --if-present build
+      - run: pnpm --dir frontend run --if-present size-check
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          artifact-name: sbom-${{ github.sha }}.cdx.json
