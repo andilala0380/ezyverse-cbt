@@ -74,3 +74,19 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: SBOM tidak dapat dibaca alat audit yang dipakai sekolah atau auditor.
 - Opsi yang terlihat: (a) `syft` lewat `anchore/sbom-action`, format CycloneDX JSON, artefak di setiap run CI (per build mencakup per rilis), (b) lainnya.
 - Jawaban: (a).
+
+## Q-010 · ANSWERED · 2026-12-02
+- Tugas: F0-08
+- Dokumen: ARCHITECTURE-BACKEND.md §7.1–7.2; AGENT.md §2 (teks antarmuka tidak boleh dikarang)
+- Pertanyaan: Apa teks pesan `id` dan `en` untuk setiap kode galat?
+- Dampak bila salah: siswa atau staf mendapat pesan yang menyesatkan saat login, ujian, atau administrasi.
+- Opsi yang terlihat: (a) teks usulan agen berdasarkan kolom "Arti" PRD bagian 8, tanpa angka yang dapat dikonfigurasi, (b) teks dari pemilik produk.
+- Jawaban: (a) disetujui apa adanya. Teks ada di `crates/api/src/error/messages.rs`.
+
+## Q-011 · ANSWERED · 2026-12-02
+- Tugas: F0-08
+- Dokumen: ARCHITECTURE-BACKEND.md §7.1 dan §3 (konflik `anyhow`); §7.2 (tanpa kode untuk 500 dan 410)
+- Pertanyaan: Bagaimana bentuk `AppError` agar semua kode §7.2 terwakili, tanpa `anyhow` di lapisan inti, dan kode apa untuk 500 dan 410?
+- Dampak bila salah: kode galat tidak konsisten dengan status HTTP, atau aturan dependensi BE §3 dilanggar.
+- Opsi yang terlihat: (a) satu variant berkode datar, (b) variant §7.1 dipertahankan dengan enum kode per variant.
+- Jawaban: (b), dengan `Internal(Box<dyn Error + Send + Sync>)` serta kode baru `internal_error` (500) dan `tenant_terminated` (410). Dicatat di ADR-0001 (Accepted).
