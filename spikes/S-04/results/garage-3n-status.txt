@@ -1,0 +1,8 @@
+==== HEALTHY NODES ====
+ID                Hostname  Address           Tags  Zone  Capacity  DataAvail          Version
+68c17df98984db2d  g3        172.28.4.13:3901  []    z3    9.3 GiB   924.5 GiB (91.8%)  v2.3.0
+6a239d105088305c  g1        172.28.4.11:3901  []    z1    9.3 GiB   924.5 GiB (91.8%)  v2.3.0
+
+==== FAILED NODES ====
+ID                Hostname  Tags  Zone  Capacity  Last seen
+62db6e9e80ae6f32  ?         []    z2    9.3 GiB   5 minutes ago

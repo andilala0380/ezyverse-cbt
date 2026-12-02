@@ -1,0 +1,48 @@
+[2m2026-12-02T10:52:58.771797Z[0m [32m INFO[0m [2mgarage_rpc::layout::manager[0m[2m:[0m No valid previous cluster layout stored (IO error: No such file or directory (os error 2)), starting fresh.
+[2m2026-12-02T10:52:58.771848Z[0m [32m INFO[0m [2mgarage_rpc::layout::helper[0m[2m:[0m ack_until updated to 0
+[2m2026-12-02T10:52:58.804927Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Listening on [::]:3901
+[2m2026-12-02T10:52:59.700146Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 82be2d010191a818 at [::ffff:172.28.4.12]:50088
+[2m2026-12-02T10:52:59.745461Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 82be2d010191a818 closed
+[2m2026-12-02T10:53:00.487451Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 6a239d105088305c at [::ffff:172.28.4.11]:52228
+[2m2026-12-02T10:53:00.807696Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Retrying connection to 6a239d105088305c at 172.28.4.11:3901 (1)
+[2m2026-12-02T10:53:00.808030Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.11:3901, negotiating handshake...
+[2m2026-12-02T10:53:00.852181Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 6a239d105088305c
+[2m2026-12-02T10:53:00.852217Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 6a239d105088305c at 172.28.4.11:3901
+[2m2026-12-02T10:53:00.852258Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 6a239d105088305c at 172.28.4.11:3901
+[2m2026-12-02T10:53:02.224959Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 68c17df98984db2d at [::ffff:172.28.4.13]:60032
+[2m2026-12-02T10:53:02.809537Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Retrying connection to 68c17df98984db2d at 172.28.4.13:3901 (1)
+[2m2026-12-02T10:53:02.809958Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.13:3901, negotiating handshake...
+[2m2026-12-02T10:53:02.852165Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 68c17df98984db2d
+[2m2026-12-02T10:53:02.852212Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 68c17df98984db2d at 172.28.4.13:3901
+[2m2026-12-02T10:53:02.852252Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 68c17df98984db2d at 172.28.4.13:3901
+[2m2026-12-02T10:53:04.931667Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 6a239d105088305c closed
+[2m2026-12-02T10:53:04.931542Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 68c17df98984db2d closed
+[2m2026-12-02T10:53:06.206921Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Listening on [::]:3901
+[2m2026-12-02T10:53:06.207666Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.11:3901, negotiating handshake...
+[2m2026-12-02T10:53:06.207665Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.13:3901, negotiating handshake...
+[2m2026-12-02T10:53:06.252200Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 6a239d105088305c
+[2m2026-12-02T10:53:06.252255Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 6a239d105088305c at 172.28.4.11:3901
+[2m2026-12-02T10:53:06.252210Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 68c17df98984db2d
+[2m2026-12-02T10:53:06.252292Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 68c17df98984db2d at 172.28.4.13:3901
+[2m2026-12-02T10:53:06.603377Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 6a239d105088305c at [::ffff:172.28.4.11]:52550
+[2m2026-12-02T10:53:06.610927Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 7504c4d455b7564b at [::ffff:172.28.4.12]:52288
+[2m2026-12-02T10:53:06.653561Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 7504c4d455b7564b closed
+[2m2026-12-02T10:53:06.725971Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 68c17df98984db2d at [::ffff:172.28.4.13]:59324
+[2m2026-12-02T10:53:22.620505Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 6a239d105088305c closed
+[2m2026-12-02T10:53:23.256988Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection to 6a239d105088305c closed
+[2m2026-12-02T10:53:23.256993Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Connection to 6a239d105088305c was closed
+[2m2026-12-02T10:53:23.257009Z[0m [33m WARN[0m [2mgarage_net::peering[0m[2m:[0m Error pinging 6a239d105088305c: oneshot receive error: channel closed
+[2m2026-12-02T10:53:24.226949Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Retrying connection to 6a239d105088305c at 172.28.4.11:3901 (1)
+[2m2026-12-02T10:53:25.236250Z[0m [33m WARN[0m [2mgarage_net::peering[0m[2m:[0m Could not connect to peer 6a239d105088305c (1 addresses tried)
+[2m2026-12-02T10:53:25.264775Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 6a239d105088305c at [::ffff:172.28.4.11]:60760
+[2m2026-12-02T10:53:26.446829Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 6a239d105088305c closed
+[2m2026-12-02T10:53:26.446848Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 68c17df98984db2d closed
+[2m2026-12-02T10:58:31.973919Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Listening on [::]:3901
+[2m2026-12-02T10:58:31.975288Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.13:3901, negotiating handshake...
+[2m2026-12-02T10:58:31.975291Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.11:3901, negotiating handshake...
+[2m2026-12-02T10:58:32.020210Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 68c17df98984db2d
+[2m2026-12-02T10:58:32.020232Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to 6a239d105088305c
+[2m2026-12-02T10:58:32.020272Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 68c17df98984db2d at 172.28.4.13:3901
+[2m2026-12-02T10:58:32.020321Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to 6a239d105088305c at 172.28.4.11:3901
+[2m2026-12-02T10:58:32.137247Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 1be81d25f97e597d at [::ffff:172.28.4.12]:57768
+[2m2026-12-02T10:58:32.182792Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 1be81d25f97e597d closed

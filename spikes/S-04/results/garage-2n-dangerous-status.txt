@@ -1,0 +1,4 @@
+==== HEALTHY NODES ====
+ID                Hostname  Address           Tags  Zone  Capacity  DataAvail          Version
+4c79fb9a3401a9b0  g1        172.28.4.11:3901  []    z1    9.3 GiB   924.6 GiB (91.8%)  v2.3.0
+bc21c4d8a1040953  ?         172.28.4.12:3901  []    z2    9.3 GiB   ?                  

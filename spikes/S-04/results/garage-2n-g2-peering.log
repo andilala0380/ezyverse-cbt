@@ -1,0 +1,29 @@
+[2m2026-12-02T11:27:09.254733Z[0m [32m INFO[0m [2mgarage_rpc::layout::manager[0m[2m:[0m No valid previous cluster layout stored (IO error: No such file or directory (os error 2)), starting fresh.
+[2m2026-12-02T11:27:09.254826Z[0m [32m INFO[0m [2mgarage_rpc::layout::helper[0m[2m:[0m ack_until updated to 0
+[2m2026-12-02T11:27:09.303410Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Listening on [::]:3901
+[2m2026-12-02T11:27:09.875989Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from ed24c2fb7a62af40 at [::ffff:172.28.4.12]:54526
+[2m2026-12-02T11:27:09.920297Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from ed24c2fb7a62af40 closed
+[2m2026-12-02T11:27:10.489674Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from ff02d853f63420e3 at [::ffff:172.28.4.11]:39542
+[2m2026-12-02T11:27:11.304992Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Retrying connection to ff02d853f63420e3 at 172.28.4.11:3901 (1)
+[2m2026-12-02T11:27:11.305903Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.11:3901, negotiating handshake...
+[2m2026-12-02T11:27:11.350811Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to ff02d853f63420e3
+[2m2026-12-02T11:27:11.350855Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to ff02d853f63420e3 at 172.28.4.11:3901
+[2m2026-12-02T11:27:11.350932Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to ff02d853f63420e3 at 172.28.4.11:3901
+[2m2026-12-02T11:27:13.864145Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from ff02d853f63420e3 closed
+[2m2026-12-02T11:27:14.757388Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Listening on [::]:3901
+[2m2026-12-02T11:27:14.758318Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.11:3901, negotiating handshake...
+[2m2026-12-02T11:27:14.802886Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to ff02d853f63420e3
+[2m2026-12-02T11:27:14.802943Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to ff02d853f63420e3 at 172.28.4.11:3901
+[2m2026-12-02T11:27:15.210458Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from 1e2faec149458d5f at [::ffff:172.28.4.12]:54532
+[2m2026-12-02T11:27:15.252396Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from 1e2faec149458d5f closed
+[2m2026-12-02T11:27:15.362790Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from ff02d853f63420e3 at [::ffff:172.28.4.11]:39570
+[2m2026-12-02T11:27:30.376921Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from ff02d853f63420e3 closed
+[2m2026-12-02T11:27:33.065636Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from ff02d853f63420e3 at [::ffff:172.28.4.11]:51578
+[2m2026-12-02T11:27:34.324240Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from ff02d853f63420e3 closed
+[2m2026-12-02T11:32:39.043374Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Listening on [::]:3901
+[2m2026-12-02T11:32:39.044074Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connected to 172.28.4.11:3901, negotiating handshake...
+[2m2026-12-02T11:32:39.086804Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection established to ff02d853f63420e3
+[2m2026-12-02T11:32:39.086847Z[0m [32m INFO[0m [2mgarage_net::peering[0m[2m:[0m Successfully connected to ff02d853f63420e3 at 172.28.4.11:3901
+[2m2026-12-02T11:32:39.211344Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from f9abd0934a6c0fb0 at [::ffff:172.28.4.12]:34532
+[2m2026-12-02T11:32:39.256426Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Connection from f9abd0934a6c0fb0 closed
+[2m2026-12-02T11:32:53.435140Z[0m [32m INFO[0m [2mgarage_net::netapp[0m[2m:[0m Accepted connection from ff02d853f63420e3 at [::ffff:172.28.4.11]:58498

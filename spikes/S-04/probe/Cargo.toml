@@ -1,0 +1,16 @@
+[package]
+name = "s3probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Prototipe spike S-04: bukan bagian workspace utama dan tidak di-merge ke main.
+[workspace]
+
+[dependencies]
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["default-client"] }
+rust-s3 = { version = "0.37", default-features = false, features = ["with-tokio"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util"] }
+bytes = "1"

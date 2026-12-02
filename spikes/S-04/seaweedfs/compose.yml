@@ -1,0 +1,25 @@
+# Klaster SeaweedFS untuk spike S-04. Satu kontainer = satu host; proses weed dijalankan oleh
+# run/<host>.sh yang dibuat run.sh sesuai skenario. s3 = node saksi (profil "witness").
+name: s04-seaweed
+services:
+  s1: &node
+    image: chrislusf/seaweedfs:4.56
+    hostname: s1
+    entrypoint: ["/bin/sh", "/run/host.sh"]
+    volumes: ["./run/s1.sh:/run/host.sh:ro", "./run/s3.json:/etc/s3.json:ro", "s1:/data"]
+    networks: { net: { ipv4_address: 172.28.5.11 } }
+  s2:
+    <<: *node
+    hostname: s2
+    volumes: ["./run/s2.sh:/run/host.sh:ro", "./run/s3.json:/etc/s3.json:ro", "s2:/data"]
+    networks: { net: { ipv4_address: 172.28.5.12 } }
+  s3:
+    <<: *node
+    hostname: s3
+    profiles: ["witness"]
+    volumes: ["./run/s3.sh:/run/host.sh:ro", "./run/s3.json:/etc/s3.json:ro", "s3:/data"]
+    networks: { net: { ipv4_address: 172.28.5.13 } }
+volumes: { s1: {}, s2: {}, s3: {} }
+networks:
+  net:
+    ipam: { config: [{ subnet: 172.28.5.0/24 }] }
