@@ -90,3 +90,27 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: kode galat tidak konsisten dengan status HTTP, atau aturan dependensi BE §3 dilanggar.
 - Opsi yang terlihat: (a) satu variant berkode datar, (b) variant §7.1 dipertahankan dengan enum kode per variant.
 - Jawaban: (b), dengan `Internal(Box<dyn Error + Send + Sync>)` serta kode baru `internal_error` (500) dan `tenant_terminated` (410). Dicatat di ADR-0001 (Accepted).
+
+## Q-012 · ANSWERED · 2026-12-02
+- Tugas: F0-21
+- Dokumen: ARCHITECTURE-BACKEND.md §16 (metrik) dan §4 (variabel lingkungan)
+- Pertanyaan: Di alamat dan port mana metrik Prometheus disajikan?
+- Dampak bila salah: metrik internal (label tenant, rute) terbuka ke publik, atau Prometheus tidak bisa mengambil metrik.
+- Opsi yang terlihat: (a) listener terpisah dari `METRICS_LISTEN_ADDR`, bawaan `127.0.0.1:9464`; (b) rute `/metrics` di router API publik.
+- Jawaban: (a). `METRICS_LISTEN_ADDR` ditambahkan ke `shared::config` di F0-09.
+
+## Q-013 · ANSWERED · 2026-12-02
+- Tugas: F0-21
+- Dokumen: ARCHITECTURE-BACKEND.md §3 (dependensi) dan §4 (`OTEL_EXPORTER_OTLP_ENDPOINT`)
+- Pertanyaan: Bolehkan `opentelemetry` dan `opentelemetry_sdk`, yang tidak ada di BE §3 tetapi dibutuhkan `opentelemetry-otlp` dan `tracing-opentelemetry`? Transport OTLP apa yang dipakai?
+- Dampak bila salah: aturan dependensi BE §3 dilanggar, atau trace tidak sampai ke kolektor.
+- Opsi yang terlihat: (a) izinkan kedua crate, transport HTTP/protobuf; (b) izinkan kedua crate, transport gRPC (`tonic`); (c) tunda trace OTLP.
+- Jawaban: (a). Dicatat di ADR-0002 (Accepted).
+
+## Q-014 · ANSWERED · 2026-12-02
+- Tugas: F0-21
+- Dokumen: ARCHITECTURE-BACKEND.md §4 (variabel lingkungan) dan §16
+- Pertanyaan: Variabel apa yang mengatur level log, dan apa nilai bawaannya?
+- Dampak bila salah: log terlalu ramai (biaya, risiko data) atau terlalu sepi saat insiden.
+- Opsi yang terlihat: (a) `RUST_LOG`, bawaan `info`; (b) variabel baru khusus aplikasi.
+- Jawaban: (a). `RUST_LOG` ditambahkan ke `shared::config` di F0-09.
