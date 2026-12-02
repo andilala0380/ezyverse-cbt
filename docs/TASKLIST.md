@@ -78,7 +78,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | F0-18 | API konsol platform: tenant CRUD + status, provisioning manual (seed peran, batasan, pengaturan, admin pertama), impersonasi berizin | F0-12, F0-13, Q-002 | PRD PLT-01, PLT-04, 4.4 | Tenant baru siap login < 1 menit setelah dibuat; impersonasi tercatat di audit platform dan tenant; DSD impersonasi diuji | BLOCKED (Q-002) | – |
 | F0-19 | Gateway WebSocket: tiket, `ConnCtx`, `TopicRouter`, subscriber Dragonfly, `seq`, heartbeat/presence, kode 4008, `authz_changed`, `reconnect_hint` | F0-11, F0-14, S-02 | BE §11; PRD 7 | Tes realtime 2 node: urutan `seq`, overflow → 4008, langganan kanal tenant lain ditolak, `authz_changed` memutus langganan yang tak lagi diizinkan | WAITING | – |
 | F0-20 | Runner job + penjadwal (`jobs`, `job_schedules`, `dedupe_key`), job `assignment_expiry`, `partition_maintenance` | F0-07 | BE §12, §10.4 | 3 worker paralel tidak menjalankan job yang sama dua kali; partisi 3 bulan ke depan terbentuk | WAITING | – |
-| F0-21 | Observability dasar: tracing + OTLP, metrik BE §16, redaksi log | F0-01 | BE §16 | Tes redaksi: field sensitif tidak pernah muncul di keluaran log | READY | – |
+| F0-21 | Observability dasar: tracing + OTLP, metrik BE §16, redaksi log | F0-01 | BE §16 | Tes redaksi: field sensitif tidak pernah muncul di keluaran log | REVIEW | agen-claude-code |
 | F0-22 | Audit log tenant (`audit_logs`) dan platform; pencatatan login (`login_logs`) | F0-10 | PRD AUD-02, AUD-03 | Semua aksi sensitif F0 (penugasan, kebijakan, impersonasi, dekripsi) tercatat dengan pelaku | WAITING | – |
 
 ### 3.2 Frontend
