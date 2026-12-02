@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Menjalankan dev/seed/*.sql berurutan nama ke database dev. Isi seed tenant datang di F0-05 (Q-016).
+set -euo pipefail
+export MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")"
+
+shopt -s nullglob
+files=(seed/*.sql)
+if [ ${#files[@]} -eq 0 ]; then
+  echo "tidak ada seed di dev/seed/"
+  exit 0
+fi
+for f in "${files[@]}"; do
+  echo "seed: $f"
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d ezcbt < "$f"
+done
