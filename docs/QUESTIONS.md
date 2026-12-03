@@ -275,7 +275,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Jawaban: (a). F0-06 ditambahkan sebagai dependensi F0-10 di TASKLIST.md; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh.
 
-## Q-032 · OPEN · 2026-12-03
+## Q-032 · ANSWERED · 2026-12-03
 
 - Tugas: F0-06; memengaruhi F0-18 (ubah status/domain tenant) dan SET-* (ubah pengaturan)
 
@@ -287,9 +287,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) persis BE: cache hanya `tenant_id`, lalu setiap request membaca `tenants` dan `tenant_settings.version` dari database; (b) cache berisi `{tenant_id, status, timezone, settings_version}` dengan TTL yang sama; database hanya dibaca saat cache kosong, dan tugas yang mengubah status, domain, atau pengaturan tenant wajib menghapus kunci cache-nya; (c) seperti (a), tetapi `settings_version` belum dimasukkan ke `TenantCtx` sampai `TenantSettingsPort` dibuat.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Cache `host:{host}` berisi `{tenant_id, status, timezone, settings_version}` dengan TTL `TENANT_HOST_CACHE_TTL_SECS`; tugas yang mengubah status, domain, atau pengaturan tenant wajib menghapus kunci cache-nya.
 
-## Q-033 · OPEN · 2026-12-03
+## Q-033 · ANSWERED · 2026-12-03
 
 - Tugas: F0-06; memengaruhi SET-01, SET-07, F0-23
 
@@ -301,9 +301,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) field `logo_url` selalu `null` sampai SET-01/SET-07 menambahkan logo, sehingga bentuk respons tetap; (b) field logo belum ada di respons dan ditambahkan oleh tugas SET-01/SET-07.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `logo_url` selalu `null` sampai SET-01/SET-07 menambahkan logo.
 
-## Q-034 · OPEN · 2026-12-03
+## Q-034 · ANSWERED · 2026-12-03
 
 - Tugas: F0-06; memengaruhi `dev/`, deployment F4
 
@@ -315,4 +315,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) variabel `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080` (reverse proxy di host yang sama; produksi mengatur alamat lain bila perlu); (b) bawaan `0.0.0.0:8080`; (c) variabel wajib tanpa bawaan.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080`, dibaca `shared::config` di F0-06.
