@@ -331,7 +331,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
-## Q-036 · OPEN · 2026-12-03
+## Q-036 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10; memengaruhi F0-23, F0-24 (klien API dan halaman login)
 
@@ -343,9 +343,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) keduanya `{access_token, token_type: "Bearer", expires_in, user: {id, username, role}}`, refresh token hanya di cookie; (b) keduanya `{access_token, token_type: "Bearer", expires_in}`, data pengguna menunggu `GET /auth/me` di tugas lain. Pada kedua opsi, request login menerima `username`, `password`, `device_id`, `device_label`, `request_reset`, `auto_retry`; dua field terakhir diterima tetapi baru dipakai di F0-11.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Login dan refresh menjawab `{access_token, token_type: "Bearer", expires_in, user: {id, username, role}}`; refresh token hanya di cookie. Request login menerima `username`, `password`, `device_id`, `device_label`, `request_reset`, `auto_retry`; dua field terakhir baru dipakai di F0-11.
 
-## Q-037 · OPEN · 2026-12-03
+## Q-037 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10; memengaruhi F0-12, migrasi data v1.6
 
@@ -357,9 +357,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) kode peran PRD 3.1 dengan `CHECK`: `admin_sekolah`, `operator`, `koordinator_kurikulum`, `guru`, `proktor`, `pengawas`, `siswa`; (b) `text` tanpa `CHECK`; F0-10 hanya menafsirkan `siswa`, daftar nilai ditetapkan saat kode v1.6 terbaca (Q-004).
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `users.role` dengan `CHECK`: `admin_sekolah`, `operator`, `koordinator_kurikulum`, `guru`, `proktor`, `pengawas`, `siswa`.
 
-## Q-038 · OPEN · 2026-12-03
+## Q-038 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10; memengaruhi F0-11 dan tugas buka kunci akun (`POST /admin/users/unlock`)
 
@@ -371,9 +371,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) kegagalan dihitung per username (juga username yang tidak ada) dalam 15 menit sejak kegagalan pertama; kegagalan ke-5 mengunci 15 menit sejak saat itu; login sukses menghapus hitungan; selama terkunci, password benar pun dijawab `account_locked`; angka tetap di kode; (b) sama dengan (a), tetapi angka dari variabel `LOGIN_MAX_FAILURES` (bawaan `5`) dan `LOGIN_LOCK_SECS` (bawaan `900`).
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Kegagalan dihitung per username (juga username yang tidak ada) dalam 15 menit sejak kegagalan pertama; kegagalan ke-5 mengunci 15 menit sejak saat itu; login sukses menghapus hitungan; selama terkunci, password benar pun dijawab `account_locked`; angka 5 dan 15 menit tetap di kode.
 
-## Q-039 · OPEN · 2026-12-03
+## Q-039 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10
 
@@ -385,4 +385,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) refresh token membawa `jti` UUID v4, access token tidak berubah; (b) tanpa klaim baru, risiko token kembar dalam detik yang sama diterima.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Refresh token membawa klaim `jti` (UUID v4); access token tidak berubah.
