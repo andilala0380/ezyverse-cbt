@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# F0-03: menjalankan lingkungan dev. Aman dijalankan ulang.
+# F0-03/F0-04: menjalankan lingkungan dev. Aman dijalankan ulang.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash di Windows: jangan ubah path di argumen docker
 cd "$(dirname "$0")"
@@ -7,34 +7,40 @@ cd "$(dirname "$0")"
 rand_hex() { od -vN"$1" -An -tx1 /dev/urandom | tr -d ' \n'; }
 
 # Secret acak hanya untuk mesin lokal. dev/.env di-gitignore (pola `.env`).
-# Port awal bisa diberikan lewat variabel lingkungan, misalnya DRAGONFLY_PORT=6380 make dev-up.
-if [ ! -f .env ]; then
-  (
-    umask 077
-    cat > .env <<ENV
-# Dibuat dev/up.sh untuk mesin lokal. Jangan di-commit.
-POSTGRES_PASSWORD=$(rand_hex 24)
-GARAGE_RPC_SECRET=$(rand_hex 32)
-GARAGE_ADMIN_TOKEN=$(rand_hex 32)
-# Port host. Ubah di sini bila bentrok dengan layanan lain, lalu jalankan make dev-up lagi.
-POSTGRES_PORT=${POSTGRES_PORT:-5432}
-PGBOUNCER_PORT=${PGBOUNCER_PORT:-6432}
-DRAGONFLY_PORT=${DRAGONFLY_PORT:-6379}
-S3_PORT=${S3_PORT:-3900}
-MAILPIT_SMTP_PORT=${MAILPIT_SMTP_PORT:-1025}
-MAILPIT_UI_PORT=${MAILPIT_UI_PORT:-8025}
-# Nama variabel di bawah mengikuti BE §4.
-S3_ENDPOINT=http://127.0.0.1:\${S3_PORT}
-S3_BUCKET=ezcbt-dev
-S3_ACCESS_KEY=GK$(rand_hex 12)
-S3_SECRET_KEY=$(rand_hex 32)
-S3_REGION=garage
-DRAGONFLY_URL=redis://127.0.0.1:\${DRAGONFLY_PORT}
-ENV
-  )
-  echo "dev/.env dibuat"
-fi
+# Variabel yang belum ada ditambahkan, nilai yang sudah ada tidak diubah, sehingga .env lama
+# ikut mendapat variabel baru. Port awal bisa diberikan lewat variabel lingkungan, misalnya
+# DRAGONFLY_PORT=6380 make dev-up.
+[ -f .env ] || { (umask 077; echo "# Dibuat dev/up.sh untuk mesin lokal. Jangan di-commit." > .env); echo "dev/.env dibuat"; }
+ensure() { grep -q "^$1=" .env || echo "$1=$2" >> .env; }
+
+ensure POSTGRES_PASSWORD "$(rand_hex 24)"
+ensure GARAGE_RPC_SECRET "$(rand_hex 32)"
+ensure GARAGE_ADMIN_TOKEN "$(rand_hex 32)"
+# Port host. Ubah di .env bila bentrok dengan layanan lain, lalu jalankan make dev-up lagi.
+ensure POSTGRES_PORT "${POSTGRES_PORT:-5432}"
+ensure PGBOUNCER_PORT "${PGBOUNCER_PORT:-6432}"
+ensure DRAGONFLY_PORT "${DRAGONFLY_PORT:-6379}"
+ensure S3_PORT "${S3_PORT:-3900}"
+ensure MAILPIT_SMTP_PORT "${MAILPIT_SMTP_PORT:-1025}"
+ensure MAILPIT_UI_PORT "${MAILPIT_UI_PORT:-8025}"
+# Password role database (BE §5.1), diisi ke PostgreSQL oleh db-init.sh.
+ensure DEV_DB_PASSWORD_MIGRATOR "$(rand_hex 24)"
+ensure DEV_DB_PASSWORD_APP "$(rand_hex 24)"
+ensure DEV_DB_PASSWORD_PLATFORM "$(rand_hex 24)"
+ensure DEV_DB_PASSWORD_WORKER "$(rand_hex 24)"
+# Nama variabel di bawah mengikuti BE §4. Aplikasi lewat PgBouncer; migrator langsung (BE §5.6).
+ensure DATABASE_URL 'postgres://ezcbt_app:${DEV_DB_PASSWORD_APP}@127.0.0.1:${PGBOUNCER_PORT}/ezcbt'
+ensure DATABASE_PLATFORM_URL 'postgres://ezcbt_platform:${DEV_DB_PASSWORD_PLATFORM}@127.0.0.1:${PGBOUNCER_PORT}/ezcbt'
+ensure DATABASE_WORKER_QUEUE_URL 'postgres://ezcbt_worker:${DEV_DB_PASSWORD_WORKER}@127.0.0.1:${PGBOUNCER_PORT}/ezcbt'
+ensure DATABASE_MIGRATOR_URL 'postgres://ezcbt_migrator:${DEV_DB_PASSWORD_MIGRATOR}@127.0.0.1:${POSTGRES_PORT}/ezcbt'
+ensure S3_ENDPOINT 'http://127.0.0.1:${S3_PORT}'
+ensure S3_BUCKET ezcbt-dev
+ensure S3_ACCESS_KEY "GK$(rand_hex 12)"
+ensure S3_SECRET_KEY "$(rand_hex 32)"
+ensure S3_REGION garage
+ensure DRAGONFLY_URL 'redis://127.0.0.1:${DRAGONFLY_PORT}'
 
 docker compose up -d --wait
+bash db-init.sh
 bash garage-init.sh
 docker compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'

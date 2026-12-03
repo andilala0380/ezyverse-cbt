@@ -139,7 +139,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) PostgreSQL 18; (b) PostgreSQL 17.
 - Jawaban: (a) PostgreSQL 18, untuk dev dan produksi. Dipakai di lingkungan dev F0-03.
 
-## Q-018 · ANSWERED · 2026-12-03
+## Q-018 · APPLIED · 2026-12-03
 - Tugas: F0-04; memengaruhi runbook deploy F4
 - Dokumen: ARCHITECTURE-BACKEND.md §5.1, §4 (`DATABASE_*_URL`)
 - Pertanyaan: Siapa yang membuat role database (butuh superuser) dan mengisi password-nya, padahal `ezcbt-migrator` login sebagai `ezcbt_migrator` yang harus sudah ada?
@@ -154,3 +154,11 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: DML bawaan ke `ezcbt_app` membuatnya bisa menulis tabel platform tanpa RLS bila pencabutan terlupa.
 - Opsi yang terlihat: (a) tertutup: default privileges mencabut hak `PUBLIC` dan tidak memberi DML; setiap migrasi memberi `GRANT` eksplisit; (b) terbuka: DML bawaan ke `ezcbt_app`, dicabut di migrasi tabel platform.
 - Jawaban: (a). Templat tabel tenant (BE §5.3) ditambah `GRANT SELECT, INSERT, UPDATE, DELETE … TO ezcbt_app` saat dibuat di F0-07.
+
+## Q-020 · ANSWERED · 2026-12-03
+- Tugas: F0-04; memengaruhi pemeriksaan supply chain CI (F0-02)
+- Dokumen: ARCHITECTURE-BACKEND.md §3 (`testcontainers`), AGENT.md §5, `.agents/rules/20-database.md`
+- Pertanyaan: `testcontainers` 0.28 (dev-dependency) menarik `astral-tokio-tar` (RUSTSEC-2026-0440) dan `chrono` lewat `bollard` → `serde_with` (RUSTSEC-2026-0543), keduanya *unmaintained* tanpa pembaruan, sehingga `cargo audit --deny warnings` gagal. Apa jalan keluarnya?
+- Dampak bila salah: CI merah untuk semua PR, atau tes repository kehilangan PostgreSQL asli.
+- Opsi yang terlihat: (a) kecualikan kedua ID secara eksplisit di `.cargo/audit.toml` dan `deny.toml`; (b) tes tanpa testcontainers (perlu ADR); (c) F0-04 `BLOCKED`.
+- Jawaban: (a). Hanya dua ID itu, dengan alasan; kerentanan tetap ditolak. Ditinjau ulang setiap pembaruan dependensi bulanan.

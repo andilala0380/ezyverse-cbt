@@ -1,0 +1,9 @@
+# Konfigurasi cargo-audit. Pengecualian hanya lewat keputusan pemilik produk (Q-020) dan ditinjau
+# ulang setiap pembaruan dependensi bulanan (BE §3). Kerentanan tetap selalu ditolak.
+
+[advisories]
+ignore = [
+    # unmaintained, tanpa pembaruan; ditarik testcontainers (dev-dependency tes, bukan binary produksi). Q-020.
+    "RUSTSEC-2026-0440", # astral-tokio-tar
+    "RUSTSEC-2026-0543", # chrono (bollard -> serde_with)
+]
