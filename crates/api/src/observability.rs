@@ -14,6 +14,8 @@ use tracing::Instrument as _;
 use tracing::field::Empty;
 use uuid::Uuid;
 
+use crate::tenancy::ResolvedTenant;
+
 /// Label `route` untuk request yang tidak cocok dengan rute mana pun.
 const UNMATCHED_ROUTE: &str = "unmatched";
 
@@ -33,17 +35,28 @@ pub async fn observe_http(request: Request, next: Next) -> Response {
     );
     let started = Instant::now();
     let response = next.run(request).instrument(span).await;
-    record_request(&route, response.status().as_u16(), started.elapsed());
+    let tenant = response
+        .extensions()
+        .get::<ResolvedTenant>()
+        .map(|t| t.0.to_string())
+        .unwrap_or_default();
+    record_request(
+        &route,
+        response.status().as_u16(),
+        &tenant,
+        started.elapsed(),
+    );
     response
 }
 
-/// Label `tenant` masih kosong sampai konteks tenant tersedia (F0-06).
-fn record_request(route: &str, status: u16, elapsed: Duration) {
+/// Label `tenant` kosong untuk request tanpa konteks tenant (host platform, pendaftaran, atau
+/// request yang ditolak resolver).
+fn record_request(route: &str, status: u16, tenant: &str, elapsed: Duration) {
     metrics::histogram!(
         HTTP_REQUEST_DURATION_SECONDS,
         "route" => route.to_owned(),
         "status" => status.to_string(),
-        "tenant" => "",
+        "tenant" => tenant.to_owned(),
     )
     .record(elapsed.as_secs_f64());
 }
@@ -98,12 +111,21 @@ mod tests {
     fn records_histogram_with_route_status_and_tenant_labels() {
         let keys = Keys::default();
         metrics::with_local_recorder(&keys, || {
-            record_request("/items/{id}", 404, std::time::Duration::from_millis(5));
+            record_request("/items/{id}", 404, "", std::time::Duration::from_millis(5));
+            record_request(
+                "/x",
+                200,
+                "0193a000-0000-7000-8000-00000000a001",
+                std::time::Duration::from_millis(5),
+            );
         });
         let recorded = keys.0.lock().unwrap_or_else(PoisonError::into_inner);
         assert_eq!(
             *recorded,
-            ["http_request_duration_seconds{route=/items/{id},status=404,tenant=}"]
+            [
+                "http_request_duration_seconds{route=/items/{id},status=404,tenant=}",
+                "http_request_duration_seconds{route=/x,status=200,tenant=0193a000-0000-7000-8000-00000000a001}",
+            ]
         );
     }
 
@@ -165,6 +187,9 @@ mod tests {
         let request_id = get("request_id").expect("request_id ada");
         let parsed = Uuid::parse_str(&request_id).expect("request_id berupa UUID");
         assert_eq!(parsed.get_version_num(), 7);
-        assert!(get("tenant_id").is_none(), "tenant_id kosong sampai F0-06");
+        assert!(
+            get("tenant_id").is_none(),
+            "tenant_id diisi resolver lewat record, bukan saat dibuat"
+        );
     }
 }

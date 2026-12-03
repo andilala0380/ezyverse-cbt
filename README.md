@@ -53,6 +53,25 @@ Query `query!` dicek saat kompilasi dari cache `.sqlx/` (`SQLX_OFFLINE=true`). S
 migrasi, jalankan `make dev-migrate`, lalu `cargo sqlx prepare --workspace` dengan `DATABASE_URL` ke
 PostgreSQL dev, dan commit `.sqlx/`. CI menolak cache yang tidak cocok.
 
+### Menjalankan API
+
+Setelah `make dev-up`, `make dev-migrate`, dan `make dev-seed`:
+
+```bash
+set -a; . dev/.env; set +a
+cargo run -p ezcbt-api
+curl -H 'Host: sekolah-a.goschool.id' http://127.0.0.1:8080/api/v1/bootstrap
+```
+
+Server mendengar di `API_LISTEN_ADDR` (bawaan `127.0.0.1:8080`, Q-034). Tenant ditentukan dari header
+`Host`: subdomain seed menghasilkan `kind` `tenant`, `goschool.id` (`PLATFORM_PRIMARY_DOMAIN`) menghasilkan
+`signup`, `PLATFORM_CONSOLE_HOST` menghasilkan `platform`, dan host lain dijawab 404. Hasil resolusi
+disimpan di Dragonfly sebagai `host:{host}` selama `TENANT_HOST_CACHE_TTL_SECS` (bawaan 300 detik, Q-032);
+setelah mengubah `tenant_domains` atau `tenants` langsung di database, hapus kunci itu atau tunggu TTL habis.
+Perintah Dragonfly yang melewati `DRAGONFLY_COMMAND_TIMEOUT_MS` (bawaan 500, Q-035) dianggap gagal dan
+resolusi jatuh ke PostgreSQL. Bila `ezcbt-api` menolak start karena `S3_*` kosong, `dev/.env` dibuat versi
+lama: jalankan `make dev-up` lagi.
+
 ### Isolasi tenant
 
 Tabel milik satu sekolah wajib memakai templat RLS BE §5.3 dan punya fixture di `tests/isolation/fixtures/`.
