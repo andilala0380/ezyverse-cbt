@@ -6,4 +6,20 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+api.workspace = true
+application.workspace = true
+# Server HTTP/1.1 di belakang reverse proxy (BE §19).
+axum = { workspace = true, features = ["tokio", "http1"] }
+infrastructure.workspace = true
 shared.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+fred.workspace = true
+jsonwebtoken.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+testcontainers.workspace = true
+tower.workspace = true

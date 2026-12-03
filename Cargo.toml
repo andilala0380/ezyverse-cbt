@@ -22,7 +22,13 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # Tanpa fitur TLS bawaan (ring): klien Docker lokal saja, hanya untuk tes (BE §3).
 testcontainers = { version = "0.28", default-features = false }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+# Dragonfly (protokol Redis), BE §3. F0-06 hanya memakai GET/SET (i-keys).
+fred = { version = "10", default-features = false, features = ["i-keys"] }
+# JWT HS256 (PRD 10.2), backend kripto murni Rust.
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+# Anotasi DTO HTTP (BE §6.4); hanya derive.
+utoipa = { version = "6", default-features = false, features = ["macros"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "signal"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 
@@ -42,3 +48,4 @@ infrastructure = { path = "crates/infrastructure" }
 migrator = { path = "crates/migrator" }
 domain = { path = "crates/domain" }
 application = { path = "crates/application" }
+api = { path = "crates/api" }

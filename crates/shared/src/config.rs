@@ -140,9 +140,14 @@ pub struct AiPlatformKeys {
 #[derive(Debug, Clone)]
 pub struct ApiConfig {
     pub common: CommonConfig,
+    /// `API_LISTEN_ADDR`: REST dan WebSocket, bawaan `127.0.0.1:8080` (Q-034).
+    pub listen_addr: SocketAddr,
     pub database: DatabaseConfig,
     /// `DRAGONFLY_URL`; bisa memuat password.
     pub dragonfly_url: Secret<String>,
+    /// `DRAGONFLY_COMMAND_TIMEOUT_MS`: batas tunggu setiap perintah Dragonfly, bawaan `500`; lewat
+    /// batas dianggap gagal dan request jatuh ke PostgreSQL (Q-035).
+    pub dragonfly_command_timeout_ms: u64,
     pub s3: S3Config,
     pub jwt: JwtConfig,
     pub kek: KekConfig,
@@ -172,8 +177,12 @@ impl ApiConfig {
     ) -> Result<Self, ConfigError> {
         let mut r = Reader::new(vars);
         let common = CommonConfig::read(&mut r);
+        let listen_addr = r
+            .parse_raw("API_LISTEN_ADDR")
+            .unwrap_or(SocketAddr::from(([127, 0, 0, 1], 8080)));
         let database = DatabaseConfig::read(&mut r);
         let dragonfly_url = r.secret("DRAGONFLY_URL");
+        let dragonfly_command_timeout_ms = r.positive("DRAGONFLY_COMMAND_TIMEOUT_MS", 500);
         let s3 = S3Config {
             endpoint: r.required("S3_ENDPOINT"),
             bucket: r.required("S3_BUCKET"),
@@ -197,8 +206,10 @@ impl ApiConfig {
         let tenant_host_cache_ttl_secs = r.positive("TENANT_HOST_CACHE_TTL_SECS", 300);
         r.finish(Self {
             common,
+            listen_addr,
             database,
             dragonfly_url,
+            dragonfly_command_timeout_ms,
             s3,
             jwt,
             kek,
@@ -546,6 +557,7 @@ mod tests {
         assert_eq!(c.common.log_filter, "info");
         assert_eq!(c.common.otlp_endpoint, None);
         assert_eq!(c.common.metrics_listen_addr.to_string(), "127.0.0.1:9464");
+        assert_eq!(c.listen_addr.to_string(), "127.0.0.1:8080");
         assert_eq!(
             (c.database.max_connections, c.database.min_connections),
             (50, 5)
@@ -559,6 +571,7 @@ mod tests {
         assert_eq!(c.platform.console_host, None);
         assert_eq!(c.ws_outbound_queue, 256);
         assert_eq!(c.tenant_host_cache_ttl_secs, 300);
+        assert_eq!(c.dragonfly_command_timeout_ms, 500);
         assert_eq!(c.kek.current_version, 1);
         assert_eq!(c.kek.current.expose()[..4], [0, 1, 2, 3]);
         assert!(c.kek.previous.is_empty());
@@ -571,12 +584,16 @@ mod tests {
         let vars = with(vars, "PLATFORM_BASE_DOMAINS", " goschool.id , contoh.id ");
         let vars = with(vars, "PLATFORM_CONSOLE_HOST", "konsol.contoh.id");
         let vars = with(vars, "METRICS_LISTEN_ADDR", "10.0.0.5:9464");
+        let vars = with(vars, "API_LISTEN_ADDR", "0.0.0.0:9000");
+        let vars = with(vars, "DRAGONFLY_COMMAND_TIMEOUT_MS", "250");
         let vars = with(vars, "EZCBT_ENV", "production");
         let c = ApiConfig::from_vars(vars).expect("valid");
         assert_eq!(c.database.max_connections, 20);
         assert_eq!(c.platform.base_domains, ["goschool.id", "contoh.id"]);
         assert_eq!(c.platform.console_host.as_deref(), Some("konsol.contoh.id"));
         assert_eq!(c.common.metrics_listen_addr.to_string(), "10.0.0.5:9464");
+        assert_eq!(c.listen_addr.to_string(), "0.0.0.0:9000");
+        assert_eq!(c.dragonfly_command_timeout_ms, 250);
         assert_eq!(c.common.env, Environment::Production);
     }
 
@@ -603,6 +620,16 @@ mod tests {
                 "METRICS_LISTEN_ADDR",
                 "localhost",
                 "METRICS_LISTEN_ADDR: format tidak valid",
+            ),
+            (
+                "API_LISTEN_ADDR",
+                "localhost:8080",
+                "API_LISTEN_ADDR: format tidak valid",
+            ),
+            (
+                "DRAGONFLY_COMMAND_TIMEOUT_MS",
+                "0",
+                "DRAGONFLY_COMMAND_TIMEOUT_MS harus lebih besar dari 0",
             ),
             (
                 "JWT_ACCESS_SECRET",

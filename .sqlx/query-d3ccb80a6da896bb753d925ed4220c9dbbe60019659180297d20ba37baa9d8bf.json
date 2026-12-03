@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.name, s.ui_language, s.accent_color\n               FROM tenant_settings s\n               JOIN tenants t ON t.id = s.tenant_id\n               WHERE s.tenant_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenants",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ui_language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant_settings",
+            "name": "ui_language"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "accent_color",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant_settings",
+            "name": "accent_color"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d3ccb80a6da896bb753d925ed4220c9dbbe60019659180297d20ba37baa9d8bf"
+}

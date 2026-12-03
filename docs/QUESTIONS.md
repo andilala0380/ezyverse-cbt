@@ -9,7 +9,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Apakah tambahan waktu (Tambah Waktu, Buka Kembali dengan waktu) juga memperpanjang batas jendela sesi, atau hanya durasi peserta?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1). Sampai dijawab, perilaku v1.6 dipertahankan lewat porting.
 - Opsi yang terlihat: (a) hanya durasi peserta, (b) durasi peserta dan batas jendela sesi.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-002 · OPEN · 2026-11-30
 - Tugas: F0-18, F0-25
@@ -17,7 +17,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Host konsol platform (`PLATFORM_CONSOLE_HOST`), misalnya `admin.goschool.id`?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-003 · OPEN · 2026-11-30
 - Tugas: F4-02
@@ -25,7 +25,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Penyedia email (SMTP) untuk verifikasi pendaftaran mandiri dan notifikasi admin?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-004 · OPEN · 2026-11-30
 - Tugas: F1-06, F1-09, F1-12, F1-13
@@ -33,7 +33,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Lokasi repositori kode v1.6 dan izin baca untuk agen. Dibutuhkan untuk porting aturan waktu, penilaian, parser DOCX, renderer Markdown, dan `useQuestionZoom`.
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-005 · OPEN · 2026-11-30
 - Tugas: S-03, S-07, F4-06
@@ -41,7 +41,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Spesifikasi perangkat keras yang tersedia untuk uji beban S-03 dan produksi (jumlah host, CPU, RAM, disk)?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-006 · OPEN · 2026-11-30
 - Tugas: F0-12
@@ -49,7 +49,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Konfirmasi peran baru *Koordinator Kurikulum* (PRD 3.2) dipertahankan atau dihapus.
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (a) dipertahankan, (b) dihapus.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-007 · ANSWERED · 2026-12-02
 - Tugas: F0-02
@@ -121,7 +121,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Bagaimana object storage (media soal, foto, ekspor, impor, tanda tangan) di-backup ke lokasi kedua (cara, frekuensi, enkripsi, target RPO/RTO), dan tugas mana yang memilikinya?
 - Dampak bila salah: replikasi 2 node bukan backup. Penghapusan, kerusakan, atau ransomware ikut tereplikasi ke kedua node, sehingga file tenant bisa hilang permanen. Pemulihan satu tenant (PRD 10.4) juga membutuhkan file di prefix `tenants/{tenant_id}/`.
 - Opsi yang terlihat: (a) masukkan ke cakupan S-07 (HA dan backup) dengan target RPO/RTO sendiri untuk file; (b) tugas baru di F4.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-016 · APPLIED · 2026-12-02
 - Tugas: F0-03, F0-05
@@ -274,3 +274,59 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) F0-06 ditambahkan sebagai dependensi F0-10 dan dikerjakan lebih dulu; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh; (b) F0-10 hanya use case dan adapter (tes di tingkat use case); rute HTTP pindah ke tugas baru setelah F0-06.
 
 - Jawaban: (a). F0-06 ditambahkan sebagai dependensi F0-10 di TASKLIST.md; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh.
+
+## Q-032 · ANSWERED · 2026-12-03
+
+- Tugas: F0-06; memengaruhi F0-18 (ubah status/domain tenant) dan SET-* (ubah pengaturan)
+
+- Dokumen: ARCHITECTURE-BACKEND.md §5.2 langkah 4 (cache `host:{host}` → `tenant_id`) dan struct `TenantCtx` (`status`, `timezone`, `settings_version`); PRD 4.3, 10.1
+
+- Pertanyaan: Apa isi cache Dragonfly `host:{host}`, padahal `TenantCtx` setiap request juga membutuhkan `status`, `timezone`, dan `settings_version` (yang terakhir hanya terbaca lewat `TenantTx`)?
+
+- Dampak bila salah: setiap request, termasuk simpan jawaban 10.000 peserta, menambah 2–3 round trip database sehingga target p95 PRD 10.1 terancam; atau penangguhan dan pengakhiran tenant baru berlaku setelah TTL cache habis.
+
+- Opsi yang terlihat: (a) persis BE: cache hanya `tenant_id`, lalu setiap request membaca `tenants` dan `tenant_settings.version` dari database; (b) cache berisi `{tenant_id, status, timezone, settings_version}` dengan TTL yang sama; database hanya dibaca saat cache kosong, dan tugas yang mengubah status, domain, atau pengaturan tenant wajib menghapus kunci cache-nya; (c) seperti (a), tetapi `settings_version` belum dimasukkan ke `TenantCtx` sampai `TenantSettingsPort` dibuat.
+
+- Jawaban: (b). Cache `host:{host}` berisi `{tenant_id, status, timezone, settings_version}` dengan TTL `TENANT_HOST_CACHE_TTL_SECS`; tugas yang mengubah status, domain, atau pengaturan tenant wajib menghapus kunci cache-nya.
+
+## Q-033 · ANSWERED · 2026-12-03
+
+- Tugas: F0-06; memengaruhi SET-01, SET-07, F0-23
+
+- Dokumen: ARCHITECTURE-BACKEND.md §5.2 (`bootstrap` memuat logo tenant); ARCHITECTURE-FRONTEND.md §4; PRD SET-01, SET-07; skema F0-05 (tidak ada kolom logo)
+
+- Pertanyaan: `GET /bootstrap` harus memuat logo tenant, tetapi belum ada kolom atau penyimpanan logo. Bagaimana F0-06 menanganinya?
+
+- Dampak bila salah: kolom logo dikarang tanpa rancangan penyimpanan file (BE §14), atau kontrak `bootstrap` berubah saat frontend sudah memakainya.
+
+- Opsi yang terlihat: (a) field `logo_url` selalu `null` sampai SET-01/SET-07 menambahkan logo, sehingga bentuk respons tetap; (b) field logo belum ada di respons dan ditambahkan oleh tugas SET-01/SET-07.
+
+- Jawaban: (a). `logo_url` selalu `null` sampai SET-01/SET-07 menambahkan logo.
+
+## Q-034 · ANSWERED · 2026-12-03
+
+- Tugas: F0-06; memengaruhi `dev/`, deployment F4
+
+- Dokumen: ARCHITECTURE-BACKEND.md §4 (tidak ada variabel alamat server API); Q-012 (`METRICS_LISTEN_ADDR` sebagai preseden)
+
+- Pertanyaan: Di alamat dan port mana `ezcbt-api` melayani REST dan WebSocket?
+
+- Dampak bila salah: server tidak bisa dijangkau reverse proxy, atau terbuka langsung ke internet tanpa proxy dan TLS.
+
+- Opsi yang terlihat: (a) variabel `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080` (reverse proxy di host yang sama; produksi mengatur alamat lain bila perlu); (b) bawaan `0.0.0.0:8080`; (c) variabel wajib tanpa bawaan.
+
+- Jawaban: (a). `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080`, dibaca `shared::config` di F0-06.
+
+## Q-035 · ANSWERED · 2026-12-03
+
+- Tugas: F0-06; memengaruhi semua pemakai Dragonfly berikutnya (rate limit login F0-10, cache izin F0-14, WebSocket F2)
+
+- Dokumen: ARCHITECTURE-BACKEND.md §4 (tidak ada variabel batas waktu Dragonfly), §5.2 langkah 4, §10 ("Dragonfly tidak tersedia → hitung langsung dari PostgreSQL"), §8 (rate limit login jatuh ke PostgreSQL)
+
+- Pertanyaan: Berapa lama perintah ke Dragonfly ditunggu sebelum dianggap gagal dan request jatuh ke PostgreSQL?
+
+- Dampak bila salah: tes F0-06 menunjukkan koneksi Dragonfly yang setengah terbuka (jaringan putus tanpa koneksi ditutup) membuat perintah menunggu tanpa batas; tanpa batas waktu, setiap request tenant, termasuk simpan jawaban, menggantung selama Dragonfly bermasalah. Batas yang terlalu pendek membuat cache sering terlewati dan beban PostgreSQL naik.
+
+- Opsi yang terlihat: (a) variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `100`; (b) variabel yang sama, bawaan `500`; (c) nilai tetap di kode tanpa variabel (sebutkan angkanya).
+
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
