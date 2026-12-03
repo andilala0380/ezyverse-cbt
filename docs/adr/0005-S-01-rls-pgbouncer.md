@@ -181,4 +181,4 @@ produksi masih menunggu Q-005, dan uji beban adalah S-03.
 
 ## Status
 
-Proposed — menunggu keputusan pemilik produk.
+Accepted — disetujui pemilik produk pada 2026-12-03.
