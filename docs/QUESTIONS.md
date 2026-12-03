@@ -138,3 +138,19 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: lingkungan dev dan produksi berbeda versi, atau upgrade mayor tak terencana.
 - Opsi yang terlihat: (a) PostgreSQL 18; (b) PostgreSQL 17.
 - Jawaban: (a) PostgreSQL 18, untuk dev dan produksi. Dipakai di lingkungan dev F0-03.
+
+## Q-018 · ANSWERED · 2026-12-03
+- Tugas: F0-04; memengaruhi runbook deploy F4
+- Dokumen: ARCHITECTURE-BACKEND.md §5.1, §4 (`DATABASE_*_URL`)
+- Pertanyaan: Siapa yang membuat role database (butuh superuser) dan mengisi password-nya, padahal `ezcbt-migrator` login sebagai `ezcbt_migrator` yang harus sudah ada?
+- Dampak bila salah: migrator tidak bisa login di instalasi baru, atau dibutuhkan kredensial superuser di aplikasi.
+- Opsi yang terlihat: (a) skrip SQL bootstrap yang aman diulang, dijalankan sekali oleh operator sebagai superuser; password diisi lewat `ALTER ROLE`; (b) subperintah `ezcbt-migrator bootstrap` dengan URL superuser (variabel lingkungan baru, perlu ADR).
+- Jawaban: (a). Di lingkungan dev, `make dev-up` menjalankan skrip dan mengisi password.
+
+## Q-019 · ANSWERED · 2026-12-03
+- Tugas: F0-04; memengaruhi templat tabel tenant (BE §5.3, F0-07) dan setiap migrasi tabel
+- Dokumen: ARCHITECTURE-BACKEND.md §5.1 (hak per role, `ALTER DEFAULT PRIVILEGES`), §5.5
+- Pertanyaan: Apa yang diberikan `ALTER DEFAULT PRIVILEGES`, padahal hak tiap role berbeda per jenis tabel (tenant, platform, `jobs`)?
+- Dampak bila salah: DML bawaan ke `ezcbt_app` membuatnya bisa menulis tabel platform tanpa RLS bila pencabutan terlupa.
+- Opsi yang terlihat: (a) tertutup: default privileges mencabut hak `PUBLIC` dan tidak memberi DML; setiap migrasi memberi `GRANT` eksplisit; (b) terbuka: DML bawaan ke `ezcbt_app`, dicabut di migrasi tabel platform.
+- Jawaban: (a). Templat tabel tenant (BE §5.3) ditambah `GRANT SELECT, INSERT, UPDATE, DELETE … TO ezcbt_app` saat dibuat di F0-07.
