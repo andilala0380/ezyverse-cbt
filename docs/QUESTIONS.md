@@ -9,7 +9,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Apakah tambahan waktu (Tambah Waktu, Buka Kembali dengan waktu) juga memperpanjang batas jendela sesi, atau hanya durasi peserta?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1). Sampai dijawab, perilaku v1.6 dipertahankan lewat porting.
 - Opsi yang terlihat: (a) hanya durasi peserta, (b) durasi peserta dan batas jendela sesi.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-002 · OPEN · 2026-11-30
 - Tugas: F0-18, F0-25
@@ -17,7 +17,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Host konsol platform (`PLATFORM_CONSOLE_HOST`), misalnya `admin.goschool.id`?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-003 · OPEN · 2026-11-30
 - Tugas: F4-02
@@ -25,7 +25,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Penyedia email (SMTP) untuk verifikasi pendaftaran mandiri dan notifikasi admin?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-004 · OPEN · 2026-11-30
 - Tugas: F1-06, F1-09, F1-12, F1-13
@@ -33,7 +33,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Lokasi repositori kode v1.6 dan izin baca untuk agen. Dibutuhkan untuk porting aturan waktu, penilaian, parser DOCX, renderer Markdown, dan `useQuestionZoom`.
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-005 · OPEN · 2026-11-30
 - Tugas: S-03, S-07, F4-06
@@ -41,7 +41,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Spesifikasi perangkat keras yang tersedia untuk uji beban S-03 dan produksi (jumlah host, CPU, RAM, disk)?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-006 · OPEN · 2026-11-30
 - Tugas: F0-12
@@ -49,7 +49,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Konfirmasi peran baru *Koordinator Kurikulum* (PRD 3.2) dipertahankan atau dihapus.
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (a) dipertahankan, (b) dihapus.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-007 · ANSWERED · 2026-12-02
 - Tugas: F0-02
@@ -121,7 +121,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Bagaimana object storage (media soal, foto, ekspor, impor, tanda tangan) di-backup ke lokasi kedua (cara, frekuensi, enkripsi, target RPO/RTO), dan tugas mana yang memilikinya?
 - Dampak bila salah: replikasi 2 node bukan backup. Penghapusan, kerusakan, atau ransomware ikut tereplikasi ke kedua node, sehingga file tenant bisa hilang permanen. Pemulihan satu tenant (PRD 10.4) juga membutuhkan file di prefix `tenants/{tenant_id}/`.
 - Opsi yang terlihat: (a) masukkan ke cakupan S-07 (HA dan backup) dengan target RPO/RTO sendiri untuk file; (b) tugas baru di F4.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
 
 ## Q-016 · APPLIED · 2026-12-02
 - Tugas: F0-03, F0-05
@@ -317,7 +317,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Jawaban: (a). `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080`, dibaca `shared::config` di F0-06.
 
-## Q-035 · OPEN · 2026-12-03
+## Q-035 · ANSWERED · 2026-12-03
 
 - Tugas: F0-06; memengaruhi semua pemakai Dragonfly berikutnya (rate limit login F0-10, cache izin F0-14, WebSocket F2)
 
@@ -329,4 +329,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `100`; (b) variabel yang sama, bawaan `500`; (c) nilai tetap di kode tanpa variabel (sebutkan angkanya).
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
