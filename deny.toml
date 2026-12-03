@@ -6,6 +6,11 @@ all-features = true
 [advisories]
 # Kerentanan dan crate tak terpelihara ditolak (bawaan); crate yang ditarik juga ditolak.
 yanked = "deny"
+# Pengecualian hanya lewat keputusan pemilik produk; sama dengan .cargo/audit.toml.
+ignore = [
+    { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar unmaintained; ditarik testcontainers (dev-dependency tes). Q-020" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; ditarik testcontainers lewat bollard dan serde_with (dev-dependency tes). Q-020" },
+]
 
 [licenses]
 # Hanya lisensi permisif. Lisensi lain (termasuk copyleft) butuh keputusan pemilik produk

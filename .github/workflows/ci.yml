@@ -24,6 +24,21 @@ jobs:
   backend:
     name: Backend (fmt, clippy, test, check-layers, sqlx)
     runs-on: ubuntu-latest
+    # PostgreSQL untuk `cargo sqlx prepare --check` (F0-04). Tes integrasi memakai testcontainers
+    # sendiri lewat Docker runner. Kredensial di bawah hanya untuk kontainer CI sekali pakai.
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_PASSWORD: ci-postgres
+          POSTGRES_DB: ezcbt
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ezcbt"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:ci-postgres@localhost:5432/ezcbt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pasang toolchain dari rust-toolchain.toml
