@@ -316,3 +316,17 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) variabel `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080` (reverse proxy di host yang sama; produksi mengatur alamat lain bila perlu); (b) bawaan `0.0.0.0:8080`; (c) variabel wajib tanpa bawaan.
 
 - Jawaban: (a). `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080`, dibaca `shared::config` di F0-06.
+
+## Q-035 · OPEN · 2026-12-03
+
+- Tugas: F0-06; memengaruhi semua pemakai Dragonfly berikutnya (rate limit login F0-10, cache izin F0-14, WebSocket F2)
+
+- Dokumen: ARCHITECTURE-BACKEND.md §4 (tidak ada variabel batas waktu Dragonfly), §5.2 langkah 4, §10 ("Dragonfly tidak tersedia → hitung langsung dari PostgreSQL"), §8 (rate limit login jatuh ke PostgreSQL)
+
+- Pertanyaan: Berapa lama perintah ke Dragonfly ditunggu sebelum dianggap gagal dan request jatuh ke PostgreSQL?
+
+- Dampak bila salah: tes F0-06 menunjukkan koneksi Dragonfly yang setengah terbuka (jaringan putus tanpa koneksi ditutup) membuat perintah menunggu tanpa batas; tanpa batas waktu, setiap request tenant, termasuk simpan jawaban, menggantung selama Dragonfly bermasalah. Batas yang terlalu pendek membuat cache sering terlewati dan beban PostgreSQL naik.
+
+- Opsi yang terlihat: (a) variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `100`; (b) variabel yang sama, bawaan `500`; (c) nilai tetap di kode tanpa variabel (sebutkan angkanya).
+
+- Jawaban: (diisi pemilik produk)
