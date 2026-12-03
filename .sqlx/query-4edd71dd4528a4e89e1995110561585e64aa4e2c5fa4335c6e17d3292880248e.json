@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tenant_domains (host, tenant_id, kind) VALUES ($1, $2, 'subdomain')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4edd71dd4528a4e89e1995110561585e64aa4e2c5fa4335c6e17d3292880248e"
+}

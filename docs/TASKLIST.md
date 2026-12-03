@@ -62,7 +62,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | F0-02 | Pipeline CI: fmt, clippy `-D warnings`, test, `cargo deny`, `cargo audit`, `sqlx prepare --check`, `xtask check-layers`; frontend lint/typecheck/test/size-check | F0-01 | AGENT.md §5, BE §2.3 | PR yang melanggar salah satu pemeriksaan gagal; SBOM dihasilkan per build | DONE | agen-claude-code |
 | F0-03 | Lingkungan dev (Docker Compose): PostgreSQL, PgBouncer, Dragonfly, object storage hasil S-04, Mailpit | F0-01, S-04 | BE §19 | `make dev-up` menjalankan semua layanan; `make dev-seed` menjalankan file seed SQL (seed tenant diisi di F0-05, Q-016) | DONE | agen-claude-code |
 | F0-04 | Role database (`ezcbt_owner`, `ezcbt_migrator`, `ezcbt_app`, `ezcbt_platform`, `ezcbt_worker`), binary `ezcbt-migrator`, `ALTER DEFAULT PRIVILEGES` | F0-03 | BE §5.1, §10.1 | Tes: `ezcbt_app` tidak punya `BYPASSRLS` dan bukan pemilik tabel mana pun; migrasi idempoten | DONE | agen-claude-code |
-| F0-05 | Skema platform: `organizations`, `tenants` (npsn unik, `external_refs`, `dek_wrapped`, `authz_epoch`), `tenant_domains`, `plans`, `subscriptions`, `platform_users`, `platform_audit_logs`, `impersonation_sessions`, `tenant_settings` | F0-04 | BE §5.5, §5.7, PRD 4 | Migrasi + repository + tes; `tenant_settings` memuat semua pengaturan PRD 4.6 dengan bawaan; seed dev 2 tenant sintetis untuk `make dev-seed` (Q-016) | READY | – |
+| F0-05 | Skema platform: `organizations` (minimal), `tenants` (npsn unik, `external_refs`, `dek_wrapped`, `authz_epoch`), `tenant_domains`, `plans`, `tenant_settings` (lingkup Q-021) | F0-04 | BE §5.5, §5.7, PRD 4 | Migrasi + repository + tes; `tenant_settings` memuat semua pengaturan PRD 4.6 dengan bawaan; seed dev 2 tenant sintetis untuk `make dev-seed` (Q-016) | REVIEW | agen-claude-code |
 | F0-06 | `TenantResolver` (host → tenant, cache Dragonfly, `tenant_mismatch`) dan `GET /bootstrap` | F0-05, S-01 | BE §5.2 | Tes: host tak dikenal 404 netral; token tenant A di host B → 401 tanpa query data tenant | WAITING | – |
 | F0-07 | `TenantTx`, templat RLS, kerangka suite isolasi, `xtask isolation-list` | F0-04, S-01 | BE §5.3, §5.4, §5.8 | Query tanpa konteks → 0 baris; suite isolasi berjalan di CI; `isolation-list` kosong | WAITING | – |
 | F0-08 | `AppError`, amplop galat, katalog kode galat, pesan `id`/`en` | F0-01 | BE §7 | Semua kode di BE §7.2 punya pesan di kedua bahasa; galat 500 tanpa detail internal | DONE | agen-claude-code |
@@ -75,11 +75,11 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | F0-15 | Registri rute (`.perm()` / `.public()`), `xtask check-routes`, kerangka suite `tests/authz` | F0-14 | BE §9.9, §18 | Rute tanpa deklarasi membuat CI gagal; setiap rute F0 punya tes izin positif dan negatif | WAITING | – |
 | F0-16 | Aktivasi peran sesi: `session_active_roles`, `PUT /auth/session/roles`, `role_switch_required` | F0-13 | BE §9.4; PRD 3.3 | Kombinasi peran yang melanggar DSD tidak pernah aktif bersamaan; perubahan tercatat di audit | WAITING | – |
 | F0-17 | Tinjauan simetris dan simulasi: `review/permissions/:key`, `review/users/:id`, `simulate`, `divergences` | F0-14 | BE §9.10; PRD 3.7 | Jawaban "siapa bisa X" dan "Y bisa apa" konsisten satu sama lain untuk seluruh matriks PRD 3.2 (tes properti) | WAITING | – |
-| F0-18 | API konsol platform: tenant CRUD + status, provisioning manual (seed peran, batasan, pengaturan, admin pertama), impersonasi berizin | F0-12, F0-13, Q-002 | PRD PLT-01, PLT-04, 4.4 | Tenant baru siap login < 1 menit setelah dibuat; impersonasi tercatat di audit platform dan tenant; DSD impersonasi diuji | BLOCKED (Q-002) | – |
+| F0-18 | API konsol platform: tenant CRUD + status, provisioning manual (seed peran, batasan, pengaturan, admin pertama), impersonasi berizin; tabel `platform_users` dan `impersonation_sessions` (Q-021) | F0-12, F0-13, Q-002 | PRD PLT-01, PLT-04, 4.4 | Tenant baru siap login < 1 menit setelah dibuat; impersonasi tercatat di audit platform dan tenant; DSD impersonasi diuji | BLOCKED (Q-002) | – |
 | F0-19 | Gateway WebSocket: tiket, `ConnCtx`, `TopicRouter`, subscriber Dragonfly, `seq`, heartbeat/presence, kode 4008, `authz_changed`, `reconnect_hint` | F0-11, F0-14, S-02 | BE §11; PRD 7 | Tes realtime 2 node: urutan `seq`, overflow → 4008, langganan kanal tenant lain ditolak, `authz_changed` memutus langganan yang tak lagi diizinkan | WAITING | – |
 | F0-20 | Runner job + penjadwal (`jobs`, `job_schedules`, `dedupe_key`), job `assignment_expiry`, `partition_maintenance` | F0-07 | BE §12, §10.4 | 3 worker paralel tidak menjalankan job yang sama dua kali; partisi 3 bulan ke depan terbentuk | WAITING | – |
 | F0-21 | Observability dasar: tracing + OTLP, metrik BE §16, redaksi log | F0-01 | BE §16 | Tes redaksi: field sensitif tidak pernah muncul di keluaran log | DONE | agen-claude-code |
-| F0-22 | Audit log tenant (`audit_logs`) dan platform; pencatatan login (`login_logs`) | F0-10 | PRD AUD-02, AUD-03 | Semua aksi sensitif F0 (penugasan, kebijakan, impersonasi, dekripsi) tercatat dengan pelaku | WAITING | – |
+| F0-22 | Audit log tenant (`audit_logs`) dan platform (`platform_audit_logs`, Q-021); pencatatan login (`login_logs`) | F0-10 | PRD AUD-02, AUD-03 | Semua aksi sensitif F0 (penugasan, kebijakan, impersonasi, dekripsi) tercatat dengan pelaku | WAITING | – |
 
 ### 3.2 Frontend
 
@@ -177,7 +177,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | Domain kustom per sekolah | PLT-07 | P1 |
 | Kalender kapasitas | PLT-08 | P1 |
 | Pengumuman pemeliharaan | PLT-09 | P1 |
-| Faktur otomatis, payment gateway | PLT-10 | P1/P2 |
+| Faktur otomatis, payment gateway; tabel `subscriptions` (Q-021) | PLT-10 | P1/P2 |
 | MFA TOTP | AUTH-12 | P1 |
 | ABAC Tahap C: template kebijakan per tenant, ABAC-08/09, peran kustom, Auditor | PRD 3.8 | P1 |
 | ABAC Tahap D: persetujuan empat mata, kampanye tinjauan | PRD 3.8 | P2 |

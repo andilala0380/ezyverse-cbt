@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Menjalankan dev/seed/*.sql berurutan nama ke database dev. Isi seed tenant datang di F0-05 (Q-016).
+# Menjalankan dev/seed/*.sql berurutan nama ke database dev (Q-016). Butuh skema dari make dev-migrate.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")"

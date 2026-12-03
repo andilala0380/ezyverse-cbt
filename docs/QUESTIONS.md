@@ -162,3 +162,27 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: CI merah untuk semua PR, atau tes repository kehilangan PostgreSQL asli.
 - Opsi yang terlihat: (a) kecualikan kedua ID secara eksplisit di `.cargo/audit.toml` dan `deny.toml`; (b) tes tanpa testcontainers (perlu ADR); (c) F0-04 `BLOCKED`.
 - Jawaban: (a). Hanya dua ID itu, dengan alasan; kerentanan tetap ditolak. Ditinjau ulang setiap pembaruan dependensi bulanan.
+
+## Q-021 · APPLIED · 2026-12-03
+- Tugas: F0-05; memengaruhi F0-18, F0-22, PLT-10
+- Dokumen: TASKLIST.md F0-05; ARCHITECTURE-BACKEND.md §5.5 (hanya kolom `tenants`); PRD 8
+- Pertanyaan: Kolom `organizations`, `tenant_domains`, `plans`, `subscriptions`, `platform_users`, `platform_audit_logs`, dan `impersonation_sessions` tidak tertulis. Apa ruang lingkup F0-05?
+- Dampak bila salah: skema dirancang tanpa pemakai lalu harus diubah, atau kolom dikarang tanpa persetujuan.
+- Opsi yang terlihat: (a) F0-05 membuat tabel yang dibutuhkan sekarang (`tenants`, `tenant_domains`, `plans`, `organizations` minimal, `tenant_settings`) dengan kolom usulan yang disetujui di rencana; `subscriptions` pindah ke PLT-10, `platform_users` dan `impersonation_sessions` ke F0-18, `platform_audit_logs` ke F0-22; (b) kesembilan tabel dengan kolom usulan; (c) F0-05 `BLOCKED` sampai spesifikasi ditulis.
+- Jawaban: (a). Kolom usulan dikunci lewat persetujuan rencana F0-05; TASKLIST disesuaikan di PR F0-05.
+
+## Q-022 · ANSWERED · 2026-12-03
+- Tugas: F0-05; memengaruhi `TenantSettingsPort`
+- Dokumen: PRD 8 (`tenants.settings jsonb`); ARCHITECTURE-BACKEND.md §4 dan TASKLIST.md F0-05 (`tenant_settings`)
+- Pertanyaan: Pengaturan tenant disimpan di `tenants.settings jsonb` (PRD 8) atau di `tenant_settings` (BE §4, TASKLIST)?
+- Dampak bila salah: validasi dan nilai bawaan tersebar di aplikasi, atau dokumen saling bertentangan.
+- Opsi yang terlihat: (a) tabel `tenant_settings`, satu baris per tenant, kolom bertipe dengan bawaan dan CHECK, RLS templat BE §5.3; (b) `tenants.settings jsonb`.
+- Jawaban: (a). Baris PRD 8 "`settings jsonb`" tidak berlaku; diperbaiki saat PRD direvisi.
+
+## Q-023 · ANSWERED · 2026-12-03
+- Tugas: F0-05, F0-09
+- Dokumen: ARCHITECTURE-BACKEND.md §5.5 (`dek_wrapped`, `dek_kek_version`), §8.6; TASKLIST.md (F0-09 bergantung pada F0-05)
+- Pertanyaan: DEK tenant baru dibuat oleh modul enkripsi F0-09, padahal F0-09 bergantung pada F0-05. Apakah `dek_wrapped` wajib sejak F0-05?
+- Dampak bila salah: tenant tanpa kunci enkripsi, atau data tiruan di seed dan tes.
+- Opsi yang terlihat: (a) nullable dulu, F0-09 menambah `NOT NULL`; (b) `NOT NULL` sejak F0-05, seed dan tes memakai nilai tiruan sampai F0-09.
+- Jawaban: (b). Seed dev dan tes memakai DEK tiruan dengan `dek_kek_version = 0`; F0-09 mengganti DEK tenant seed dev.

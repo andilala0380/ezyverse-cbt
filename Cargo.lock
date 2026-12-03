@@ -50,6 +50,10 @@ dependencies = [
 [[package]]
 name = "application"
 version = "0.1.0"
+dependencies = [
+ "domain",
+ "thiserror",
+]
 
 [[package]]
 name = "astral-tokio-tar"
@@ -493,6 +497,10 @@ dependencies = [
 [[package]]
 name = "domain"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "uuid",
+]
 
 [[package]]
 name = "dotenvy"
@@ -1202,6 +1210,8 @@ dependencies = [
 name = "infrastructure"
 version = "0.1.0"
 dependencies = [
+ "application",
+ "domain",
  "metrics",
  "metrics-exporter-prometheus",
  "opentelemetry",
@@ -1209,11 +1219,15 @@ dependencies = [
  "opentelemetry_sdk",
  "serde_json",
  "shared",
+ "sqlx",
+ "testcontainers",
  "thiserror",
  "time",
+ "tokio",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
