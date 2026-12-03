@@ -33,4 +33,4 @@ Opsi (a) dari Q-025:
 
 ## Status
 
-Proposed — menunggu keputusan pemilik produk (Q-025 sudah memilih opsi a).
+Accepted — disetujui pemilik produk pada 2026-12-03 (Q-025, opsi a).
