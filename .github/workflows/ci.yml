@@ -22,7 +22,7 @@ env:
 
 jobs:
   backend:
-    name: Backend (fmt, clippy, test, check-layers, isolation-list, sqlx)
+    name: Backend (fmt, clippy, test, check-layers, sqlx)
     runs-on: ubuntu-latest
     # PostgreSQL untuk `cargo sqlx prepare --check` (F0-04, F0-05). Tes integrasi memakai
     # testcontainers sendiri lewat Docker runner. Kredensial di bawah hanya untuk kontainer CI
