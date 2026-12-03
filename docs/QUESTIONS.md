@@ -274,3 +274,45 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) F0-06 ditambahkan sebagai dependensi F0-10 dan dikerjakan lebih dulu; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh; (b) F0-10 hanya use case dan adapter (tes di tingkat use case); rute HTTP pindah ke tugas baru setelah F0-06.
 
 - Jawaban: (a). F0-06 ditambahkan sebagai dependensi F0-10 di TASKLIST.md; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh.
+
+## Q-032 · OPEN · 2026-12-03
+
+- Tugas: F0-06; memengaruhi F0-18 (ubah status/domain tenant) dan SET-* (ubah pengaturan)
+
+- Dokumen: ARCHITECTURE-BACKEND.md §5.2 langkah 4 (cache `host:{host}` → `tenant_id`) dan struct `TenantCtx` (`status`, `timezone`, `settings_version`); PRD 4.3, 10.1
+
+- Pertanyaan: Apa isi cache Dragonfly `host:{host}`, padahal `TenantCtx` setiap request juga membutuhkan `status`, `timezone`, dan `settings_version` (yang terakhir hanya terbaca lewat `TenantTx`)?
+
+- Dampak bila salah: setiap request, termasuk simpan jawaban 10.000 peserta, menambah 2–3 round trip database sehingga target p95 PRD 10.1 terancam; atau penangguhan dan pengakhiran tenant baru berlaku setelah TTL cache habis.
+
+- Opsi yang terlihat: (a) persis BE: cache hanya `tenant_id`, lalu setiap request membaca `tenants` dan `tenant_settings.version` dari database; (b) cache berisi `{tenant_id, status, timezone, settings_version}` dengan TTL yang sama; database hanya dibaca saat cache kosong, dan tugas yang mengubah status, domain, atau pengaturan tenant wajib menghapus kunci cache-nya; (c) seperti (a), tetapi `settings_version` belum dimasukkan ke `TenantCtx` sampai `TenantSettingsPort` dibuat.
+
+- Jawaban: (diisi pemilik produk)
+
+## Q-033 · OPEN · 2026-12-03
+
+- Tugas: F0-06; memengaruhi SET-01, SET-07, F0-23
+
+- Dokumen: ARCHITECTURE-BACKEND.md §5.2 (`bootstrap` memuat logo tenant); ARCHITECTURE-FRONTEND.md §4; PRD SET-01, SET-07; skema F0-05 (tidak ada kolom logo)
+
+- Pertanyaan: `GET /bootstrap` harus memuat logo tenant, tetapi belum ada kolom atau penyimpanan logo. Bagaimana F0-06 menanganinya?
+
+- Dampak bila salah: kolom logo dikarang tanpa rancangan penyimpanan file (BE §14), atau kontrak `bootstrap` berubah saat frontend sudah memakainya.
+
+- Opsi yang terlihat: (a) field `logo_url` selalu `null` sampai SET-01/SET-07 menambahkan logo, sehingga bentuk respons tetap; (b) field logo belum ada di respons dan ditambahkan oleh tugas SET-01/SET-07.
+
+- Jawaban: (diisi pemilik produk)
+
+## Q-034 · OPEN · 2026-12-03
+
+- Tugas: F0-06; memengaruhi `dev/`, deployment F4
+
+- Dokumen: ARCHITECTURE-BACKEND.md §4 (tidak ada variabel alamat server API); Q-012 (`METRICS_LISTEN_ADDR` sebagai preseden)
+
+- Pertanyaan: Di alamat dan port mana `ezcbt-api` melayani REST dan WebSocket?
+
+- Dampak bila salah: server tidak bisa dijangkau reverse proxy, atau terbuka langsung ke internet tanpa proxy dan TLS.
+
+- Opsi yang terlihat: (a) variabel `API_LISTEN_ADDR`, bawaan `127.0.0.1:8080` (reverse proxy di host yang sama; produksi mengatur alamat lain bila perlu); (b) bawaan `0.0.0.0:8080`; (c) variabel wajib tanpa bawaan.
+
+- Jawaban: (diisi pemilik produk)
