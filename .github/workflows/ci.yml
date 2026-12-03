@@ -67,6 +67,7 @@ jobs:
         name: Bootstrap role dan jalankan migrasi
         env:
           PGPASSWORD: ci-postgres
+          EZCBT_ENV: development
           DATABASE_MIGRATOR_URL: postgres://ezcbt_migrator:ci-migrator@localhost:5432/ezcbt
         run: |
           psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d ezcbt -f crates/migrator/sql/bootstrap.sql

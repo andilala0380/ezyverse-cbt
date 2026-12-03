@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tenants SET dek_wrapped = $2, dek_kek_version = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb349777d857ae26a50e2e4ff7e767d6756aeb90d62b8adb42d1a0533ae90cae"
+}

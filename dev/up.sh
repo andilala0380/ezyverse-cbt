@@ -5,6 +5,7 @@ export MSYS_NO_PATHCONV=1 # Git Bash di Windows: jangan ubah path di argumen doc
 cd "$(dirname "$0")"
 
 rand_hex() { od -vN"$1" -An -tx1 /dev/urandom | tr -d ' \n'; }
+rand_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 
 # Secret acak hanya untuk mesin lokal. dev/.env di-gitignore (pola `.env`).
 # Variabel yang belum ada ditambahkan, nilai yang sudah ada tidak diubah, sehingga .env lama
@@ -39,6 +40,13 @@ ensure S3_ACCESS_KEY "GK$(rand_hex 12)"
 ensure S3_SECRET_KEY "$(rand_hex 32)"
 ensure S3_REGION garage
 ensure DRAGONFLY_URL 'redis://127.0.0.1:${DRAGONFLY_PORT}'
+# Konfigurasi aplikasi (BE §4, F0-09). KEK acak 32 byte dalam base64 (ADR-0004), versi 1 (Q-024).
+ensure EZCBT_ENV development
+ensure EZCBT_KEK_CURRENT "$(rand_b64 32)"
+ensure EZCBT_KEK_CURRENT_VERSION 1
+ensure JWT_ACCESS_SECRET "$(rand_hex 32)"
+ensure JWT_REFRESH_SECRET "$(rand_hex 32)"
+ensure MEDIA_URL_SECRET "$(rand_hex 32)"
 
 docker compose up -d --wait
 bash db-init.sh

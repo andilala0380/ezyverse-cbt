@@ -1,5 +1,7 @@
 //! Migrasi, sinkronisasi katalog, ETL v1.6 (BE §2.1).
 
+pub mod dev_deks;
+
 use sqlx::PgPool;
 use sqlx::migrate::{MigrateError, Migrator};
 
