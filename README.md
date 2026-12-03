@@ -11,7 +11,7 @@ panggil skripnya langsung (`bash dev/up.sh`, `bash dev/seed.sh`).
 | `make dev-up` | Menjalankan PostgreSQL 18, PgBouncer (mode transaksi), Dragonfly, Garage 1 node, dan Mailpit; aman diulang |
 | `make dev-down` | Menghentikan layanan; data di volume tetap ada |
 | `make dev-migrate` | Menjalankan `ezcbt-migrator` dari host dengan `DATABASE_MIGRATOR_URL` dari `dev/.env` |
-| `make dev-seed` | Menjalankan `dev/seed/*.sql` ke database `ezcbt` |
+| `make dev-seed` | Menjalankan `dev/seed/*.sql` ke database `ezcbt` (setelah `make dev-migrate`); aman diulang |
 
 `dev/up.sh` membuat `dev/.env` berisi secret acak, port host, dan variabel `DATABASE_*_URL`, `S3_*`, serta
 `DRAGONFLY_URL` (nama sesuai ARCHITECTURE-BACKEND.md §4). Variabel yang belum ada ditambahkan pada setiap
@@ -36,3 +36,15 @@ Role `ezcbt_owner`, `ezcbt_migrator`, `ezcbt_app`, `ezcbt_platform`, dan `ezcbt_
 superuser sekali per instalasi dan aman diulang; password diisi terpisah dengan `ALTER ROLE … PASSWORD`
 (Q-018). Di lingkungan dev, `make dev-up` menjalankan keduanya. Tabel baru tidak memberi hak apa pun ke
 role aplikasi: setiap migrasi wajib menulis `GRANT` eksplisit (Q-019).
+
+### Data seed
+
+`make dev-seed` membuat 2 tenant sintetis: `sekolah-a.goschool.id` (SMA, WIB, paket `pro`) dan
+`sekolah-b.goschool.id` (SMP, WITA, paket `starter`). NPSN berawalan `T` agar tidak sama dengan sekolah
+nyata. DEK tenant masih tiruan (`dek_kek_version = 0`, Q-023) sampai modul enkripsi F0-09.
+
+### Query sqlx
+
+Query `query!` dicek saat kompilasi dari cache `.sqlx/` (`SQLX_OFFLINE=true`). Setelah mengubah query atau
+migrasi, jalankan `make dev-migrate`, lalu `cargo sqlx prepare --workspace` dengan `DATABASE_URL` ke
+PostgreSQL dev, dan commit `.sqlx/`. CI menolak cache yang tidak cocok.

@@ -7,6 +7,10 @@ publish.workspace = true
 
 [dependencies]
 shared.workspace = true
+application.workspace = true
+domain.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
 opentelemetry.workspace = true
@@ -18,3 +22,7 @@ time.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+testcontainers.workspace = true
+tokio.workspace = true

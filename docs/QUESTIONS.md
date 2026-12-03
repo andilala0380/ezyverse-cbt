@@ -163,7 +163,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) kecualikan kedua ID secara eksplisit di `.cargo/audit.toml` dan `deny.toml`; (b) tes tanpa testcontainers (perlu ADR); (c) F0-04 `BLOCKED`.
 - Jawaban: (a). Hanya dua ID itu, dengan alasan; kerentanan tetap ditolak. Ditinjau ulang setiap pembaruan dependensi bulanan.
 
-## Q-021 · ANSWERED · 2026-12-03
+## Q-021 · APPLIED · 2026-12-03
 - Tugas: F0-05; memengaruhi F0-18, F0-22, PLT-10
 - Dokumen: TASKLIST.md F0-05; ARCHITECTURE-BACKEND.md §5.5 (hanya kolom `tenants`); PRD 8
 - Pertanyaan: Kolom `organizations`, `tenant_domains`, `plans`, `subscriptions`, `platform_users`, `platform_audit_logs`, dan `impersonation_sessions` tidak tertulis. Apa ruang lingkup F0-05?

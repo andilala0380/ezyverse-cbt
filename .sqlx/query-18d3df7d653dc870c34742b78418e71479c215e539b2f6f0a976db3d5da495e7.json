@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, code, name, concurrent_participant_pct, storage_bytes,\n                    ai_platform_quota_monthly, custom_domain_allowed, dedicated_db_allowed\n             FROM plans ORDER BY code",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "concurrent_participant_pct",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "concurrent_participant_pct"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "storage_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "storage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "ai_platform_quota_monthly",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "ai_platform_quota_monthly"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "custom_domain_allowed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "custom_domain_allowed"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "dedicated_db_allowed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "dedicated_db_allowed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "18d3df7d653dc870c34742b78418e71479c215e539b2f6f0a976db3d5da495e7"
+}

@@ -1,0 +1,214 @@
+//! Tenant (sekolah) dan nilai-nilai yang menyertainya (PRD 4, BE §5.5).
+
+use std::fmt;
+
+use uuid::Uuid;
+
+macro_rules! id_type {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(Uuid);
+
+        impl $name {
+            pub const fn from_uuid(id: Uuid) -> Self {
+                Self(id)
+            }
+
+            pub const fn as_uuid(&self) -> Uuid {
+                self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+    };
+}
+
+id_type!(
+    /// ID tenant; batas isolasi data (BE §6.1).
+    TenantId
+);
+id_type!(
+    /// ID paket (PRD 4.5).
+    PlanId
+);
+id_type!(
+    /// ID organisasi (yayasan/dinas) di atas tenant (PRD 4.1).
+    OrganizationId
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TenantError {
+    #[error("NPSN harus 8 karakter angka atau huruf besar")]
+    InvalidNpsn,
+    #[error("slug harus label subdomain: huruf kecil, angka, dan tanda hubung, maks. 63 karakter")]
+    InvalidSlug,
+    #[error("nilai {field} tidak dikenal: {value}")]
+    UnknownValue { field: &'static str, value: String },
+}
+
+/// NPSN: kunci pemetaan antar-produk, unik dan wajib (BE §5.7). Format 8 karakter `[0-9A-Z]`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Npsn(String);
+
+impl Npsn {
+    pub fn parse(value: &str) -> Result<Self, TenantError> {
+        let ok = value.len() == 8
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
+        ok.then(|| Self(value.to_owned()))
+            .ok_or(TenantError::InvalidNpsn)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Slug tenant: label subdomain `{slug}.goschool.id` (PRD 4.3).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TenantSlug(String);
+
+impl TenantSlug {
+    pub fn parse(value: &str) -> Result<Self, TenantError> {
+        let bytes = value.as_bytes();
+        let allowed = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-';
+        let ok = (1..=63).contains(&bytes.len())
+            && bytes.iter().all(allowed)
+            && bytes.first() != Some(&b'-')
+            && bytes.last() != Some(&b'-');
+        ok.then(|| Self(value.to_owned()))
+            .ok_or(TenantError::InvalidSlug)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+macro_rules! text_enum {
+    ($(#[$doc:meta])* $name:ident, $field:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $name { $($variant),+ }
+
+        impl $name {
+            pub const fn as_str(&self) -> &'static str {
+                match self { $(Self::$variant => $text),+ }
+            }
+
+            pub fn parse(value: &str) -> Result<Self, TenantError> {
+                match value {
+                    $($text => Ok(Self::$variant),)+
+                    _ => Err(TenantError::UnknownValue { field: $field, value: value.to_owned() }),
+                }
+            }
+        }
+    };
+}
+
+text_enum!(
+    /// Siklus hidup tenant (PRD 4.4, PLT-01).
+    TenantStatus, "status", {
+        Trial => "trial",
+        Active => "active",
+        Suspended => "suspended",
+        Terminated => "terminated",
+    }
+);
+
+text_enum!(
+    /// Jenjang sekolah (PRD 4.6).
+    EducationLevel, "education_level", {
+        Sd => "sd",
+        Smp => "smp",
+        Sma => "sma",
+        Smk => "smk",
+    }
+);
+
+text_enum!(
+    /// Zona waktu tenant: WIB, WITA, WIT (PRD 4.4), disimpan sebagai nama IANA.
+    TenantTimezone, "timezone", {
+        Wib => "Asia/Jakarta",
+        Wita => "Asia/Makassar",
+        Wit => "Asia/Jayapura",
+    }
+);
+
+impl EducationLevel {
+    /// Tingkat kelas bawaan jenjang ini, dipakai bila `tenant_settings.grade_levels` kosong (PRD 4.6).
+    pub fn default_grade_levels(&self) -> std::ops::RangeInclusive<u8> {
+        match self {
+            Self::Sd => 1..=6,
+            Self::Smp => 7..=9,
+            Self::Sma | Self::Smk => 10..=12,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn npsn_valid_dan_tidak_valid() {
+        assert!(Npsn::parse("20231234").is_ok());
+        assert!(Npsn::parse("P9999999").is_ok());
+        for bad in [
+            "",
+            "2023123",
+            "202312345",
+            "p9999999",
+            "2023 234",
+            "2023-234",
+        ] {
+            assert_eq!(Npsn::parse(bad), Err(TenantError::InvalidNpsn), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn slug_valid_dan_tidak_valid() {
+        assert!(TenantSlug::parse("smapgri-cibinong").is_ok());
+        assert!(TenantSlug::parse("a").is_ok());
+        assert!(TenantSlug::parse(&"a".repeat(63)).is_ok());
+        for bad in [
+            "",
+            "-awal",
+            "akhir-",
+            "Huruf",
+            "titik.nya",
+            "garis_bawah",
+            &"a".repeat(64),
+        ] {
+            assert_eq!(
+                TenantSlug::parse(bad),
+                Err(TenantError::InvalidSlug),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn enum_teks_bolak_balik() {
+        for s in [
+            TenantStatus::Trial,
+            TenantStatus::Active,
+            TenantStatus::Suspended,
+            TenantStatus::Terminated,
+        ] {
+            assert_eq!(TenantStatus::parse(s.as_str()), Ok(s));
+        }
+        assert_eq!(
+            TenantTimezone::parse("Asia/Makassar"),
+            Ok(TenantTimezone::Wita)
+        );
+        assert!(EducationLevel::parse("SMA").is_err());
+        assert_eq!(EducationLevel::Smp.default_grade_levels(), 7..=9);
+    }
+}

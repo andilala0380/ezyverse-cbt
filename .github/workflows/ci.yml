@@ -24,8 +24,9 @@ jobs:
   backend:
     name: Backend (fmt, clippy, test, check-layers, sqlx)
     runs-on: ubuntu-latest
-    # PostgreSQL untuk `cargo sqlx prepare --check` (F0-04). Tes integrasi memakai testcontainers
-    # sendiri lewat Docker runner. Kredensial di bawah hanya untuk kontainer CI sekali pakai.
+    # PostgreSQL untuk `cargo sqlx prepare --check` (F0-04, F0-05). Tes integrasi memakai
+    # testcontainers sendiri lewat Docker runner. Kredensial di bawah hanya untuk kontainer CI
+    # sekali pakai.
     services:
       postgres:
         image: postgres:18.7
@@ -39,6 +40,8 @@ jobs:
           --health-retries 30
     env:
       DATABASE_URL: postgres://postgres:ci-postgres@localhost:5432/ezcbt
+      # Kompilasi membaca .sqlx/ (F0-05). Hanya langkah sqlx prepare di bawah yang memakai DB.
+      SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pasang toolchain dari rust-toolchain.toml
@@ -59,7 +62,19 @@ jobs:
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: sqlx-cli
+      # Query sqlx divalidasi terhadap skema hasil bootstrap + semua migrasi (F0-05).
       - if: steps.sqlx.outputs.present == 'true'
+        name: Bootstrap role dan jalankan migrasi
+        env:
+          PGPASSWORD: ci-postgres
+          DATABASE_MIGRATOR_URL: postgres://ezcbt_migrator:ci-migrator@localhost:5432/ezcbt
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d ezcbt -f crates/migrator/sql/bootstrap.sql
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d ezcbt -c "ALTER ROLE ezcbt_migrator PASSWORD 'ci-migrator'"
+          cargo run -q -p ezcbt-migrator
+      - if: steps.sqlx.outputs.present == 'true'
+        env:
+          SQLX_OFFLINE: "false"
         run: cargo sqlx prepare --workspace --check
 
   supply-chain:
