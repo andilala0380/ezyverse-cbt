@@ -1,0 +1,22 @@
+# S-01: PostgreSQL 18.7 + PgBouncer 1.26.1 (image sama dengan dev/compose.yaml).
+# pgbouncer.ini dan userlist.txt dibuat run.sh di run/ (di-gitignore) per skenario.
+name: s01
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_PASSWORD: ${S01_POSTGRES_PASSWORD:?jalankan lewat run.sh}
+      POSTGRES_DB: ezcbt
+    command: ["postgres", "-c", "max_connections=200"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ezcbt"]
+      interval: 1s
+      retries: 60
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    volumes:
+      - ./run/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./run/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    depends_on:
+      postgres: { condition: service_healthy }

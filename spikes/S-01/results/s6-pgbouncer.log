@@ -1,0 +1,5 @@
+pgbouncer-1  | Starting /usr/bin/pgbouncer /etc/pgbouncer/pgbouncer.ini...
+pgbouncer-1  | 2026-12-03 05:51:59.938 UTC [1] LOG kernel file descriptor limit: 1048576 (hard: 1048576); max_client_conn: 500, max expected fd use: 532
+pgbouncer-1  | 2026-12-03 05:51:59.938 UTC [1] LOG listening on 0.0.0.0:6432
+pgbouncer-1  | 2026-12-03 05:51:59.939 UTC [1] LOG listening on unix:/tmp/.s.PGSQL.6432
+pgbouncer-1  | 2026-12-03 05:51:59.939 UTC [1] LOG process up: PgBouncer 1.26.1, libevent 2.1.13-stable (epoll), adns: evdns2, tls: OpenSSL 3.5.8 25 Aug 2026

@@ -1,0 +1,15 @@
+[package]
+name = "s01probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Workspace sendiri: prototipe spike, bukan bagian workspace produk.
+[workspace]
+
+[dependencies]
+serde_json = "1"
+# Fitur sama dengan workspace produk (tanpa TLS).
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+uuid = "1"

@@ -1,0 +1,3 @@
+# Konfigurasi dan secret yang dibuat run.sh; tidak pernah di-commit.
+run/
+probe/target/
