@@ -218,3 +218,59 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: data seed dienkripsi dengan DEK yang tidak bisa dibuka, atau KEK dev ikut di-commit.
 - Opsi yang terlihat: (a) perintah `ezcbt-migrator dev-deks`, hanya saat `EZCBT_ENV=development`; (b) perintah xtask; (c) tunda ke pemakai pertama.
 - Jawaban: (a). `make dev-seed` memanggilnya setelah file SQL; `dev/up.sh` membuat KEK acak di `dev/.env`.
+
+## Q-028 · ANSWERED · 2026-12-03
+
+- Tugas: F0-10; memengaruhi F0-11, F0-12, F0-22, MST-01
+
+- Dokumen: PRD 8 (baris Identitas: `users(tenant_id, username)` unik, `role`, `password_hash`); ARCHITECTURE-BACKEND.md §5.7 (`idp_issuer`, `idp_subject`), §8.3 (hash refresh token dan `revoked_at` di `sessions`), §8.5 (`login_attempts`), §9.3 (peran lewat `user_role_assignments`)
+
+- Pertanyaan: Kolom `users`, `sessions`, dan `login_attempts` hanya tertulis sebagian, dan `users.role` (PRD 8) bertentangan dengan peran berbasis penugasan (BE §9.3). Apa ruang lingkup kolom F0-10?
+
+- Dampak bila salah: skema identitas harus diubah setelah data siswa masuk, atau ada dua sumber peran yang bisa tidak sinkron sehingga keputusan izin salah.
+
+- Opsi yang terlihat: (a) kolom usulan dikunci lewat persetujuan rencana F0-10 (seperti Q-021), **tanpa** `users.role`; diganti `users.kind` (`staff` | `student`) untuk cabang siswa di BE §8.1 langkah 5, sedangkan peran hanya dari `user_role_assignments` (F0-12); (b) sama dengan (a) tetapi `users.role` dipertahankan seperti v1.x; (c) F0-10 `BLOCKED` sampai kolom dirinci di BE.
+
+- Jawaban: (b). Kolom usulan dikunci lewat persetujuan rencana F0-10; `users.role` dipertahankan seperti v1.x di samping `user_role_assignments` (F0-12).
+
+## Q-029 · ANSWERED · 2026-12-03
+
+- Tugas: F0-10; memengaruhi F1/F2 (anti-cheat)
+
+- Dokumen: ARCHITECTURE-BACKEND.md §8.1 langkah 4 ("nonaktif / diblokir pelanggaran → `account_blocked_violation`"), §7.2; PRD AUTH-01, AUTH-04, AC-02, MST-01; ARCHITECTURE-FRONTEND.md (status `diblokir` → kembali ke dashboard)
+
+- Pertanyaan: Kapan login dijawab `account_blocked_violation`, dan kode apa untuk akun yang dinonaktifkan? Status `diblokir` di AC-02/AUTH-04 adalah status peserta ujian yang tetap login, sedangkan BE §8.1 menolak login.
+
+- Dampak bila salah: siswa yang diblokir di satu ujian tidak bisa login untuk ujian lain atau untuk minta buka blokir, atau akun staf yang dinonaktifkan menerima pesan "diblokir karena pelanggaran ujian" yang menyesatkan.
+
+- Opsi yang terlihat: (a) persis BE §8.1: `users.status` (`active` | `inactive` | `blocked_violation`), dua status terakhir dijawab `account_blocked_violation`; yang mengisi `blocked_violation` diputuskan di F1/F2, status peserta ujian tidak memengaruhi login; (b) sama dengan (a), tetapi akun `inactive` dijawab `invalid_credentials`, sehingga pesan pelanggaran hanya muncul untuk blokir pelanggaran; (c) ditunda sampai kode v1.6 terbaca (Q-004), F0-10 tanpa pemeriksaan status akun.
+
+- Jawaban: (b). `users.status` (`active` | `inactive` | `blocked_violation`); `blocked_violation` → `account_blocked_violation`, `inactive` → `invalid_credentials`. Yang mengisi `blocked_violation` diputuskan di F1/F2; status peserta ujian tidak memengaruhi login.
+
+## Q-030 · ANSWERED · 2026-12-03
+
+- Tugas: F0-10
+
+- Dokumen: ARCHITECTURE-BACKEND.md §8.2 (parameter argon2id "dari konfigurasi", semaphore per proses), §4 (variabel tidak tercantum)
+
+- Pertanyaan: Variabel lingkungan apa yang mengatur parameter argon2id dan jumlah verifikasi hash yang boleh berjalan bersamaan?
+
+- Dampak bila salah: parameter tidak bisa disetel saat lonjakan login 3.000/60 detik (PRD 10.1), atau server kehabisan memori karena terlalu banyak hash berjalan bersamaan.
+
+- Opsi yang terlihat: (a) `PASSWORD_HASH_MEMORY_KIB` (bawaan 19456), `PASSWORD_HASH_ITERATIONS` (2), `PASSWORD_HASH_PARALLELISM` (1), `PASSWORD_HASH_MAX_CONCURRENT` (bawaan jumlah CPU); (b) konstanta baseline OWASP tanpa variabel, BE §8.2 direvisi; (c) hanya parameter argon2 lewat variabel, semaphore konstanta jumlah CPU.
+
+- Jawaban: (a). `PASSWORD_HASH_MEMORY_KIB` (19456), `PASSWORD_HASH_ITERATIONS` (2), `PASSWORD_HASH_PARALLELISM` (1), `PASSWORD_HASH_MAX_CONCURRENT` (jumlah CPU), dibaca `shared::config` di F0-10.
+
+## Q-031 · ANSWERED · 2026-12-03
+
+- Tugas: F0-10, F0-06
+
+- Dokumen: TASKLIST.md F0-10 (dependensi F0-07, F0-08, F0-09); ARCHITECTURE-BACKEND.md §8.1 langkah 1 (`TenantResolver`, milik F0-06)
+
+- Pertanyaan: Login memerlukan `TenantResolver` dari F0-06, yang bukan dependensi F0-10. Apakah F0-06 dikerjakan lebih dulu, atau F0-10 tanpa lapisan HTTP?
+
+- Dampak bila salah: endpoint login dibuat dengan cara menentukan tenant sementara yang bisa tertinggal di produksi (tenant harus dari host, PRD 9), atau F0-10 dinyatakan selesai tanpa endpoint yang bisa dipakai.
+
+- Opsi yang terlihat: (a) F0-06 ditambahkan sebagai dependensi F0-10 dan dikerjakan lebih dulu; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh; (b) F0-10 hanya use case dan adapter (tes di tingkat use case); rute HTTP pindah ke tugas baru setelah F0-06.
+
+- Jawaban: (a). F0-06 ditambahkan sebagai dependensi F0-10 di TASKLIST.md; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh.
