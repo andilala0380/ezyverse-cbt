@@ -6,8 +6,12 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+infrastructure.workspace = true
+shared.workspace = true
 sqlx.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
+uuid.workspace = true
 testcontainers.workspace = true
 tokio.workspace = true

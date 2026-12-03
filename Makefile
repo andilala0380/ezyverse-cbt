@@ -10,6 +10,6 @@ dev-down:
 dev-seed:
 	bash dev/seed.sh
 
-# Menjalankan ezcbt-migrator dari host dengan DATABASE_MIGRATOR_URL dari dev/.env.
+# Menjalankan ezcbt-migrator dari host dengan EZCBT_ENV dan DATABASE_MIGRATOR_URL dari dev/.env.
 dev-migrate:
 	bash -c 'set -a; . dev/.env; set +a; cargo run -q -p ezcbt-migrator'

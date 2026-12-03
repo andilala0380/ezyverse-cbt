@@ -19,3 +19,17 @@ fn tanpa_url_berhenti_dengan_pesan() {
         );
     }
 }
+
+#[test]
+fn perintah_tidak_dikenal_ditolak() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ezcbt-migrator"))
+        .arg("hapus-semua")
+        .output()
+        .expect("jalankan binary");
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("perintah tidak dikenal: hapus-semua"),
+        "{stderr}"
+    );
+}

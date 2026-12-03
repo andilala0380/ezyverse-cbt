@@ -10,7 +10,10 @@ publish = false
 
 [workspace.dependencies]
 # Pihak ketiga (hanya dari daftar BE §3)
+aes-gcm = "0.11"
 anyhow = "1"
+# ADR-0004: hanya untuk men-decode KEK di shared::config.
+base64 = "0.23"
 serde_json = "1"
 axum = { version = "0.8", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
@@ -35,6 +38,7 @@ uuid = { version = "1", features = ["v7"] }
 
 # Crate internal
 shared = { path = "crates/shared" }
+infrastructure = { path = "crates/infrastructure" }
 migrator = { path = "crates/migrator" }
 domain = { path = "crates/domain" }
 application = { path = "crates/application" }

@@ -179,7 +179,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) tabel `tenant_settings`, satu baris per tenant, kolom bertipe dengan bawaan dan CHECK, RLS templat BE §5.3; (b) `tenants.settings jsonb`.
 - Jawaban: (a). Baris PRD 8 "`settings jsonb`" tidak berlaku; diperbaiki saat PRD direvisi.
 
-## Q-023 · ANSWERED · 2026-12-03
+## Q-023 · APPLIED · 2026-12-03
 - Tugas: F0-05, F0-09
 - Dokumen: ARCHITECTURE-BACKEND.md §5.5 (`dek_wrapped`, `dek_kek_version`), §8.6; TASKLIST.md (F0-09 bergantung pada F0-05)
 - Pertanyaan: DEK tenant baru dibuat oleh modul enkripsi F0-09, padahal F0-09 bergantung pada F0-05. Apakah `dek_wrapped` wajib sejak F0-05?
@@ -187,7 +187,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) nullable dulu, F0-09 menambah `NOT NULL`; (b) `NOT NULL` sejak F0-05, seed dan tes memakai nilai tiruan sampai F0-09.
 - Jawaban: (b). Seed dev dan tes memakai DEK tiruan dengan `dek_kek_version = 0`; F0-09 mengganti DEK tenant seed dev.
 
-## Q-024 · ANSWERED · 2026-12-03
+## Q-024 · APPLIED · 2026-12-03
 - Tugas: F0-09; memengaruhi `rewrap_deks` (BE §12)
 - Dokumen: ARCHITECTURE-BACKEND.md §4 (`EZCBT_KEK_CURRENT`, `EZCBT_KEK_<versi>`), §8.6 (`tenants.dek_kek_version`)
 - Pertanyaan: Dari mana nomor versi KEK aktif dibaca, padahal §8.6 menyimpannya di `dek_kek_version`?
@@ -195,7 +195,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) variabel baru `EZCBT_KEK_CURRENT_VERSION`; (b) versi di dalam nilai (`<versi>:<base64>`); (c) F0-09 `BLOCKED`.
 - Jawaban: (a). Bilangan bulat ≥ 1, wajib; versi 0 khusus DEK tiruan (Q-023). KEK lama tetap `EZCBT_KEK_<versi>`.
 
-## Q-025 · ANSWERED · 2026-12-03
+## Q-025 · APPLIED · 2026-12-03
 - Tugas: F0-09
 - Dokumen: ARCHITECTURE-BACKEND.md §3 (daftar dependensi), §4 (KEK "32 byte base64")
 - Pertanyaan: Bagaimana KEK base64 di-decode, padahal crate `base64` tidak ada di BE §3?
@@ -203,7 +203,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) crate `base64` dengan ADR; (b) decoder sendiri; (c) KEK hex (revisi BE §4).
 - Jawaban: (a). Dicatat di ADR-0004.
 
-## Q-026 · ANSWERED · 2026-12-03
+## Q-026 · APPLIED · 2026-12-03
 - Tugas: F0-09; memengaruhi F0-18, F0-25
 - Dokumen: ARCHITECTURE-BACKEND.md §4 (`PLATFORM_CONSOLE_HOST` wajib); Q-002 (OPEN)
 - Pertanyaan: Apakah `shared::config` mewajibkan `PLATFORM_CONSOLE_HOST`, padahal nilainya menunggu Q-002?
@@ -211,7 +211,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) opsional sampai F0-18; (b) wajib sekarang dengan nilai sementara.
 - Jawaban: (a). F0-18 menjadikannya wajib setelah Q-002 dijawab. `SMTP_*` (wajib di F4) juga belum dibaca.
 
-## Q-027 · ANSWERED · 2026-12-03
+## Q-027 · APPLIED · 2026-12-03
 - Tugas: F0-09; lanjutan Q-023
 - Dokumen: ARCHITECTURE-BACKEND.md §8.6; Q-023
 - Pertanyaan: Lewat apa DEK tiruan seed dev diganti, padahal DEK asli dibungkus KEK lokal yang acak per mesin?
