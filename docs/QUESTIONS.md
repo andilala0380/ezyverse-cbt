@@ -219,7 +219,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) perintah `ezcbt-migrator dev-deks`, hanya saat `EZCBT_ENV=development`; (b) perintah xtask; (c) tunda ke pemakai pertama.
 - Jawaban: (a). `make dev-seed` memanggilnya setelah file SQL; `dev/up.sh` membuat KEK acak di `dev/.env`.
 
-## Q-028 · OPEN · 2026-12-03
+## Q-028 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10; memengaruhi F0-11, F0-12, F0-22, MST-01
 
@@ -231,9 +231,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) kolom usulan dikunci lewat persetujuan rencana F0-10 (seperti Q-021), **tanpa** `users.role`; diganti `users.kind` (`staff` | `student`) untuk cabang siswa di BE §8.1 langkah 5, sedangkan peran hanya dari `user_role_assignments` (F0-12); (b) sama dengan (a) tetapi `users.role` dipertahankan seperti v1.x; (c) F0-10 `BLOCKED` sampai kolom dirinci di BE.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). Kolom usulan dikunci lewat persetujuan rencana F0-10; `users.role` dipertahankan seperti v1.x di samping `user_role_assignments` (F0-12).
 
-## Q-029 · OPEN · 2026-12-03
+## Q-029 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10; memengaruhi F1/F2 (anti-cheat)
 
@@ -245,9 +245,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) persis BE §8.1: `users.status` (`active` | `inactive` | `blocked_violation`), dua status terakhir dijawab `account_blocked_violation`; yang mengisi `blocked_violation` diputuskan di F1/F2, status peserta ujian tidak memengaruhi login; (b) sama dengan (a), tetapi akun `inactive` dijawab `invalid_credentials`, sehingga pesan pelanggaran hanya muncul untuk blokir pelanggaran; (c) ditunda sampai kode v1.6 terbaca (Q-004), F0-10 tanpa pemeriksaan status akun.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b). `users.status` (`active` | `inactive` | `blocked_violation`); `blocked_violation` → `account_blocked_violation`, `inactive` → `invalid_credentials`. Yang mengisi `blocked_violation` diputuskan di F1/F2; status peserta ujian tidak memengaruhi login.
 
-## Q-030 · OPEN · 2026-12-03
+## Q-030 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10
 
@@ -259,9 +259,9 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) `PASSWORD_HASH_MEMORY_KIB` (bawaan 19456), `PASSWORD_HASH_ITERATIONS` (2), `PASSWORD_HASH_PARALLELISM` (1), `PASSWORD_HASH_MAX_CONCURRENT` (bawaan jumlah CPU); (b) konstanta baseline OWASP tanpa variabel, BE §8.2 direvisi; (c) hanya parameter argon2 lewat variabel, semaphore konstanta jumlah CPU.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `PASSWORD_HASH_MEMORY_KIB` (19456), `PASSWORD_HASH_ITERATIONS` (2), `PASSWORD_HASH_PARALLELISM` (1), `PASSWORD_HASH_MAX_CONCURRENT` (jumlah CPU), dibaca `shared::config` di F0-10.
 
-## Q-031 · OPEN · 2026-12-03
+## Q-031 · ANSWERED · 2026-12-03
 
 - Tugas: F0-10, F0-06
 
@@ -273,4 +273,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) F0-06 ditambahkan sebagai dependensi F0-10 dan dikerjakan lebih dulu; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh; (b) F0-10 hanya use case dan adapter (tes di tingkat use case); rute HTTP pindah ke tugas baru setelah F0-06.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). F0-06 ditambahkan sebagai dependensi F0-10 di TASKLIST.md; F0-10 mencakup `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` beserta cookie refresh.
