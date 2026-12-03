@@ -43,7 +43,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON <nama> TO ezcbt_app;
    - Setiap `WHERE` menyertakan `tenant_id = $1`.
    - Pakai `sqlx::query_as!`.
 4. **Port** di `crates/application` bila use case membutuhkan akses baru.
-5. **Suite isolasi:** tambahkan tabel ke daftar di `tests/isolation` (seed baris untuk tenant A dan B), lalu jalankan `cargo xtask isolation-list` (harus kosong).
+5. **Suite isolasi:** tambahkan `tests/isolation/fixtures/<nama>.sql` berisi baris untuk tenant A dan B (ID dari `tests/isolation/tenants.sql`), lalu jalankan `cargo xtask isolation-list` (harus OK) dan `cargo test -p isolation`.
 6. **Tes repository** dengan testcontainers: baca dan tulis normal, plus kasus tanpa `set_config` yang harus mengembalikan 0 baris.
 7. Jalankan `cargo sqlx prepare --workspace` dan commit `.sqlx/`.
 

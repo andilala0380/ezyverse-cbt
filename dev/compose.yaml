@@ -26,6 +26,8 @@ services:
       AUTH_TYPE: scram-sha-256
       POOL_MODE: transaction
       LISTEN_PORT: "6432"
+      # ADR-0005: wajib > 0 untuk cache statement sqlx; jangan 0.
+      MAX_PREPARED_STATEMENTS: "200"
     ports: ["127.0.0.1:${PGBOUNCER_PORT:-6432}:6432"]
     depends_on:
       postgres: { condition: service_healthy }

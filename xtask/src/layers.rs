@@ -6,7 +6,8 @@
 //!
 //! Sebuah paket hanya boleh bergantung pada paket internal di lapisan yang lebih rendah.
 //! `api`, `worker`, dan `migrator` berada di lapisan yang sama sehingga tidak boleh saling
-//! bergantung. `xtask` berdiri sendiri. Dependensi `dev` tidak diperiksa.
+//! bergantung. `xtask` berdiri sendiri. Paket uji di `tests/` (BE §2.1) boleh memakai crate internal
+//! mana pun, tetapi tidak boleh dipakai paket lain. Dependensi `dev` tidak diperiksa.
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -25,6 +26,8 @@ pub struct Package {
 enum Layer {
     Ranked(u8),
     Xtask,
+    /// Paket uji di `tests/` (BE §2.1).
+    Tests,
 }
 
 fn layer_of(name: &str) -> Option<Layer> {
@@ -36,6 +39,7 @@ fn layer_of(name: &str) -> Option<Layer> {
         "api" | "worker" | "migrator" => Layer::Ranked(4),
         "ezcbt-api" | "ezcbt-worker" | "ezcbt-migrator" => Layer::Ranked(5),
         "xtask" => Layer::Xtask,
+        "isolation" => Layer::Tests,
         _ => return None,
     };
     Some(layer)
@@ -80,6 +84,7 @@ pub fn check(packages: &[Package]) -> Vec<String> {
             if is_internal(dep) {
                 let allowed = match (from, layer_of(dep)) {
                     (Layer::Ranked(f), Some(Layer::Ranked(t))) => t < f,
+                    (Layer::Tests, Some(Layer::Ranked(_))) => true,
                     _ => false,
                 };
                 if !allowed {
@@ -122,6 +127,7 @@ mod tests {
             pkg("ezcbt-worker", &["worker"]),
             pkg("ezcbt-migrator", &["migrator"]),
             pkg("xtask", &["anyhow", "serde_json"]),
+            pkg("isolation", &["infrastructure", "migrator", "domain"]),
         ]
     }
 
@@ -168,6 +174,15 @@ mod tests {
         assert_eq!(check(&with(valid_workspace(), "xtask", "shared")).len(), 1);
         assert_eq!(
             check(&with(valid_workspace(), "ezcbt-api", "xtask")).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn test_package_cannot_be_depended_on() {
+        assert_eq!(check(&with(valid_workspace(), "api", "isolation")).len(), 1);
+        assert_eq!(
+            check(&with(valid_workspace(), "isolation", "xtask")).len(),
             1
         );
     }

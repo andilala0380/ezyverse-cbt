@@ -1,0 +1,18 @@
+[package]
+name = "isolation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Suite uji isolasi tenant (BE §5.8). Library hanya membaca daftar tabel; semua yang menyentuh
+# database ada di tests/ sebagai dev-dependency.
+
+[dev-dependencies]
+domain.workspace = true
+infrastructure.workspace = true
+migrator.workspace = true
+sqlx.workspace = true
+testcontainers.workspace = true
+tokio.workspace = true
+uuid.workspace = true

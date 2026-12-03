@@ -2,3 +2,39 @@
 //! (`.sqlx/`). Tipe pool tidak diekspos ke `api` atau `application` (BE §5.4).
 
 pub mod platform;
+pub mod tenant_tx;
+
+use std::str::FromStr;
+
+use sqlx::PgPool;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
+
+/// Galat adapter PostgreSQL (BE §5.4).
+#[derive(Debug, thiserror::Error)]
+pub enum InfraError {
+    #[error("galat database: {0}")]
+    Database(#[from] sqlx::Error),
+}
+
+/// Satu-satunya pembuat pool PostgreSQL aplikasi (ADR-0005), untuk role `ezcbt_app`,
+/// `ezcbt_platform`, dan `ezcbt_worker` yang terhubung lewat PgBouncer mode transaksi.
+///
+/// - `extra_float_digits` tidak dikirim saat startup karena PgBouncer menolaknya. Server memakai
+///   bawaannya (`1` sejak PostgreSQL 12, presisi penuh terpendek).
+/// - Cache statement sqlx dibiarkan bawaan. PgBouncer wajib `max_prepared_statements` > 0;
+///   `statement_cache_capacity(0)` dilarang karena gagal di luar transaksi.
+pub async fn connect_pool(
+    url: &str,
+    max_connections: u32,
+    min_connections: u32,
+) -> Result<PgPool, InfraError> {
+    let options = PgConnectOptions::from_str(url)?.extra_float_digits(None);
+    let pool = PgPoolOptions::new()
+        .max_connections(max_connections)
+        .min_connections(min_connections)
+        .connect_with(options)
+        .await?;
+    Ok(pool)
+}

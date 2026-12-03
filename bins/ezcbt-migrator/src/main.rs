@@ -5,9 +5,9 @@
 
 use anyhow::{Context, bail};
 use infrastructure::crypto::KeyRing;
+use infrastructure::postgres::connect_pool;
 use shared::config::{KekConfig, MigratorConfig};
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -26,9 +26,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn connect(config: &MigratorConfig) -> anyhow::Result<PgPool> {
-    PgPoolOptions::new()
-        .max_connections(1)
-        .connect(config.database_url.expose())
+    connect_pool(config.database_url.expose(), 1, 0)
         .await
         .context("gagal terhubung ke PostgreSQL sebagai ezcbt_migrator")
 }
