@@ -22,7 +22,7 @@ env:
 
 jobs:
   backend:
-    name: Backend (fmt, clippy, test, check-layers, sqlx)
+    name: Backend (fmt, clippy, test, check-layers, isolation-list, sqlx)
     runs-on: ubuntu-latest
     # PostgreSQL untuk `cargo sqlx prepare --check` (F0-04, F0-05). Tes integrasi memakai
     # testcontainers sendiri lewat Docker runner. Kredensial di bawah hanya untuk kontainer CI
@@ -51,6 +51,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo xtask check-layers
+      - run: cargo xtask isolation-list
 
       # Aktif otomatis begitu sqlx masuk Cargo.lock (mulai F0-04). Tugas yang menambahkan sqlx wajib
       # menyediakan PostgreSQL + DATABASE_URL di job ini; tanpa itu langkah ini gagal, bukan dilewati.

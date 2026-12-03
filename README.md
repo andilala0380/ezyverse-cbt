@@ -52,3 +52,9 @@ nyata. File SQL mengisi DEK tiruan (`dek_kek_version = 0`, Q-023). Setelah itu `
 Query `query!` dicek saat kompilasi dari cache `.sqlx/` (`SQLX_OFFLINE=true`). Setelah mengubah query atau
 migrasi, jalankan `make dev-migrate`, lalu `cargo sqlx prepare --workspace` dengan `DATABASE_URL` ke
 PostgreSQL dev, dan commit `.sqlx/`. CI menolak cache yang tidak cocok.
+
+### Isolasi tenant
+
+Tabel milik satu sekolah wajib memakai templat RLS BE §5.3 dan punya fixture di `tests/isolation/fixtures/`.
+`cargo xtask isolation-list` menolak tabel tenant yang belum tercakup, dan `cargo test -p isolation` menjalankan
+suite-nya (butuh Docker). Rinciannya ada di [tests/isolation/README.md](tests/isolation/README.md).

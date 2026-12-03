@@ -1,0 +1,14 @@
+# Tabel platform: tanpa tenant_id sebagai batas isolasi (ARCHITECTURE-BACKEND.md §5.5).
+# Tabel ini dikecualikan dari suite isolasi walau punya kolom tenant_id (misalnya tenant_domains).
+# Dibaca oleh tests/isolation dan `cargo xtask isolation-list`. Ubah hanya bila BE §5.5 berubah.
+organizations
+tenants
+tenant_domains
+plans
+subscriptions
+platform_users
+platform_audit_logs
+impersonation_sessions
+permissions
+jobs
+job_schedules
