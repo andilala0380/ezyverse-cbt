@@ -330,3 +330,59 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `100`; (b) variabel yang sama, bawaan `500`; (c) nilai tetap di kode tanpa variabel (sebutkan angkanya).
 
 - Jawaban: (b). Variabel `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500`, dibaca `shared::config` di F0-06; perintah yang melewati batas dianggap gagal dan request jatuh ke PostgreSQL.
+
+## Q-036 · OPEN · 2026-12-03
+
+- Tugas: F0-10; memengaruhi F0-23, F0-24 (klien API dan halaman login)
+
+- Dokumen: PRD 9 (`POST /auth/login` dengan `device_id`, `device_label`, `request_reset`, `auto_retry`); ARCHITECTURE-BACKEND.md §8.1, §8.3; ARCHITECTURE-FRONTEND.md §8 (access token hanya di memori, refresh saat aplikasi dimuat). Bentuk body respons login dan refresh tidak tertulis.
+
+- Pertanyaan: Apa isi body respons `POST /auth/login` dan `POST /auth/refresh`?
+
+- Dampak bila salah: kontrak API berubah setelah frontend dan klien hasil generate memakainya, atau frontend tidak tahu peran pengguna setelah refresh saat aplikasi dimuat sehingga harus menebak halaman awal.
+
+- Opsi yang terlihat: (a) keduanya `{access_token, token_type: "Bearer", expires_in, user: {id, username, role}}`, refresh token hanya di cookie; (b) keduanya `{access_token, token_type: "Bearer", expires_in}`, data pengguna menunggu `GET /auth/me` di tugas lain. Pada kedua opsi, request login menerima `username`, `password`, `device_id`, `device_label`, `request_reset`, `auto_retry`; dua field terakhir diterima tetapi baru dipakai di F0-11.
+
+- Jawaban: (diisi pemilik produk)
+
+## Q-037 · OPEN · 2026-12-03
+
+- Tugas: F0-10; memengaruhi F0-12, migrasi data v1.6
+
+- Dokumen: Q-028 (jawaban (b): `users.role` dipertahankan seperti v1.x); PRD 3.1 (peran sistem); Q-004 (kode v1.6 belum dapat dibaca, sehingga nilai `role` v1.x tidak diketahui); ARCHITECTURE-BACKEND.md §8.1 langkah 5 ("bila siswa")
+
+- Pertanyaan: Nilai apa yang boleh diisi di `users.role`?
+
+- Dampak bila salah: migrasi akun dari v1.6 gagal atau salah memetakan peran, atau login salah membedakan siswa dari staf sehingga aturan satu perangkat (F0-11) diterapkan ke akun yang keliru.
+
+- Opsi yang terlihat: (a) kode peran PRD 3.1 dengan `CHECK`: `admin_sekolah`, `operator`, `koordinator_kurikulum`, `guru`, `proktor`, `pengawas`, `siswa`; (b) `text` tanpa `CHECK`; F0-10 hanya menafsirkan `siswa`, daftar nilai ditetapkan saat kode v1.6 terbaca (Q-004).
+
+- Jawaban: (diisi pemilik produk)
+
+## Q-038 · OPEN · 2026-12-03
+
+- Tugas: F0-10; memengaruhi F0-11 dan tugas buka kunci akun (`POST /admin/users/unlock`)
+
+- Dokumen: PRD AUTH-02 ("5 kali salah password mengunci akun 15 menit"); ARCHITECTURE-BACKEND.md §8.5 (`t:{tid}:rl:login:{username}`, "batas bawaan", cadangan `login_attempts`), §4 (tidak ada variabel untuk batas ini)
+
+- Pertanyaan: Dalam jendela waktu berapa 5 kegagalan dihitung, apakah login sukses mereset hitungan, dan apakah 5 / 15 menit dapat dikonfigurasi?
+
+- Dampak bila salah: siswa terkunci saat ujian karena salah ketik yang tersebar sepanjang hari, atau penyerang dapat menebak password tanpa pernah terkunci dengan menyelipkan login sukses.
+
+- Opsi yang terlihat: (a) kegagalan dihitung per username (juga username yang tidak ada) dalam 15 menit sejak kegagalan pertama; kegagalan ke-5 mengunci 15 menit sejak saat itu; login sukses menghapus hitungan; selama terkunci, password benar pun dijawab `account_locked`; angka tetap di kode; (b) sama dengan (a), tetapi angka dari variabel `LOGIN_MAX_FAILURES` (bawaan `5`) dan `LOGIN_LOCK_SECS` (bawaan `900`).
+
+- Jawaban: (diisi pemilik produk)
+
+## Q-039 · OPEN · 2026-12-03
+
+- Tugas: F0-10
+
+- Dokumen: ARCHITECTURE-BACKEND.md §8.3 (tabel klaim tanpa ID token unik; refresh token dirotasi dan hash-nya disimpan di `sessions`; pemakaian ulang mencabut sesi)
+
+- Pertanyaan: Bolehkah refresh token membawa klaim `jti` (UUID acak) di luar tabel klaim BE §8.3?
+
+- Dampak bila salah: dua rotasi untuk sesi yang sama dalam detik yang sama menghasilkan token dan hash yang identik, sehingga token lama masih diterima dan pemakaian ulang tidak terdeteksi.
+
+- Opsi yang terlihat: (a) refresh token membawa `jti` UUID v4, access token tidak berubah; (b) tanpa klaim baru, risiko token kembar dalam detik yang sama diterima.
+
+- Jawaban: (diisi pemilik produk)
