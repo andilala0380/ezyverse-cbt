@@ -386,3 +386,17 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) refresh token membawa `jti` UUID v4, access token tidak berubah; (b) tanpa klaim baru, risiko token kembar dalam detik yang sama diterima.
 
 - Jawaban: (a). Refresh token membawa klaim `jti` (UUID v4); access token tidak berubah.
+
+## Q-040 · OPEN · 2026-12-04
+
+- Tugas: F0-11 (temuan S-02, ADR-0007)
+
+- Dokumen: ARCHITECTURE-BACKEND.md §8.4 (`SessionRegistry.claim` sebagai skrip Lua di Dragonfly), §8.5 (hanya rate limit login yang punya cadangan PostgreSQL); PRD 7.4 "Ketersediaan Dragonfly" (hanya simpan jawaban dan submit yang diatur tetap berjalan)
+
+- Pertanyaan: Saat Dragonfly tidak tersedia, apa yang terjadi pada login siswa yang membutuhkan `claim` (satu perangkat aktif)?
+
+- Dampak bila salah: di S-02, selama Dragonfly mati ~7 detik setiap `claim` gagal. Bila login ditolak, siswa yang terputus tidak bisa masuk lagi sampai Dragonfly pulih (failover replika, atau restart). Bila login diterima tanpa `claim`, satu akun bisa aktif di dua perangkat selama gangguan, dan aturan PRD AUTH-03 tidak ditegakkan.
+
+- Opsi yang terlihat: (a) gagal tertutup: login siswa ditolak sampai Dragonfly pulih (login staf tidak memakai `claim`); (b) gagal terbuka: login diterima tanpa pemeriksaan satu perangkat, sesi tercatat di PostgreSQL; (c) cadangan PostgreSQL: satu perangkat ditegakkan lewat tabel `sessions` dengan kunci baris per user, lebih lambat dan perlu desain di F0-11.
+
+- Jawaban: (diisi pemilik produk)
