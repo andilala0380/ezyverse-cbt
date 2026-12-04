@@ -1,0 +1,5 @@
+{"scenario":"c3","tag":"","case":"absent","mode":"claim-setup","rounds":10000}
+{"scenario":"c3","tag":"","atomic":false,"case":"absent","errors":0,"mode":"claim","node":0,"ok":10000,"rejected":0,"rounds":10000,"worst_call_us":21319}
+{"scenario":"c3","tag":"","atomic":false,"case":"absent","errors":0,"mode":"claim","node":1,"ok":10000,"rejected":0,"rounds":10000,"worst_call_us":14688}
+{"scenario":"c3","tag":"","atomic":false,"case":"absent","errors":0,"mode":"claim","node":2,"ok":10000,"rejected":0,"rounds":10000,"worst_call_us":10121}
+{"scenario":"c3","tag":"","case":"absent","complete_rounds":10000,"double_revoke":3,"mode":"claim-verify","ok_per_round":[0,0,0,10000],"orphan_rounds":9995,"orphan_sessions":19604,"present_violations":0,"rounds":10000}

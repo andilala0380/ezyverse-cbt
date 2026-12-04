@@ -1,0 +1,32 @@
+10:22:27 s02-node3-1 cpu=78.17% mem=237.3MiB / 7.361GiB
+10:22:27 s02-node2-1 cpu=75.19% mem=237.5MiB / 7.361GiB
+10:22:27 s02-node1-1 cpu=80.30% mem=238.1MiB / 7.361GiB
+10:22:27 s02-dragonfly-1 cpu=35.71% mem=138.2MiB / 7.361GiB
+10:22:27 s02-probe-run-c325cb98a327 cpu=307.34% mem=702.6MiB / 7.361GiB
+10:23:00 s02-probe-run-c325cb98a327 cpu=100.30% mem=701.9MiB / 7.361GiB
+10:23:00 s02-node3-1 cpu=41.91% mem=239.5MiB / 7.361GiB
+10:23:00 s02-node2-1 cpu=38.75% mem=239.6MiB / 7.361GiB
+10:23:00 s02-node1-1 cpu=36.73% mem=240.1MiB / 7.361GiB
+10:23:00 s02-dragonfly-1 cpu=57.80% mem=138.1MiB / 7.361GiB
+10:23:32 s02-probe-run-c325cb98a327 cpu=72.07% mem=706MiB / 7.361GiB
+10:23:32 s02-node3-1 cpu=35.91% mem=239.6MiB / 7.361GiB
+10:23:32 s02-node2-1 cpu=42.26% mem=240.2MiB / 7.361GiB
+10:23:32 s02-node1-1 cpu=36.17% mem=239.8MiB / 7.361GiB
+10:23:32 s02-dragonfly-1 cpu=55.78% mem=136MiB / 7.361GiB
+10:23:58 kill dragonfly
+10:24:05 dragonfly start
+10:24:05 s02-probe-run-c325cb98a327 cpu=0.05% mem=711.4MiB / 7.361GiB
+10:24:05 s02-node3-1 cpu=0.13% mem=239.9MiB / 7.361GiB
+10:24:05 s02-node2-1 cpu=0.09% mem=240.1MiB / 7.361GiB
+10:24:05 s02-node1-1 cpu=0.12% mem=240MiB / 7.361GiB
+10:24:37 s02-probe-run-c325cb98a327 cpu=0.06% mem=711.7MiB / 7.361GiB
+10:24:37 s02-node3-1 cpu=0.21% mem=240.9MiB / 7.361GiB
+10:24:37 s02-node2-1 cpu=0.12% mem=240.6MiB / 7.361GiB
+10:24:37 s02-node1-1 cpu=0.12% mem=240.8MiB / 7.361GiB
+10:25:10 s02-probe-run-c325cb98a327 cpu=0.02% mem=711.4MiB / 7.361GiB
+10:25:10 s02-node3-1 cpu=0.10% mem=241.2MiB / 7.361GiB
+10:25:10 s02-node2-1 cpu=0.14% mem=241.1MiB / 7.361GiB
+10:25:10 s02-node1-1 cpu=0.17% mem=241.3MiB / 7.361GiB
+10:25:42 s02-node3-1 cpu=0.08% mem=241.4MiB / 7.361GiB
+10:25:42 s02-node2-1 cpu=0.09% mem=241MiB / 7.361GiB
+10:25:42 s02-node1-1 cpu=0.12% mem=241.2MiB / 7.361GiB

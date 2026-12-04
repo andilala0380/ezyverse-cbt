@@ -1,0 +1,6 @@
+node1-1  | node 0 siap
+node3-1  | node 2 siap
+node3-1  | {"broadcast_capacity":1024,"claim_errors":0,"closed_4008":0,"connections":1666,"deliveries":4889392,"lagged":0,"messages_in":1474240,"mode":"node","node":2,"noscript_reloads":0,"peak_connections":1666,"publish_errors":0,"publish_mode":"lua","publish_noscript_reloads":0,"published":494074,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1655}
+node1-1  | {"broadcast_capacity":1024,"claim_errors":0,"closed_4008":0,"connections":1667,"deliveries":4889417,"lagged":0,"messages_in":1474244,"mode":"node","node":0,"noscript_reloads":0,"peak_connections":1667,"publish_errors":0,"publish_mode":"lua","publish_noscript_reloads":0,"published":494095,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1656}
+node2-1  | node 1 siap
+node2-1  | {"broadcast_capacity":1024,"claim_errors":0,"closed_4008":0,"connections":1667,"deliveries":5036394,"lagged":0,"messages_in":1474239,"mode":"node","node":1,"noscript_reloads":0,"peak_connections":1667,"publish_errors":0,"publish_mode":"lua","publish_noscript_reloads":0,"published":494074,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1655}

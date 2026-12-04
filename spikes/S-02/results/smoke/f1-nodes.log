@@ -1,0 +1,6 @@
+node1-1  | node 0 siap
+node1-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":1667,"deliveries":246121,"lagged":0,"messages_in":73754,"mode":"node","node":0,"noscript_reloads":0,"peak_connections":1667,"publish_errors":0,"published":24719,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1656}
+node3-1  | node 2 siap
+node3-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":1666,"deliveries":246116,"lagged":0,"messages_in":73751,"mode":"node","node":2,"noscript_reloads":0,"peak_connections":1666,"publish_errors":0,"published":24717,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1655}
+node2-1  | node 1 siap
+node2-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":1667,"deliveries":253466,"lagged":0,"messages_in":73748,"mode":"node","node":1,"noscript_reloads":0,"peak_connections":1667,"publish_errors":0,"published":24717,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1655}

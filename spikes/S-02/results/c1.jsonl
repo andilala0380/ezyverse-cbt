@@ -1,0 +1,10 @@
+{"scenario":"c1","tag":"","case":"absent","mode":"claim-setup","rounds":10000}
+{"scenario":"c1","tag":"","atomic":true,"case":"absent","errors":0,"mode":"claim","node":0,"ok":10000,"rejected":0,"rounds":10000,"worst_call_us":16303}
+{"scenario":"c1","tag":"","atomic":true,"case":"absent","errors":0,"mode":"claim","node":1,"ok":10000,"rejected":0,"rounds":10000,"worst_call_us":16823}
+{"scenario":"c1","tag":"","atomic":true,"case":"absent","errors":0,"mode":"claim","node":2,"ok":10000,"rejected":0,"rounds":10000,"worst_call_us":21527}
+{"scenario":"c1","tag":"","case":"absent","complete_rounds":10000,"double_revoke":0,"mode":"claim-verify","ok_per_round":[0,0,0,10000],"orphan_rounds":0,"orphan_sessions":0,"present_violations":0,"rounds":10000}
+{"scenario":"c1","tag":"binari-akhir","case":"absent","mode":"claim-setup","rounds":1000}
+{"scenario":"c1","tag":"binari-akhir","atomic":true,"case":"absent","errors":0,"mode":"claim","node":0,"ok":1000,"rejected":0,"rounds":1000,"worst_call_us":5970}
+{"scenario":"c1","tag":"binari-akhir","atomic":true,"case":"absent","errors":0,"mode":"claim","node":1,"ok":1000,"rejected":0,"rounds":1000,"worst_call_us":6136}
+{"scenario":"c1","tag":"binari-akhir","atomic":true,"case":"absent","errors":0,"mode":"claim","node":2,"ok":1000,"rejected":0,"rounds":1000,"worst_call_us":5935}
+{"scenario":"c1","tag":"binari-akhir","case":"absent","complete_rounds":1000,"double_revoke":0,"mode":"claim-verify","ok_per_round":[0,0,0,1000],"orphan_rounds":0,"orphan_sessions":0,"present_violations":0,"rounds":1000}

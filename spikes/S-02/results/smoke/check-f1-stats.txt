@@ -1,0 +1,9 @@
+09:40:28 s02-node2-1 cpu=47.15% mem=133.9MiB / 7.361GiB
+09:40:28 s02-node1-1 cpu=49.12% mem=134.8MiB / 7.361GiB
+09:40:28 s02-node3-1 cpu=84.75% mem=237.1MiB / 7.361GiB
+09:40:28 s02-dragonfly-1 cpu=80.12% mem=139.7MiB / 7.361GiB
+09:40:28 s02-probe-run-4934a0be7e6f cpu=214.73% mem=705.9MiB / 7.361GiB
+09:41:01 s02-node2-1 cpu=61.58% mem=20.86MiB / 7.361GiB
+09:41:01 s02-node1-1 cpu=60.57% mem=21.5MiB / 7.361GiB
+09:41:01 s02-node3-1 cpu=54.65% mem=238.5MiB / 7.361GiB
+09:41:01 s02-dragonfly-1 cpu=73.98% mem=142.7MiB / 7.361GiB

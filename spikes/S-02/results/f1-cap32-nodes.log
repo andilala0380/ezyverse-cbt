@@ -1,0 +1,9 @@
+node1-1  | node 0 siap
+node2-1  | node 1 siap
+node2-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":0,"deliveries":0,"lagged":0,"messages_in":0,"mode":"node","node":1,"noscript_reloads":0,"peak_connections":0,"publish_errors":0,"published":0,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":0}
+node2-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":1667,"deliveries":5035989,"lagged":119,"messages_in":1474120,"mode":"node","node":1,"noscript_reloads":0,"peak_connections":1667,"publish_errors":0,"published":494074,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1655}
+node1-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":0,"deliveries":0,"lagged":0,"messages_in":0,"mode":"node","node":0,"noscript_reloads":0,"peak_connections":0,"publish_errors":0,"published":0,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":0}
+node1-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":1667,"deliveries":4887504,"lagged":191,"messages_in":1474053,"mode":"node","node":0,"noscript_reloads":0,"peak_connections":1667,"publish_errors":0,"published":494095,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1656}
+node3-1  | node 2 siap
+node3-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":0,"deliveries":0,"lagged":0,"messages_in":0,"mode":"node","node":2,"noscript_reloads":0,"peak_connections":0,"publish_errors":0,"published":0,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":0}
+node3-1  | {"broadcast_capacity":32,"claim_errors":0,"closed_4008":0,"connections":1666,"deliveries":4888870,"lagged":109,"messages_in":1474131,"mode":"node","node":2,"noscript_reloads":0,"peak_connections":1666,"publish_errors":0,"published":494074,"queue":256,"reconnects":0,"resubscribe_us_max":0,"subscribed_channels":1655}

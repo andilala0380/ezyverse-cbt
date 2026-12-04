@@ -1,0 +1,4 @@
+{"scenario":"q1","tag":"","count":100000,"incr_per_sec":118499.0,"mode":"seq","node":0,"secs":0.843888}
+{"scenario":"q1","tag":"","count":100000,"incr_per_sec":117456.0,"mode":"seq","node":1,"secs":0.85138}
+{"scenario":"q1","tag":"","count":100000,"incr_per_sec":132071.0,"mode":"seq","node":2,"secs":0.75717}
+{"scenario":"q1","tag":"","distinct_values":300000,"expected":300000,"final_value":300000,"mode":"seq-verify","ok":true}

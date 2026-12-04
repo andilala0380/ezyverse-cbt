@@ -1,0 +1,4 @@
+{"scenario":"f1","tag":"check","cap":32,"queue":256,"closed_4008":0,"closed_other":0,"connect_failed":0,"connect_secs":5.738003,"connected":5000,"connections":5000,"duration_secs":20,"errors":0,"latency":{"exam_staff":{"count":807219,"max_ms":232.19,"p50_ms":1.6,"p95_ms":2.76,"p99_ms":5.09},"exam_students":{"count":4900,"max_ms":35.55,"p50_ms":18.64,"p95_ms":28.67,"p99_ms":33.79},"user":{"count":668,"max_ms":174.72,"p50_ms":0.94,"p95_ms":2.65,"p99_ms":12.31}},"latency_all":{"count":812787,"max_ms":232.19,"p50_ms":1.6,"p95_ms":2.86,"p99_ms":8.12},"max_gap_exam_staff_ms":234,"mode":"loadgen","seq":{"before_first":0,"channel_views":5668,"duplicates":0,"gap_fill":{"count":2044,"max_ms":4.43,"p50_ms":0.35,"p95_ms":2.78,"p99_ms":3.93},"lost":0,"reordered":2044,"resets":0},"slow_consumer":null}
+{"scenario":"f1","tag":"check",
+{"scenario":"f1","tag":"check",
+{"scenario":"f1","tag":"check",

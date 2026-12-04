@@ -1,0 +1,3 @@
+{"scenario":"r0","tag":"","dragonfly_ip_before":"172.21.0.2","dragonfly_ip_after":"172.21.0.2"}
+{"scenario":"r0","tag":"","failed":11,"label":"u0","mode":"ping","ok":137,"outages":[{"from_s":11.6,"to_s":17.5}],"published":137,"received":135,"reconnect_events":["17.5 client reconnect","17.5 subscriber reconnect"],"unresponsive_ms":0}
+{"scenario":"r0","tag":"","failed":11,"label":"u2000","mode":"ping","ok":137,"outages":[{"from_s":11.6,"to_s":17.5}],"published":137,"received":135,"reconnect_events":["17.5 client reconnect","17.6 subscriber reconnect"],"unresponsive_ms":2000}

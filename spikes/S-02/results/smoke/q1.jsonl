@@ -1,0 +1,4 @@
+{"scenario":"q1","tag":"smoke","count":100000,"incr_per_sec":115025.0,"mode":"seq","node":0,"secs":0.869377}
+{"scenario":"q1","tag":"smoke","count":100000,"incr_per_sec":115240.0,"mode":"seq","node":1,"secs":0.867754}
+{"scenario":"q1","tag":"smoke","count":100000,"incr_per_sec":115387.0,"mode":"seq","node":2,"secs":0.866648}
+{"scenario":"q1","tag":"smoke","distinct_values":300000,"expected":300000,"final_value":300000,"mode":"seq-verify","ok":true}

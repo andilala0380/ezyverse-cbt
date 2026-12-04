@@ -1,0 +1,9 @@
+node1-1  | node 0 siap
+node3-1  | node 2 siap
+node3-1  | berlangganan ulang 1655 kanal dalam 1909 µs
+node1-1  | berlangganan ulang 1656 kanal dalam 2942 µs
+node1-1  | {"broadcast_capacity":1024,"claim_errors":6,"closed_4008":0,"connections":1667,"deliveries":1464783,"lagged":0,"messages_in":441641,"mode":"node","node":0,"noscript_reloads":0,"peak_connections":1667,"publish_errors":132,"publish_mode":"incr+publish","publish_noscript_reloads":0,"published":148107,"queue":256,"reconnects":1,"resubscribe_us_max":2727,"subscribed_channels":1656}
+node3-1  | {"broadcast_capacity":1024,"claim_errors":6,"closed_4008":0,"connections":1666,"deliveries":1465996,"lagged":0,"messages_in":441868,"mode":"node","node":2,"noscript_reloads":0,"peak_connections":1666,"publish_errors":132,"publish_mode":"incr+publish","publish_noscript_reloads":0,"published":148100,"queue":256,"reconnects":1,"resubscribe_us_max":1869,"subscribed_channels":1655}
+node2-1  | node 1 siap
+node2-1  | berlangganan ulang 1655 kanal dalam 1752 µs
+node2-1  | {"broadcast_capacity":1024,"claim_errors":5,"closed_4008":0,"connections":1667,"deliveries":1510896,"lagged":0,"messages_in":441927,"mode":"node","node":1,"noscript_reloads":1,"peak_connections":1667,"publish_errors":132,"publish_mode":"incr+publish","publish_noscript_reloads":0,"published":148100,"queue":256,"reconnects":1,"resubscribe_us_max":1708,"subscribed_channels":1655}

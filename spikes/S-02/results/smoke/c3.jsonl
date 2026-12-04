@@ -1,0 +1,5 @@
+{"scenario":"c3","tag":"smoke","case":"absent","mode":"claim-setup","rounds":300}
+{"scenario":"c3","tag":"smoke","atomic":false,"case":"absent","errors":0,"mode":"claim","node":0,"ok":300,"rejected":0,"rounds":300,"worst_call_us":10677}
+{"scenario":"c3","tag":"smoke","atomic":false,"case":"absent","errors":0,"mode":"claim","node":1,"ok":300,"rejected":0,"rounds":300,"worst_call_us":9620}
+{"scenario":"c3","tag":"smoke","atomic":false,"case":"absent","errors":0,"mode":"claim","node":2,"ok":300,"rejected":0,"rounds":300,"worst_call_us":9648}
+{"scenario":"c3","tag":"smoke","case":"absent","complete_rounds":300,"double_revoke":0,"mode":"claim-verify","ok_per_round":[0,0,0,300],"orphan_rounds":300,"orphan_sessions":598,"present_violations":0,"rounds":300}

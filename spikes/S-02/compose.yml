@@ -1,0 +1,60 @@
+# S-02: Dragonfly v2.1.0 (image sama dengan dev/compose.yaml), 3 node s02probe, dan probe sekali jalan.
+# Biner dibangun ke volume s02-target (lihat README). Tanpa volume data Dragonfly: kill/start di
+# skenario r1 meniru crash tanpa snapshot (kasus terburuk untuk `seq`).
+name: s02
+
+x-probe: &probe
+  image: rust:1.100.1
+  entrypoint: ["/t/release/s02probe"]
+  volumes: ["s02-target:/t:ro"]
+  ulimits:
+    nofile: { soft: 65536, hard: 65536 }
+  depends_on:
+    dragonfly: { condition: service_healthy }
+
+services:
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.1.0
+    # 0 = otomatis (bawaan, dipakai f1 dan f2). Otomatis: thread = jumlah CPU, maxmemory = 80% memori
+    # yang tersedia saat start; Dragonfly menolak start bila maxmemory < 256 MiB × thread.
+    command: ["--proactor_threads=${DF_THREADS:-0}", "--maxmemory=${DF_MAXMEMORY:-0}"]
+    ulimits:
+      memlock: -1
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/healthcheck.sh"]
+      interval: 1s
+      retries: 60
+
+  node1: &node
+    <<: *probe
+    environment:
+      PROBE_MODE: node
+      PROBE_NODE: "0"
+      PROBE_BROADCAST_CAPACITY: ${CAP:-32}
+      PROBE_QUEUE: ${QUEUE:-256}
+      PROBE_PUBLISH: ${PUBLISH:-incr}
+  node2:
+    <<: *node
+    environment:
+      PROBE_MODE: node
+      PROBE_NODE: "1"
+      PROBE_BROADCAST_CAPACITY: ${CAP:-32}
+      PROBE_QUEUE: ${QUEUE:-256}
+      PROBE_PUBLISH: ${PUBLISH:-incr}
+  node3:
+    <<: *node
+    environment:
+      PROBE_MODE: node
+      PROBE_NODE: "2"
+      PROBE_BROADCAST_CAPACITY: ${CAP:-32}
+      PROBE_QUEUE: ${QUEUE:-256}
+      PROBE_PUBLISH: ${PUBLISH:-incr}
+
+  # Mode sekali jalan: loadgen, claim*, seq*. Dijalankan dengan `docker compose run`.
+  probe:
+    <<: *probe
+    profiles: ["tools"]
+
+volumes:
+  s02-target:
+    external: true
