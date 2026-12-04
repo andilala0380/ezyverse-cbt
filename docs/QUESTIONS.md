@@ -387,7 +387,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Jawaban: (a). Refresh token membawa klaim `jti` (UUID v4); access token tidak berubah.
 
-## Q-040 · OPEN · 2026-12-04
+## Q-040 · ANSWERED · 2026-12-04
 
 - Tugas: F0-11 (temuan S-02, ADR-0007)
 
@@ -399,4 +399,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 
 - Opsi yang terlihat: (a) gagal tertutup: login siswa ditolak sampai Dragonfly pulih (login staf tidak memakai `claim`); (b) gagal terbuka: login diterima tanpa pemeriksaan satu perangkat, sesi tercatat di PostgreSQL; (c) cadangan PostgreSQL: satu perangkat ditegakkan lewat tabel `sessions` dengan kunci baris per user, lebih lambat dan perlu desain di F0-11.
 
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Gagal tertutup: selama Dragonfly tidak tersedia, login siswa ditolak sampai Dragonfly pulih, agar AUTH-03 (satu perangkat aktif) selalu ditegakkan. Login staf tidak memakai `claim` dan tidak terdampak.
