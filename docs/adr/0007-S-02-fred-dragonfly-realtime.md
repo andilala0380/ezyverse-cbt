@@ -206,4 +206,4 @@ Catatan:
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-04.
