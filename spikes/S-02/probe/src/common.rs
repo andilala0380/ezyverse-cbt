@@ -91,7 +91,7 @@ pub async fn subscriber(url: &str) -> Res<SubscriberClient> {
 
 /// Skrip Lua lewat `EVALSHA`, dimuat ulang saat Dragonfly menjawab `NOSCRIPT` (misalnya setelah
 /// Dragonfly restart dan cache skrip hilang). Semua kunci yang disentuh skrip wajib ada di `keys`:
-/// Dragonfly menolak akses kunci yang tidak dideklarasikan.
+/// menurut dokumentasi Dragonfly, skrip secara bawaan hanya boleh menyentuh kunci yang dideklarasikan.
 pub struct Script {
     body: &'static str,
     sha: tokio::sync::RwLock<String>,

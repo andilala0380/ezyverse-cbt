@@ -12,8 +12,8 @@ use crate::common::{Res, Script, client, env, env_num, now_us, sleep_until_us};
 
 /// KEYS[1] = `t:{tid}:session:{uid}` (hash `sid`, `device`), KEYS[2] = `t:{tid}:presence:{uid}`.
 /// ARGV = new_sid, new_device, mode (login | approved_change | approved_reset), in_exam (0/1),
-/// ttl_secs. Semua kunci dideklarasikan di KEYS: Dragonfly menolak akses kunci yang tidak
-/// dideklarasikan.
+/// ttl_secs. Semua kunci dideklarasikan di KEYS: menurut dokumentasi Dragonfly, skrip secara bawaan
+/// hanya boleh menyentuh kunci yang dideklarasikan (pelanggaran tidak diuji di spike ini).
 pub const SCRIPT: &str = r#"
 local cur_sid = redis.call('HGET', KEYS[1], 'sid')
 local cur_dev = redis.call('HGET', KEYS[1], 'device')
