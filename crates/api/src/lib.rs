@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod bootstrap;
 pub mod error;
+pub mod json;
 pub mod observability;
 pub mod router;
 pub mod tenancy;

@@ -1,0 +1,5 @@
+//! Uji ujung ke ujung `ezcbt-api`: satu binary uji dengan lingkungan bersama (`support`).
+
+mod auth;
+mod bootstrap;
+mod support;

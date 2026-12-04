@@ -1,6 +1,7 @@
 //! Adapter PostgreSQL (BE §6.3). Query eksplisit dengan `sqlx::query!`/`query_as!`, mode offline
 //! (`.sqlx/`). Tipe pool tidak diekspos ke `api` atau `application` (BE §5.4).
 
+pub mod identity;
 pub mod platform;
 pub mod tenancy;
 pub mod tenant_tx;
@@ -10,6 +11,7 @@ use std::str::FromStr;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
+pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use tenancy::PgTenantDirectory;
 pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
 

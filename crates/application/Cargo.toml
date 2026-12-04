@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 domain.workspace = true
+serde_json.workspace = true
+shared.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

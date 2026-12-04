@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT locked_until > now() AS \"locked!\" FROM login_attempts\n               WHERE tenant_id = $1 AND username = $2 AND locked_until IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "locked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "75b3e12c9366eea018fa4e4119aa40b89343674a3bdb20dabfca29d5c3dec0af"
+}
