@@ -79,7 +79,7 @@ CAP=1024 TAG=cap1024 bash run.sh f1
 CAP=1024 TAG=cap1024 bash run.sh f2
 CAP=1024 TAG=cap1024 DF_THREADS=4 DF_MAXMEMORY=2gb bash run.sh r1
 CAP=1024 TAG=cap1024-lua PUBLISH=lua bash run.sh f1
-bash run.sh r0
+bash run.sh r0; PARTITION=1 DURATION=60 TAG=partisi bash run.sh r0
 ROUNDS=1000 TAG=binari-akhir bash run.sh c1       # juga c2
 ```
 
@@ -93,7 +93,7 @@ Skenario tambahan selama spike:
 
 | | Isi |
 | --- | --- |
-| r0 | Diagnostik sambung ulang tanpa beban: 2 klien `ping` (`INCR` + `PUBLISH` tiap 250 ms, subscriber), tanpa dan dengan `UnresponsiveConfig` 2 detik; Dragonfly di-kill pada detik 12, dinyalakan 5 detik kemudian. |
+| r0 | Diagnostik sambung ulang tanpa beban: 2 klien `ping` (`INCR` + `PUBLISH` tiap 250 ms, subscriber), tanpa dan dengan `UnresponsiveConfig` 2 detik; Dragonfly di-kill pada detik 12, dinyalakan 5 detik kemudian. `PARTITION=1`: jaringan Dragonfly diputus 15 detik. |
 | f1 `PUBLISH=lua` | f1 dengan `INCR` dan `PUBLISH` dalam satu skrip Lua (`node.rs`, `PUBLISH_SCRIPT`). |
 
 ## Hasil
@@ -163,9 +163,16 @@ Catatan:
 | | Hasil |
 | --- | --- |
 | r0 (tanpa beban) | IP Dragonfly sama sebelum dan sesudah. Klien biasa dan subscriber tersambung ulang otomatis 5,9 detik setelah kill (1 detik setelah start); `resubscribe_all` memulihkan langganan. Dengan dan tanpa `UnresponsiveConfig`: hasil sama. |
+| r0 `PARTITION=1` (tanpa beban) | Jaringan Dragonfly diputus 15 detik (`docker network disconnect`, tanpa FIN/RST), 60 detik total. Tidak ada reconnect: koneksi TCP yang sama pulih sendiri, ~10 detik setelah jaringan kembali (backoff retransmisi TCP); gagal 11,6–38,3 detik. Subscriber menerima semua 134 pesan yang terbit. Dengan dan tanpa `UnresponsiveConfig` 2 detik: hasil sama. |
 | r1 (5.000 koneksi) | Setiap node 1× reconnect; `resubscribe_all` 1.655 kanal dalam 1,7–2,9 ms. Celah terlama kanal staf ujian 6,2 detik. Gagal selama Dragonfly mati: 132 publish dan 5–6 `claim` per node. 4 event hilang: `seq`-nya terbit tetapi pesannya tidak pernah tiba (penyebabnya, misalnya `PUBLISH` saat subscriber belum kembali, tidak dibedakan di spike ini). |
 | `NOSCRIPT` | Cache skrip hilang saat restart. Node pertama yang memanggil `claim` mendapat `NOSCRIPT`, memuat ulang, dan berhasil; node lain tidak lagi mendapat `NOSCRIPT` karena cache skrip berlaku untuk seluruh server. |
 | `seq` setelah data hilang | Tanpa persistensi, semua kunci `seq` hilang dan mulai lagi dari 1: 100 reset besar (kanal staf ujian) dan 13.819 `seq` mundur kecil di kanal bervolume rendah (siswa, user) yang tidak bisa dibedakan dari duplikat. |
+
+**`UnresponsiveConfig` fred tidak membantu klien yang sibuk.** Di fred 10.1.0
+(`router/types.rs`, `protocol/connection.rs`), koneksi dinyatakan tidak responsif bila tidak ada
+balasan selama `max_timeout` sejak **penulisan terakhir**, dan setiap penulisan baru memperbarui waktu
+itu. Klien yang menulis lebih sering dari `max_timeout` (node API) tidak pernah terdeteksi. Perintah
+pub/sub tidak diperiksa sama sekali (`!command.kind.is_pubsub()`).
 
 **Run r1 pertama tidak sah** (`results/invalid/dragonfly-exit-*`). Dragonfly tidak pernah kembali:
 dengan `maxmemory` otomatis (80% memori tersedia saat start = 3,93 GiB, karena loadgen dan node memakai

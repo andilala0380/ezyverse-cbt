@@ -60,16 +60,25 @@ case $scenario in
     # selama 40 detik; Dragonfly di-kill pada detik 10 dan dinyalakan pada detik 15.
     ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' s02-dragonfly-1; }
     before=$(ip)
+    # PARTITION=1: jaringan Dragonfly diputus 15 detik (tanpa FIN/RST) alih-alih kill.
+    partition=${PARTITION:-0}
     for u in 0 ${UNRESPONSIVE:-2000}; do
-      probe -e PROBE_MODE=ping -e PROBE_LABEL=u$u -e PROBE_UNRESPONSIVE_MS=$u > "run/r0-$u.json" &
+      probe -e PROBE_MODE=ping -e PROBE_LABEL=u$u -e PROBE_UNRESPONSIVE_MS=$u \
+        -e PROBE_DURATION_SECS=${DURATION:-40} > "run/r0-$u.json" &
     done
     sleep 12
-    docker compose kill dragonfly >/dev/null
-    sleep 5
-    docker compose start dragonfly >/dev/null
+    if [ "$partition" = 1 ]; then
+      docker network disconnect s02_default s02-dragonfly-1
+      sleep 15
+      docker network connect --alias dragonfly s02_default s02-dragonfly-1
+    else
+      docker compose kill dragonfly >/dev/null
+      sleep 5
+      docker compose start dragonfly >/dev/null
+    fi
     after=$(ip)
     wait
-    record "{\"dragonfly_ip_before\":\"$before\",\"dragonfly_ip_after\":\"$after\"}"
+    record "{\"partition\":$partition,\"dragonfly_ip_before\":\"$before\",\"dragonfly_ip_after\":\"$after\"}"
     for u in 0 ${UNRESPONSIVE:-2000}; do record "$(cat run/r0-$u.json)"; done
     ;;
 
