@@ -186,7 +186,7 @@ Catatan:
   - `claim` gagal, jadi login siswa ikut gagal selama gangguan (uji: 5–6 panggilan per node dalam ~7
     detik);
   - PRD 7.4 hanya mengatur simpan jawaban dan submit saat Dragonfly tidak tersedia. Perilaku login saat
-    itu tidak diputuskan di ADR ini.
+    itu tidak diputuskan di ADR ini, tetapi ditanyakan di Q-040 (F0-11 menunggu jawabannya).
 - **Event bisa hilang saat Dragonfly restart** (4 dalam uji). Hal ini sesuai PRD 7.4 dan BE §11.6: klien
   menutup celah lewat `seq` + snapshot, dan state penting selalu dibaca dari PostgreSQL.
 - **Failover ke replika** (BE §19) bisa membuat `seq` mundur, karena replikasi asinkron. Aturan klien di
