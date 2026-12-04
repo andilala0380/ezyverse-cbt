@@ -72,6 +72,24 @@ Perintah Dragonfly yang melewati `DRAGONFLY_COMMAND_TIMEOUT_MS` (bawaan 500, Q-0
 resolusi jatuh ke PostgreSQL. Bila `ezcbt-api` menolak start karena `S3_*` kosong, `dev/.env` dibuat versi
 lama: jalankan `make dev-up` lagi.
 
+### Login
+
+`POST /api/v1/auth/login`, `/refresh`, dan `/logout` hanya ada di host tenant:
+
+```bash
+curl -i -H 'Host: sekolah-a.goschool.id' -H 'Content-Type: application/json' \
+  -d '{"username":"siswa-a","password":"<password>"}' http://127.0.0.1:8080/api/v1/auth/login
+```
+
+Login berhasil menjawab `{access_token, token_type, expires_in, user}` dan memasang refresh token di
+cookie `ezcbt_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`). Karena `Secure`, browser
+hanya mengirim cookie itu lewat HTTPS. `POST /refresh` menukar cookie dengan token baru;
+cookie lama yang dipakai lagi mencabut sesinya. `POST /logout` memakai header
+`Authorization: Bearer <access_token>`. Lima login gagal dalam 15 menit mengunci username itu selama
+15 menit (`account_locked`). Seed dev belum berisi pengguna; akun dibuat lewat provisioning (F0-18).
+Hash password memakai argon2id dengan parameter `PASSWORD_HASH_*` (Q-030); hash bcrypt v1.6 diganti
+argon2id saat login berhasil.
+
 ### Isolasi tenant
 
 Tabel milik satu sekolah wajib memakai templat RLS BE §5.3 dan punya fixture di `tests/isolation/fixtures/`.

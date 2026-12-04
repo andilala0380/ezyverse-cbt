@@ -15,13 +15,13 @@ use application::ports::tenancy::{TenantDirectory, TenantHostCache};
 use application::tenancy::{Bearer, ResolveError, ResolveTenant, TenantCtx};
 use axum::extract::{Request, State};
 use axum::http::HeaderMap;
-use axum::http::header::{AUTHORIZATION, HOST};
+use axum::http::header::HOST;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use domain::tenant::TenantId;
 use shared::error::{AppError, UnauthorizedCode};
 
-use crate::auth::jwt::AccessTokenVerifier;
+use crate::auth::jwt::{Tokens, bearer_token};
 use crate::error::ApiError;
 
 /// Konteks host, disisipkan sebagai extension di setiap request yang lolos resolver.
@@ -41,7 +41,7 @@ pub(crate) struct ResolvedTenant(pub TenantId);
 #[derive(Clone)]
 pub struct TenancyState<D, C> {
     resolve: ResolveTenant<D, C>,
-    tokens: Arc<AccessTokenVerifier>,
+    tokens: Arc<Tokens>,
     console_host: Option<String>,
     primary_domain: String,
 }
@@ -49,7 +49,7 @@ pub struct TenancyState<D, C> {
 impl<D, C> TenancyState<D, C> {
     pub fn new(
         resolve: ResolveTenant<D, C>,
-        tokens: Arc<AccessTokenVerifier>,
+        tokens: Arc<Tokens>,
         console_host: Option<&str>,
         primary_domain: &str,
     ) -> Self {
@@ -141,13 +141,9 @@ fn mismatch() -> AppError {
 }
 
 /// `Authorization: Bearer <token>`. Token yang tidak sah diperlakukan seperti tidak ada.
-fn bearer(headers: &HeaderMap, tokens: &AccessTokenVerifier) -> Bearer {
-    headers
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.trim().split_once(' '))
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-        .and_then(|(_, token)| tokens.tenant_binding(token.trim()))
+fn bearer(headers: &HeaderMap, tokens: &Tokens) -> Bearer {
+    bearer_token(headers)
+        .and_then(|token| tokens.tenant_binding(token))
         .unwrap_or(Bearer::Absent)
 }
 

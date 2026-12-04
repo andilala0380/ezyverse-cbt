@@ -1,0 +1,299 @@
+//! Repository identitas (BE §8): `users`, `sessions`, `login_attempts`, semuanya lewat [`TenantTx`].
+
+use std::time::Duration;
+
+use application::ports::identity::{
+    Account, IdentityProvider, NewSession, PortError, SessionState, SessionStore, SessionUpdate,
+};
+use domain::identity::{
+    LOGIN_FAILURE_WINDOW, LOGIN_LOCK, LOGIN_MAX_FAILURES, SessionId, UserId, UserRole, UserStatus,
+};
+use domain::tenant::TenantId;
+use sqlx::PgPool;
+
+use super::{PgTenantUnitOfWork, TenantTx};
+use crate::password::{PasswordHasher, Verification};
+
+fn port(err: impl std::error::Error + Send + Sync + 'static) -> PortError {
+    PortError::new(err)
+}
+
+fn secs(duration: Duration) -> f64 {
+    duration.as_secs_f64()
+}
+
+/// `IdentityProvider` GA (BE §5.7): username + password di tabel `users`.
+#[derive(Clone)]
+pub struct LocalPasswordProvider {
+    uow: PgTenantUnitOfWork,
+    hasher: PasswordHasher,
+}
+
+impl LocalPasswordProvider {
+    /// Pool harus terhubung sebagai `ezcbt_app`.
+    pub fn new(pool: PgPool, hasher: PasswordHasher) -> Self {
+        Self {
+            uow: PgTenantUnitOfWork::new(pool),
+            hasher,
+        }
+    }
+}
+
+impl IdentityProvider for LocalPasswordProvider {
+    async fn verify(
+        &self,
+        tenant: TenantId,
+        username: &str,
+        password: &str,
+    ) -> Result<Option<Account>, PortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let row = sqlx::query!(
+            r#"SELECT id, username, password_hash, role, status
+               FROM users WHERE tenant_id = $1 AND username = $2"#,
+            tenant.as_uuid(),
+            username
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        // Koneksi dilepas sebelum hash berjalan: verifikasi bisa menunggu semaphore.
+        tx.commit().await.map_err(port)?;
+
+        let stored = row.as_ref().and_then(|r| r.password_hash.clone());
+        let verification = self
+            .hasher
+            .verify(password.to_owned(), stored.clone())
+            .await
+            .map_err(port)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        match verification {
+            Verification::Mismatch => return Ok(None),
+            Verification::Match => {}
+            Verification::MatchRehashed(new_hash) => {
+                // Hanya mengganti hash bcrypt yang baru saja diverifikasi (BE §8.1 langkah 3).
+                let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+                sqlx::query!(
+                    r#"UPDATE users SET password_hash = $3, updated_at = now()
+                       WHERE tenant_id = $1 AND id = $2 AND password_hash = $4"#,
+                    tenant.as_uuid(),
+                    row.id,
+                    new_hash,
+                    stored
+                )
+                .execute(tx.conn())
+                .await
+                .map_err(port)?;
+                tx.commit().await.map_err(port)?;
+            }
+        }
+        Ok(Some(Account {
+            id: UserId::from_uuid(row.id),
+            username: row.username,
+            role: UserRole::parse(&row.role).map_err(port)?,
+            status: UserStatus::parse(&row.status).map_err(port)?,
+        }))
+    }
+}
+
+/// `sessions` (BE §8.3).
+#[derive(Clone)]
+pub struct PgSessionStore {
+    uow: PgTenantUnitOfWork,
+}
+
+impl PgSessionStore {
+    /// Pool harus terhubung sebagai `ezcbt_app`.
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            uow: PgTenantUnitOfWork::new(pool),
+        }
+    }
+
+    async fn begin(&self, tenant: TenantId) -> Result<TenantTx<'static>, PortError> {
+        self.uow.begin(tenant).await.map_err(port)
+    }
+}
+
+impl SessionStore for PgSessionStore {
+    async fn create(&self, tenant: TenantId, session: &NewSession) -> Result<(), PortError> {
+        let mut tx = self.begin(tenant).await?;
+        sqlx::query!(
+            r#"INSERT INTO sessions (tenant_id, id, user_id, refresh_token_hash, device_id,
+                                     device_label, expires_at)
+               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))"#,
+            tenant.as_uuid(),
+            session.id.as_uuid(),
+            session.user_id.as_uuid(),
+            session.refresh_hash,
+            session.device_id,
+            session.device_label,
+            secs(session.ttl)
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)
+    }
+
+    async fn update<T, F>(
+        &self,
+        tenant: TenantId,
+        id: SessionId,
+        decide: F,
+    ) -> Result<Option<T>, PortError>
+    where
+        T: Send,
+        F: FnOnce(&SessionState) -> (SessionUpdate, T) + Send,
+    {
+        let mut tx = self.begin(tenant).await?;
+        let row = sqlx::query!(
+            r#"SELECT s.refresh_token_hash,
+                      s.revoked_at IS NOT NULL AS "revoked!",
+                      s.expires_at <= now() AS "expired!",
+                      u.id, u.username, u.role, u.status
+               FROM sessions s
+               JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+               WHERE s.tenant_id = $1 AND s.id = $2
+               FOR UPDATE OF s"#,
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let state = SessionState {
+            refresh_hash: row.refresh_token_hash,
+            revoked: row.revoked,
+            expired: row.expired,
+            account: Account {
+                id: UserId::from_uuid(row.id),
+                username: row.username,
+                role: UserRole::parse(&row.role).map_err(port)?,
+                status: UserStatus::parse(&row.status).map_err(port)?,
+            },
+        };
+        let (update, out) = decide(&state);
+        match update {
+            SessionUpdate::Keep => {}
+            SessionUpdate::Revoke => {
+                sqlx::query!(
+                    r#"UPDATE sessions SET revoked_at = coalesce(revoked_at, now())
+                       WHERE tenant_id = $1 AND id = $2"#,
+                    tenant.as_uuid(),
+                    id.as_uuid()
+                )
+                .execute(tx.conn())
+                .await
+                .map_err(port)?;
+            }
+            SessionUpdate::Rotate { refresh_hash, ttl } => {
+                sqlx::query!(
+                    r#"UPDATE sessions
+                       SET refresh_token_hash = $3, refreshed_at = now(),
+                           expires_at = now() + make_interval(secs => $4)
+                       WHERE tenant_id = $1 AND id = $2"#,
+                    tenant.as_uuid(),
+                    id.as_uuid(),
+                    refresh_hash,
+                    secs(ttl)
+                )
+                .execute(tx.conn())
+                .await
+                .map_err(port)?;
+            }
+        }
+        tx.commit().await.map_err(port)?;
+        Ok(Some(out))
+    }
+
+    async fn is_revoked(&self, tenant: TenantId, id: SessionId) -> Result<bool, PortError> {
+        let mut tx = self.begin(tenant).await?;
+        let active = sqlx::query_scalar!(
+            r#"SELECT revoked_at IS NULL AS "active!" FROM sessions
+               WHERE tenant_id = $1 AND id = $2"#,
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(active != Some(true))
+    }
+}
+
+/// Cadangan rate limit login di `login_attempts` saat Dragonfly tidak tersedia (BE §8.5, Q-038).
+#[derive(Clone)]
+pub struct PgLoginAttempts {
+    uow: PgTenantUnitOfWork,
+}
+
+impl PgLoginAttempts {
+    /// Pool harus terhubung sebagai `ezcbt_app`.
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            uow: PgTenantUnitOfWork::new(pool),
+        }
+    }
+
+    pub async fn is_locked(&self, tenant: TenantId, username: &str) -> Result<bool, PortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let locked = sqlx::query_scalar!(
+            r#"SELECT locked_until > now() AS "locked!" FROM login_attempts
+               WHERE tenant_id = $1 AND username = $2 AND locked_until IS NOT NULL"#,
+            tenant.as_uuid(),
+            username
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(locked == Some(true))
+    }
+
+    /// Kegagalan di luar jendela memulai hitungan baru; kegagalan ke-5 mengunci.
+    pub async fn record_failure(&self, tenant: TenantId, username: &str) -> Result<(), PortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        sqlx::query!(
+            r#"INSERT INTO login_attempts AS a (tenant_id, username, failures, first_failed_at)
+               VALUES ($1, $2, 1, now())
+               ON CONFLICT (tenant_id, username) DO UPDATE SET
+                   failures = CASE WHEN a.first_failed_at <= now() - make_interval(secs => $3)
+                                   THEN 1 ELSE a.failures + 1 END,
+                   first_failed_at = CASE WHEN a.first_failed_at <= now() - make_interval(secs => $3)
+                                          THEN now() ELSE a.first_failed_at END,
+                   locked_until = CASE
+                       WHEN a.first_failed_at > now() - make_interval(secs => $3)
+                            AND a.failures + 1 >= $4
+                       THEN now() + make_interval(secs => $5)
+                       ELSE NULL END"#,
+            tenant.as_uuid(),
+            username,
+            secs(LOGIN_FAILURE_WINDOW),
+            i32::try_from(LOGIN_MAX_FAILURES).map_err(port)?,
+            secs(LOGIN_LOCK)
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)
+    }
+
+    pub async fn clear(&self, tenant: TenantId, username: &str) -> Result<(), PortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        sqlx::query!(
+            "DELETE FROM login_attempts WHERE tenant_id = $1 AND username = $2",
+            tenant.as_uuid(),
+            username
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)
+    }
+}

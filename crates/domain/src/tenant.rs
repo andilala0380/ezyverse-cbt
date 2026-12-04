@@ -1,33 +1,5 @@
 //! Tenant (sekolah) dan nilai-nilai yang menyertainya (PRD 4, BE §5.5).
 
-use std::fmt;
-
-use uuid::Uuid;
-
-macro_rules! id_type {
-    ($(#[$doc:meta])* $name:ident) => {
-        $(#[$doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub struct $name(Uuid);
-
-        impl $name {
-            pub const fn from_uuid(id: Uuid) -> Self {
-                Self(id)
-            }
-
-            pub const fn as_uuid(&self) -> Uuid {
-                self.0
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                self.0.fmt(f)
-            }
-        }
-    };
-}
-
 id_type!(
     /// ID tenant; batas isolasi data (BE §6.1).
     TenantId
@@ -91,28 +63,7 @@ impl TenantSlug {
     }
 }
 
-macro_rules! text_enum {
-    ($(#[$doc:meta])* $name:ident, $field:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
-        $(#[$doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        pub enum $name { $($variant),+ }
-
-        impl $name {
-            pub const fn as_str(&self) -> &'static str {
-                match self { $(Self::$variant => $text),+ }
-            }
-
-            pub fn parse(value: &str) -> Result<Self, TenantError> {
-                match value {
-                    $($text => Ok(Self::$variant),)+
-                    _ => Err(TenantError::UnknownValue { field: $field, value: value.to_owned() }),
-                }
-            }
-        }
-    };
-}
-
-text_enum!(
+text_enum!(TenantError;
     /// Siklus hidup tenant (PRD 4.4, PLT-01).
     TenantStatus, "status", {
         Trial => "trial",
@@ -122,7 +73,7 @@ text_enum!(
     }
 );
 
-text_enum!(
+text_enum!(TenantError;
     /// Jenjang sekolah (PRD 4.6).
     EducationLevel, "education_level", {
         Sd => "sd",
@@ -132,7 +83,7 @@ text_enum!(
     }
 );
 
-text_enum!(
+text_enum!(TenantError;
     /// Zona waktu tenant: WIB, WITA, WIT (PRD 4.4), disimpan sebagai nama IANA.
     TenantTimezone, "timezone", {
         Wib => "Asia/Jakarta",

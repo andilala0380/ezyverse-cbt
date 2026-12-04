@@ -15,7 +15,12 @@ use crate::error::localize_errors;
 use crate::observability::observe_http;
 use crate::tenancy::{TenancyState, resolve_tenant};
 
-pub fn router<D, C>(tenancy: TenancyState<D, C>, profile: GetTenantProfile<D>) -> Router
+/// `auth`: rute dari [`crate::auth::routes::routes`].
+pub fn router<D, C>(
+    tenancy: TenancyState<D, C>,
+    profile: GetTenantProfile<D>,
+    auth: Router,
+) -> Router
 where
     D: TenantDirectory + Clone + 'static,
     C: TenantHostCache + Clone + 'static,
@@ -24,6 +29,7 @@ where
         // Publik (F0-15: `.public()`).
         .route("/api/v1/bootstrap", get(bootstrap::<D>))
         .with_state(profile)
+        .merge(auth)
         .layer(from_fn_with_state(tenancy, resolve_tenant::<D, C>))
         .layer(from_fn(localize_errors))
         .layer(from_fn(observe_http))
@@ -44,8 +50,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::auth::jwt::AccessTokenVerifier;
-    use crate::auth::jwt::tests::{SECRET, token};
+    use crate::auth::jwt::tests::{SECRET, token, tokens};
     use crate::tenancy::ResolvedTenant;
 
     const A: &str = "0193a000-0000-7000-8000-00000000a001";
@@ -99,11 +104,11 @@ mod tests {
     fn app() -> Router {
         let tenancy = TenancyState::new(
             ResolveTenant::new(Fake, Fake),
-            Arc::new(AccessTokenVerifier::new(SECRET).expect("kunci uji")),
+            Arc::new(tokens()),
             Some("Konsol.Test"),
             "daftar.test",
         );
-        router(tenancy, GetTenantProfile::new(Fake))
+        router(tenancy, GetTenantProfile::new(Fake), Router::new())
     }
 
     async fn call(

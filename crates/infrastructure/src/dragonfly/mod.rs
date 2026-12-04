@@ -1,17 +1,20 @@
 //! Adapter Dragonfly (protokol Redis) lewat `fred` (BE §3).
 //!
-//! F0-06 hanya memakai `GET`/`SET EX` untuk cache resolusi tenant. Pub/sub, skrip Lua, dan fan-out
+//! F0-06 dan F0-10 memakai `GET`/`SET`/`INCR`/`EXPIRE`/`DEL`/`EXISTS`: cache resolusi tenant,
+//! penghitung kegagalan login, dan kunci pencabutan sesi. Pub/sub, skrip Lua, dan fan-out
 //! WebSocket menunggu ADR-S02.
 
 use std::time::Duration;
 
+use application::ports::identity::RevocationCache;
 use application::ports::tenancy::TenantHostCache;
 use application::tenancy::TenantCtx;
+use domain::identity::{LOGIN_FAILURE_WINDOW, LOGIN_LOCK, LOGIN_MAX_FAILURES, SessionId};
 use domain::tenant::{TenantId, TenantStatus, TenantTimezone};
 use fred::clients::Client;
 use fred::interfaces::{ClientLike, KeysInterface};
 use fred::types::config::{Config, Options, ReconnectPolicy};
-use fred::types::{Builder, Expiration};
+use fred::types::{Builder, Expiration, SetOptions};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -132,6 +135,124 @@ impl TenantHostCache for DragonflyHostCache {
             .await;
         if let Err(error) = result {
             tracing::warn!(%error, "cache host Dragonfly gagal ditulis");
+        }
+    }
+}
+
+/// Penghitung kegagalan login `t:{tid}:rl:login:{username}` (BE §8.5, Q-038).
+///
+/// Nilai kunci = jumlah kegagalan. Kunci dibuat dengan TTL jendela hitung, lalu `INCR` (yang
+/// mempertahankan TTL); kegagalan ke-[`LOGIN_MAX_FAILURES`] memperpanjang TTL menjadi lama kunci.
+#[derive(Clone)]
+pub struct DragonflyLoginCounter {
+    client: Client,
+}
+
+impl DragonflyLoginCounter {
+    pub fn new(client: Client) -> Self {
+        Self { client }
+    }
+
+    fn key(tenant: TenantId, username: &str) -> String {
+        format!("t:{tenant}:rl:login:{username}")
+    }
+
+    pub async fn is_locked(
+        &self,
+        tenant: TenantId,
+        username: &str,
+    ) -> Result<bool, DragonflyError> {
+        let failures: Option<i64> = self
+            .client
+            .with_options(&fail_fast())
+            .get(Self::key(tenant, username))
+            .await?;
+        Ok(failures.is_some_and(|n| n >= i64::from(LOGIN_MAX_FAILURES)))
+    }
+
+    pub async fn record_failure(
+        &self,
+        tenant: TenantId,
+        username: &str,
+    ) -> Result<(), DragonflyError> {
+        let key = Self::key(tenant, username);
+        let client = self.client.with_options(&fail_fast());
+        let () = client
+            .set(
+                &key,
+                0,
+                Some(Expiration::EX(seconds(LOGIN_FAILURE_WINDOW))),
+                Some(SetOptions::NX),
+                false,
+            )
+            .await?;
+        let failures: i64 = client.incr(&key).await?;
+        if failures == i64::from(LOGIN_MAX_FAILURES) {
+            let _: i64 = client.expire(&key, seconds(LOGIN_LOCK), None).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn clear(&self, tenant: TenantId, username: &str) -> Result<(), DragonflyError> {
+        let _: i64 = self
+            .client
+            .with_options(&fail_fast())
+            .del(Self::key(tenant, username))
+            .await?;
+        Ok(())
+    }
+}
+
+fn seconds(duration: Duration) -> i64 {
+    i64::try_from(duration.as_secs()).unwrap_or(i64::MAX).max(1)
+}
+
+/// Kunci pencabutan sesi `t:{tid}:revoked:{sid}` (BE §8.3).
+#[derive(Clone)]
+pub struct DragonflyRevocations {
+    client: Client,
+}
+
+impl DragonflyRevocations {
+    pub fn new(client: Client) -> Self {
+        Self { client }
+    }
+
+    fn key(tenant: TenantId, session: SessionId) -> String {
+        format!("t:{tenant}:revoked:{session}")
+    }
+}
+
+impl RevocationCache for DragonflyRevocations {
+    async fn mark(&self, tenant: TenantId, session: SessionId, ttl: Duration) {
+        let result: Result<(), DragonflyError> = self
+            .client
+            .with_options(&fail_fast())
+            .set(
+                Self::key(tenant, session),
+                1,
+                Some(Expiration::EX(seconds(ttl))),
+                None,
+                false,
+            )
+            .await;
+        if let Err(error) = result {
+            tracing::error!(%error, "kunci pencabutan sesi gagal ditulis; pemeriksaan sesi bergantung pada cache yang tidak tahu pencabutan ini sampai access token kedaluwarsa");
+        }
+    }
+
+    async fn is_marked(&self, tenant: TenantId, session: SessionId) -> Option<bool> {
+        let found: Result<i64, DragonflyError> = self
+            .client
+            .with_options(&fail_fast())
+            .exists(Self::key(tenant, session))
+            .await;
+        match found {
+            Ok(count) => Some(count > 0),
+            Err(error) => {
+                tracing::warn!(%error, "kunci pencabutan sesi gagal dibaca; pemeriksaan lewat database");
+                None
+            }
         }
     }
 }

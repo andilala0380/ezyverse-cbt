@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions\n                       SET refresh_token_hash = $3, refreshed_at = now(),\n                           expires_at = now() + make_interval(secs => $4)\n                       WHERE tenant_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "264538c054f71a2aef86fcea3848a6d12959b51e1894dddf9278befd9f14ee3e"
+}
