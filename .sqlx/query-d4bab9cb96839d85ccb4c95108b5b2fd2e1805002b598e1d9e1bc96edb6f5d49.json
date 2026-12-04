@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET password_hash = $3, updated_at = now()\n                       WHERE tenant_id = $1 AND id = $2 AND password_hash = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d4bab9cb96839d85ccb4c95108b5b2fd2e1805002b598e1d9e1bc96edb6f5d49"
+}

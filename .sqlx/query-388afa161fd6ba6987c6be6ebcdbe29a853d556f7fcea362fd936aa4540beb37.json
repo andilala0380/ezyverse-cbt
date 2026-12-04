@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO login_attempts AS a (tenant_id, username, failures, first_failed_at)\n               VALUES ($1, $2, 1, now())\n               ON CONFLICT (tenant_id, username) DO UPDATE SET\n                   failures = CASE WHEN a.first_failed_at <= now() - make_interval(secs => $3)\n                                   THEN 1 ELSE a.failures + 1 END,\n                   first_failed_at = CASE WHEN a.first_failed_at <= now() - make_interval(secs => $3)\n                                          THEN now() ELSE a.first_failed_at END,\n                   locked_until = CASE\n                       WHEN a.first_failed_at > now() - make_interval(secs => $3)\n                            AND a.failures + 1 >= $4\n                       THEN now() + make_interval(secs => $5)\n                       ELSE NULL END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8",
+        "Int4",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "388afa161fd6ba6987c6be6ebcdbe29a853d556f7fcea362fd936aa4540beb37"
+}

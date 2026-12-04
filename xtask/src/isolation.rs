@@ -287,7 +287,16 @@ mod tests {
             .map(|f| std::fs::read_to_string(f).expect("baca"))
             .collect();
         let found = tenant_tables(sql.iter().map(String::as_str));
-        assert_eq!(found, set(&["tenant_domains", "tenant_settings"]));
+        assert_eq!(
+            found,
+            set(&[
+                "login_attempts",
+                "sessions",
+                "tenant_domains",
+                "tenant_settings",
+                "users",
+            ])
+        );
         let platform = parse_table_list(
             &std::fs::read_to_string(root.join("tests/isolation/platform-tables.txt"))
                 .expect("platform-tables"),

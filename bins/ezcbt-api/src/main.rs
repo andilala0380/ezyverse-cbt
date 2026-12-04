@@ -5,13 +5,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use api::auth::jwt::AccessTokenVerifier;
+use api::auth::jwt::Tokens;
+use api::auth::routes::{AuthState, routes};
 use api::router::router;
 use api::tenancy::TenancyState;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
-use infrastructure::dragonfly::{self, DragonflyHostCache};
+use infrastructure::dragonfly::{
+    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyRevocations,
+};
+use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::observability::{self, ObservabilityConfig};
-use infrastructure::postgres::{PgTenantDirectory, connect_pool};
+use infrastructure::password::PasswordHasher;
+use infrastructure::postgres::{
+    LocalPasswordProvider, PgLoginAttempts, PgSessionStore, PgTenantDirectory, connect_pool,
+};
 use shared::config::ApiConfig;
 use tokio::net::TcpListener;
 
@@ -66,17 +73,31 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     .await
     .context("gagal terhubung ke Dragonfly")?;
 
+    let hasher = PasswordHasher::new(&config.password_hash)
+        .await
+        .context("PASSWORD_HASH_* tidak valid")?;
+    let tokens = Arc::new(Tokens::new(&config.jwt).context("JWT_*_SECRET tidak valid")?);
+    let sessions = PgSessionStore::new(pool.clone());
+    let auth = AuthState::new(
+        LocalPasswordProvider::new(pool.clone(), hasher),
+        LoginLimiter::new(
+            DragonflyLoginCounter::new(dragonfly.clone()),
+            PgLoginAttempts::new(pool.clone()),
+        ),
+        sessions,
+        DragonflyRevocations::new(dragonfly.clone()),
+        Arc::clone(&tokens),
+    );
+
     let directory = PgTenantDirectory::new(pool);
     let cache = DragonflyHostCache::new(dragonfly, config.tenant_host_cache_ttl_secs);
-    let tokens = AccessTokenVerifier::new(config.jwt.access_secret.expose().as_bytes())
-        .context("JWT_ACCESS_SECRET tidak valid")?;
     let tenancy = TenancyState::new(
         ResolveTenant::new(directory.clone(), cache),
-        Arc::new(tokens),
+        tokens,
         config.platform.console_host.as_deref(),
         &config.platform.primary_domain,
     );
-    let app = router(tenancy, GetTenantProfile::new(directory));
+    let app = router(tenancy, GetTenantProfile::new(directory), routes(auth));
 
     let listener = TcpListener::bind(config.listen_addr)
         .await

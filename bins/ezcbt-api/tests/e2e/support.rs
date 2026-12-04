@@ -1,0 +1,224 @@
+//! Lingkungan uji: PostgreSQL 18 asli (peran `ezcbt_app` dengan RLS) dan Dragonfly asli lewat
+//! testcontainers, migrasi, seed tenant dev (sintetis), lalu router yang dirakit sama dengan `main`.
+//! Password, kunci JWT, dan pengguna sintetis.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use api::auth::jwt::Tokens;
+use api::auth::routes::{AuthState, routes};
+use api::router::router;
+use api::tenancy::TenancyState;
+use application::tenancy::{GetTenantProfile, ResolveTenant};
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{HeaderMap, Request, StatusCode};
+use fred::clients::Client;
+use infrastructure::dragonfly::{
+    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyRevocations,
+};
+use infrastructure::login_limiter::LoginLimiter;
+use infrastructure::password::PasswordHasher;
+use infrastructure::postgres::{
+    LocalPasswordProvider, PgLoginAttempts, PgSessionStore, PgTenantDirectory, connect_pool,
+};
+use serde_json::Value;
+use shared::config::{JwtConfig, PasswordHashConfig, Secret};
+use sqlx::{Connection, PgConnection};
+use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::runners::AsyncRunner;
+use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use tower::ServiceExt as _;
+
+const BOOTSTRAP_SQL: &str = include_str!("../../../../crates/migrator/sql/bootstrap.sql");
+const SEED_TENANTS: &str = include_str!("../../../../dev/seed/001-tenants.sql");
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+/// Tenant seed dev.
+pub const A: &str = "0193a000-0000-7000-8000-00000000a001";
+pub const HOST_A: &str = "sekolah-a.goschool.id";
+pub const HOST_B: &str = "sekolah-b.goschool.id";
+pub const ACCESS_SECRET: &str = "rahasia-akses-uji-0123456789abcdef";
+const REFRESH_SECRET: &str = "rahasia-segar-uji-0123456789abcdef";
+pub const ACCESS_TTL_SECS: u64 = 43_200;
+pub const REFRESH_TTL_SECS: u64 = 604_800;
+
+pub struct Env {
+    _postgres: ContainerAsync<GenericImage>,
+    pub dragonfly: ContainerAsync<GenericImage>,
+    pg_base: String,
+    pub redis: Client,
+    app: Router,
+    hasher: PasswordHasher,
+}
+
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Value,
+}
+
+impl Env {
+    pub async fn superuser(&self) -> PgConnection {
+        PgConnection::connect(&url(&self.pg_base, "postgres"))
+            .await
+            .expect("superuser")
+    }
+
+    pub async fn send(&self, request: Request<Body>) -> Reply {
+        let response = self.app.clone().oneshot(request).await.expect("router");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .expect("body");
+        Reply {
+            status,
+            headers,
+            body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        }
+    }
+
+    /// Pengguna sintetis dengan hash argon2id dari `password`. `ezcbt_app` tidak boleh INSERT ke
+    /// `users`, jadi lewat superuser. Mengembalikan ID pengguna.
+    pub async fn add_user(
+        &self,
+        tenant: &str,
+        username: &str,
+        password: &str,
+        status: &str,
+    ) -> String {
+        let hash = self.hasher.hash(password.to_owned()).await.expect("hash");
+        sqlx::query_scalar::<_, String>(
+            "INSERT INTO users (tenant_id, id, username, password_hash, role, status)
+             VALUES ($1::uuid, gen_random_uuid(), $2, $3, 'siswa', $4)
+             RETURNING id::text",
+        )
+        .bind(tenant)
+        .bind(username)
+        .bind(&hash)
+        .bind(status)
+        .fetch_one(&mut self.superuser().await)
+        .await
+        .expect("tambah pengguna")
+    }
+}
+
+fn url(base: &str, user: &str) -> String {
+    format!("postgres://{user}:uji-{user}@{base}/ezcbt")
+}
+
+pub async fn setup() -> Env {
+    let postgres = GenericImage::new("postgres", "18.7")
+        .with_exposed_port(5432.tcp())
+        .with_wait_for(WaitFor::message_on_stderr(
+            "database system is ready to accept connections",
+        ))
+        .with_wait_for(WaitFor::message_on_stdout(
+            "database system is ready to accept connections",
+        ))
+        .with_env_var("POSTGRES_PASSWORD", "uji-postgres")
+        .with_env_var("POSTGRES_DB", "ezcbt")
+        .start()
+        .await
+        .expect("kontainer postgres");
+    let dragonfly_container =
+        GenericImage::new("docker.dragonflydb.io/dragonflydb/dragonfly", "v2.1.0")
+            .with_exposed_port(6379.tcp())
+            .with_wait_for(WaitFor::message_on_stderr("AcceptServer - listening on"))
+            .start()
+            .await
+            .expect("kontainer dragonfly");
+
+    let pg_base = format!(
+        "{}:{}",
+        postgres.get_host().await.expect("host"),
+        postgres.get_host_port_ipv4(5432).await.expect("port")
+    );
+    let mut su = PgConnection::connect(&url(&pg_base, "postgres"))
+        .await
+        .expect("superuser");
+    sqlx::raw_sql(BOOTSTRAP_SQL)
+        .execute(&mut su)
+        .await
+        .expect("bootstrap");
+    sqlx::raw_sql(
+        "ALTER ROLE ezcbt_migrator PASSWORD 'uji-ezcbt_migrator';
+         ALTER ROLE ezcbt_app PASSWORD 'uji-ezcbt_app';",
+    )
+    .execute(&mut su)
+    .await
+    .expect("password");
+    let migrator = connect_pool(&url(&pg_base, "ezcbt_migrator"), 1, 0)
+        .await
+        .expect("pool migrator");
+    MIGRATOR.run(&migrator).await.expect("migrasi");
+    sqlx::raw_sql(SEED_TENANTS)
+        .execute(&mut su)
+        .await
+        .expect("seed tenant");
+
+    let redis_url = format!(
+        "redis://{}:{}",
+        dragonfly_container.get_host().await.expect("host"),
+        dragonfly_container
+            .get_host_port_ipv4(6379)
+            .await
+            .expect("port")
+    );
+    let redis = dragonfly::connect(&redis_url, Duration::from_millis(500))
+        .await
+        .expect("klien dragonfly");
+
+    // Perakitan sama dengan `main`; parameter argon2id kecil agar uji cepat.
+    let pool = connect_pool(&url(&pg_base, "ezcbt_app"), 4, 0)
+        .await
+        .expect("pool app");
+    let hasher = PasswordHasher::new(&PasswordHashConfig {
+        memory_kib: 64,
+        iterations: 1,
+        parallelism: 1,
+        max_concurrent: 2,
+    })
+    .await
+    .expect("hasher");
+    let tokens = Arc::new(
+        Tokens::new(&JwtConfig {
+            access_secret: Secret::new(ACCESS_SECRET.to_owned()),
+            refresh_secret: Secret::new(REFRESH_SECRET.to_owned()),
+            access_ttl_secs: ACCESS_TTL_SECS,
+            refresh_ttl_secs: REFRESH_TTL_SECS,
+        })
+        .expect("kunci uji"),
+    );
+    let auth = AuthState::new(
+        LocalPasswordProvider::new(pool.clone(), hasher.clone()),
+        LoginLimiter::new(
+            DragonflyLoginCounter::new(redis.clone()),
+            PgLoginAttempts::new(pool.clone()),
+        ),
+        PgSessionStore::new(pool.clone()),
+        DragonflyRevocations::new(redis.clone()),
+        Arc::clone(&tokens),
+    );
+    let directory = PgTenantDirectory::new(pool);
+    let tenancy = TenancyState::new(
+        ResolveTenant::new(
+            directory.clone(),
+            DragonflyHostCache::new(redis.clone(), 300),
+        ),
+        tokens,
+        Some("konsol.goschool.id"),
+        "goschool.id",
+    );
+    let app = router(tenancy, GetTenantProfile::new(directory), routes(auth));
+
+    Env {
+        _postgres: postgres,
+        dragonfly: dragonfly_container,
+        pg_base,
+        redis,
+        app,
+        hasher,
+    }
+}

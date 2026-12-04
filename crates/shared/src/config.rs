@@ -109,6 +109,31 @@ pub struct JwtConfig {
     pub refresh_ttl_secs: u64,
 }
 
+/// Parameter argon2id dan batas verifikasi bersamaan (BE §8.2, Q-030).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasswordHashConfig {
+    /// `PASSWORD_HASH_MEMORY_KIB`, bawaan `19456` (baseline OWASP).
+    pub memory_kib: u32,
+    /// `PASSWORD_HASH_ITERATIONS`, bawaan `2`.
+    pub iterations: u32,
+    /// `PASSWORD_HASH_PARALLELISM`, bawaan `1`.
+    pub parallelism: u32,
+    /// `PASSWORD_HASH_MAX_CONCURRENT`, bawaan jumlah CPU.
+    pub max_concurrent: usize,
+}
+
+impl PasswordHashConfig {
+    fn read(r: &mut Reader) -> Self {
+        let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+        Self {
+            memory_kib: r.positive("PASSWORD_HASH_MEMORY_KIB", 19_456),
+            iterations: r.positive("PASSWORD_HASH_ITERATIONS", 2),
+            parallelism: r.positive("PASSWORD_HASH_PARALLELISM", 1),
+            max_concurrent: r.positive("PASSWORD_HASH_MAX_CONCURRENT", cpus),
+        }
+    }
+}
+
 /// Kunci induk enkripsi (BE §8.6, Q-024). Versi 0 khusus DEK tiruan (Q-023).
 #[derive(Debug, Clone)]
 pub struct KekConfig {
@@ -150,6 +175,7 @@ pub struct ApiConfig {
     pub dragonfly_command_timeout_ms: u64,
     pub s3: S3Config,
     pub jwt: JwtConfig,
+    pub password_hash: PasswordHashConfig,
     pub kek: KekConfig,
     /// `MEDIA_URL_SECRET`: kunci HMAC URL media (BE §14).
     pub media_url_secret: Secret<String>,
@@ -191,6 +217,7 @@ impl ApiConfig {
             region: r.required("S3_REGION"),
         };
         let jwt = JwtConfig::read(&mut r);
+        let password_hash = PasswordHashConfig::read(&mut r);
         let kek = KekConfig::read(&mut r);
         let media_url_secret = r.secret("MEDIA_URL_SECRET");
         if r.is_set("MEDIA_URL_SECRET") && media_url_secret.expose().len() < 32 {
@@ -212,6 +239,7 @@ impl ApiConfig {
             dragonfly_command_timeout_ms,
             s3,
             jwt,
+            password_hash,
             kek,
             media_url_secret,
             platform,
@@ -572,6 +600,15 @@ mod tests {
         assert_eq!(c.ws_outbound_queue, 256);
         assert_eq!(c.tenant_host_cache_ttl_secs, 300);
         assert_eq!(c.dragonfly_command_timeout_ms, 500);
+        assert_eq!(
+            (
+                c.password_hash.memory_kib,
+                c.password_hash.iterations,
+                c.password_hash.parallelism
+            ),
+            (19_456, 2, 1)
+        );
+        assert!(c.password_hash.max_concurrent >= 1);
         assert_eq!(c.kek.current_version, 1);
         assert_eq!(c.kek.current.expose()[..4], [0, 1, 2, 3]);
         assert!(c.kek.previous.is_empty());
@@ -586,6 +623,8 @@ mod tests {
         let vars = with(vars, "METRICS_LISTEN_ADDR", "10.0.0.5:9464");
         let vars = with(vars, "API_LISTEN_ADDR", "0.0.0.0:9000");
         let vars = with(vars, "DRAGONFLY_COMMAND_TIMEOUT_MS", "250");
+        let vars = with(vars, "PASSWORD_HASH_MEMORY_KIB", "65536");
+        let vars = with(vars, "PASSWORD_HASH_MAX_CONCURRENT", "3");
         let vars = with(vars, "EZCBT_ENV", "production");
         let c = ApiConfig::from_vars(vars).expect("valid");
         assert_eq!(c.database.max_connections, 20);
@@ -594,6 +633,8 @@ mod tests {
         assert_eq!(c.common.metrics_listen_addr.to_string(), "10.0.0.5:9464");
         assert_eq!(c.listen_addr.to_string(), "0.0.0.0:9000");
         assert_eq!(c.dragonfly_command_timeout_ms, 250);
+        assert_eq!(c.password_hash.memory_kib, 65_536);
+        assert_eq!(c.password_hash.max_concurrent, 3);
         assert_eq!(c.common.env, Environment::Production);
     }
 
@@ -630,6 +671,16 @@ mod tests {
                 "DRAGONFLY_COMMAND_TIMEOUT_MS",
                 "0",
                 "DRAGONFLY_COMMAND_TIMEOUT_MS harus lebih besar dari 0",
+            ),
+            (
+                "PASSWORD_HASH_ITERATIONS",
+                "0",
+                "PASSWORD_HASH_ITERATIONS harus lebih besar dari 0",
+            ),
+            (
+                "PASSWORD_HASH_MAX_CONCURRENT",
+                "banyak",
+                "PASSWORD_HASH_MAX_CONCURRENT: format tidak valid",
             ),
             (
                 "JWT_ACCESS_SECRET",
