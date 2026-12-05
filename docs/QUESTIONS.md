@@ -439,42 +439,42 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) frame klien memakai amplop yang sama dengan event, misalnya `{"type": "subscribe", "topic": "exam:…:staff"}`; (b) ditetapkan di `events.schema.json` saat F0-19. Sampai dijawab, `ws-client` F0-23 menerima codec dari pemanggil dan tidak menetapkan format kabel. Tidak memblokir F0-23.
 - Jawaban: (diisi pemilik produk)
 
-## Q-045 · OPEN · 2026-12-05
+## Q-045 · ANSWERED · 2026-12-05
 - Tugas: F0-20 (`partition_maintenance`); memengaruhi semua tugas yang membuat tabel berpartisi (BE §10.4)
 - Dokumen: ARCHITECTURE-BACKEND.md §5.1 (`ezcbt_worker` hanya DML pada `jobs` dan `job_schedules`; semua DDL hanya lewat `ezcbt_migrator`), §10.4 (job membuat partisi 3 bulan ke depan), §12
 - Pertanyaan: Dengan role apa `partition_maintenance` membuat partisi bulanan (DDL), dan dari mana daftar tabel induknya?
 - Dampak bila salah: partisi bulan depan tidak terbentuk sehingga `INSERT` jawaban, log pelanggaran, dan audit gagal di awal bulan; atau role aplikasi mendapat hak DDL yang tidak perlu.
 - Opsi yang terlihat: (a) fungsi `SECURITY DEFINER` milik `ezcbt_owner` dibuat lewat migrasi, `EXECUTE` hanya untuk `ezcbt_worker`; fungsi membuat partisi `<induk>_pYYYYMM` untuk setiap tabel `RANGE (created_at)` di skema `public` yang ditemukan dari katalog PostgreSQL, sehingga tabel berpartisi baru tidak perlu didaftarkan; (b) seperti (a), tetapi daftar tabel induk ditulis tetap di kode worker; (c) worker membuka koneksi `DATABASE_MIGRATOR_URL` khusus untuk job ini; (d) `ezcbt-migrator` membuat partisi 3 bulan ke depan setiap deploy, dan job hanya memeriksa serta memberi alert.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Fungsi `SECURITY DEFINER` milik `ezcbt_owner` dibuat lewat migrasi, `EXECUTE` hanya untuk `ezcbt_worker`; fungsi membuat partisi `<induk>_pYYYYMM` untuk setiap tabel `RANGE (created_at)` di skema `public` yang ditemukan dari katalog.
 
-## Q-046 · OPEN · 2026-12-05
+## Q-046 · ANSWERED · 2026-12-05
 - Tugas: F0-20 (`partition_maintenance`), `retention_purge` (belum ada tugasnya)
 - Dokumen: ARCHITECTURE-BACKEND.md §10.4 (`partition_maintenance` "menjalankan retensi"), §12 (job terpisah `retention_purge`); PRD 10.3 (retensi jawaban dan log pelanggaran 2 tahun ajaran, log login 1 tahun, "kecuali tenant memperpanjang")
 - Pertanyaan: Apakah F0-20 ikut menjalankan retensi? Partisi bulanan berisi data semua tenant, sedangkan retensi PRD 10.3 berlaku per tenant dan dihitung dalam tahun ajaran, jadi partisi tidak bisa dihapus utuh bila ada tenant yang memperpanjang.
 - Dampak bila salah: data siswa terhapus sebelum waktunya bagi tenant yang memperpanjang retensi, atau data tidak pernah terhapus (melanggar minimisasi UU PDP).
 - Opsi yang terlihat: (a) F0-20 hanya membuat partisi; retensi dikerjakan `retention_purge` di tugas tersendiri yang menghapus per tenant; (b) `partition_maintenance` menghapus partisi utuh yang lebih tua dari retensi terpanjang di antara semua tenant, dan `retention_purge` menghapus baris per tenant sebelum itu.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). F0-20 hanya membuat partisi; retensi dikerjakan `retention_purge` di tugas tersendiri yang menghapus per tenant.
 
-## Q-047 · OPEN · 2026-12-05
+## Q-047 · ANSWERED · 2026-12-05
 - Tugas: F0-20 (`assignment_expiry`), F0-14
 - Dokumen: TASKLIST.md F0-20 dan F0-14; ARCHITECTURE-BACKEND.md §5.1 (`ezcbt_app` hanya `SELECT` pada `tenants`), §9 (`user_role_assignments`, perubahan penugasan menaikkan `tenants.authz_epoch`), §12 (`assignment_expiry` tiap 5 menit)
 - Pertanyaan: Bagaimana F0-20 membuat job `assignment_expiry`, padahal tabel `user_role_assignments` baru dibuat di F0-14 (WAITING) dan role `ezcbt_app` tidak boleh `UPDATE` `tenants.authz_epoch`?
 - Dampak bila salah: penugasan pengawas yang sudah kedaluwarsa tetap berlaku sampai cache izin habis; atau tabel penugasan dibuat lebih dulu tanpa rancangan F0-14.
 - Opsi yang terlihat: (a) `assignment_expiry` dipindah ke F0-14; F0-20 menyerahkan runner, penjadwal, dan `partition_maintenance`, dan TASKLIST diperbarui; (b) F0-20 membuat `user_role_assignments` lebih awal. Hak `UPDATE` atas `authz_epoch` tetap perlu diputuskan di F0-14 pada kedua opsi.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `assignment_expiry` dipindah ke F0-14; F0-20 menyerahkan runner, penjadwal, dan `partition_maintenance`. Hak `UPDATE` atas `authz_epoch` diputuskan di F0-14.
 
-## Q-048 · OPEN · 2026-12-05
+## Q-048 · ANSWERED · 2026-12-05
 - Tugas: F0-20; memengaruhi semua job (BE §12)
 - Dokumen: ARCHITECTURE-BACKEND.md §4 (tidak ada variabel worker selain `DATABASE_WORKER_QUEUE_URL`), §12 (kolom `status`, `attempts`, `max_attempts`, `locked_by`, `locked_until`; hanya nilai `queued` dan `failed` yang disebut; "retry backoff eksponensial" tanpa angka)
 - Pertanyaan: Apa nilai `jobs.status` selain `queued` dan `failed`, bagaimana job yang lease-nya (`locked_until`) habis karena worker mati, dan berapa angka antreannya?
 - Dampak bila salah: job yang workernya mati tidak pernah dijalankan ulang (misalnya auto-submit), atau job dijalankan dua kali karena lease terlalu pendek.
 - Opsi yang terlihat: (a) status `queued | running | succeeded | failed`; job `running` dengan `locked_until < now()` dikembalikan ke `queued` oleh worker berikutnya (terhitung satu percobaan); angka sebagai konfigurasi dengan bawaan `WORKER_POLL_INTERVAL_MS=1000`, `WORKER_BATCH_SIZE=10`, `WORKER_LEASE_SECS=300`, `max_attempts` bawaan 5, backoff `min(30 detik × 2^(attempts−1), 1 jam)`; (b) angka lain dari pemilik produk.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Status `queued | running | succeeded | failed`; job `running` dengan `locked_until < now()` dikembalikan ke `queued` (terhitung satu percobaan); `WORKER_POLL_INTERVAL_MS=1000`, `WORKER_BATCH_SIZE=10`, `WORKER_LEASE_SECS=300`, `max_attempts` bawaan 5, backoff `min(30 detik × 2^(attempts−1), 1 jam)`.
 
-## Q-049 · OPEN · 2026-12-05
+## Q-049 · ANSWERED · 2026-12-05
 - Tugas: F0-20; memengaruhi semua job berulang (BE §12)
 - Dokumen: ARCHITECTURE-BACKEND.md §3 (tidak ada crate cron), §12 (`job_schedules(kind, tenant_id NULL, cron, next_run_at, enabled)`; jadwal "tiap menit", "tiap 10 detik", "harian", "harian 00:15 zona tenant")
 - Pertanyaan: Format apa yang disimpan di `job_schedules.cron`, pada zona waktu apa dihitung, dan jam berapa `partition_maintenance` harian berjalan?
 - Dampak bila salah: job harian berjalan di jam sibuk ujian; jadwal "tiap 10 detik" (`presence_status_sweep`) tidak bisa dinyatakan dengan cron 5 kolom.
 - Opsi yang terlihat: (a) cron 5 kolom standar (`*`, daftar, rentang, langkah) dihitung dalam UTC, dengan parser kecil di crate `worker` tanpa dependensi baru; zona tenant ditambahkan bersama `tenant_usage_daily`; `presence_status_sweep` tidak memakai `job_schedules`; jadwal global dibuat lewat migrasi: `partition_maintenance` `0 18 * * *` UTC (01.00 WIB); (b) crate cron dari crates.io lewat ADR; (c) kolom `cron` berisi interval detik, bukan ekspresi cron.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Cron 5 kolom standar dihitung dalam UTC, parser di crate `worker` tanpa dependensi baru; `presence_status_sweep` tidak memakai `job_schedules`; jadwal global dibuat lewat migrasi, `partition_maintenance` `0 18 * * *` UTC.
