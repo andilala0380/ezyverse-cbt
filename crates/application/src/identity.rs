@@ -1,20 +1,22 @@
 //! Login, refresh, logout, dan pemeriksaan sesi (BE §8.1, §8.3, §8.5; PRD AUTH-01, 02, 09).
 //!
 //! Token tidak dibuat di sini: lapisan `api` menerbitkan token dan memberikan hash refresh token
-//! kepada use case. Langkah 5 (`SessionRegistry`, F0-11), aktivasi peran
-//! (F0-16), dan `login_logs` (F0-22) belum ada.
+//! kepada use case. Langkah 5 hanya untuk mode `login` tanpa status ujian (Q-041): izin pindah
+//! perangkat dan Reset Login ada di F2-11, status ujian di F1-10. Aktivasi peran (F0-16) dan
+//! `login_logs` (F0-22) belum ada.
 
 use std::time::Duration;
 
-use domain::identity::{SessionId, UserStatus, looks_like_password_hash};
+use domain::identity::{SessionId, UserId, UserRole, UserStatus, looks_like_password_hash};
 use domain::tenant::TenantId;
 use serde_json::Value;
 use shared::error::{AppError, DenyReason, FieldError, UnauthorizedCode};
 
 use crate::ports::identity::{
-    Account, IdentityProvider, LoginRateLimiter, NewSession, PortError, RevocationCache,
-    SessionStore, SessionUpdate,
+    Account, ClaimMode, Claimed, IdentityProvider, LoginRateLimiter, NewSession, PortError,
+    RevocationCache, SessionRegistry, SessionStore, SessionUpdate,
 };
+use crate::ports::realtime::{Event, EventPublisher};
 
 impl From<PortError> for AppError {
     fn from(err: PortError) -> Self {
@@ -33,6 +35,50 @@ fn unauthorized(code: UnauthorizedCode) -> AppError {
     AppError::Unauthorized { code }
 }
 
+fn required(fields: &[&str]) -> AppError {
+    AppError::validation(
+        fields
+            .iter()
+            .map(|field| FieldError {
+                field: (*field).to_owned(),
+                code: "required".to_owned(),
+            })
+            .collect(),
+    )
+}
+
+/// Tindak lanjut sesi yang dicabut karena sesi lain (BE §8.3, §8.4; PRD AUTH-09): access token-nya
+/// langsung ditolak lewat cache pencabutan, dan perangkatnya menerima `force_logout`.
+#[derive(Clone)]
+pub struct RevocationNotice<R, P> {
+    revocations: R,
+    publisher: P,
+    /// Umur penuh access token: batas atas sisa umur token sesi yang dicabut.
+    access_ttl: Duration,
+}
+
+impl<R: RevocationCache, P: EventPublisher> RevocationNotice<R, P> {
+    pub fn new(revocations: R, publisher: P, access_ttl: Duration) -> Self {
+        Self {
+            revocations,
+            publisher,
+            access_ttl,
+        }
+    }
+
+    /// Upaya terbaik; `sessions.revoked_at` tetap menjadi sumber kebenaran.
+    pub async fn send(&self, tenant: TenantId, user: UserId, sessions: &[SessionId]) {
+        for &session in sessions {
+            self.revocations
+                .mark(tenant, session, self.access_ttl)
+                .await;
+            self.publisher
+                .publish(tenant, &Event::ForceLogout { user, session })
+                .await;
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LoginCmd {
     pub username: String,
@@ -43,39 +89,55 @@ pub struct LoginCmd {
 
 /// `POST /auth/login` (BE §8.1).
 #[derive(Clone)]
-pub struct Login<I, L, S> {
+pub struct Login<I, L, S, G, R, P> {
     identity: I,
     limiter: L,
     sessions: S,
+    registry: G,
+    notice: RevocationNotice<R, P>,
 }
 
-impl<I: IdentityProvider, L: LoginRateLimiter, S: SessionStore> Login<I, L, S> {
-    pub fn new(identity: I, limiter: L, sessions: S) -> Self {
+impl<I, L, S, G, R, P> Login<I, L, S, G, R, P>
+where
+    I: IdentityProvider,
+    L: LoginRateLimiter,
+    S: SessionStore,
+    G: SessionRegistry,
+    R: RevocationCache,
+    P: EventPublisher,
+{
+    pub fn new(
+        identity: I,
+        limiter: L,
+        sessions: S,
+        registry: G,
+        notice: RevocationNotice<R, P>,
+    ) -> Self {
         Self {
             identity,
             limiter,
             sessions,
+            registry,
+            notice,
         }
     }
 
-    /// `issue` dipanggil sekali setelah akun lolos semua pemeriksaan: lapisan `api` menerbitkan
-    /// refresh token untuk akun itu dan mengembalikan ID sesi + hash-nya beserta token (`T`).
+    /// `issue` dipanggil sekali setelah akun lolos langkah 2–4: lapisan `api` menerbitkan refresh
+    /// token untuk akun itu dan mengembalikan ID sesi + hash-nya beserta token (`T`). Token siswa
+    /// dibuang bila langkah 5 menolak.
     pub async fn execute<T>(
         &self,
         tenant: TenantId,
         cmd: LoginCmd,
         issue: impl FnOnce(&Account) -> Result<(NewSessionSecrets, T), AppError> + Send,
     ) -> Result<(Account, T), AppError> {
-        let required: Vec<FieldError> = [("username", &cmd.username), ("password", &cmd.password)]
+        let missing: Vec<&str> = [("username", &cmd.username), ("password", &cmd.password)]
             .into_iter()
             .filter(|(_, value)| value.is_empty())
-            .map(|(field, _)| FieldError {
-                field: field.to_owned(),
-                code: "required".to_owned(),
-            })
+            .map(|(field, _)| field)
             .collect();
-        if !required.is_empty() {
-            return Err(AppError::validation(required));
+        if !missing.is_empty() {
+            return Err(required(&missing));
         }
 
         // Langkah 2: selama terkunci, password benar pun ditolak (Q-038).
@@ -103,22 +165,97 @@ impl<I: IdentityProvider, L: LoginRateLimiter, S: SessionStore> Login<I, L, S> {
             }
         }
 
+        // Siswa wajib membawa identitas perangkat (PRD AUTH-08) untuk langkah 5.
+        let student_device = match (account.role, cmd.device_id.as_deref()) {
+            (UserRole::Siswa, Some(device)) if !device.is_empty() => Some(device.to_owned()),
+            (UserRole::Siswa, _) => return Err(required(&["device_id"])),
+            _ => None,
+        };
+
         self.limiter.clear(tenant, &cmd.username).await?;
-        let (session, issued) = issue(&account)?;
-        self.sessions
-            .create(
-                tenant,
-                &NewSession {
-                    id: session.id,
-                    user_id: account.id,
-                    refresh_hash: session.refresh_hash,
-                    device_id: cmd.device_id,
-                    device_label: cmd.device_label,
-                    ttl: session.ttl,
-                },
-            )
-            .await?;
+        let (secrets, issued) = issue(&account)?;
+        let session = NewSession {
+            id: secrets.id,
+            user_id: account.id,
+            refresh_hash: secrets.refresh_hash,
+            device_id: cmd.device_id,
+            device_label: cmd.device_label,
+            ttl: secrets.ttl,
+        };
+        match student_device {
+            None => self.sessions.create(tenant, &session).await?,
+            Some(device) => {
+                // Langkah 5 (BE §8.4). Dragonfly tidak tersedia → galat, login ditolak (Q-040).
+                let admit = || async {
+                    let claimed = self
+                        .registry
+                        .claim(
+                            tenant,
+                            account.id,
+                            session.id,
+                            &device,
+                            ClaimMode::Login,
+                            false,
+                        )
+                        .await?;
+                    match claimed {
+                        Claimed::Ok => Ok(()),
+                        Claimed::AccountInUse => Err(deny(DenyReason::AccountInUse)),
+                        Claimed::DeviceApprovalPending => {
+                            Err(deny(DenyReason::DeviceApprovalPending))
+                        }
+                    }
+                };
+                let revoked = self
+                    .sessions
+                    .create_exclusive::<AppError, _, _>(tenant, &session, admit)
+                    .await?;
+                self.notice.send(tenant, account.id, &revoked).await;
+            }
+        }
         Ok((account, issued))
+    }
+}
+
+/// *Keluarkan sesi lama* (BE §8.4, PRD AUTH-07): mencabut semua sesi siswa tanpa mengubah status
+/// ujian. Otorisasi dan rutenya ada di F2-11 (Q-041).
+#[derive(Clone)]
+pub struct EndStudentSessions<S, G, R, P> {
+    sessions: S,
+    registry: G,
+    notice: RevocationNotice<R, P>,
+}
+
+impl<S, G, R, P> EndStudentSessions<S, G, R, P>
+where
+    S: SessionStore,
+    G: SessionRegistry,
+    R: RevocationCache,
+    P: EventPublisher,
+{
+    pub fn new(sessions: S, registry: G, notice: RevocationNotice<R, P>) -> Self {
+        Self {
+            sessions,
+            registry,
+            notice,
+        }
+    }
+
+    /// `not_found` bila pengguna tidak ada atau bukan siswa.
+    pub async fn execute(&self, tenant: TenantId, user: UserId) -> Result<(), AppError> {
+        let release = || async {
+            self.registry
+                .release(tenant, user)
+                .await
+                .map_err(AppError::from)
+        };
+        let revoked = self
+            .sessions
+            .revoke_student_sessions(tenant, user, release)
+            .await?
+            .ok_or_else(|| AppError::not_found("user"))?;
+        self.notice.send(tenant, user, &revoked).await;
+        Ok(())
     }
 }
 
@@ -156,16 +293,18 @@ enum Refreshed {
 /// `POST /auth/refresh`, `POST /auth/logout`, dan pemeriksaan pencabutan oleh extractor `Principal`
 /// (BE §8.3).
 #[derive(Clone)]
-pub struct Sessions<S, R> {
+pub struct Sessions<S, R, G> {
     sessions: S,
     revocations: R,
+    registry: G,
 }
 
-impl<S: SessionStore, R: RevocationCache> Sessions<S, R> {
-    pub fn new(sessions: S, revocations: R) -> Self {
+impl<S: SessionStore, R: RevocationCache, G: SessionRegistry> Sessions<S, R, G> {
+    pub fn new(sessions: S, revocations: R, registry: G) -> Self {
         Self {
             sessions,
             revocations,
+            registry,
         }
     }
 
@@ -210,10 +349,12 @@ impl<S: SessionStore, R: RevocationCache> Sessions<S, R> {
         }
     }
 
-    /// Mencabut sesi. `access_ttl` = sisa umur access token yang dipakai.
+    /// Mencabut sesi `session` milik `user`. `access_ttl` = sisa umur access token yang dipakai.
+    /// Kunci `SessionRegistry` siswa ikut dilepas, agar perangkat lain dapat langsung login.
     pub async fn logout(
         &self,
         tenant: TenantId,
+        user: UserId,
         session: SessionId,
         access_ttl: Duration,
     ) -> Result<(), AppError> {
@@ -221,6 +362,7 @@ impl<S: SessionStore, R: RevocationCache> Sessions<S, R> {
             .update(tenant, session, |_| (SessionUpdate::Revoke, ()))
             .await?;
         self.revocations.mark(tenant, session, access_ttl).await;
+        self.registry.release_if(tenant, user, session).await;
         Ok(())
     }
 
@@ -247,7 +389,6 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, PoisonError};
 
-    use domain::identity::{UserId, UserRole};
     use shared::error::ErrorCode;
     use uuid::Uuid;
 
@@ -255,46 +396,105 @@ mod tests {
     use crate::ports::identity::SessionState;
 
     const T: TenantId = TenantId::from_uuid(Uuid::from_u128(0xa));
+    const USER: UserId = UserId::from_uuid(Uuid::from_u128(0x11));
     const SID: SessionId = SessionId::from_uuid(Uuid::from_u128(0x51));
+    const SID2: SessionId = SessionId::from_uuid(Uuid::from_u128(0x52));
     const PASSWORD: &str = "rahasia-benar";
     const ACCESS_TTL: Duration = Duration::from_secs(60);
-
-    fn account(status: UserStatus) -> Account {
-        Account {
-            id: UserId::from_uuid(Uuid::from_u128(0x11)),
-            username: "siswa-a".to_owned(),
-            role: UserRole::Siswa,
-            status,
-        }
-    }
 
     fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         m.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Satu pengguna `siswa-a`; penghitung kegagalan dan sesi di memori.
+    /// Satu pengguna `siswa-a` (atau staf); penghitung kegagalan, sesi, `SessionRegistry`, cache
+    /// pencabutan, dan event di memori.
     #[derive(Clone)]
     struct Fake {
+        role: UserRole,
         status: UserStatus,
         verified: Arc<Mutex<u32>>,
         failures: Arc<Mutex<HashMap<String, u32>>>,
-        session: Arc<Mutex<Option<SessionState>>>,
-        marked: Arc<Mutex<Option<bool>>>,
+        sessions: Arc<Mutex<Vec<(SessionId, SessionState)>>>,
+        /// Hasil `claim` berikutnya; `None` = Dragonfly tidak tersedia.
+        claim: Arc<Mutex<Option<Claimed>>>,
+        /// Panggilan `SessionRegistry`, berurutan.
+        registry: Arc<Mutex<Vec<String>>>,
+        /// `None` = cache pencabutan tidak dapat dibaca.
+        marked: Arc<Mutex<Option<Vec<SessionId>>>>,
+        published: Arc<Mutex<Vec<Event>>>,
     }
 
     impl Fake {
         fn new(status: UserStatus) -> Self {
+            Self::with_role(UserRole::Siswa, status)
+        }
+
+        fn with_role(role: UserRole, status: UserStatus) -> Self {
             Self {
+                role,
                 status,
                 verified: Arc::default(),
                 failures: Arc::default(),
-                session: Arc::default(),
-                marked: Arc::new(Mutex::new(Some(false))),
+                sessions: Arc::default(),
+                claim: Arc::new(Mutex::new(Some(Claimed::Ok))),
+                registry: Arc::default(),
+                marked: Arc::new(Mutex::new(Some(Vec::new()))),
+                published: Arc::default(),
+            }
+        }
+
+        fn account(&self) -> Account {
+            Account {
+                id: USER,
+                username: "siswa-a".to_owned(),
+                role: self.role,
+                status: self.status,
             }
         }
 
         fn failures(&self, username: &str) -> u32 {
             lock(&self.failures).get(username).copied().unwrap_or(0)
+        }
+
+        fn state(&self, id: SessionId) -> Option<SessionState> {
+            lock(&self.sessions)
+                .iter()
+                .find(|(sid, _)| *sid == id)
+                .map(|(_, state)| state.clone())
+        }
+
+        fn active(&self) -> Vec<SessionId> {
+            lock(&self.sessions)
+                .iter()
+                .filter(|(_, state)| !state.revoked)
+                .map(|(sid, _)| *sid)
+                .collect()
+        }
+
+        fn new_state(&self, session: &NewSession) -> (SessionId, SessionState) {
+            let state = SessionState {
+                refresh_hash: session.refresh_hash.clone(),
+                revoked: false,
+                expired: false,
+                account: self.account(),
+            };
+            (session.id, state)
+        }
+
+        /// Mencabut semua sesi aktif selain `keep`; mengembalikan ID-nya.
+        fn revoke_others(&self, keep: Option<SessionId>) -> Vec<SessionId> {
+            let mut revoked = Vec::new();
+            for (sid, state) in lock(&self.sessions).iter_mut() {
+                if Some(*sid) != keep && !state.revoked {
+                    state.revoked = true;
+                    revoked.push(*sid);
+                }
+            }
+            revoked
+        }
+
+        fn calls(&self) -> Vec<String> {
+            lock(&self.registry).clone()
         }
     }
 
@@ -306,7 +506,7 @@ mod tests {
             password: &str,
         ) -> Result<Option<Account>, PortError> {
             *lock(&self.verified) += 1;
-            Ok((username == "siswa-a" && password == PASSWORD).then(|| account(self.status)))
+            Ok((username == "siswa-a" && password == PASSWORD).then(|| self.account()))
         }
     }
 
@@ -328,27 +528,23 @@ mod tests {
 
     impl SessionStore for Fake {
         async fn create(&self, _: TenantId, session: &NewSession) -> Result<(), PortError> {
-            *lock(&self.session) = Some(SessionState {
-                refresh_hash: session.refresh_hash.clone(),
-                revoked: false,
-                expired: false,
-                account: account(self.status),
-            });
+            let entry = self.new_state(session);
+            lock(&self.sessions).push(entry);
             Ok(())
         }
 
         async fn update<T, F>(
             &self,
             _: TenantId,
-            _: SessionId,
+            id: SessionId,
             decide: F,
         ) -> Result<Option<T>, PortError>
         where
             T: Send,
             F: FnOnce(&SessionState) -> (SessionUpdate, T) + Send,
         {
-            let mut guard = lock(&self.session);
-            let Some(state) = guard.as_mut() else {
+            let mut guard = lock(&self.sessions);
+            let Some((_, state)) = guard.iter_mut().find(|(sid, _)| *sid == id) else {
                 return Ok(None);
             };
             let (update, out) = decide(state);
@@ -360,43 +556,140 @@ mod tests {
             Ok(Some(out))
         }
 
-        async fn is_revoked(&self, _: TenantId, _: SessionId) -> Result<bool, PortError> {
-            Ok(lock(&self.session).as_ref().is_none_or(|s| s.revoked))
+        async fn is_revoked(&self, _: TenantId, id: SessionId) -> Result<bool, PortError> {
+            Ok(self.state(id).is_none_or(|s| s.revoked))
+        }
+
+        async fn create_exclusive<E, F, Fut>(
+            &self,
+            _: TenantId,
+            session: &NewSession,
+            admit: F,
+        ) -> Result<Vec<SessionId>, E>
+        where
+            E: From<PortError> + Send,
+            F: FnOnce() -> Fut + Send,
+            Fut: std::future::Future<Output = Result<(), E>> + Send,
+        {
+            admit().await?;
+            let entry = self.new_state(session);
+            lock(&self.sessions).push(entry);
+            Ok(self.revoke_others(Some(session.id)))
+        }
+
+        async fn revoke_student_sessions<E, F, Fut>(
+            &self,
+            _: TenantId,
+            user: UserId,
+            release: F,
+        ) -> Result<Option<Vec<SessionId>>, E>
+        where
+            E: From<PortError> + Send,
+            F: FnOnce() -> Fut + Send,
+            Fut: std::future::Future<Output = Result<(), E>> + Send,
+        {
+            if user != USER || self.role != UserRole::Siswa {
+                return Ok(None);
+            }
+            release().await?;
+            Ok(Some(self.revoke_others(None)))
+        }
+    }
+
+    impl SessionRegistry for Fake {
+        async fn claim(
+            &self,
+            _: TenantId,
+            _: UserId,
+            session: SessionId,
+            device: &str,
+            mode: ClaimMode,
+            in_exam: bool,
+        ) -> Result<Claimed, PortError> {
+            lock(&self.registry).push(format!("claim {session} {device} {mode:?} {in_exam}"));
+            (*lock(&self.claim)).ok_or_else(|| PortError::new("dragonfly tidak tersedia"))
+        }
+
+        async fn touch_presence(&self, _: TenantId, _: UserId, _: &str) -> Result<(), PortError> {
+            Ok(())
+        }
+
+        async fn release(&self, _: TenantId, _: UserId) -> Result<(), PortError> {
+            lock(&self.registry).push("release".to_owned());
+            if lock(&self.claim).is_none() {
+                return Err(PortError::new("dragonfly tidak tersedia"));
+            }
+            Ok(())
+        }
+
+        async fn release_if(&self, _: TenantId, _: UserId, session: SessionId) {
+            lock(&self.registry).push(format!("release_if {session}"));
         }
     }
 
     impl RevocationCache for Fake {
-        async fn mark(&self, _: TenantId, _: SessionId, _: Duration) {
-            *lock(&self.marked) = Some(true);
+        async fn mark(&self, _: TenantId, id: SessionId, _: Duration) {
+            if let Some(marked) = lock(&self.marked).as_mut() {
+                marked.push(id);
+            }
         }
 
-        async fn is_marked(&self, _: TenantId, _: SessionId) -> Option<bool> {
-            *lock(&self.marked)
+        async fn is_marked(&self, _: TenantId, id: SessionId) -> Option<bool> {
+            lock(&self.marked).as_ref().map(|m| m.contains(&id))
         }
     }
 
-    fn secrets(hash: &str) -> NewSessionSecrets {
-        NewSessionSecrets {
-            id: SID,
-            refresh_hash: hash.to_owned(),
-            ttl: Duration::from_secs(60),
+    impl EventPublisher for Fake {
+        async fn publish(&self, _: TenantId, event: &Event) {
+            lock(&self.published).push(event.clone());
         }
+    }
+
+    fn notice(fake: &Fake) -> RevocationNotice<Fake, Fake> {
+        RevocationNotice::new(fake.clone(), fake.clone(), ACCESS_TTL)
+    }
+
+    fn sessions(fake: &Fake) -> Sessions<Fake, Fake, Fake> {
+        Sessions::new(fake.clone(), fake.clone(), fake.clone())
+    }
+
+    async fn login_with(
+        fake: &Fake,
+        username: &str,
+        password: &str,
+        device: Option<&str>,
+        sid: SessionId,
+    ) -> Result<Account, AppError> {
+        Login::new(
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            notice(fake),
+        )
+        .execute(
+            T,
+            LoginCmd {
+                username: username.to_owned(),
+                password: password.to_owned(),
+                device_id: device.map(str::to_owned),
+                device_label: None,
+            },
+            |_| {
+                let secrets = NewSessionSecrets {
+                    id: sid,
+                    refresh_hash: "h1".to_owned(),
+                    ttl: Duration::from_secs(60),
+                };
+                Ok((secrets, ()))
+            },
+        )
+        .await
+        .map(|(account, ())| account)
     }
 
     async fn login(fake: &Fake, username: &str, password: &str) -> Result<Account, AppError> {
-        Login::new(fake.clone(), fake.clone(), fake.clone())
-            .execute(
-                T,
-                LoginCmd {
-                    username: username.to_owned(),
-                    password: password.to_owned(),
-                    device_id: None,
-                    device_label: None,
-                },
-                |_| Ok((secrets("h1"), ())),
-            )
-            .await
-            .map(|(account, ())| account)
+        login_with(fake, username, password, Some("perangkat-a"), SID).await
     }
 
     fn code(result: Result<impl Sized, AppError>) -> ErrorCode {
@@ -417,7 +710,11 @@ mod tests {
         let account = login(&fake, "siswa-a", PASSWORD).await.expect("login");
         assert_eq!(account.username, "siswa-a");
         assert_eq!(fake.failures("siswa-a"), 0);
-        assert!(lock(&fake.session).is_some());
+        assert_eq!(fake.active(), vec![SID]);
+        assert_eq!(
+            fake.calls(),
+            vec![format!("claim {SID} perangkat-a Login false")]
+        );
     }
 
     #[tokio::test]
@@ -448,14 +745,15 @@ mod tests {
             0,
             "password benar tidak dihitung gagal"
         );
-        assert!(lock(&inactive.session).is_none());
+        assert!(inactive.active().is_empty());
 
         let blocked = Fake::new(UserStatus::BlockedViolation);
         assert_eq!(
             code(login(&blocked, "siswa-a", PASSWORD).await),
             ErrorCode::AccountBlockedViolation
         );
-        assert!(lock(&blocked.session).is_none());
+        assert!(blocked.active().is_empty());
+        assert!(blocked.calls().is_empty(), "tidak sampai langkah 5");
     }
 
     #[tokio::test]
@@ -493,6 +791,80 @@ mod tests {
         assert_eq!(fake.failures("siswa-a"), 1);
     }
 
+    #[tokio::test]
+    async fn siswa_wajib_membawa_device_id() {
+        let fake = Fake::new(UserStatus::Active);
+        for device in [None, Some("")] {
+            let err = login_with(&fake, "siswa-a", PASSWORD, device, SID)
+                .await
+                .expect_err("validasi");
+            assert_eq!(err.code(), ErrorCode::ValidationFailed);
+            assert_eq!(err.public_details()["fields"][0]["field"], "device_id");
+        }
+        assert!(fake.active().is_empty());
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn login_siswa_mencabut_sesi_lain_dan_mengirim_force_logout() {
+        let fake = Fake::new(UserStatus::Active);
+        login(&fake, "siswa-a", PASSWORD).await.expect("login 1");
+        login_with(&fake, "siswa-a", PASSWORD, Some("perangkat-b"), SID2)
+            .await
+            .expect("login 2");
+
+        assert_eq!(fake.active(), vec![SID2]);
+        assert_eq!(*lock(&fake.marked), Some(vec![SID]));
+        assert_eq!(
+            *lock(&fake.published),
+            vec![Event::ForceLogout {
+                user: USER,
+                session: SID
+            }]
+        );
+        assert_eq!(
+            code(sessions(&fake).ensure_active(T, SID).await),
+            ErrorCode::SessionRevoked
+        );
+    }
+
+    #[tokio::test]
+    async fn klaim_ditolak_tidak_membuat_sesi() {
+        for (claimed, expected) in [
+            (Some(Claimed::AccountInUse), ErrorCode::AccountInUse),
+            (
+                Some(Claimed::DeviceApprovalPending),
+                ErrorCode::DeviceApprovalPending,
+            ),
+            // Dragonfly tidak tersedia: login siswa ditolak (Q-040).
+            (None, ErrorCode::InternalError),
+        ] {
+            let fake = Fake::new(UserStatus::Active);
+            login(&fake, "siswa-a", PASSWORD).await.expect("login 1");
+            *lock(&fake.claim) = claimed;
+            assert_eq!(
+                code(login_with(&fake, "siswa-a", PASSWORD, Some("perangkat-b"), SID2).await),
+                expected
+            );
+            assert_eq!(fake.active(), vec![SID], "sesi lama tetap aktif");
+            assert!(lock(&fake.published).is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn staf_tanpa_satu_perangkat() {
+        let fake = Fake::with_role(UserRole::Guru, UserStatus::Active);
+        login_with(&fake, "siswa-a", PASSWORD, None, SID)
+            .await
+            .expect("login 1");
+        login_with(&fake, "siswa-a", PASSWORD, None, SID2)
+            .await
+            .expect("login 2");
+        assert_eq!(fake.active(), vec![SID, SID2]);
+        assert!(fake.calls().is_empty());
+        assert!(lock(&fake.published).is_empty());
+    }
+
     fn presented(hash: &str) -> PresentedRefresh {
         PresentedRefresh {
             session: SID,
@@ -511,15 +883,15 @@ mod tests {
     async fn refresh_merotasi_dan_token_lama_mencabut_sesi() {
         let fake = Fake::new(UserStatus::Active);
         login(&fake, "siswa-a", PASSWORD).await.expect("login");
-        let sessions = Sessions::new(fake.clone(), fake.clone());
+        let sessions = sessions(&fake);
 
         sessions
             .refresh(T, presented("h1"), next("h2"), ACCESS_TTL)
             .await
             .expect("rotasi");
         assert_eq!(
-            lock(&fake.session).as_ref().map(|s| s.refresh_hash.clone()),
-            Some("h2".into())
+            fake.state(SID).map(|s| s.refresh_hash),
+            Some("h2".to_owned())
         );
         sessions.ensure_active(T, SID).await.expect("masih aktif");
 
@@ -545,7 +917,7 @@ mod tests {
     #[tokio::test]
     async fn refresh_ditolak_untuk_sesi_tak_ada_atau_akun_tidak_aktif() {
         let fake = Fake::new(UserStatus::Active);
-        let sessions = Sessions::new(fake.clone(), fake.clone());
+        let sessions = sessions(&fake);
         assert_eq!(
             code(
                 sessions
@@ -556,7 +928,7 @@ mod tests {
         );
 
         login(&fake, "siswa-a", PASSWORD).await.expect("login");
-        if let Some(state) = lock(&fake.session).as_mut() {
+        for (_, state) in lock(&fake.sessions).iter_mut() {
             state.account.status = UserStatus::BlockedViolation;
         }
         assert_eq!(
@@ -567,31 +939,102 @@ mod tests {
             ),
             ErrorCode::SessionRevoked
         );
-        assert!(lock(&fake.session).as_ref().is_some_and(|s| s.revoked));
-        assert_eq!(*lock(&fake.marked), Some(true), "access token ikut ditolak");
+        assert!(fake.state(SID).is_some_and(|s| s.revoked));
+        assert_eq!(
+            *lock(&fake.marked),
+            Some(vec![SID]),
+            "access token ikut ditolak"
+        );
     }
 
     #[tokio::test]
-    async fn logout_mencabut_dan_pemeriksaan_jatuh_ke_database() {
+    async fn logout_mencabut_melepas_registry_dan_pemeriksaan_jatuh_ke_database() {
         let fake = Fake::new(UserStatus::Active);
         login(&fake, "siswa-a", PASSWORD).await.expect("login");
-        let sessions = Sessions::new(fake.clone(), fake.clone());
+        let sessions = sessions(&fake);
         sessions.ensure_active(T, SID).await.expect("aktif");
 
         sessions
-            .logout(T, SID, Duration::from_secs(60))
+            .logout(T, USER, SID, Duration::from_secs(60))
             .await
             .expect("logout");
         assert_eq!(
             code(sessions.ensure_active(T, SID).await),
             ErrorCode::SessionRevoked
         );
+        assert_eq!(fake.calls().last(), Some(&format!("release_if {SID}")));
 
         // Dragonfly tidak terbaca: keputusan dari PostgreSQL.
         *lock(&fake.marked) = None;
         assert_eq!(
             code(sessions.ensure_active(T, SID).await),
             ErrorCode::SessionRevoked
+        );
+    }
+
+    fn end(fake: &Fake) -> EndStudentSessions<Fake, Fake, Fake, Fake> {
+        EndStudentSessions::new(fake.clone(), fake.clone(), notice(fake))
+    }
+
+    #[tokio::test]
+    async fn keluarkan_sesi_lama_mencabut_semua_sesi_siswa() {
+        let fake = Fake::new(UserStatus::Active);
+        login(&fake, "siswa-a", PASSWORD).await.expect("login");
+        end(&fake).execute(T, USER).await.expect("keluarkan");
+
+        assert!(fake.active().is_empty());
+        assert_eq!(fake.calls().last().map(String::as_str), Some("release"));
+        assert_eq!(*lock(&fake.marked), Some(vec![SID]));
+        assert_eq!(
+            *lock(&fake.published),
+            vec![Event::ForceLogout {
+                user: USER,
+                session: SID
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn keluarkan_sesi_lama_hanya_untuk_siswa_dan_gagal_tertutup() {
+        let other = UserId::from_uuid(Uuid::from_u128(0x99));
+        let fake = Fake::new(UserStatus::Active);
+        assert_eq!(
+            code(end(&fake).execute(T, other).await),
+            ErrorCode::NotFound
+        );
+
+        let staff = Fake::with_role(UserRole::Guru, UserStatus::Active);
+        login_with(&staff, "siswa-a", PASSWORD, None, SID)
+            .await
+            .expect("login staf");
+        assert_eq!(
+            code(end(&staff).execute(T, USER).await),
+            ErrorCode::NotFound
+        );
+        assert_eq!(staff.active(), vec![SID]);
+
+        // Dragonfly tidak tersedia: sesi tidak dicabut, tidak ada event.
+        login(&fake, "siswa-a", PASSWORD).await.expect("login");
+        *lock(&fake.claim) = None;
+        assert_eq!(
+            code(end(&fake).execute(T, USER).await),
+            ErrorCode::InternalError
+        );
+        assert_eq!(fake.active(), vec![SID]);
+        assert!(lock(&fake.published).is_empty());
+    }
+
+    #[test]
+    fn amplop_force_logout() {
+        let event = Event::ForceLogout {
+            user: USER,
+            session: SID,
+        };
+        assert_eq!(event.kind(), "force_logout");
+        assert_eq!(event.topic(), format!("user:{USER}"));
+        assert_eq!(
+            event.data(),
+            serde_json::json!({ "session_id": SID.to_string() })
         );
     }
 }

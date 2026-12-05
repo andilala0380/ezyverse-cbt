@@ -45,6 +45,8 @@ pub const LOGIN_MAX_FAILURES: u32 = 5;
 pub const LOGIN_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 /// Lama akun terkunci, sejak kegagalan ke-[`LOGIN_MAX_FAILURES`] (PRD AUTH-02, Q-038).
 pub const LOGIN_LOCK: Duration = Duration::from_secs(15 * 60);
+/// Umur kunci presence perangkat siswa; diperbarui heartbeat (BE §8.4, PRD 7.4).
+pub const PRESENCE_TTL: Duration = Duration::from_secs(45);
 
 /// Input berbentuk hash bcrypt atau argon2 ditolak sebagai password (BE §8.2, SEC-009), agar hash
 /// yang bocor tidak dapat dipakai untuk login.

@@ -2,4 +2,5 @@
 
 pub mod identity;
 pub mod platform;
+pub mod realtime;
 pub mod tenancy;

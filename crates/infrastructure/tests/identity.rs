@@ -1,12 +1,17 @@
-//! F0-10: `LocalPasswordProvider` dan `PgLoginAttempts` dengan PostgreSQL 18 asli (peran `ezcbt_app`
-//! dengan RLS) lewat testcontainers. Tenant dari seed dev; pengguna, password, dan hash sintetis.
+//! F0-10, F0-11: `LocalPasswordProvider`, `PgLoginAttempts`, dan `PgSessionStore` dengan
+//! PostgreSQL 18 asli (peran `ezcbt_app` dengan RLS) lewat testcontainers. Tenant dari seed dev;
+//! pengguna, password, dan hash sintetis.
 //! Alur login/refresh/logout lengkap diuji di `bins/ezcbt-api/tests/e2e/auth.rs`.
 
-use application::ports::identity::IdentityProvider;
-use domain::identity::{UserRole, UserStatus};
+use std::time::Duration;
+
+use application::ports::identity::{IdentityProvider, NewSession, PortError, SessionStore};
+use domain::identity::{SessionId, UserId, UserRole, UserStatus};
 use domain::tenant::TenantId;
 use infrastructure::password::PasswordHasher;
-use infrastructure::postgres::{LocalPasswordProvider, PgLoginAttempts, connect_pool};
+use infrastructure::postgres::{
+    LocalPasswordProvider, PgLoginAttempts, PgSessionStore, connect_pool,
+};
 use shared::config::PasswordHashConfig;
 use sqlx::{Connection, PgConnection, PgPool};
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -199,4 +204,151 @@ async fn login_attempts_mengunci_pada_kegagalan_kelima_dalam_jendela() {
 
     attempts.clear(A, "siswa-a").await.expect("hapus");
     assert_eq!(failures().await, None);
+}
+
+/// Pengguna sintetis tanpa password; mengembalikan ID-nya.
+async fn add_user(db: &Db, tenant: TenantId, username: &str, role: &str) -> UserId {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (tenant_id, id, username, password_hash, role)
+         VALUES ($1, gen_random_uuid(), $2, NULL, $3) RETURNING id",
+    )
+    .bind(tenant.as_uuid())
+    .bind(username)
+    .bind(role)
+    .fetch_one(&mut db.superuser().await)
+    .await
+    .expect("tambah pengguna");
+    UserId::from_uuid(id)
+}
+
+fn new_session(user: UserId) -> NewSession {
+    NewSession {
+        id: SessionId::from_uuid(Uuid::now_v7()),
+        user_id: user,
+        refresh_hash: "hash-sintetis".to_owned(),
+        device_id: Some("perangkat-uji".to_owned()),
+        device_label: None,
+        ttl: Duration::from_secs(60),
+    }
+}
+
+async fn active(db: &Db) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT id FROM sessions WHERE revoked_at IS NULL ORDER BY id")
+        .fetch_all(&mut db.superuser().await)
+        .await
+        .expect("sesi aktif")
+}
+
+#[tokio::test]
+async fn create_exclusive_menyisakan_tepat_satu_sesi_aktif() {
+    let db = postgres().await;
+    let user = add_user(&db, A, "siswa-a", "siswa").await;
+    let other = add_user(&db, A, "siswa-b", "siswa").await;
+    let store = PgSessionStore::new(db.app().await);
+    let admit = || async { Ok::<(), PortError>(()) };
+
+    let unrelated = new_session(other);
+    store.create(A, &unrelated).await.expect("sesi lain");
+    let first = new_session(user);
+    store.create(A, &first).await.expect("sesi pertama");
+
+    // Serentak dari beberapa "node": baris pengguna dikunci, tepat satu sesi tersisa.
+    let attempts: Vec<NewSession> = (0..8).map(|_| new_session(user)).collect();
+    let results = create_all(&store, attempts.clone()).await;
+    let mut revoked: Vec<SessionId> = results.into_iter().flatten().collect();
+    revoked.sort_by_key(|s| s.as_uuid());
+    let mut expected: Vec<SessionId> = std::iter::once(first.id)
+        .chain(attempts.iter().map(|s| s.id))
+        .collect();
+    let still_active = active(&db).await;
+    let winner = still_active
+        .iter()
+        .copied()
+        .find(|id| *id != unrelated.id.as_uuid())
+        .expect("pemenang");
+    expected.retain(|s| s.as_uuid() != winner);
+    expected.sort_by_key(|s| s.as_uuid());
+    assert_eq!(still_active.len(), 2, "pemenang + sesi pengguna lain");
+    assert_eq!(revoked, expected, "setiap sesi lain dicabut tepat sekali");
+
+    // `admit` menolak: tidak ada sesi baru, tidak ada yang dicabut.
+    let refused = store
+        .create_exclusive(A, &new_session(user), || async {
+            Err::<(), PortError>(PortError::new("ditolak"))
+        })
+        .await;
+    assert!(refused.is_err());
+    assert_eq!(active(&db).await, still_active);
+
+    // Tenant lain tidak melihat pengguna ini.
+    let cross = store.create_exclusive(B, &new_session(user), admit).await;
+    assert!(cross.is_err());
+}
+
+/// Semua percobaan `create_exclusive` dijalankan serentak.
+async fn create_all(store: &PgSessionStore, attempts: Vec<NewSession>) -> Vec<Vec<SessionId>> {
+    let mut tasks = tokio::task::JoinSet::new();
+    for session in attempts {
+        let store = store.clone();
+        tasks.spawn(async move {
+            store
+                .create_exclusive(A, &session, || async { Ok::<(), PortError>(()) })
+                .await
+                .expect("create_exclusive")
+        });
+    }
+    tasks.join_all().await
+}
+
+#[tokio::test]
+async fn revoke_student_sessions_hanya_siswa_dan_batal_bila_release_gagal() {
+    let db = postgres().await;
+    let student = add_user(&db, A, "siswa-a", "siswa").await;
+    let teacher = add_user(&db, A, "guru-a", "guru").await;
+    let store = PgSessionStore::new(db.app().await);
+    let (s1, s2, t1) = (
+        new_session(student),
+        new_session(student),
+        new_session(teacher),
+    );
+    for session in [&s1, &s2, &t1] {
+        store.create(A, session).await.expect("sesi");
+    }
+    let ok = || async { Ok::<(), PortError>(()) };
+
+    // Bukan siswa, tidak ada, atau tenant lain: `None`, `release` tidak dijalankan.
+    for (tenant, user) in [
+        (A, teacher),
+        (A, UserId::from_uuid(Uuid::now_v7())),
+        (B, student),
+    ] {
+        let result = store
+            .revoke_student_sessions(tenant, user, || async {
+                Err::<(), PortError>(PortError::new("tidak boleh dipanggil"))
+            })
+            .await
+            .expect("revoke");
+        assert_eq!(result, None);
+    }
+
+    // `release` gagal: transaksi dibatalkan.
+    let failed = store
+        .revoke_student_sessions(A, student, || async {
+            Err::<(), PortError>(PortError::new("dragonfly"))
+        })
+        .await;
+    assert!(failed.is_err());
+    assert_eq!(active(&db).await.len(), 3);
+
+    let mut revoked = store
+        .revoke_student_sessions(A, student, ok)
+        .await
+        .expect("revoke")
+        .expect("siswa");
+    revoked.sort_by_key(|s| s.as_uuid());
+    let mut expected = vec![s1.id, s2.id];
+    expected.sort_by_key(|s| s.as_uuid());
+    assert_eq!(revoked, expected);
+    assert_eq!(active(&db).await, vec![t1.id.as_uuid()]);
+    assert!(store.is_revoked(A, s1.id).await.expect("cek"));
 }

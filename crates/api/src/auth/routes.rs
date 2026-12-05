@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use application::identity::{
-    Login, LoginCmd, NewSessionSecrets, PresentedRefresh, RotatedRefresh, Sessions,
+    Login, LoginCmd, NewSessionSecrets, PresentedRefresh, RevocationNotice, RotatedRefresh,
+    Sessions,
 };
 use application::ports::identity::{
-    Account, IdentityProvider, LoginRateLimiter, RevocationCache, SessionStore,
+    Account, IdentityProvider, LoginRateLimiter, RevocationCache, SessionRegistry, SessionStore,
 };
+use application::ports::realtime::EventPublisher;
 use axum::extract::{FromRequestParts, State};
 use axum::http::header::SET_COOKIE;
 use axum::http::request::Parts;
@@ -31,13 +33,15 @@ use crate::json::JsonBody;
 use crate::tenancy::RequestContext;
 
 /// Dependensi rute autentikasi.
-pub struct AuthState<I, L, S, R> {
-    login: Login<I, L, S>,
-    sessions: Sessions<S, R>,
+pub struct AuthState<I, L, S, R, G, P> {
+    login: Login<I, L, S, G, R, P>,
+    sessions: Sessions<S, R, G>,
     tokens: Arc<Tokens>,
 }
 
-impl<I: Clone, L: Clone, S: Clone, R: Clone> Clone for AuthState<I, L, S, R> {
+impl<I: Clone, L: Clone, S: Clone, R: Clone, G: Clone, P: Clone> Clone
+    for AuthState<I, L, S, R, G, P>
+{
     fn clone(&self) -> Self {
         Self {
             login: self.login.clone(),
@@ -47,36 +51,55 @@ impl<I: Clone, L: Clone, S: Clone, R: Clone> Clone for AuthState<I, L, S, R> {
     }
 }
 
-impl<I, L, S, R> AuthState<I, L, S, R>
+impl<I, L, S, R, G, P> AuthState<I, L, S, R, G, P>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
     S: SessionStore + Clone,
-    R: RevocationCache,
+    R: RevocationCache + Clone,
+    G: SessionRegistry + Clone,
+    P: EventPublisher,
 {
-    pub fn new(identity: I, limiter: L, sessions: S, revocations: R, tokens: Arc<Tokens>) -> Self {
+    pub fn new(
+        identity: I,
+        limiter: L,
+        sessions: S,
+        revocations: R,
+        registry: G,
+        publisher: P,
+        tokens: Arc<Tokens>,
+    ) -> Self {
+        let notice = RevocationNotice::new(revocations.clone(), publisher, tokens.access_ttl());
         Self {
-            login: Login::new(identity, limiter, sessions.clone()),
-            sessions: Sessions::new(sessions, revocations),
+            login: Login::new(
+                identity,
+                limiter,
+                sessions.clone(),
+                registry.clone(),
+                notice,
+            ),
+            sessions: Sessions::new(sessions, revocations, registry),
             tokens,
         }
     }
 }
 
 /// Rute `/api/v1/auth/*`.
-pub fn routes<I, L, S, R>(auth: AuthState<I, L, S, R>) -> Router
+pub fn routes<I, L, S, R, G, P>(auth: AuthState<I, L, S, R, G, P>) -> Router
 where
     I: IdentityProvider + Clone + 'static,
     L: LoginRateLimiter + Clone + 'static,
     S: SessionStore + Clone + 'static,
     R: RevocationCache + Clone + 'static,
+    G: SessionRegistry + Clone + 'static,
+    P: EventPublisher + Clone + 'static,
 {
     Router::new()
         // Publik (F0-15: `.public()`).
-        .route("/api/v1/auth/login", post(login::<I, L, S, R>))
-        .route("/api/v1/auth/refresh", post(refresh::<I, L, S, R>))
+        .route("/api/v1/auth/login", post(login::<I, L, S, R, G, P>))
+        .route("/api/v1/auth/refresh", post(refresh::<I, L, S, R, G, P>))
         // Hanya butuh `Principal`, tanpa izin (F0-15).
-        .route("/api/v1/auth/logout", post(logout::<I, L, S, R>))
+        .route("/api/v1/auth/logout", post(logout::<I, L, S, R, G, P>))
         .with_state(auth)
 }
 
@@ -90,9 +113,9 @@ pub struct LoginRequest {
     pub device_id: Option<String>,
     /// Misalnya "Chrome · Android".
     pub device_label: Option<String>,
-    /// Dipakai di F0-11 (PRD AUTH-05).
+    /// Dipakai di F2-11 (PRD AUTH-05, Q-041).
     pub request_reset: bool,
-    /// Dipakai di F0-11 (PRD AUTH-06).
+    /// Dipakai di F2-11 (PRD AUTH-06, Q-041).
     pub auto_retry: bool,
 }
 
@@ -169,8 +192,8 @@ fn issue(
     Ok(([(SET_COOKIE, cookie)], Json(body)).into_response())
 }
 
-pub async fn login<I, L, S, R>(
-    State(auth): State<AuthState<I, L, S, R>>,
+pub async fn login<I, L, S, R, G, P>(
+    State(auth): State<AuthState<I, L, S, R, G, P>>,
     Extension(ctx): Extension<RequestContext>,
     JsonBody(body): JsonBody<LoginRequest>,
 ) -> Result<Response, ApiError>
@@ -179,6 +202,8 @@ where
     L: LoginRateLimiter,
     S: SessionStore,
     R: RevocationCache,
+    G: SessionRegistry,
+    P: EventPublisher,
 {
     let tenant = tenant_of(ctx)?;
     let session = SessionId::from_uuid(Uuid::now_v7());
@@ -211,14 +236,15 @@ where
     issue(tokens, tenant, session, &account, &refresh)
 }
 
-pub async fn refresh<I, L, S, R>(
-    State(auth): State<AuthState<I, L, S, R>>,
+pub async fn refresh<I, L, S, R, G, P>(
+    State(auth): State<AuthState<I, L, S, R, G, P>>,
     Extension(ctx): Extension<RequestContext>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError>
 where
     S: SessionStore,
     R: RevocationCache,
+    G: SessionRegistry,
 {
     let tenant = tenant_of(ctx)?;
     let presented =
@@ -252,33 +278,41 @@ where
     issue(&auth.tokens, tenant, claims.session, &account, &next)
 }
 
-pub async fn logout<I, L, S, R>(
-    State(auth): State<AuthState<I, L, S, R>>,
+pub async fn logout<I, L, S, R, G, P>(
+    State(auth): State<AuthState<I, L, S, R, G, P>>,
     principal: Principal,
 ) -> Result<Response, ApiError>
 where
     S: SessionStore,
     R: RevocationCache,
+    G: SessionRegistry,
 {
     let remaining = Duration::from_secs(principal.expires_at.saturating_sub(now()));
     auth.sessions
-        .logout(principal.tenant, principal.session, remaining)
+        .logout(
+            principal.tenant,
+            principal.user,
+            principal.session,
+            remaining,
+        )
         .await?;
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie::clear())]).into_response())
 }
 
-impl<I, L, S, R> FromRequestParts<AuthState<I, L, S, R>> for Principal
+impl<I, L, S, R, G, P> FromRequestParts<AuthState<I, L, S, R, G, P>> for Principal
 where
     I: Send + Sync,
     L: Send + Sync,
     S: SessionStore,
     R: RevocationCache,
+    G: SessionRegistry,
+    P: Send + Sync,
 {
     type Rejection = ApiError;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        auth: &AuthState<I, L, S, R>,
+        auth: &AuthState<I, L, S, R, G, P>,
     ) -> Result<Self, Self::Rejection> {
         let ctx = parts
             .extensions

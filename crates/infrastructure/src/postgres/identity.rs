@@ -1,5 +1,6 @@
 //! Repository identitas (BE §8): `users`, `sessions`, `login_attempts`, semuanya lewat [`TenantTx`].
 
+use std::future::Future;
 use std::time::Duration;
 
 use application::ports::identity::{
@@ -224,6 +225,103 @@ impl SessionStore for PgSessionStore {
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(active != Some(true))
+    }
+
+    async fn create_exclusive<E, F, Fut>(
+        &self,
+        tenant: TenantId,
+        session: &NewSession,
+        admit: F,
+    ) -> Result<Vec<SessionId>, E>
+    where
+        E: From<PortError> + Send,
+        F: FnOnce() -> Fut + Send,
+        Fut: Future<Output = Result<(), E>> + Send,
+    {
+        let mut tx = self.begin(tenant).await?;
+        // Login serentak akun yang sama mengantre di sini, di semua node.
+        sqlx::query_scalar!(
+            "SELECT 1 AS one FROM users WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            tenant.as_uuid(),
+            session.user_id.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        // Ditolak → transaksi dibatalkan saat `tx` dilepas.
+        admit().await?;
+        sqlx::query!(
+            r#"INSERT INTO sessions (tenant_id, id, user_id, refresh_token_hash, device_id,
+                                     device_label, expires_at)
+               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))"#,
+            tenant.as_uuid(),
+            session.id.as_uuid(),
+            session.user_id.as_uuid(),
+            session.refresh_hash,
+            session.device_id,
+            session.device_label,
+            secs(session.ttl)
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
+        let revoked = sqlx::query_scalar!(
+            r#"UPDATE sessions SET revoked_at = now()
+               WHERE tenant_id = $1 AND user_id = $2 AND id <> $3
+                 AND revoked_at IS NULL AND expires_at > now()
+               RETURNING id"#,
+            tenant.as_uuid(),
+            session.user_id.as_uuid(),
+            session.id.as_uuid()
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(revoked.into_iter().map(SessionId::from_uuid).collect())
+    }
+
+    async fn revoke_student_sessions<E, F, Fut>(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        release: F,
+    ) -> Result<Option<Vec<SessionId>>, E>
+    where
+        E: From<PortError> + Send,
+        F: FnOnce() -> Fut + Send,
+        Fut: Future<Output = Result<(), E>> + Send,
+    {
+        let mut tx = self.begin(tenant).await?;
+        let role = sqlx::query_scalar!(
+            "SELECT role FROM users WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            tenant.as_uuid(),
+            user.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        if role.as_deref() != Some(UserRole::Siswa.as_str()) {
+            return Ok(None);
+        }
+        let revoked = sqlx::query_scalar!(
+            r#"UPDATE sessions SET revoked_at = now()
+               WHERE tenant_id = $1 AND user_id = $2
+                 AND revoked_at IS NULL AND expires_at > now()
+               RETURNING id"#,
+            tenant.as_uuid(),
+            user.as_uuid()
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        // Di bawah kunci baris yang sama dengan login, agar login yang mengantre melihat kunci
+        // `session` yang sudah dilepas.
+        release().await?;
+        tx.commit().await.map_err(port)?;
+        Ok(Some(
+            revoked.into_iter().map(SessionId::from_uuid).collect(),
+        ))
     }
 }
 

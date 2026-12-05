@@ -1,0 +1,152 @@
+//! `SessionRegistry` (BE §8.4, ADR-0007): satu perangkat aktif per siswa.
+
+use std::time::Duration;
+
+use application::ports::identity::{ClaimMode, Claimed, PortError, SessionRegistry};
+use domain::identity::{PRESENCE_TTL, SessionId, UserId};
+use domain::tenant::TenantId;
+use fred::clients::Client;
+use fred::interfaces::{ClientLike, KeysInterface};
+use fred::types::Expiration;
+
+use super::script::LuaScript;
+use super::{DragonflyError, fail_fast, seconds};
+
+/// KEYS[1] = `t:{tid}:session:{uid}` (hash `sid`, `device_id`), KEYS[2] = `t:{tid}:presence:{uid}`.
+/// ARGV = sid baru, perangkat baru, mode (`login` | `approved_change` | `approved_reset`),
+/// sedang ujian (`1`/`0`), TTL kunci `session` (detik). Pola yang diuji di spike S-02.
+const CLAIM: &str = r"
+local cur_sid = redis.call('HGET', KEYS[1], 'sid')
+local cur_dev = redis.call('HGET', KEYS[1], 'device_id')
+if ARGV[3] == 'login' and cur_sid and cur_dev ~= ARGV[2]
+   and redis.call('EXISTS', KEYS[2]) == 1 then
+  if ARGV[4] == '1' then return 'DEVICE_APPROVAL_PENDING' end
+  return 'ACCOUNT_IN_USE'
+end
+redis.call('HSET', KEYS[1], 'sid', ARGV[1], 'device_id', ARGV[2])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
+return 'OK'
+";
+
+/// KEYS sama dengan `CLAIM`; ARGV[1] = sid yang logout.
+const RELEASE_IF: &str = r"
+if redis.call('HGET', KEYS[1], 'sid') == ARGV[1] then
+  local dev = redis.call('HGET', KEYS[1], 'device_id')
+  redis.call('DEL', KEYS[1])
+  if redis.call('GET', KEYS[2]) == dev then redis.call('DEL', KEYS[2]) end
+end
+return 0
+";
+
+static CLAIM_SCRIPT: LuaScript = LuaScript::new(CLAIM);
+static RELEASE_IF_SCRIPT: LuaScript = LuaScript::new(RELEASE_IF);
+
+#[derive(Clone)]
+pub struct DragonflySessionRegistry {
+    client: Client,
+    /// Umur kunci `session` = umur refresh token (BE §8.4).
+    session_ttl: Duration,
+}
+
+impl DragonflySessionRegistry {
+    pub fn new(client: Client, session_ttl: Duration) -> Self {
+        Self {
+            client,
+            session_ttl,
+        }
+    }
+
+    fn presence_key(tenant: TenantId, user: UserId) -> String {
+        format!("t:{tenant}:presence:{user}")
+    }
+
+    /// `t:{tid}:session:{uid}`, `t:{tid}:presence:{uid}`.
+    fn keys(tenant: TenantId, user: UserId) -> Vec<String> {
+        vec![
+            format!("t:{tenant}:session:{user}"),
+            Self::presence_key(tenant, user),
+        ]
+    }
+}
+
+fn port(error: DragonflyError) -> PortError {
+    PortError::new(error)
+}
+
+impl SessionRegistry for DragonflySessionRegistry {
+    async fn claim(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        session: SessionId,
+        device: &str,
+        mode: ClaimMode,
+        in_exam: bool,
+    ) -> Result<Claimed, PortError> {
+        let mode = match mode {
+            ClaimMode::Login => "login",
+            ClaimMode::ApprovedChange => "approved_change",
+            ClaimMode::ApprovedReset => "approved_reset",
+        };
+        let args = vec![
+            session.to_string(),
+            device.to_owned(),
+            mode.to_owned(),
+            if in_exam { "1" } else { "0" }.to_owned(),
+            seconds(self.session_ttl).to_string(),
+        ];
+        let status: String = CLAIM_SCRIPT
+            .call(&self.client, Self::keys(tenant, user), args)
+            .await
+            .map_err(port)?;
+        match status.as_str() {
+            "OK" => Ok(Claimed::Ok),
+            "ACCOUNT_IN_USE" => Ok(Claimed::AccountInUse),
+            "DEVICE_APPROVAL_PENDING" => Ok(Claimed::DeviceApprovalPending),
+            other => Err(PortError::new(format!(
+                "jawaban skrip claim tidak dikenal: {other}"
+            ))),
+        }
+    }
+
+    async fn touch_presence(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        device: &str,
+    ) -> Result<(), PortError> {
+        self.client
+            .with_options(&fail_fast())
+            .set::<(), _, _>(
+                Self::presence_key(tenant, user),
+                device,
+                Some(Expiration::EX(seconds(PRESENCE_TTL))),
+                None,
+                false,
+            )
+            .await
+            .map_err(port)
+    }
+
+    async fn release(&self, tenant: TenantId, user: UserId) -> Result<(), PortError> {
+        self.client
+            .with_options(&fail_fast())
+            .del::<i64, _>(Self::keys(tenant, user))
+            .await
+            .map(drop)
+            .map_err(port)
+    }
+
+    async fn release_if(&self, tenant: TenantId, user: UserId, session: SessionId) {
+        let result: Result<i64, DragonflyError> = RELEASE_IF_SCRIPT
+            .call(
+                &self.client,
+                Self::keys(tenant, user),
+                vec![session.to_string()],
+            )
+            .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "kunci SessionRegistry gagal dilepas saat logout; login perangkat lain menunggu presence kedaluwarsa");
+        }
+    }
+}

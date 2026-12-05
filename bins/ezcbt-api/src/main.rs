@@ -11,7 +11,8 @@ use api::router::router;
 use api::tenancy::TenancyState;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use infrastructure::dragonfly::{
-    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyRevocations,
+    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher, DragonflyRevocations,
+    DragonflySessionRegistry,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::observability::{self, ObservabilityConfig};
@@ -86,6 +87,8 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         ),
         sessions,
         DragonflyRevocations::new(dragonfly.clone()),
+        DragonflySessionRegistry::new(dragonfly.clone(), tokens.refresh_ttl()),
+        DragonflyPublisher::new(dragonfly.clone()),
         Arc::clone(&tokens),
     );
 

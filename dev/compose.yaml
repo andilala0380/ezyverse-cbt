@@ -38,6 +38,9 @@ services:
 
   dragonfly:
     image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.1.0
+    # Eksplisit (ADR-0007): dengan nilai otomatis, Dragonfly bisa menolak start setelah restart
+    # karena `maxmemory` harus ≥ 256 MiB per thread.
+    command: ["--proactor_threads=4", "--maxmemory=2gb"]
     ulimits:
       memlock: -1
     ports: ["127.0.0.1:${DRAGONFLY_PORT:-6379}:6379"]

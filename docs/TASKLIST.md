@@ -68,7 +68,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | F0-08 | `AppError`, amplop galat, katalog kode galat, pesan `id`/`en` | F0-01 | BE §7 | Semua kode di BE §7.2 punya pesan di kedua bahasa; galat 500 tanpa detail internal | DONE | agen-claude-code |
 | F0-09 | Konfigurasi (`shared::config`) + modul envelope encryption (KEK/DEK, AES-256-GCM, AAD) | F0-05 | BE §4, §8.6 | Nilai wajib kosong → proses berhenti dengan pesan; tes enkripsi: ciphertext tidak bisa dipindah ke baris/tenant lain; rotasi KEK diuji | DONE | agen-claude-code |
 | F0-10 | Identitas: `users`, `IdentityProvider`/`LocalPasswordProvider`, argon2id + verifikasi bcrypt v1.6 + rehash, login/refresh (rotasi, deteksi pakai ulang)/logout, rate limit login | F0-06, F0-07, F0-08, F0-09 | BE §8.1–8.3, §8.5; PRD AUTH-01, 02, 09, 11 | Tes semua kode galat login; 5 gagal → `account_locked` 15 menit; hash sebagai password ditolak | DONE | agen-claude-code |
-| F0-11 | `SessionRegistry` (Lua), presence, `device_change_requests` (`kind`), reset login, *Keluarkan sesi lama*, `force_logout` | F0-10, S-02 | BE §8.4; PRD AUTH-03..08 | Kriteria penerimaan PRD 6.2 lulus, termasuk 3 node login bersamaan → tepat 1 sesi aktif | READY | – |
+| F0-11 | `SessionRegistry` (Lua), presence, *Keluarkan sesi lama* (use case, tanpa rute), `force_logout` (lingkup Q-041) | F0-10, S-02 | BE §8.4; PRD AUTH-03, 07, 08; ADR-0007 | 3 node login bersamaan → tepat 1 sesi aktif; sesi lama dicabut dan menerima `force_logout`; Dragonfly tidak tersedia → login siswa ditolak (Q-040) | REVIEW | agen-claude-code |
 | F0-12 | Katalog izin (`catalog.rs`, daftar lengkap izin PRD), skema RBAC (`roles`, `role_hierarchy`, `role_closure`, `role_permissions`, `user_role_assignments`), seed peran sistem per tenant | F0-07, Q-006 | BE §9.1–9.3; PRD 3.2, 3.3 | Daftar izin ditinjau dan disetujui pemilik produk; tambah sisi hierarki yang membentuk siklus ditolak; izin efektif sesuai tabel PRD 3.2 | BLOCKED (Q-006) | – |
 | F0-13 | Batasan: SSD, DSD, kardinalitas, prasyarat; `constraint_violation` | F0-12 | BE §9.5; PRD 3.4 | Semua aturan tabel PRD 3.4 punya tes; dua admin menugaskan bersamaan tidak dapat melanggar kardinalitas | WAITING | – |
 | F0-14 | `Authorizer` + adapter Cedar: skema, kebijakan BASE, ABAC-01..04 (`enforce`), mode kebijakan, `authz_decision_logs`, `authz_divergences`, cache + `authz_epoch` | F0-12, S-05 | BE §9.6–9.8; PRD 3.5, 3.6 | Tes setiap kebijakan; `xtask check-cedar` di CI; gagal tertutup diuji; p99 evaluasi sesuai ADR-S05 | WAITING | – |
@@ -128,11 +128,12 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | F2-02 | Live Monitoring: kartu status, filter, tampilan kartu/tabel, detail jawaban urutan siswa | F2-01 | PRC-01, 02 | |
 | F2-03 | Aksi pengawas tunggal: peringatkan, tambah waktu, buka blokir, buka kembali + waktu, paksa kumpul, keluarkan | F2-02 | PRC-03..08, 12; STU-10, 11 | E2E alur 3 |
 | F2-04 | Aksi massal: buka semua blokir, paksa kumpul massal, tambah waktu semua | F2-03 | PRC-05, 07 | E2E alur 4 |
-| F2-05 | Panel *Siswa Login di Perangkat Lain* + keputusan massal | F2-02 | PRC-09 | |
+| F2-05 | Panel *Siswa Login di Perangkat Lain* + keputusan massal | F2-02, F2-11 | PRC-09 | |
 | F2-06 | Kumpulkan otomatis saat waktu habis + pratinjau jumlah sebelum dinyalakan | F2-03 | PRC-10, 11; BE §12 | |
 | F2-07 | Notifikasi staf: `ViolationToastStack`, `DeviceNoticeCard`, `SystemNoticeCard`, lonceng | F2-01 | NTF-01..06 | |
 | F2-08 | Laporan Pelanggaran + ekspor Excel | F2-03 | AUD-01 | |
 | F2-09 | ABAC Tahap B: penugasan bercakupan ujian/ruang/sesi, `proctor_scope`, ABAC-05..07 `shadow` → `enforce` | F2-02 | PRD 3.3, 3.5, 3.8; PRC-13 | E2E alur 7 |
+| F2-11 | Izin pindah perangkat dan reset login: `device_change_requests` (`kind`), `device_approval_pending`, `request_reset` / `auto_retry`, `login_reset_pending` / `login_reset_unavailable`, `device_request_rejected`, aturan `requestStateOf`; rute `POST /admin/students/:id/end-session`, `GET /admin/exams/:id/device-requests`, `POST /admin/exams/:id/device-requests/decide` | F0-11, F0-15, F1-10 | AUTH-04..07; BE §8.1, §8.4 | Dipisah dari F0-11 (Q-041). Kriteria PRD 6.2: izin yang sudah dipakai tidak bisa dipakai lagi dan tidak menghalangi permintaan berikutnya |
 | F2-10 | Gerbang 2: checklist paritas 6.7–6.9 | Semua F2 | | |
 
 ---
@@ -199,3 +200,4 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | Versi | Tanggal | Perubahan |
 | --- | --- | --- |
 | 1.0 | 30 Nov 2026 | Versi awal: spike, Fase 0 rinci, Fase 1–4 epic |
+| 1.1 | 5 Des 2026 | F0-11 dipersempit; bagian yang menunggu ujian dan registri rute dipindah ke F2-11 (Q-041) |

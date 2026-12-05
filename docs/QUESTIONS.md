@@ -400,3 +400,17 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) gagal tertutup: login siswa ditolak sampai Dragonfly pulih (login staf tidak memakai `claim`); (b) gagal terbuka: login diterima tanpa pemeriksaan satu perangkat, sesi tercatat di PostgreSQL; (c) cadangan PostgreSQL: satu perangkat ditegakkan lewat tabel `sessions` dengan kunci baris per user, lebih lambat dan perlu desain di F0-11.
 
 - Jawaban: (a). Gagal tertutup: selama Dragonfly tidak tersedia, login siswa ditolak sampai Dragonfly pulih, agar AUTH-03 (satu perangkat aktif) selalu ditegakkan. Login staf tidak memakai `claim` dan tidak terdampak.
+
+## Q-041 · ANSWERED · 2026-12-05
+
+- Tugas: F0-11
+
+- Dokumen: TASKLIST.md F0-11 (bergantung hanya pada F0-10 dan S-02); ARCHITECTURE-BACKEND.md §8.1 langkah 5 dan §8.4 (status "sedang ujian" dibaca dari PostgreSQL); PRD AUTH-05 ("ujian siswa hari itu"), PRD 9 (rute `POST /admin/students/:id/end-session` dan `/admin/exams/:id/device-requests` dengan izin `exams:edit`)
+
+- Pertanyaan: Bagian F0-11 mana yang dikerjakan sekarang, padahal status peserta ujian (F1-08, F1-10), pemeriksaan izin rute (F0-14, F0-15), dan tabel ujian belum ada?
+
+- Dampak bila salah: rute staf tanpa pemeriksaan izin membuka aksi pengawas ke semua akun; tabel `device_change_requests` tanpa rujukan ujian harus diubah lagi; atau F0-19 dan F0-24 tertahan bila seluruh F0-11 ditunda.
+
+- Opsi yang terlihat: (a) fondasi sekarang, sisanya tugas baru di F2 setelah F1-10 dan F0-15; (b) fondasi dan tabel `device_change_requests` tanpa rujukan ujian sekarang; (c) tunda seluruh F0-11.
+
+- Jawaban: (a). F0-11 mengerjakan skrip Lua `claim` (tiga mode), langkah 5 login siswa (`account_in_use`), pencabutan sesi lama beserta `force_logout`, penulisan presence untuk F0-19, login siswa ditolak saat Dragonfly tidak tersedia (Q-040), use case *Keluarkan sesi lama* tanpa rute, dan uji 3 node. `device_change_requests`, alur izin pindah perangkat dan reset login, serta kedua rute staf dipindah ke tugas baru F2-11.

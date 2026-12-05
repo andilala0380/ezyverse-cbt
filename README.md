@@ -78,7 +78,8 @@ lama: jalankan `make dev-up` lagi.
 
 ```bash
 curl -i -H 'Host: sekolah-a.goschool.id' -H 'Content-Type: application/json' \
-  -d '{"username":"siswa-a","password":"<password>"}' http://127.0.0.1:8080/api/v1/auth/login
+  -d '{"username":"siswa-a","password":"<password>","device_id":"perangkat-1"}' \
+  http://127.0.0.1:8080/api/v1/auth/login
 ```
 
 Login berhasil menjawab `{access_token, token_type, expires_in, user}` dan memasang refresh token di
@@ -89,6 +90,12 @@ cookie lama yang dipakai lagi mencabut sesinya. `POST /logout` memakai header
 15 menit (`account_locked`). Seed dev belum berisi pengguna; akun dibuat lewat provisioning (F0-18).
 Hash password memakai argon2id dengan parameter `PASSWORD_HASH_*` (Q-030); hash bcrypt v1.6 diganti
 argon2id saat login berhasil.
+
+Siswa wajib mengirim `device_id`. Satu siswa hanya punya satu sesi aktif (BE §8.4): login baru mencabut
+sesi lain dan mengirim `force_logout` ke kanal `t:{tid}:user:{uid}`. Selama perangkat lama terhubung
+(kunci `t:{tid}:presence:{uid}`, diisi heartbeat WebSocket di F0-19), login dari perangkat lain ditolak
+`account_in_use`. Saat Dragonfly tidak tersedia, login siswa ditolak (`internal_error`, Q-040); login staf
+tetap berjalan. Dragonfly dev berjalan dengan `--proactor_threads=4 --maxmemory=2gb` (ADR-0007).
 
 ### Isolasi tenant
 
