@@ -58,4 +58,4 @@ Komponen shadcn/ui diambil dari registry style `base-nova` dengan ikon TailAdmin
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-05.
