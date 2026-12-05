@@ -155,3 +155,46 @@ mod tests {
         }
     }
 }
+
+/// `frontend/src/shared/i18n/<lang>/errors.json` (FE §14: `errors.<code>` untuk setiap kode BE §7.2)
+/// dibentuk dari katalog ini. Tes gagal bila berkas frontend berbeda; jalankan dengan
+/// `EZCBT_UPDATE_FE_I18N=1` untuk menulis ulang.
+#[cfg(test)]
+mod frontend_catalog {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+
+    use shared::error::ErrorCode;
+
+    use super::{Lang, message};
+
+    fn catalog(lang: Lang) -> String {
+        let map: BTreeMap<&str, &str> = ErrorCode::ALL
+            .iter()
+            .map(|&code| (code.as_str(), message(code, lang)))
+            .collect();
+        let mut text = serde_json::to_string_pretty(&map).expect("json");
+        text.push('\n');
+        text
+    }
+
+    #[test]
+    fn errors_json_frontend_sama_dengan_katalog() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../frontend/src/shared/i18n");
+        let update = std::env::var_os("EZCBT_UPDATE_FE_I18N").is_some();
+        for (lang, dir) in [(Lang::Id, "id"), (Lang::En, "en")] {
+            let path = root.join(dir).join("errors.json");
+            let expected = catalog(lang);
+            if update {
+                std::fs::write(&path, &expected).expect("tulis errors.json");
+                continue;
+            }
+            let actual = std::fs::read_to_string(&path).unwrap_or_default();
+            assert!(
+                actual == expected,
+                "{} tidak sama dengan katalog BE; jalankan tes dengan EZCBT_UPDATE_FE_I18N=1",
+                path.display()
+            );
+        }
+    }
+}
