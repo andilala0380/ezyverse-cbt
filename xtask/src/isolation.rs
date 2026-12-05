@@ -290,6 +290,8 @@ mod tests {
         assert_eq!(
             found,
             set(&[
+                "job_schedules",
+                "jobs",
                 "login_attempts",
                 "sessions",
                 "tenant_domains",
@@ -301,6 +303,9 @@ mod tests {
             &std::fs::read_to_string(root.join("tests/isolation/platform-tables.txt"))
                 .expect("platform-tables"),
         );
-        assert!(platform.contains("tenant_domains"));
+        // Tabel platform dengan kolom tenant_id dikecualikan dari suite isolasi (BE §5.5).
+        for table in ["tenant_domains", "jobs", "job_schedules"] {
+            assert!(platform.contains(table), "{table}");
+        }
     }
 }
