@@ -1,0 +1,80 @@
+// Router tiga area (FE §3, §4). Setiap area dimuat dengan `React.lazy`; area `/platform` hanya
+// didaftarkan bila `bootstrap.kind` = `platform`, bukan dari host yang ditanam di kode.
+import { lazy, Suspense, type ReactNode } from "react";
+import { createBrowserRouter, Navigate, Outlet } from "react-router";
+
+import { NotFoundPage } from "@/areas/public/StatusPages";
+import type { Bootstrap } from "@/app/bootstrap";
+import { PwaUpdatePrompt } from "@/app/pwa";
+import { HomeRedirect } from "@/app/guards/HomeRedirect";
+import { Loading } from "@/app/guards/Loading";
+import { RequireArea } from "@/app/guards/RequireArea";
+import { RequireAuth } from "@/app/guards/RequireAuth";
+
+const LoginPage = lazy(() => import("@/areas/public/LoginPage"));
+const SignupPage = lazy(() => import("@/areas/public/SignupPage"));
+const ExamArea = lazy(() => import("@/areas/exam"));
+const AdminArea = lazy(() => import("@/areas/admin"));
+const PlatformArea = lazy(() => import("@/areas/platform"));
+
+function lazyPage(node: ReactNode) {
+  return <Suspense fallback={<Loading />}>{node}</Suspense>;
+}
+
+function Root() {
+  return (
+    <>
+      <PwaUpdatePrompt />
+      <Outlet />
+    </>
+  );
+}
+
+export function appRoutes(bootstrap: Bootstrap) {
+  const tenantName = bootstrap.tenant?.name ?? "";
+  const byKind = {
+    tenant: [
+      { path: "/login", element: lazyPage(<LoginPage />) },
+      {
+        element: <RequireAuth />,
+        children: [
+          { index: true, element: <HomeRedirect /> },
+          {
+            element: <RequireArea area="exam" />,
+            children: [{ path: "/exam/*", element: lazyPage(<ExamArea title={tenantName} />) }],
+          },
+          {
+            element: <RequireArea area="admin" />,
+            children: [{ path: "/admin/*", element: lazyPage(<AdminArea title={tenantName} />) }],
+          },
+        ],
+      },
+    ],
+    platform: [
+      { path: "/login", element: lazyPage(<LoginPage />) },
+      {
+        element: <RequireAuth />,
+        children: [
+          { index: true, element: <Navigate to="/platform" replace /> },
+          { path: "/platform/*", element: lazyPage(<PlatformArea />) },
+        ],
+      },
+    ],
+    signup: [
+      { index: true, element: <Navigate to="/daftar" replace /> },
+      { path: "/daftar", element: lazyPage(<SignupPage />) },
+    ],
+  }[bootstrap.kind];
+
+  return [
+    {
+      path: "/",
+      element: <Root />,
+      children: [...byKind, { path: "*", element: <NotFoundPage /> }],
+    },
+  ];
+}
+
+export function createAppRouter(bootstrap: Bootstrap) {
+  return createBrowserRouter(appRoutes(bootstrap));
+}

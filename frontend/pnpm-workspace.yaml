@@ -1,0 +1,12 @@
+# Hanya esbuild (dipakai i18next-parser) yang boleh menjalankan skrip install.
+allowBuilds:
+  esbuild: true
+
+# Versi bertambal untuk dependensi alat build (workbox-build lewat vite-plugin-pwa, i18next-parser)
+# yang dilaporkan `pnpm audit`. Hanya rentang rentan yang diganti.
+overrides:
+  "glob@>=9.0.0 <14.0.6": "^14.0.6"
+  "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
+  "i18next-parser>i18next": "^27.2.10"
+  # broccoli-plugin hanya dipakai integrasi Broccoli i18next-parser (bukan CLI); rimraf 5 tetap punya `sync`.
+  "broccoli-plugin>rimraf": "^5.0.10"

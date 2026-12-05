@@ -1,0 +1,48 @@
+{
+  "actions": {
+    "close": "Tutup",
+    "reload": "Muat ulang",
+    "retry": "Coba lagi"
+  },
+  "app": {
+    "name": "Ezyverse CBT"
+  },
+  "header": {
+    "theme_dark": "Ganti ke tema gelap",
+    "theme_light": "Ganti ke tema terang"
+  },
+  "nav": {
+    "dashboard": "Dasbor",
+    "menu": "Menu"
+  },
+  "pages": {
+    "admin_home": "Beranda staf sekolah",
+    "exam_home": "Daftar ujian",
+    "forbidden": "Anda tidak memiliki akses ke halaman ini.",
+    "load_failed": "Aplikasi gagal dimuat. Periksa koneksi lalu coba lagi.",
+    "login": "Masuk",
+    "not_found": "Halaman tidak ditemukan.",
+    "platform_home": "Konsol platform",
+    "signup": "Pendaftaran sekolah",
+    "under_construction": "Halaman ini sedang disiapkan."
+  },
+  "pwa": {
+    "update_available": "Versi baru tersedia."
+  },
+  "sidebar": {
+    "description": "Menu navigasi aplikasi.",
+    "title": "Navigasi",
+    "toggle": "Buka atau tutup menu"
+  },
+  "status": {
+    "loading": "Memuat…"
+  },
+  "toast": {
+    "close": "Tutup notifikasi"
+  },
+  "user_menu": {
+    "logout": "Keluar",
+    "open": "Menu pengguna",
+    "version": "Versi {version}"
+  }
+}
