@@ -4,3 +4,19 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[dependencies]
+application.workspace = true
+metrics.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+domain.workspace = true
+infrastructure.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+testcontainers.workspace = true
+time = { workspace = true, features = ["macros"] }
+uuid.workspace = true

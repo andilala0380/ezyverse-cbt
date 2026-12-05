@@ -99,6 +99,28 @@ menghitung ulang TTL kunci itu menjadi umur refresh token. Saat Dragonfly tidak 
 ditolak (`internal_error`, Q-040); login staf tetap berjalan. Dragonfly dev berjalan dengan
 `--proactor_threads=4 --maxmemory=2gb` (ADR-0007).
 
+### Menjalankan worker
+
+`ezcbt-worker` menjalankan job latar dari tabel `jobs` dan membuat job dari `job_schedules` (BE §12):
+
+```bash
+set -a; . dev/.env; set +a
+METRICS_LISTEN_ADDR=127.0.0.1:9465 cargo run -p ezcbt-worker
+```
+
+Worker terhubung sebagai `ezcbt_worker` lewat `DATABASE_WORKER_QUEUE_URL`. `METRICS_LISTEN_ADDR` perlu
+diganti bila `ezcbt-api` berjalan di host yang sama, karena bawaan keduanya `127.0.0.1:9464`. Angka antrean
+bisa diatur: `WORKER_POLL_INTERVAL_MS` (bawaan 1000), `WORKER_BATCH_SIZE` (job yang berjalan bersamaan per
+proses, bawaan 10), dan `WORKER_LEASE_SECS` (bawaan 300). Job gagal dicoba lagi dengan jeda
+`min(30 detik × 2^(percobaan−1), 1 jam)` sampai `max_attempts` (bawaan 5), lalu berstatus `failed` dan
+menaikkan metrik `jobs_failed_total{kind}` (Q-048). Beberapa worker boleh berjalan bersamaan.
+
+Kolom `cron` memakai cron 5 kolom yang dihitung dalam UTC (Q-049). Job `partition_maintenance` berjalan
+tiap hari pukul 18.00 UTC (01.00 WIB), dan sekali sesaat setelah migrasi 0004. Job ini membuat partisi
+`<tabel>_pYYYYMM` untuk bulan berjalan dan 3 bulan berikutnya bagi setiap tabel `PARTITION BY RANGE
+(created_at)`, lewat fungsi `ensure_monthly_partitions` milik `ezcbt_owner` (Q-045). Tabel berpartisi baru
+tidak perlu didaftarkan di mana pun.
+
 ### Isolasi tenant
 
 Tabel milik satu sekolah wajib memakai templat RLS BE §5.3 dan punya fixture di `tests/isolation/fixtures/`.

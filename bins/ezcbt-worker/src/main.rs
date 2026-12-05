@@ -1,3 +1,109 @@
 //! Job latar. Main tipis: hanya merakit dependensi (BE §2.1).
 
-fn main() {}
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context;
+use infrastructure::observability::{self, ObservabilityConfig};
+use infrastructure::postgres::{PgJobQueue, PgPartitionMaintenance, connect_pool};
+use shared::config::WorkerConfig;
+use worker::partition::PartitionMaintenanceJob;
+use worker::runner::{JobHandler, Runner, RunnerSettings};
+
+fn main() -> ExitCode {
+    // Konfigurasi dibaca paling awal: nilai wajib yang kosong menghentikan proses (BE §4).
+    let config = match WorkerConfig::from_env() {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("runtime tokio gagal dibuat: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(config)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("ezcbt-worker berhenti: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(config: WorkerConfig) -> anyhow::Result<()> {
+    let _observability = observability::init(ObservabilityConfig {
+        service_name: "ezcbt-worker",
+        log_filter: &config.common.log_filter,
+        otlp_endpoint: config.common.otlp_endpoint.as_deref(),
+        metrics_listen_addr: config.common.metrics_listen_addr,
+    })
+    .context("observability gagal dipasang")?;
+
+    let pool = connect_pool(
+        config.queue_url.expose(),
+        config.max_connections,
+        config.min_connections,
+    )
+    .await
+    .context("gagal terhubung ke PostgreSQL sebagai ezcbt_worker")?;
+
+    let handlers: Vec<Arc<dyn JobHandler>> = vec![Arc::new(PartitionMaintenanceJob::new(
+        PgPartitionMaintenance::new(pool.clone()),
+    ))];
+    let worker_id = format!(
+        "ezcbt-worker:{}:{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    );
+    let runner = Runner::new(
+        Arc::new(PgJobQueue::new(pool)),
+        worker_id.clone(),
+        RunnerSettings {
+            poll_interval: Duration::from_millis(config.poll_interval_ms),
+            batch_size: config.batch_size,
+            lease: Duration::from_secs(config.lease_secs),
+        },
+        handlers,
+    );
+    tracing::info!(%worker_id, "ezcbt-worker siap");
+    runner.run(shutdown_signal()).await;
+    Ok(())
+}
+
+/// Ctrl+C, atau SIGTERM dari pengelola proses.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(%error, "sinyal Ctrl+C tidak bisa dipasang");
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => {
+                tracing::error!(%error, "sinyal SIGTERM tidak bisa dipasang");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+    tracing::info!("ezcbt-worker berhenti: menunggu job yang sedang berjalan");
+}

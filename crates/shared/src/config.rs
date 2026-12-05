@@ -1,6 +1,6 @@
 //! Konfigurasi proses dari variabel lingkungan (BE §4).
 //!
-//! Setiap proses membaca bagiannya sendiri (`ApiConfig`, `MigratorConfig`). Semua masalah
+//! Setiap proses membaca bagiannya sendiri (`ApiConfig`, `WorkerConfig`, `MigratorConfig`). Semua masalah
 //! dikumpulkan dalam satu [`ConfigError`] sehingga operator melihat seluruh variabel yang perlu
 //! diperbaiki sekaligus. Pesan galat hanya menyebut nama variabel, tidak pernah nilainya.
 
@@ -193,6 +193,23 @@ pub struct MigratorConfig {
     pub database_url: Secret<String>,
 }
 
+/// Konfigurasi `ezcbt-worker`. Hanya variabel yang dipakai job saat ini; job tenant menambah
+/// `DATABASE_URL` bersama tugasnya.
+#[derive(Debug, Clone)]
+pub struct WorkerConfig {
+    pub common: CommonConfig,
+    /// `DATABASE_WORKER_QUEUE_URL`: role `ezcbt_worker` lewat PgBouncer (BE §5.1).
+    pub queue_url: Secret<String>,
+    pub max_connections: u32,
+    pub min_connections: u32,
+    /// `WORKER_POLL_INTERVAL_MS`, bawaan `1000` (Q-048).
+    pub poll_interval_ms: u64,
+    /// `WORKER_BATCH_SIZE`: job yang berjalan bersamaan per proses, bawaan `10` (Q-048).
+    pub batch_size: u32,
+    /// `WORKER_LEASE_SECS`, bawaan `300` (Q-048).
+    pub lease_secs: u64,
+}
+
 impl ApiConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_vars(std::env::vars())
@@ -262,6 +279,37 @@ impl MigratorConfig {
         let env = r.environment();
         let database_url = r.secret("DATABASE_MIGRATOR_URL");
         r.finish(Self { env, database_url })
+    }
+}
+
+impl WorkerConfig {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_vars(std::env::vars())
+    }
+
+    pub fn from_vars(
+        vars: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self, ConfigError> {
+        let mut r = Reader::new(vars);
+        let common = CommonConfig::read(&mut r);
+        let queue_url = r.secret("DATABASE_WORKER_QUEUE_URL");
+        let max_connections = r.positive("DB_MAX_CONNECTIONS", 50);
+        let min_connections = r.parse_raw("DB_MIN_CONNECTIONS").unwrap_or(5);
+        if min_connections > max_connections {
+            r.problem("DB_MIN_CONNECTIONS tidak boleh lebih besar dari DB_MAX_CONNECTIONS");
+        }
+        let poll_interval_ms = r.positive("WORKER_POLL_INTERVAL_MS", 1000);
+        let batch_size = r.positive("WORKER_BATCH_SIZE", 10);
+        let lease_secs = r.positive("WORKER_LEASE_SECS", 300);
+        r.finish(Self {
+            common,
+            queue_url,
+            max_connections,
+            min_connections,
+            poll_interval_ms,
+            batch_size,
+            lease_secs,
+        })
     }
 }
 
@@ -767,6 +815,57 @@ mod tests {
             .expect_err("harus gagal")
             .to_string();
         assert!(!text.contains("rahasia"), "{text}");
+    }
+
+    #[test]
+    fn worker_wajib_env_dan_url_antrean_dengan_bawaan_q048() {
+        let err = WorkerConfig::from_vars([]).expect_err("harus gagal");
+        assert_eq!(
+            err.problems,
+            [
+                "EZCBT_ENV wajib diisi",
+                "DATABASE_WORKER_QUEUE_URL wajib diisi"
+            ]
+        );
+        let vars = || {
+            vec![
+                ("EZCBT_ENV".to_owned(), "development".to_owned()),
+                (
+                    "DATABASE_WORKER_QUEUE_URL".to_owned(),
+                    "postgres://ezcbt_worker:rahasia-db@db/ezcbt".to_owned(),
+                ),
+            ]
+        };
+        let c = WorkerConfig::from_vars(vars()).expect("valid");
+        assert_eq!(c.poll_interval_ms, 1000);
+        assert_eq!(c.batch_size, 10);
+        assert_eq!(c.lease_secs, 300);
+        assert_eq!((c.max_connections, c.min_connections), (50, 5));
+        assert!(!format!("{c:?}").contains("rahasia-db"));
+
+        let c = WorkerConfig::from_vars(with(
+            with(
+                with(vars(), "WORKER_POLL_INTERVAL_MS", "250"),
+                "WORKER_BATCH_SIZE",
+                "3",
+            ),
+            "WORKER_LEASE_SECS",
+            "60",
+        ))
+        .expect("valid");
+        assert_eq!(
+            (c.poll_interval_ms, c.batch_size, c.lease_secs),
+            (250, 3, 60)
+        );
+
+        for name in [
+            "WORKER_POLL_INTERVAL_MS",
+            "WORKER_BATCH_SIZE",
+            "WORKER_LEASE_SECS",
+        ] {
+            let err = WorkerConfig::from_vars(with(vars(), name, "0")).expect_err("nol ditolak");
+            assert!(err.to_string().contains(name), "{name}: {err}");
+        }
     }
 
     #[test]
