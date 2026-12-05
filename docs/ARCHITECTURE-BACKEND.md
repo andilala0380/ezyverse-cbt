@@ -1,6 +1,6 @@
 # ARCHITECTURE-BACKEND.md — Ezyverse CBT v2.0
 
-Versi dokumen: 1.0 · 30 Nov 2026
+Versi dokumen: 1.1 · 5 Des 2026
 Status: kontrak arsitektur backend. Perubahan hanya lewat ADR (lihat AGENT.md §4.3).
 Rujukan utama: PRD — Ezyverse CBT Multi-Tenant (Rust Edition), bagian 3–14.
 
@@ -445,7 +445,7 @@ Kunci Dragonfly:
 
 | Kunci | Isi | TTL |
 | --- | --- | --- |
-| `t:{tid}:session:{uid}` | `{sid, device_id}` sesi aktif siswa | Umur refresh token |
+| `t:{tid}:session:{uid}` | `{sid, device_id}` sesi aktif siswa | Umur refresh token; dihitung ulang setiap refresh sesi itu (ADR-0008) |
 | `t:{tid}:presence:{uid}` | `device_id` | 45 detik, diperbarui heartbeat 15 detik (PRD 7.4) |
 
 `SessionRegistry.claim` dijalankan sebagai **satu skrip Lua** agar atomik di semua node:
@@ -453,12 +453,14 @@ Kunci Dragonfly:
 ```text
 input: uid, new_device, mode (login | approved_change | approved_reset)
 if mode == login:
-    if session ada dan session.device != new_device dan presence ada → return ACCOUNT_IN_USE (atau DEVICE_APPROVAL_PENDING bila peserta sedang ujian)
+    cur_device = session.device bila session ada, selain itu isi presence (ADR-0008)
+    if cur_device ada dan cur_device != new_device dan presence ada → return ACCOUNT_IN_USE (atau DEVICE_APPROVAL_PENDING bila peserta sedang ujian)
 set session = {new_sid, new_device}
 return OK (+ old_sid bila ada, untuk dicabut dan dikirimi force_logout)
 ```
 
 - Status "sedang ujian" (berlangsung/diblokir) dibaca dari PostgreSQL sebelum skrip dipanggil dan diteruskan sebagai argumen.
+- Refresh sesi siswa menghitung ulang TTL kunci `session` bila `sid`-nya sama (satu skrip Lua; upaya terbaik, refresh tetap berhasil bila Dragonfly gagal). Kunci yang tidak ada tidak dibuat ulang; `claim` memakai kunci `presence` sebagai gantinya (ADR-0008, Q-042).
 - Persetujuan pindah perangkat / reset login: `device_change_requests` dengan `expires_at = disetujui + 15 menit` dan `used_at`; dipakai sekali (PRD AUTH-04/05). Status permintaan dibaca dari permintaan terakhir apa pun statusnya (`request_state_of`, setara `requestStateOf` v1.5.0).
 - *Keluarkan sesi lama* (PRD AUTH-07): mencabut semua sesi siswa tanpa mengubah status ujian; kunci `session` dihapus, `force_logout` dikirim.
 
@@ -991,3 +993,4 @@ Deploy diblokir otomatis bila ada ujian berstatus berlangsung di tenant mana pun
 | Versi | Tanggal | Perubahan |
 | --- | --- | --- |
 | 1.0 | 30 Nov 2026 | Versi awal |
+| 1.1 | 5 Des 2026 | §8.4: TTL kunci `session` diperpanjang saat refresh; `claim` memakai `presence` bila kunci `session` tidak ada (ADR-0008, Q-042) |
