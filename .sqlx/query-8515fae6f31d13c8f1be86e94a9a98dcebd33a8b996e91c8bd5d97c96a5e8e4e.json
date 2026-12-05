@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs SET locked_until = now() + make_interval(secs => $3::float8)\n             WHERE id = $1 AND locked_by = $2 AND status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8515fae6f31d13c8f1be86e94a9a98dcebd33a8b996e91c8bd5d97c96a5e8e4e"
+}

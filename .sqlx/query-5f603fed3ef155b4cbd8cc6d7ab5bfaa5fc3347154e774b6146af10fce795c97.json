@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE job_schedules SET next_run_at = $3\n                 WHERE kind = $1 AND tenant_id IS NOT DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f603fed3ef155b4cbd8cc6d7ab5bfaa5fc3347154e774b6146af10fce795c97"
+}

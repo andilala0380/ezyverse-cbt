@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs\n             SET status = 'succeeded', locked_by = NULL, locked_until = NULL, last_error = NULL\n             WHERE id = $1 AND locked_by = $2 AND status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3fd59ab31e142d60e98d78fe35d1242f9dd43dd6947118588072d726ccb23687"
+}

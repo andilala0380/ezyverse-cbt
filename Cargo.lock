@@ -94,6 +94,7 @@ dependencies = [
  "serde_json",
  "shared",
  "thiserror",
+ "time",
  "tokio",
  "uuid",
 ]
@@ -899,6 +900,15 @@ dependencies = [
 [[package]]
 name = "ezcbt-worker"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "infrastructure",
+ "shared",
+ "tokio",
+ "tracing",
+ "uuid",
+ "worker",
+]
 
 [[package]]
 name = "ferroid"
@@ -4311,6 +4321,19 @@ dependencies = [
 [[package]]
 name = "worker"
 version = "0.1.0"
+dependencies = [
+ "application",
+ "domain",
+ "infrastructure",
+ "metrics",
+ "serde_json",
+ "sqlx",
+ "testcontainers",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "writeable"

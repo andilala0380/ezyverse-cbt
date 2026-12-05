@@ -2,6 +2,7 @@
 //! (`.sqlx/`). Tipe pool tidak diekspos ke `api` atau `application` (BE §5.4).
 
 pub mod identity;
+pub mod jobs;
 pub mod platform;
 pub mod tenancy;
 pub mod tenant_tx;
@@ -12,6 +13,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
+pub use jobs::{PgJobQueue, PgPartitionMaintenance};
 pub use tenancy::PgTenantDirectory;
 pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
 
