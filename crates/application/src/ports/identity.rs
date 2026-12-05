@@ -170,8 +170,9 @@ pub enum Claimed {
 /// Satu perangkat aktif per siswa di Dragonfly (BE §8.4): kunci `t:{tid}:session:{uid}` dan
 /// `t:{tid}:presence:{uid}`. Setiap operasi atomik di semua node.
 pub trait SessionRegistry: Send + Sync {
-    /// Skrip `claim` BE §8.4. `in_exam` (status berlangsung/diblokir) dibaca pemanggil dari
-    /// PostgreSQL.
+    /// Skrip `claim` BE §8.4: perangkat aktif = perangkat di kunci `session`, atau isi kunci
+    /// `presence` bila kunci `session` tidak ada (ADR-0008). `in_exam` (status
+    /// berlangsung/diblokir) dibaca pemanggil dari PostgreSQL.
     fn claim(
         &self,
         tenant: TenantId,
@@ -181,6 +182,16 @@ pub trait SessionRegistry: Send + Sync {
         mode: ClaimMode,
         in_exam: bool,
     ) -> impl Future<Output = Result<Claimed, PortError>> + Send;
+
+    /// Menghitung ulang TTL kunci `session` menjadi umur refresh token bila kunci itu milik sesi
+    /// `session` (refresh, ADR-0008). Kunci yang tidak ada tidak dibuat. Upaya terbaik: kegagalan
+    /// dicatat adapter.
+    fn extend(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        session: SessionId,
+    ) -> impl Future<Output = ()> + Send;
 
     /// Menandai perangkat `device` terhubung selama `PRESENCE_TTL` (heartbeat, F0-19).
     fn touch_presence(
