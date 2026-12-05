@@ -52,3 +52,4 @@ migrator = { path = "crates/migrator" }
 domain = { path = "crates/domain" }
 application = { path = "crates/application" }
 api = { path = "crates/api" }
+worker = { path = "crates/worker" }
