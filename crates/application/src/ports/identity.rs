@@ -116,6 +116,97 @@ pub trait SessionStore: Send + Sync {
         tenant: TenantId,
         id: SessionId,
     ) -> impl Future<Output = Result<bool, PortError>> + Send;
+
+    /// Sesi siswa (BE §8.4): mengunci baris pengguna `session.user_id`, menjalankan `admit`, lalu
+    /// membuat sesi dan mencabut semua sesi aktif lain pengguna itu dalam satu transaksi. Kunci
+    /// baris membuat `admit` (klaim Dragonfly) dan penulisan PostgreSQL berurutan sama di semua
+    /// node. `admit` gagal → transaksi dibatalkan. Mengembalikan ID sesi yang dicabut.
+    fn create_exclusive<E, F, Fut>(
+        &self,
+        tenant: TenantId,
+        session: &NewSession,
+        admit: F,
+    ) -> impl Future<Output = Result<Vec<SessionId>, E>> + Send
+    where
+        E: From<PortError> + Send,
+        F: FnOnce() -> Fut + Send,
+        Fut: Future<Output = Result<(), E>> + Send;
+
+    /// *Keluarkan sesi lama* (PRD AUTH-07): mengunci baris pengguna, mencabut semua sesi aktifnya,
+    /// lalu menjalankan `release` dalam transaksi yang sama. `None` bila pengguna tidak ada atau
+    /// bukan siswa; `release` tidak dijalankan.
+    fn revoke_student_sessions<E, F, Fut>(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        release: F,
+    ) -> impl Future<Output = Result<Option<Vec<SessionId>>, E>> + Send
+    where
+        E: From<PortError> + Send,
+        F: FnOnce() -> Fut + Send,
+        Fut: Future<Output = Result<(), E>> + Send;
+}
+
+/// Cara `SessionRegistry::claim` dipanggil (BE §8.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimMode {
+    Login,
+    /// Izin pindah perangkat dari pengawas (PRD AUTH-04, F2-11).
+    ApprovedChange,
+    /// Reset Login yang disetujui (PRD AUTH-05, F2-11).
+    ApprovedReset,
+}
+
+/// Hasil `SessionRegistry::claim`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claimed {
+    Ok,
+    /// Perangkat lain masih terhubung.
+    AccountInUse,
+    /// Perangkat lain masih terhubung dan peserta sedang ujian.
+    DeviceApprovalPending,
+}
+
+/// Satu perangkat aktif per siswa di Dragonfly (BE §8.4): kunci `t:{tid}:session:{uid}` dan
+/// `t:{tid}:presence:{uid}`. Setiap operasi atomik di semua node.
+pub trait SessionRegistry: Send + Sync {
+    /// Skrip `claim` BE §8.4. `in_exam` (status berlangsung/diblokir) dibaca pemanggil dari
+    /// PostgreSQL.
+    fn claim(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        session: SessionId,
+        device: &str,
+        mode: ClaimMode,
+        in_exam: bool,
+    ) -> impl Future<Output = Result<Claimed, PortError>> + Send;
+
+    /// Menandai perangkat `device` terhubung selama `PRESENCE_TTL` (heartbeat, F0-19).
+    fn touch_presence(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        device: &str,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
+
+    /// Menghapus kunci `session` dan `presence` pengguna.
+    fn release(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
+
+    /// Seperti `release`, tetapi hanya bila kunci `session` milik sesi `session` (logout).
+    /// `presence` dihapus hanya bila berisi perangkat sesi itu. Upaya terbaik: kegagalan dicatat
+    /// adapter; kunci yang tertinggal hanya membuat login perangkat lain menunggu `presence`
+    /// kedaluwarsa.
+    fn release_if(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        session: SessionId,
+    ) -> impl Future<Output = ()> + Send;
 }
 
 /// Kunci pencabutan `t:{tid}:revoked:{sid}` di Dragonfly (BE §8.3). Upaya terbaik.
