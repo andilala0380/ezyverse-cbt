@@ -86,7 +86,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 
 | ID | Tugas | Bergantung | Rujukan | Kriteria selesai khusus | Status | Pelaksana |
 | --- | --- | --- | --- | --- | --- | --- |
-| F0-23 | Fondasi frontend: Vite + TS strict, Tailwind v4 + token, shadcn/ui Base UI, shell TailAdmin 2.5.1 (tanpa demo), router tiga area + guard, i18n `id`/`en`, `api-client` hasil generate, Zustand sesi, `ws-client`, `useCan`, PWA dasar | F0-01, F0-06 | FE §2–§10, §12, §14; FV-01, FV-02 | `pnpm build` lulus anggaran bundle FE §4; ESLint aturan FE §20 aktif; tidak ada impor `@base-ui/react` di luar `shared/ui` | REVIEW | agen-claude-code |
+| F0-23 | Fondasi frontend: Vite + TS strict, Tailwind v4 + token, shadcn/ui Base UI, shell TailAdmin 2.5.1 (tanpa demo), router tiga area + guard, i18n `id`/`en`, `api-client` hasil generate, Zustand sesi, `ws-client`, `useCan`, PWA dasar | F0-01, F0-06 | FE §2–§10, §12, §14; FV-01, FV-02 | `pnpm build` lulus anggaran bundle FE §4; ESLint aturan FE §20 aktif; tidak ada impor `@base-ui/react` di luar `shared/ui` | DONE | agen-claude-code |
 | F0-24 | Halaman login + `ResetLoginModal`, `ApprovalWaitingModal`, penanganan `force_logout`, `ActAsSwitcher` | F0-23, F0-11, F0-16 | FE §8, §9; PRD AUTH-03..08 | E2E alur 1 (FE §19) lulus | WAITING | – |
 | F0-25 | Konsol platform dasar (daftar/buat/ubah status tenant, impersonasi) dan halaman *Kontrol Akses* (Peran, Penugasan, Batasan, Tinjauan Akses, Simulasi) | F0-23, F0-17, F0-18 | FE §9; PRD 3.7, PLT-01, PLT-04 | Admin Sekolah dapat menjawab "siapa bisa X" dan "Y bisa apa" dari UI; tab Kebijakan menampilkan mode (ubah mode menyusul Tahap B/C) | WAITING | – |
 
