@@ -95,6 +95,8 @@ async fn dragonfly() -> (ContainerAsync<GenericImage>, String) {
     let container = GenericImage::new("docker.dragonflydb.io/dragonflydb/dragonfly", "v2.1.0")
         .with_exposed_port(6379.tcp())
         .with_wait_for(WaitFor::message_on_stderr("AcceptServer - listening on"))
+        // Sama dengan dev/compose.yaml (ADR-0007).
+        .with_cmd(["--proactor_threads=4", "--maxmemory=2gb"])
         .start()
         .await
         .expect("kontainer dragonfly");

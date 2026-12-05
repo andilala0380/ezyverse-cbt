@@ -1,8 +1,11 @@
 //! Adapter Dragonfly (protokol Redis) lewat `fred` (BE §3).
 //!
-//! F0-06 dan F0-10 memakai `GET`/`SET`/`INCR`/`EXPIRE`/`DEL`/`EXISTS`: cache resolusi tenant,
-//! penghitung kegagalan login, dan kunci pencabutan sesi. Pub/sub, skrip Lua, dan fan-out
-//! WebSocket menunggu ADR-S02.
+//! Cache resolusi tenant, penghitung kegagalan login, kunci pencabutan sesi, `SessionRegistry`
+//! (skrip Lua), dan penerbitan event (ADR-0007). Subscriber dan fan-out WebSocket ada di F0-19.
+
+mod publisher;
+mod registry;
+mod script;
 
 use std::time::Duration;
 
@@ -19,6 +22,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use fred::error::Error as DragonflyError;
+pub use publisher::DragonflyPublisher;
+pub use registry::DragonflySessionRegistry;
 
 /// Klien bersama. Tersambung ulang otomatis bila koneksi putus (kebijakan bawaan `fred`).
 ///
