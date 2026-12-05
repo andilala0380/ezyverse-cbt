@@ -1,0 +1,11 @@
+    Finished `release` profile [optimized] target(s) in 1.93s
+selesai actions=100 roles=1 threads=1
+selesai actions=100 roles=1 threads=16
+selesai actions=100 roles=10 threads=1
+selesai actions=100 roles=10 threads=16
+selesai actions=300 roles=1 threads=1
+selesai actions=300 roles=1 threads=16
+selesai actions=300 roles=10 threads=1
+selesai actions=300 roles=10 threads=16
+S-05 selesai
+exit=0

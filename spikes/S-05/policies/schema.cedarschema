@@ -1,0 +1,47 @@
+// Draf skema S-05 (BE §9.6). Action sintetis `synth:*` ditambahkan probe saat berjalan untuk meniru
+// ukuran katalog izin (F0-12 belum ditetapkan).
+entity Role;
+entity User in [Role] { impersonating: Bool };
+entity Exam { owner: User, status: String };
+entity Participant { exam: Exam };
+entity QuestionPackage { owner: User, shared_with: Set<User> };
+
+// Context BE §9.6. `granted_via_curriculum_branch` adalah tambahan draf S-05 untuk ABAC-02
+// (pola sama dengan `granted_via_admin_branch`); bukan bagian kontrak.
+type Ctx = {
+  rbac_granted: Bool,
+  grant_scope_kinds: Set<String>,
+  granted_via_admin_branch: Bool,
+  granted_via_curriculum_branch: Bool,
+  tenant_status: String,
+  proctor_scope: String,
+  assignment_window_ok: Bool,
+  mfa_age_secs: Long,
+  client_ip: ipaddr,
+  conflict_of_interest: Bool
+};
+
+// Grup action (bukan izin).
+action "exam_runtime_writes", "proctoring_actions", "owned_content_writes";
+
+action "answers:save", "exams:submit" in [Action::"exam_runtime_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+
+action "participants:warn", "participants:extend_time", "participants:force_submit", "devices:decide"
+  in [Action::"proctoring_actions"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+
+action "exams:update" in [Action::"owned_content_writes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+
+action "questions:update" in [Action::"owned_content_writes"]
+  appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
+
+action "exams:view", "exports:create", "data:delete"
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+
+action "credentials:decrypt"
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+
+action "access:manage"
+  appliesTo { principal: [User], resource: [User], context: Ctx };

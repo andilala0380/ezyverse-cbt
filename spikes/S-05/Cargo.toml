@@ -1,0 +1,17 @@
+[package]
+name = "s05probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Workspace sendiri: prototipe spike, bukan bagian workspace produk.
+[workspace]
+
+[dependencies]
+# BE §3: `cedar-policy` 4.x. Versi terbaru saat spike (5 Des 2026).
+cedar-policy = "=4.15.0"
+# Alat ukur spike saja: histogram latensi.
+hdrhistogram = { version = "7", default-features = false }
+
+[profile.release]
+debug = false

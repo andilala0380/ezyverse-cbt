@@ -1,0 +1,4 @@
+validate actions=100 policies=7 schema_warnings=0 errors=0 warnings=0
+validate negative_control_rejected=true
+validate actions=300 policies=7 schema_warnings=0 errors=0 warnings=0
+validate negative_control_rejected=true

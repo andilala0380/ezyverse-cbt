@@ -1,0 +1,4 @@
+build what=policyset_parse_validate actions=100 n=1000 p50_us=2875.4 p99_us=4530.2 max_us=5910.5
+build what=schema_parse actions=100 n=200 p50_us=542.7 p99_us=1116.2 max_us=2162.7
+build what=policyset_parse_validate actions=300 n=1000 p50_us=8228.9 p99_us=13246.5 max_us=16990.2
+build what=schema_parse actions=300 n=200 p50_us=1285.1 p99_us=2887.7 max_us=3070.0

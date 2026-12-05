@@ -1,0 +1,23 @@
+PASS | BASE allow: rbac_granted | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | BASE deny: rbac tidak granted | roles=10 opsi=B | Deny [] shadow=Deny
+PASS | ABAC-01 deny: tenant berbeda (Rust, tanpa Cedar) | roles=10 opsi=B | Deny ["ABAC-01"] shadow=Deny
+PASS | ABAC-02 allow: ujian milik sendiri | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-02 deny: ujian milik orang lain | roles=10 opsi=B | Deny ["ABAC-02"] shadow=Deny
+PASS | ABAC-02 allow: paket dibagikan kepadanya | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-02 deny: paket tidak dibagikan | roles=10 opsi=B | Deny ["ABAC-02"] shadow=Deny
+PASS | ABAC-02 allow: cabang kurikulum | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-03 allow: ditangguhkan, simpan jawaban | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-03 allow: ditangguhkan, submit ujian | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-03 deny: ditangguhkan, ubah ujian | roles=10 opsi=B | Deny ["ABAC-03"] shadow=Deny
+PASS | ABAC-04 deny: impersonasi, buka password Kartu Login | roles=10 opsi=B | Deny ["ABAC-04"] shadow=Deny
+PASS | ABAC-04 deny: impersonasi, ubah kontrol akses | roles=10 opsi=B | Deny ["ABAC-04"] shadow=Deny
+PASS | ABAC-04 allow: impersonasi, lihat ujian | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-04 allow: tanpa impersonasi, buka password | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-05 deny: assigned_only tanpa cakupan ujian | roles=10 opsi=B | Deny ["ABAC-05"] shadow=Deny
+PASS | ABAC-05 allow: assigned_only dengan cakupan ruang | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-05 allow: assigned_only lewat cabang admin | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | ABAC-05 allow: all_exams | roles=10 opsi=B | Allow ["BASE"] shadow=Allow
+PASS | shadow ABAC-06: di luar jendela tugas (enforce allow, shadow deny) | roles=10 opsi=B | Allow ["BASE"] shadow=Deny
+PASS | shadow ABAC-07: konflik kepentingan (enforce allow, shadow deny) | roles=10 opsi=B | Allow ["BASE"] shadow=Deny
+control wrong_resource_type: opsi_A_menolak=true opsi_B_menerima=true
+correctness: semua kasus lulus
