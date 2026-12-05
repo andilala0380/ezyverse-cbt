@@ -24,6 +24,19 @@ use shared::config::ApiConfig;
 use tokio::net::TcpListener;
 
 fn main() -> ExitCode {
+    // `ezcbt-api openapi`: cetak dokumen OpenAPI tanpa konfigurasi (dipakai `cargo xtask gen-openapi`).
+    if std::env::args().nth(1).as_deref() == Some("openapi") {
+        return match api::openapi::json() {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("dokumen OpenAPI gagal dibuat: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // Konfigurasi dibaca paling awal: nilai wajib yang kosong menghentikan proses (BE §4).
     let config = match ApiConfig::from_env() {
         Ok(config) => config,

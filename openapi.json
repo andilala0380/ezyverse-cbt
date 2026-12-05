@@ -1,0 +1,368 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ezyverse CBT API",
+    "description": "REST /api/v1 (PRD 9, ARCHITECTURE-BACKEND.md). Dihasilkan oleh `cargo xtask gen-openapi`; jangan diedit.",
+    "version": "v1"
+  },
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Login (PRD 9, BE §8.1). Refresh token dikirim di cookie `HttpOnly` (BE §8.3).",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Access token; refresh token di header `Set-Cookie`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Logout: mencabut sesi dan menghapus cookie refresh (BE §8.3).",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Sesi dicabut."
+          },
+          "default": {
+            "description": "Galat (BE §7.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Rotasi refresh token dari cookie (BE §8.3).",
+        "operationId": "refresh",
+        "responses": {
+          "200": {
+            "description": "Access token baru; refresh token baru di header `Set-Cookie`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bootstrap": {
+      "get": {
+        "tags": [
+          "bootstrap"
+        ],
+        "summary": "Hasil resolusi host (BE §5.2, FE §4).",
+        "operationId": "bootstrap",
+        "responses": {
+          "200": {
+            "description": "Jenis host dan profil tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BootstrapResponse": {
+        "type": "object",
+        "required": [
+          "kind",
+          "build_version"
+        ],
+        "properties": {
+          "build_version": {
+            "type": "string",
+            "description": "Versi build backend."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HostKind"
+          },
+          "tenant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TenantBootstrap",
+                "description": "Hanya untuk `kind` = `tenant`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Kode galat BE §7.2.",
+            "enum": [
+              "validation_failed",
+              "not_found",
+              "forbidden",
+              "constraint_violation",
+              "tenant_mismatch",
+              "token_expired",
+              "session_revoked",
+              "tenant_suspended",
+              "invalid_credentials",
+              "account_locked",
+              "account_blocked_violation",
+              "account_in_use",
+              "device_approval_pending",
+              "login_reset_pending",
+              "login_reset_unavailable",
+              "device_request_rejected",
+              "token_invalid",
+              "token_rate_limited",
+              "exam_not_open",
+              "time_over",
+              "invalid_transition",
+              "no_time_left",
+              "package_locked",
+              "duplicates",
+              "missing_answer_key",
+              "duplicate_options",
+              "quota_exceeded",
+              "mfa_required",
+              "idempotency_conflict",
+              "stale_write",
+              "internal_error",
+              "tenant_terminated"
+            ]
+          },
+          "details": {
+            "type": "object",
+            "description": "Rincian per kode (BE §7.2); `{}` bila tidak ada.",
+            "additionalProperties": true
+          },
+          "message": {
+            "type": "string",
+            "description": "Pesan sesuai `Accept-Language` (`id` | `en`)."
+          }
+        }
+      },
+      "HostKind": {
+        "type": "string",
+        "enum": [
+          "tenant",
+          "platform",
+          "signup"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "description": "Body `POST /auth/login` (PRD 9, Q-036). Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "auto_retry": {
+            "type": "boolean",
+            "description": "Dipakai di F2-11 (PRD AUTH-06, Q-041).",
+            "default": false
+          },
+          "device_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ID acak per browser (FE §8).",
+            "default": null
+          },
+          "device_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Misalnya \"Chrome · Android\".",
+            "default": null
+          },
+          "password": {
+            "type": "string",
+            "default": ""
+          },
+          "request_reset": {
+            "type": "boolean",
+            "description": "Dipakai di F2-11 (PRD AUTH-05, Q-041).",
+            "default": false
+          },
+          "username": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "TenantBootstrap": {
+        "type": "object",
+        "required": [
+          "name",
+          "timezone",
+          "default_language"
+        ],
+        "properties": {
+          "accent_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`#rrggbb`; `null` = aksen bawaan."
+          },
+          "default_language": {
+            "type": "string",
+            "description": "`id` | `en`."
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Selalu `null` sampai logo ditambahkan SET-01/SET-07 (Q-033)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "`Asia/Jakarta` | `Asia/Makassar` | `Asia/Jayapura`."
+          }
+        }
+      },
+      "TokenResponse": {
+        "type": "object",
+        "description": "Respons login dan refresh (Q-036). Refresh token hanya di cookie.",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "user"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Umur access token dalam detik.",
+            "minimum": 0
+          },
+          "token_type": {
+            "type": "string",
+            "description": "Selalu `Bearer`."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "UserResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "Kode peran `users.role` (Q-037)."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  }
+}

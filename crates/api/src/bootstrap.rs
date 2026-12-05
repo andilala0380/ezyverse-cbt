@@ -42,6 +42,16 @@ pub struct TenantBootstrap {
     pub accent_color: Option<String>,
 }
 
+/// Hasil resolusi host (BE §5.2, FE §4).
+#[utoipa::path(
+    get,
+    path = "/api/v1/bootstrap",
+    tag = "bootstrap",
+    responses(
+        (status = 200, description = "Jenis host dan profil tenant.", body = BootstrapResponse),
+        (status = "default", description = "Galat (BE §7.1).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
 pub async fn bootstrap<D: TenantDirectory>(
     State(profile): State<GetTenantProfile<D>>,
     Extension(ctx): Extension<RequestContext>,
