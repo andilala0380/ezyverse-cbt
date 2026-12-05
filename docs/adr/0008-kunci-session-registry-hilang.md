@@ -75,4 +75,4 @@ tidak berubah.
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-05, termasuk ketiga keputusan yang ditandai di PR #34 (`DEVICE_APPROVAL_PENDING` pada kasus baru, perpanjangan TTL sebagai upaya terbaik, kunci yang hilang tidak dibuat ulang).
