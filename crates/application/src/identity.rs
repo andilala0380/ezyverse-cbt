@@ -310,7 +310,8 @@ impl<S: SessionStore, R: RevocationCache, G: SessionRegistry> Sessions<S, R, G> 
 
     /// Rotasi refresh token dan deteksi pemakaian ulang. Sesi yang dicabut di sini juga ditandai di
     /// cache pencabutan selama `access_ttl` (umur penuh access token), agar access token yang
-    /// sudah terbit untuk sesi itu langsung ditolak.
+    /// sudah terbit untuk sesi itu langsung ditolak. Rotasi sesi siswa memperpanjang kunci
+    /// `SessionRegistry`-nya.
     pub async fn refresh(
         &self,
         tenant: TenantId,
@@ -338,7 +339,15 @@ impl<S: SessionStore, R: RevocationCache, G: SessionRegistry> Sessions<S, R, G> 
             })
             .await?;
         match outcome {
-            Some(Refreshed::Rotated(account)) => Ok(account),
+            Some(Refreshed::Rotated(account)) => {
+                // Kunci `session` siswa ikut umur refresh token yang baru (ADR-0008).
+                if account.role == UserRole::Siswa {
+                    self.registry
+                        .extend(tenant, account.id, presented.session)
+                        .await;
+                }
+                Ok(account)
+            }
             Some(Refreshed::Revoked) => {
                 self.revocations
                     .mark(tenant, presented.session, access_ttl)
@@ -608,6 +617,10 @@ mod tests {
         ) -> Result<Claimed, PortError> {
             lock(&self.registry).push(format!("claim {session} {device} {mode:?} {in_exam}"));
             (*lock(&self.claim)).ok_or_else(|| PortError::new("dragonfly tidak tersedia"))
+        }
+
+        async fn extend(&self, _: TenantId, _: UserId, session: SessionId) {
+            lock(&self.registry).push(format!("extend {session}"));
         }
 
         async fn touch_presence(&self, _: TenantId, _: UserId, _: &str) -> Result<(), PortError> {
@@ -894,11 +907,19 @@ mod tests {
             Some("h2".to_owned())
         );
         sessions.ensure_active(T, SID).await.expect("masih aktif");
+        // Kunci `SessionRegistry` siswa ikut diperpanjang (ADR-0008).
+        assert_eq!(fake.calls().last(), Some(&format!("extend {SID}")));
+        let calls = fake.calls().len();
 
         let reused = sessions
             .refresh(T, presented("h1"), next("h3"), ACCESS_TTL)
             .await;
         assert_eq!(code(reused), ErrorCode::SessionRevoked);
+        assert_eq!(
+            fake.calls().len(),
+            calls,
+            "refresh yang ditolak tidak memperpanjang"
+        );
         // Token terbaru pun ikut tidak berlaku, begitu juga access token sesi itu.
         assert_eq!(
             code(
@@ -945,6 +966,20 @@ mod tests {
             Some(vec![SID]),
             "access token ikut ditolak"
         );
+        assert!(!fake.calls().iter().any(|c| c.starts_with("extend")));
+    }
+
+    #[tokio::test]
+    async fn refresh_staf_tidak_menyentuh_registry() {
+        let fake = Fake::with_role(UserRole::Guru, UserStatus::Active);
+        login_with(&fake, "siswa-a", PASSWORD, None, SID)
+            .await
+            .expect("login staf");
+        sessions(&fake)
+            .refresh(T, presented("h1"), next("h2"), ACCESS_TTL)
+            .await
+            .expect("rotasi");
+        assert!(fake.calls().is_empty());
     }
 
     #[tokio::test]

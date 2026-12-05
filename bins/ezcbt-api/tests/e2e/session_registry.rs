@@ -1,5 +1,6 @@
 //! F0-11: satu perangkat aktif per siswa (BE §8.4; PRD AUTH-03, AUTH-09; Q-040) di 3 node yang
-//! berbagi PostgreSQL dan Dragonfly.
+//! berbagi PostgreSQL dan Dragonfly. F0-27: kunci `session` yang hilang dan TTL-nya saat refresh
+//! (ADR-0008).
 
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use fred::types::Expiration;
 use infrastructure::dragonfly;
 use serde_json::{Value, json};
 
-use crate::support::{A, Env, HOST_A, NODES, Reply, setup};
+use crate::support::{A, Env, HOST_A, NODES, REFRESH_TTL_SECS, Reply, setup};
 
 const PASSWORD: &str = "kata-sandi-uji-1";
 
@@ -261,5 +262,53 @@ async fn dragonfly_tidak_tersedia_login_siswa_ditolak() {
     assert_eq!(
         env.text("SELECT count(*)::text FROM sessions").await,
         Some("0".to_owned())
+    );
+}
+
+/// ADR-0008: kunci `session` hilang (data Dragonfly hilang) sementara perangkat pertama masih
+/// terhubung.
+#[tokio::test]
+async fn kunci_session_hilang_presence_tetap_menolak_perangkat_lain() {
+    let env = setup().await;
+    let user = env.add_user(A, "siswa-a", PASSWORD, "active").await;
+    let first = env.login_on(0, "perangkat-a").await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    env.presence(&user, "perangkat-a").await;
+    let deleted: i64 = env
+        .redis
+        .del(format!("t:{A}:session:{user}"))
+        .await
+        .expect("del");
+    assert_eq!(deleted, 1);
+
+    let reply = env.login_on(1, "perangkat-b").await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    assert_eq!(reply.body["code"], "account_in_use");
+    assert_eq!(env.active_sessions().await.len(), 1);
+    assert_eq!(env.registry_sid(&user).await, None);
+}
+
+#[tokio::test]
+async fn refresh_menghitung_ulang_ttl_kunci_session() {
+    let env = setup().await;
+    let user = env.add_user(A, "siswa-a", PASSWORD, "active").await;
+    let key = format!("t:{A}:session:{user}");
+    let login = env.login_on(0, "perangkat-a").await;
+    assert_eq!(login.status, StatusCode::OK, "{}", login.body);
+    let shortened: i64 = env
+        .redis
+        .expire(key.clone(), 100, None)
+        .await
+        .expect("expire");
+    assert_eq!(shortened, 1);
+
+    let reply = refresh(&env, 1, &refresh_cookie(&login)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let ttl: i64 = env.redis.ttl(key).await.expect("ttl");
+    let full = i64::try_from(REFRESH_TTL_SECS).expect("ttl");
+    assert!((full - 10..=full).contains(&ttl), "{ttl}");
+    assert_eq!(
+        env.registry_sid(&user).await,
+        env.active_sessions().await.first().cloned()
     );
 }

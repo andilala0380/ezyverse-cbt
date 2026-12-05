@@ -14,11 +14,16 @@ use super::{DragonflyError, fail_fast, seconds};
 
 /// KEYS[1] = `t:{tid}:session:{uid}` (hash `sid`, `device_id`), KEYS[2] = `t:{tid}:presence:{uid}`.
 /// ARGV = sid baru, perangkat baru, mode (`login` | `approved_change` | `approved_reset`),
-/// sedang ujian (`1`/`0`), TTL kunci `session` (detik). Pola yang diuji di spike S-02.
+/// sedang ujian (`1`/`0`), TTL kunci `session` (detik). Pola yang diuji di spike S-02. Perangkat aktif
+/// = perangkat di kunci `session`, atau isi `presence` bila kunci itu hilang (ADR-0008).
 const CLAIM: &str = r"
-local cur_sid = redis.call('HGET', KEYS[1], 'sid')
-local cur_dev = redis.call('HGET', KEYS[1], 'device_id')
-if ARGV[3] == 'login' and cur_sid and cur_dev ~= ARGV[2]
+local cur_dev
+if redis.call('EXISTS', KEYS[1]) == 1 then
+  cur_dev = redis.call('HGET', KEYS[1], 'device_id')
+else
+  cur_dev = redis.call('GET', KEYS[2])
+end
+if ARGV[3] == 'login' and cur_dev and cur_dev ~= ARGV[2]
    and redis.call('EXISTS', KEYS[2]) == 1 then
   if ARGV[4] == '1' then return 'DEVICE_APPROVAL_PENDING' end
   return 'ACCOUNT_IN_USE'
@@ -38,8 +43,19 @@ end
 return 0
 ";
 
+/// KEYS[1] = kunci `session`; ARGV = sid yang di-refresh, TTL baru (detik). Kunci yang tidak ada tidak
+/// dibuat (ADR-0008).
+const EXTEND: &str = r"
+if redis.call('HGET', KEYS[1], 'sid') == ARGV[1] then
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+  return 1
+end
+return 0
+";
+
 static CLAIM_SCRIPT: LuaScript = LuaScript::new(CLAIM);
 static RELEASE_IF_SCRIPT: LuaScript = LuaScript::new(RELEASE_IF);
+static EXTEND_SCRIPT: LuaScript = LuaScript::new(EXTEND);
 
 #[derive(Clone)]
 pub struct DragonflySessionRegistry {
@@ -56,6 +72,10 @@ impl DragonflySessionRegistry {
         }
     }
 
+    fn session_key(tenant: TenantId, user: UserId) -> String {
+        format!("t:{tenant}:session:{user}")
+    }
+
     fn presence_key(tenant: TenantId, user: UserId) -> String {
         format!("t:{tenant}:presence:{user}")
     }
@@ -63,7 +83,7 @@ impl DragonflySessionRegistry {
     /// `t:{tid}:session:{uid}`, `t:{tid}:presence:{uid}`.
     fn keys(tenant: TenantId, user: UserId) -> Vec<String> {
         vec![
-            format!("t:{tenant}:session:{user}"),
+            Self::session_key(tenant, user),
             Self::presence_key(tenant, user),
         ]
     }
@@ -106,6 +126,19 @@ impl SessionRegistry for DragonflySessionRegistry {
             other => Err(PortError::new(format!(
                 "jawaban skrip claim tidak dikenal: {other}"
             ))),
+        }
+    }
+
+    async fn extend(&self, tenant: TenantId, user: UserId, session: SessionId) {
+        let result: Result<i64, DragonflyError> = EXTEND_SCRIPT
+            .call(
+                &self.client,
+                vec![Self::session_key(tenant, user)],
+                vec![session.to_string(), seconds(self.session_ttl).to_string()],
+            )
+            .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "TTL kunci SessionRegistry gagal diperpanjang saat refresh; claim memakai presence bila kunci itu kedaluwarsa");
         }
     }
 
