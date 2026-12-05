@@ -1,6 +1,6 @@
 # ARCHITECTURE-BACKEND.md — Ezyverse CBT v2.0
 
-Versi dokumen: 1.1 · 5 Des 2026
+Versi dokumen: 1.2 · 5 Des 2026
 Status: kontrak arsitektur backend. Perubahan hanya lewat ADR (lihat AGENT.md §4.3).
 Rujukan utama: PRD — Ezyverse CBT Multi-Tenant (Rust Edition), bagian 3–14.
 
@@ -98,7 +98,7 @@ Rust stable terbaru saat F0-01, edition 2024. Versi dikunci di `Cargo.lock`; pem
 | JWT | `jsonwebtoken` | HS256 sesuai PRD 10.2 |
 | Hash password | `argon2` (argon2id), `bcrypt` (verifikasi hash v1.6 saja) | |
 | Enkripsi | `aes-gcm`, `rand` | Envelope encryption (§8.6) |
-| Kebijakan | `cedar-policy` 4.x | §9.6 |
+| Kebijakan | `cedar-policy` 4.15.x | §9.6; diverifikasi di ADR-0009 (ADR-S05) |
 | ID | `uuid` (fitur `v7`, `v4`) | |
 | Waktu | `time`, `time-tz` | Zona waktu tenant |
 | HTTP klien | `reqwest` (rustls) | Penyedia AI |
@@ -583,7 +583,7 @@ Implementasi `CedarAuthorizer`:
 
 1. Ambil izin efektif sesi dari cache (§9.8) atau hitung dari PostgreSQL.
 2. Hitung `rbac_granted` dan `grant_sources` untuk `(action, resource)` (§9.3).
-3. Bangun request Cedar: principal `User` dengan parent `Role` aktif, resource dengan atribut, dan context.
+3. Bangun request Cedar: principal `User` dengan parent `Role` aktif, resource dengan atribut, dan context. Request dibangun tanpa validasi skema per request (ADR-0009): entitas dan context dibuat satu modul bertipe di `infrastructure/cedar`, dan per request hanya entitas action yang diminta (beserta grupnya, diambil sekali dari skema saat start) yang ditambahkan.
 4. Evaluasi dengan PolicySet **enforce** tenant → keputusan.
 5. Bila tenant punya kebijakan berstatus `shadow`: evaluasi PolicySet **shadow** (enforce + shadow); bila hasil berbeda → tulis `authz_divergences`.
 6. Tulis `authz_decision_logs` untuk setiap `deny` dan setiap `allow` atas izin sensitif/terkunci.
@@ -602,7 +602,7 @@ action "answers:save", "exams:submit" in [Action::"exam_runtime_writes"];
 // … satu action per kunci izin di catalog.rs, dihasilkan oleh xtask
 ```
 
-Context per request: `rbac_granted: Bool`, `grant_scope_kinds: Set<String>`, `granted_via_admin_branch: Bool`, `tenant_status: String`, `proctor_scope: String`, `assignment_window_ok: Bool`, `mfa_age_secs: Long`, `client_ip: ipaddr`, `conflict_of_interest: Bool`.
+Context per request: `rbac_granted: Bool`, `grant_scope_kinds: Set<String>`, `granted_via_admin_branch: Bool`, `granted_via_curriculum_branch: Bool`, `tenant_status: String`, `proctor_scope: String`, `assignment_window_ok: Bool`, `mfa_age_secs: Long`, `client_ip: ipaddr`, `conflict_of_interest: Bool`.
 
 Kebijakan dasar dan bawaan (`policies/base.cedar`, `policies/abac/*.cedar`):
 
@@ -628,8 +628,12 @@ when { context.proctor_scope == "assigned_only"
 ```
 
 - `granted_via_admin_branch` bernilai true bila izin berasal dari peran Operator atau Admin Sekolah (lewat pewarisan), sehingga ABAC-05 tidak membatasi keduanya.
+- `granted_via_curriculum_branch` bernilai true bila izin berasal dari Koordinator Kurikulum atau peran di atasnya (lewat pewarisan), sehingga ABAC-02 tidak membatasinya (ADR-0009).
 - ABAC-01 ditegakkan di Rust sebelum Cedar (tenant principal ≠ tenant sumber daya → tolak), selain oleh RLS.
-- ABAC-02 (kepemilikan) dan ABAC-06/07 ditulis dengan pola yang sama; teks lengkap dibuat di tugas F0-14 dan F2-xx, divalidasi `cargo xtask check-cedar`.
+- ABAC-02 (kepemilikan, dikecualikan lewat `granted_via_curriculum_branch`) dan ABAC-06/07 ditulis dengan pola yang sama; teks lengkap dibuat di tugas F0-14 dan F2-xx, divalidasi `cargo xtask check-cedar`.
+- Semua kebijakan divalidasi mode `Strict` terhadap `policies/schema.cedarschema` oleh `cargo xtask check-cedar` di CI dan oleh `ezcbt-migrator`. Tes kebijakan membangun request lewat modul yang sama dengan jalur produksi, lalu memvalidasinya dengan skema (ADR-0009).
+- ID kebijakan di PolicySet diambil dari anotasi `@id`, sehingga `authz_decision_logs`, `authz_divergences`, dan simulasi (§9.10) menyebut ID PRD.
+- Target: p99 `authorize` (pembangunan request + evaluasi, tanpa I/O cache izin) < 1 ms (V-06, ADR-0009).
 - Parameter (misalnya 30/60 menit ABAC-06, 15 menit ABAC-08) dihitung di Rust dari `tenant_settings` dan dikirim sebagai boolean konteks; Cedar tidak membaca jam.
 
 ### 9.7 Mode kebijakan
@@ -637,6 +641,7 @@ when { context.proctor_scope == "assigned_only"
 Tabel `authz_policies(tenant_id, policy_id, mode, params jsonb, version)` dengan `mode ∈ {off, shadow, enforce}`; baris tidak ada = mode bawaan dari `policies/defaults.toml`.
 
 - PolicySet per tenant dibangun ulang saat `version` berubah dan di-cache di memori proses dengan kunci `(tenant_id, authz_epoch)`.
+- Skema dan semua kebijakan di-parse dan divalidasi sekali saat proses start; PolicySet per tenant disusun dari kebijakan yang sudah di-parse, bukan dari teks (ADR-0009).
 - Mode ABAC-01 s.d. 04 terkunci `enforce`.
 
 ### 9.8 Cache dan invalidasi
@@ -994,3 +999,4 @@ Deploy diblokir otomatis bila ada ujian berstatus berlangsung di tenant mana pun
 | --- | --- | --- |
 | 1.0 | 30 Nov 2026 | Versi awal |
 | 1.1 | 5 Des 2026 | §8.4: TTL kunci `session` diperpanjang saat refresh; `claim` memakai `presence` bila kunci `session` tidak ada (ADR-0008, Q-042) |
+| 1.2 | 5 Des 2026 | §3, §9.6, §9.7: versi `cedar-policy`, cara membangun request Cedar, context `granted_via_curriculum_branch`, validasi dan pemuatan kebijakan (ADR-0009) |
