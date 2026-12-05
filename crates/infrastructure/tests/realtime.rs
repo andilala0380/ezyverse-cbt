@@ -185,6 +185,90 @@ async fn release_if_hanya_untuk_sesi_pemilik_kunci() {
     assert_eq!(exists(presence).await, 0);
 }
 
+/// ADR-0008: kunci `session` yang hilang (kedaluwarsa atau data Dragonfly hilang) tidak membuka
+/// jalan bagi perangkat lain selama `presence` perangkat aktif masih ada.
+#[tokio::test]
+async fn claim_memakai_presence_bila_kunci_session_hilang() {
+    let (_container, _, client) = dragonfly().await;
+    let registry = DragonflySessionRegistry::new(client.clone(), SESSION_TTL);
+    let claim = |session, device, in_exam| {
+        let registry = registry.clone();
+        async move {
+            registry
+                .claim(A, USER, session, device, ClaimMode::Login, in_exam)
+                .await
+                .expect("claim")
+        }
+    };
+
+    registry
+        .touch_presence(A, USER, "perangkat-a")
+        .await
+        .expect("presence");
+    assert_eq!(session_key(&client, A).await, (None, None));
+    assert_eq!(
+        claim(sid(1), "perangkat-b", false).await,
+        Claimed::AccountInUse
+    );
+    assert_eq!(
+        claim(sid(1), "perangkat-b", true).await,
+        Claimed::DeviceApprovalPending
+    );
+    assert_eq!(
+        session_key(&client, A).await,
+        (None, None),
+        "kunci tidak dibuat"
+    );
+
+    // Perangkat yang masih terhubung boleh login lagi.
+    assert_eq!(claim(sid(2), "perangkat-a", false).await, Claimed::Ok);
+    assert_eq!(
+        session_key(&client, A).await,
+        (Some(sid(2).to_string()), Some("perangkat-a".to_owned()))
+    );
+
+    // Tanpa presence: perangkat lain boleh login.
+    registry.release(A, USER).await.expect("release");
+    assert_eq!(claim(sid(3), "perangkat-b", false).await, Claimed::Ok);
+}
+
+#[tokio::test]
+async fn extend_menghitung_ulang_ttl_hanya_untuk_sesi_pemilik_kunci() {
+    let (_container, _, client) = dragonfly().await;
+    let registry = DragonflySessionRegistry::new(client.clone(), SESSION_TTL);
+    let key = format!("t:{A}:session:{USER}");
+    let expire = |seconds: i64| {
+        let client = client.clone();
+        let key = key.clone();
+        async move {
+            client
+                .expire::<i64, _>(key, seconds, None)
+                .await
+                .expect("expire")
+        }
+    };
+
+    registry
+        .claim(A, USER, sid(1), "perangkat-a", ClaimMode::Login, false)
+        .await
+        .expect("claim");
+    expire(100).await;
+
+    // Refresh sesi lama yang sudah diganti: TTL tidak berubah.
+    registry.extend(A, USER, sid(0)).await;
+    assert!(ttl(&client, key.clone()).await <= 100);
+
+    registry.extend(A, USER, sid(1)).await;
+    let renewed = ttl(&client, key.clone()).await;
+    assert!((604_790..=604_800).contains(&renewed), "{renewed}");
+
+    // Kunci yang tidak ada tidak dibuat.
+    registry.release(A, USER).await.expect("release");
+    registry.extend(A, USER, sid(1)).await;
+    assert_eq!(session_key(&client, A).await, (None, None));
+    assert_eq!(ttl(&client, key).await, -2);
+}
+
 #[tokio::test]
 async fn skrip_dimuat_ulang_setelah_cache_skrip_kosong() {
     let (_container, _, client) = dragonfly().await;
@@ -215,6 +299,10 @@ async fn dragonfly_mati_claim_gagal() {
     .await
     .expect("tidak menggantung");
     assert!(result.is_err());
+    // Perpanjangan saat refresh hanya dicatat; refresh tidak ikut gagal.
+    tokio::time::timeout(Duration::from_secs(30), registry.extend(A, USER, sid(1)))
+        .await
+        .expect("tidak menggantung");
 }
 
 #[tokio::test]
