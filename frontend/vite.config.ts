@@ -1,0 +1,114 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath, URL } from "node:url";
+
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import type { Plugin } from "vite";
+import { VitePWA, type VitePWAOptions } from "vite-plugin-pwa";
+import { defineConfig } from "vitest/config";
+
+import { chunkClosure, forbiddenModules, ROUTE_ENTRIES } from "./scripts/bundle-graph.mjs";
+
+const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
+  version: string;
+};
+const src = (path: string) => fileURLToPath(new URL(`./src/${path}`, import.meta.url));
+const distManifest = fileURLToPath(new URL("./dist/.vite/manifest.json", import.meta.url));
+
+/**
+ * Precache hanya shell aplikasi serta chunk `/exam` dan `/login` (FE §12); chunk lain di-cache saat
+ * dipakai (runtime). Daftar diambil dari manifest Vite yang sudah ditulis saat Workbox berjalan.
+ */
+type ManifestTransform = NonNullable<
+  NonNullable<VitePWAOptions["workbox"]>["manifestTransforms"]
+>[number];
+
+const precacheShellExamLogin: ManifestTransform = (entries) => {
+  const manifest = JSON.parse(readFileSync(distManifest, "utf8"));
+  const { js, css } = chunkClosure(manifest, [
+    ROUTE_ENTRIES.shell,
+    ROUTE_ENTRIES.exam,
+    ROUTE_ENTRIES.login,
+  ]);
+  const keep = new Set([...js, ...css]);
+  const filtered = entries.filter(
+    (entry) => !entry.url.startsWith("assets/") || keep.has(entry.url),
+  );
+  return { manifest: filtered, warnings: [] };
+};
+
+/**
+ * TailAdmin, ApexCharts, docx, JSZip, dan TanStack Table tidak boleh masuk chunk yang dimuat
+ * `/exam` atau `/login` (FE §4). Area dipecah lewat `React.lazy`; plugin ini menggagalkan build
+ * bila pemecahan itu bocor. (`manualChunks` sudah usang di Vite 8, dan grup `codeSplitting`
+ * menarik dependensinya, termasuk React, ke chunk grup.)
+ */
+function examChunkGuard(): Plugin {
+  return {
+    name: "ezcbt-exam-chunk-guard",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const hits = forbiddenModules(bundle as never, [ROUTE_ENTRIES.exam, ROUTE_ENTRIES.login]);
+      if (hits.length > 0) {
+        this.error(`Modul terlarang di chunk /exam atau /login (FE §4):\n${hits.join("\n")}`);
+      }
+    },
+  };
+}
+
+export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
+  resolve: {
+    alias: {
+      "@/app": src("app"),
+      "@/areas": src("areas"),
+      "@/features": src("features"),
+      "@/layouts": src("layouts"),
+      "@/shared": src("shared"),
+      "@/styles": src("styles"),
+    },
+  },
+  plugins: [
+    examChunkGuard(),
+    react(),
+    tailwindcss(),
+    VitePWA({
+      registerType: "prompt",
+      injectRegister: false,
+      manifest: {
+        name: "Ezyverse CBT",
+        short_name: "Ezyverse CBT",
+        lang: "id",
+        display: "standalone",
+        start_url: "/",
+        background_color: "#ffffff",
+        theme_color: "#465fff",
+        icons: [{ src: "/favicon.svg", sizes: "any", type: "image/svg+xml" }],
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html}"],
+        manifestTransforms: [precacheShellExamLogin],
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+        // Respons API tidak di-cache (FE §12); hanya aset ber-hash dari host yang sama.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/"),
+            handler: "CacheFirst",
+            options: { cacheName: "ezcbt-assets", expiration: { maxEntries: 200 } },
+          },
+        ],
+      },
+    }),
+  ],
+  build: {
+    manifest: true,
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
+  },
+});

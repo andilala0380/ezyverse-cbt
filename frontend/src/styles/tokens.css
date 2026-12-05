@@ -1,0 +1,177 @@
+/*
+  Token desain (FE §6). Satu sumber variabel untuk TailAdmin (kelas `brand-*`, `gray-*`) dan
+  shadcn/ui (kelas semantik `bg-primary`, `text-muted-foreground`, ...). Tidak ada warna hex di
+  komponen; warna hanya didefinisikan di berkas ini.
+*/
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./tailadmin.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  /* Fon sistem: tanpa unduhan fon dari CDN agar halaman ujian tetap ringan dan bisa offline. */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+
+  --breakpoint-2xsm: 375px;
+  --breakpoint-xsm: 425px;
+  --breakpoint-3xl: 2000px;
+
+  --text-title-lg: 20px;
+  --text-title-lg--line-height: 30px;
+  --text-title-sm: 18px;
+  --text-title-sm--line-height: 28px;
+
+  /*
+    Aksen. Skala bawaan = warna brand TailAdmin 2.5.1. Aksen tenant (PRD SET-07) menimpa
+    `--color-accent-*` lewat `shared/lib/tenant-theme.ts` setelah lolos cek kontras WCAG AA.
+    Berbeda dari `accent` tunggal shadcn (permukaan hover) di bawah.
+  */
+  --color-accent-50: #ecf3ff;
+  --color-accent-100: #dde9ff;
+  --color-accent-200: #c2d6ff;
+  --color-accent-300: #9cb9ff;
+  --color-accent-400: #7592ff;
+  --color-accent-500: #465fff;
+  --color-accent-600: #3641f5;
+  --color-accent-700: #2a31d8;
+  --color-accent-800: #252dae;
+  --color-accent-900: #262e89;
+  --color-accent-950: #161950;
+
+  /* Nama kelas TailAdmin (`bg-brand-500`, ...) mengikuti aksen. */
+  --color-brand-50: var(--color-accent-50);
+  --color-brand-100: var(--color-accent-100);
+  --color-brand-200: var(--color-accent-200);
+  --color-brand-300: var(--color-accent-300);
+  --color-brand-400: var(--color-accent-400);
+  --color-brand-500: var(--color-accent-500);
+  --color-brand-600: var(--color-accent-600);
+  --color-brand-700: var(--color-accent-700);
+  --color-brand-800: var(--color-accent-800);
+  --color-brand-900: var(--color-accent-900);
+  --color-brand-950: var(--color-accent-950);
+
+  /* Status (FE §6): sukses, peringatan, kritis. */
+  --color-success: var(--color-green-600);
+  --color-warning: var(--color-amber-500);
+  --color-critical: var(--color-red-600);
+
+  --shadow-theme-xs: 0px 1px 2px 0px rgb(16 24 40 / 0.05);
+  --shadow-theme-sm: 0px 1px 3px 0px rgb(16 24 40 / 0.1), 0px 1px 2px 0px rgb(16 24 40 / 0.06);
+  --shadow-theme-md: 0px 4px 8px -2px rgb(16 24 40 / 0.1), 0px 2px 4px -2px rgb(16 24 40 / 0.06);
+  --shadow-theme-lg: 0px 12px 16px -4px rgb(16 24 40 / 0.08), 0px 4px 6px -2px rgb(16 24 40 / 0.03);
+}
+
+/* Variabel semantik shadcn/ui, dipetakan ke palet yang sama. */
+:root {
+  --radius: 0.625rem;
+  --background: var(--color-white);
+  --foreground: var(--color-gray-900);
+  --card: var(--color-white);
+  --card-foreground: var(--color-gray-900);
+  --popover: var(--color-white);
+  --popover-foreground: var(--color-gray-900);
+  --primary: var(--color-accent-500);
+  --primary-foreground: var(--color-white);
+  --secondary: var(--color-gray-100);
+  --secondary-foreground: var(--color-gray-900);
+  --muted: var(--color-gray-100);
+  --muted-foreground: var(--color-gray-500);
+  --accent: var(--color-gray-100);
+  --accent-foreground: var(--color-gray-900);
+  --destructive: var(--color-critical);
+  --border: var(--color-gray-200);
+  --input: var(--color-gray-300);
+  --ring: var(--color-accent-500);
+  --sidebar: var(--color-white);
+  --sidebar-foreground: var(--color-gray-700);
+  --sidebar-primary: var(--color-accent-500);
+  --sidebar-primary-foreground: var(--color-white);
+  --sidebar-accent: var(--color-gray-100);
+  --sidebar-accent-foreground: var(--color-gray-900);
+  --sidebar-border: var(--color-gray-200);
+  --sidebar-ring: var(--color-accent-500);
+}
+
+.dark {
+  --background: var(--color-gray-950);
+  --foreground: var(--color-gray-100);
+  --card: var(--color-gray-900);
+  --card-foreground: var(--color-gray-100);
+  --popover: var(--color-gray-900);
+  --popover-foreground: var(--color-gray-100);
+  --primary: var(--color-accent-500);
+  --primary-foreground: var(--color-white);
+  --secondary: var(--color-gray-800);
+  --secondary-foreground: var(--color-gray-100);
+  --muted: var(--color-gray-800);
+  --muted-foreground: var(--color-gray-400);
+  --accent: var(--color-gray-800);
+  --accent-foreground: var(--color-gray-100);
+  --destructive: var(--color-red-500);
+  --border: var(--color-gray-800);
+  --input: var(--color-gray-700);
+  --ring: var(--color-accent-400);
+  --sidebar: var(--color-gray-900);
+  --sidebar-foreground: var(--color-gray-300);
+  --sidebar-primary: var(--color-accent-500);
+  --sidebar-primary-foreground: var(--color-white);
+  --sidebar-accent: var(--color-gray-800);
+  --sidebar-accent-foreground: var(--color-gray-100);
+  --sidebar-border: var(--color-gray-800);
+  --sidebar-ring: var(--color-accent-400);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-border);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground;
+  }
+}

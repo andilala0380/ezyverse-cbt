@@ -422,3 +422,19 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: selama kunci `session` tidak ada, login dari perangkat lain diterima walaupun perangkat pertama masih terhubung (AUTH-03 tidak ditegakkan). Sesi lama tetap dicabut dan menerima `force_logout`, jadi tetap hanya satu sesi aktif, tetapi siswa yang sedang mengerjakan bisa terputus oleh login dari perangkat lain.
 - Opsi yang terlihat: (a) refresh ikut memperpanjang TTL kunci `session` bila `sid`-nya sama; menutup kasus (1) saja, tanpa mengubah skrip BE §8.4. (b) Bila kunci `session` tidak ada, `claim` memakai perangkat di kunci `presence`: `presence` ada dan berisi perangkat lain → `account_in_use`; menutup kasus (1) dan (2), tetapi mengubah skrip BE §8.4 (perubahan kontrak). (c) (a) dan (b) sekaligus. (d) Diterima sebagai batasan yang diketahui.
 - Jawaban: (c). Refresh ikut memperpanjang TTL kunci `session` bila `sid`-nya sama, dan bila kunci `session` tidak ada, `claim` memakai perangkat di kunci `presence` (`presence` ada dan berisi perangkat lain → `account_in_use`). Opsi (b) mengubah skrip BE §8.4, sehingga dokumen kontrak diperbarui lebih dulu sebelum diterapkan di kode. Diterapkan ke ARCHITECTURE-BACKEND.md §8.4 versi 1.1 lewat ADR-0008 (Accepted 2026-12-05), termasuk `DEVICE_APPROVAL_PENDING` bila peserta sedang ujian.
+
+## Q-043 · OPEN · 2026-12-05
+- Tugas: F0-23 (`useCan`), F0-24, F0-25
+- Dokumen: ARCHITECTURE-FRONTEND.md §9 (`GET /api/v1/auth/me` mengembalikan profil, peran aktif, dan izin efektif "kunci + cakupan ringkas"; `useCan(permission, scope?)`); PRD 9 (rute `GET /auth/me`); TASKLIST.md (tidak ada tugas yang menyebut `GET /auth/me`)
+- Pertanyaan: Tugas mana yang membuat `GET /api/v1/auth/me`, dan bagaimana bentuk respons izin efektifnya, terutama "cakupan ringkas" yang dipakai argumen `scope` pada `useCan`?
+- Dampak bila salah: menu dan tombol staf tidak bisa disembunyikan sesuai izin; bentuk `scope` yang ditebak harus diubah di semua pemanggil `useCan`.
+- Opsi yang terlihat: (a) masuk F0-24 bersama halaman login dan `ActAsSwitcher`; (b) tugas backend baru setelah F0-15. Sampai dijawab, F0-23 menyediakan `useCan(permission)` dan `<CanRender perm>` yang hanya memeriksa kunci izin dari store sesi; argumen `scope` belum ada. Tidak memblokir F0-23.
+- Jawaban: (diisi pemilik produk)
+
+## Q-044 · OPEN · 2026-12-05
+- Tugas: F0-19, F0-23 (`ws-client`)
+- Dokumen: ARCHITECTURE-BACKEND.md §11.4 (amplop event `type`, `topic`, `seq`, `at`, `data`), §11.7 (frame `ping`); PRD 7 (frame klien `ping`, `subscribe`/`unsubscribe`, `ack`; `reconnect_hint`); ARCHITECTURE-FRONTEND.md §10.1
+- Pertanyaan: Apa bentuk JSON frame dari klien (`ping`, `subscribe`, `unsubscribe`, `ack`) dan pesan `reconnect_hint` dari server? Dokumen hanya menyebut namanya; amplop BE §11.4 hanya untuk event.
+- Dampak bila salah: klien dan gateway tidak saling mengerti; heartbeat tidak tercatat sebagai presence.
+- Opsi yang terlihat: (a) frame klien memakai amplop yang sama dengan event, misalnya `{"type": "subscribe", "topic": "exam:…:staff"}`; (b) ditetapkan di `events.schema.json` saat F0-19. Sampai dijawab, `ws-client` F0-23 menerima codec dari pemanggil dan tidak menetapkan format kabel. Tidak memblokir F0-23.
+- Jawaban: (diisi pemilik produk)

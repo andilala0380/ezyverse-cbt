@@ -12,12 +12,14 @@ const USAGE: &str = "penggunaan: cargo xtask <perintah>
 
 perintah:
   check-layers     periksa aturan dependensi antar-crate (BE §2.2)
-  isolation-list   cetak tabel tenant yang belum masuk suite isolasi (BE §5.8; harus kosong)";
+  isolation-list   cetak tabel tenant yang belum masuk suite isolasi (BE §5.8; harus kosong)
+  gen-openapi      tulis openapi.json dari anotasi utoipa (BE §2.3); `--check` gagal bila berbeda";
 
 fn main() -> Result<ExitCode> {
     match std::env::args().nth(1).as_deref() {
         Some("check-layers") => check_layers(),
         Some("isolation-list") => isolation_list(),
+        Some("gen-openapi") => gen_openapi(std::env::args().nth(2).as_deref() == Some("--check")),
         _ => {
             eprintln!("{USAGE}");
             Ok(ExitCode::from(2))
@@ -126,4 +128,47 @@ fn isolation_list() -> Result<ExitCode> {
         uncovered.len()
     );
     Ok(ExitCode::FAILURE)
+}
+
+/// `openapi.json` di akar repositori, dihasilkan `ezcbt-api openapi` (xtask tidak boleh bergantung
+/// pada crate internal, BE §2.2). Dengan `check`, berkas tidak ditulis; beda → gagal.
+fn gen_openapi(check: bool) -> Result<ExitCode> {
+    let root = workspace_root()?;
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let output = Command::new(cargo)
+        .args([
+            "run",
+            "--quiet",
+            "--locked",
+            "-p",
+            "ezcbt-api",
+            "--",
+            "openapi",
+        ])
+        .current_dir(&root)
+        .output()
+        .context("gagal menjalankan `ezcbt-api openapi`")?;
+    if !output.status.success() {
+        bail!(
+            "`ezcbt-api openapi` gagal: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let generated = String::from_utf8(output.stdout).context("keluaran bukan UTF-8")?;
+    let path = root.join("openapi.json");
+    if check {
+        let committed = std::fs::read_to_string(&path).unwrap_or_default();
+        if committed == generated {
+            println!("gen-openapi: openapi.json mutakhir");
+            return Ok(ExitCode::SUCCESS);
+        }
+        eprintln!(
+            "gen-openapi: openapi.json berbeda dari anotasi; jalankan `cargo xtask gen-openapi`"
+        );
+        return Ok(ExitCode::FAILURE);
+    }
+    std::fs::write(&path, generated)
+        .with_context(|| format!("gagal menulis {}", path.display()))?;
+    println!("gen-openapi: {} ditulis", path.display());
+    Ok(ExitCode::SUCCESS)
 }

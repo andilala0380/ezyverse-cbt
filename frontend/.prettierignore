@@ -1,0 +1,7 @@
+dist
+coverage
+dev-dist
+node_modules
+pnpm-lock.yaml
+src/shared/types/api.d.ts
+src/shared/i18n

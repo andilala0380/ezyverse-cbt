@@ -192,6 +192,17 @@ fn issue(
     Ok(([(SET_COOKIE, cookie)], Json(body)).into_response())
 }
 
+/// Login (PRD 9, BE §8.1). Refresh token dikirim di cookie `HttpOnly` (BE §8.3).
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/login",
+    tag = "auth",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, description = "Access token; refresh token di header `Set-Cookie`.", body = TokenResponse),
+        (status = "default", description = "Galat (BE §7.1).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
 pub async fn login<I, L, S, R, G, P>(
     State(auth): State<AuthState<I, L, S, R, G, P>>,
     Extension(ctx): Extension<RequestContext>,
@@ -236,6 +247,16 @@ where
     issue(tokens, tenant, session, &account, &refresh)
 }
 
+/// Rotasi refresh token dari cookie (BE §8.3).
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/refresh",
+    tag = "auth",
+    responses(
+        (status = 200, description = "Access token baru; refresh token baru di header `Set-Cookie`.", body = TokenResponse),
+        (status = "default", description = "Galat (BE §7.1).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
 pub async fn refresh<I, L, S, R, G, P>(
     State(auth): State<AuthState<I, L, S, R, G, P>>,
     Extension(ctx): Extension<RequestContext>,
@@ -278,6 +299,17 @@ where
     issue(&auth.tokens, tenant, claims.session, &account, &next)
 }
 
+/// Logout: mencabut sesi dan menghapus cookie refresh (BE §8.3).
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/logout",
+    tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Sesi dicabut."),
+        (status = "default", description = "Galat (BE §7.1).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
 pub async fn logout<I, L, S, R, G, P>(
     State(auth): State<AuthState<I, L, S, R, G, P>>,
     principal: Principal,

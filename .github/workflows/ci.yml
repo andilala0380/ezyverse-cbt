@@ -52,6 +52,8 @@ jobs:
       - run: cargo test --workspace
       - run: cargo xtask check-layers
       - run: cargo xtask isolation-list
+      # openapi.json yang di-commit harus sama dengan anotasi utoipa (BE §2.3, FE §7.1).
+      - run: cargo xtask gen-openapi --check
 
       # Aktif otomatis begitu sqlx masuk Cargo.lock (mulai F0-04). Tugas yang menambahkan sqlx wajib
       # menyediakan PostgreSQL + DATABASE_URL di job ini; tanpa itu langkah ini gagal, bukan dilewati.
@@ -112,26 +114,16 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm --dir frontend install --frozen-lockfile
 
-      # Skrip di bawah dijalankan dengan --if-present karena tooling frontend baru dibuat di F0-23.
-      # Penjaga ini memastikan begitu kode frontend ada, tidak satu pun skrip boleh hilang.
-      - name: Wajibkan skrip frontend bila frontend/src ada
-        working-directory: frontend
-        run: |
-          node -e '
-            const fs = require("fs");
-            if (!fs.existsSync("src")) process.exit(0);
-            const scripts = JSON.parse(fs.readFileSync("package.json", "utf8")).scripts ?? {};
-            const missing = ["lint", "typecheck", "test", "build", "size-check"].filter((s) => !scripts[s]);
-            if (missing.length) {
-              console.error(`frontend/src ada, tetapi skrip berikut belum ada di package.json: ${missing.join(", ")}`);
-              process.exit(1);
-            }
-          '
-      - run: pnpm --dir frontend run --if-present lint
-      - run: pnpm --dir frontend run --if-present typecheck
-      - run: pnpm --dir frontend run --if-present test --run
-      - run: pnpm --dir frontend run --if-present build
-      - run: pnpm --dir frontend run --if-present size-check
+      # Tipe API hasil generate harus sama dengan openapi.json yang di-commit (FE §7.1).
+      - run: pnpm --dir frontend run gen:api
+      - run: git diff --exit-code -- frontend/src/shared/types/api.d.ts
+      # lint = ESLint (FE §20) + Prettier + i18n:check (FE §14).
+      - run: pnpm --dir frontend run lint
+      - run: pnpm --dir frontend run typecheck
+      - run: pnpm --dir frontend run test --run
+      - run: pnpm --dir frontend run build
+      # Anggaran bundle FE §4; gagal bila terlampaui.
+      - run: pnpm --dir frontend run size-check
 
   sbom:
     name: SBOM (CycloneDX)

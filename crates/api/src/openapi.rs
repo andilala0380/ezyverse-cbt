@@ -1,0 +1,122 @@
+//! Dokumen OpenAPI dari anotasi utoipa (BE §2.3 `cargo xtask gen-openapi`, FE §7.1). Ditulis ke
+//! `openapi.json` di akar repositori lewat `ezcbt-api openapi`; frontend membangkitkan tipenya dari
+//! berkas itu.
+
+use shared::error::ErrorCode;
+use utoipa::openapi::schema::{AdditionalProperties, ObjectBuilder, SchemaType, Type};
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::{RefOr, Schema};
+use utoipa::{Modify, OpenApi, PartialSchema, ToSchema};
+
+/// Amplop galat `{"code", "message", "details"}` (BE §7.1). Hanya untuk dokumentasi; respons
+/// sebenarnya dibentuk [`crate::error::ApiError`].
+pub struct ErrorEnvelope;
+
+impl PartialSchema for ErrorEnvelope {
+    fn schema() -> RefOr<Schema> {
+        let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
+        ObjectBuilder::new()
+            .property(
+                "code",
+                ObjectBuilder::new()
+                    .schema_type(SchemaType::new(Type::String))
+                    .enum_values(Some(codes))
+                    .description(Some("Kode galat BE §7.2.")),
+            )
+            .required("code")
+            .property(
+                "message",
+                ObjectBuilder::new()
+                    .schema_type(SchemaType::new(Type::String))
+                    .description(Some("Pesan sesuai `Accept-Language` (`id` | `en`).")),
+            )
+            .required("message")
+            .property(
+                "details",
+                ObjectBuilder::new()
+                    .schema_type(SchemaType::new(Type::Object))
+                    .additional_properties(Some(AdditionalProperties::<Schema>::FreeForm(true)))
+                    .description(Some("Rincian per kode (BE §7.2); `{}` bila tidak ada.")),
+            )
+            .required("details")
+            .into()
+    }
+}
+
+impl ToSchema for ErrorEnvelope {}
+
+struct BearerAuth;
+
+impl Modify for BearerAuth {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "bearer",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT")
+                    .build(),
+            ),
+        );
+    }
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Ezyverse CBT API",
+        description = "REST /api/v1 (PRD 9, ARCHITECTURE-BACKEND.md). Dihasilkan oleh `cargo xtask gen-openapi`; jangan diedit."
+    ),
+    paths(
+        crate::bootstrap::bootstrap,
+        crate::auth::routes::login,
+        crate::auth::routes::refresh,
+        crate::auth::routes::logout,
+    ),
+    components(schemas(ErrorEnvelope)),
+    modifiers(&BearerAuth)
+)]
+struct ApiDoc;
+
+/// `openapi.json` yang di-commit, dengan baris baru di akhir.
+pub fn json() -> Result<String, serde_json::Error> {
+    let mut doc = ApiDoc::openapi();
+    // Versi build tidak ikut dokumen agar berkas hanya berubah saat kontrak berubah.
+    doc.info.version = "v1".to_owned();
+    // `license` diisi utoipa dari Cargo.toml yang tidak punya lisensi; nama kosong tidak sah di OpenAPI.
+    doc.info.license = None;
+    let mut text = doc.to_pretty_json()?;
+    text.push('\n');
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dokumen_memuat_rute_dan_semua_kode_galat() {
+        let text = json().expect("json");
+        let doc: serde_json::Value = serde_json::from_str(&text).expect("valid");
+        for path in [
+            "/api/v1/bootstrap",
+            "/api/v1/auth/login",
+            "/api/v1/auth/refresh",
+            "/api/v1/auth/logout",
+        ] {
+            assert!(doc["paths"][path].is_object(), "{path}");
+        }
+        let codes = &doc["components"]["schemas"]["ErrorEnvelope"]["properties"]["code"]["enum"];
+        assert_eq!(
+            codes.as_array().map(Vec::len),
+            Some(ErrorCode::ALL.len()),
+            "semua kode BE §7.2"
+        );
+    }
+
+    #[test]
+    fn dokumen_deterministik() {
+        assert_eq!(json().expect("1"), json().expect("2"));
+    }
+}

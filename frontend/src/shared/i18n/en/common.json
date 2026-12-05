@@ -1,0 +1,48 @@
+{
+  "actions": {
+    "close": "Close",
+    "reload": "Reload",
+    "retry": "Try again"
+  },
+  "app": {
+    "name": "Ezyverse CBT"
+  },
+  "header": {
+    "theme_dark": "Switch to dark theme",
+    "theme_light": "Switch to light theme"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "menu": "Menu"
+  },
+  "pages": {
+    "admin_home": "School staff home",
+    "exam_home": "Exam list",
+    "forbidden": "You do not have access to this page.",
+    "load_failed": "The app failed to load. Check your connection and try again.",
+    "login": "Sign in",
+    "not_found": "Page not found.",
+    "platform_home": "Platform console",
+    "signup": "School registration",
+    "under_construction": "This page is being prepared."
+  },
+  "pwa": {
+    "update_available": "A new version is available."
+  },
+  "sidebar": {
+    "description": "Application navigation menu.",
+    "title": "Navigation",
+    "toggle": "Open or close the menu"
+  },
+  "status": {
+    "loading": "Loading…"
+  },
+  "toast": {
+    "close": "Close notification"
+  },
+  "user_menu": {
+    "logout": "Sign out",
+    "open": "User menu",
+    "version": "Version {version}"
+  }
+}

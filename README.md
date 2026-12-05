@@ -104,3 +104,28 @@ ditolak (`internal_error`, Q-040); login staf tetap berjalan. Dragonfly dev berj
 Tabel milik satu sekolah wajib memakai templat RLS BE §5.3 dan punya fixture di `tests/isolation/fixtures/`.
 `cargo xtask isolation-list` menolak tabel tenant yang belum tercakup, dan `cargo test -p isolation` menjalankan
 suite-nya (butuh Docker). Rinciannya ada di [tests/isolation/README.md](tests/isolation/README.md).
+
+## Frontend
+
+Kode frontend ada di `frontend/` (React 19, Vite 8, TypeScript strict, Tailwind v4, shadcn/ui Base UI, shell
+TailAdmin 2.5.1). Butuh Node 26 dan pnpm 12 (`corepack enable`). Semua perintah dijalankan dari `frontend/`:
+
+| Perintah | Fungsi |
+| --- | --- |
+| `pnpm install` | Memasang dependensi sesuai `pnpm-lock.yaml` |
+| `pnpm dev` | Server dev Vite |
+| `pnpm gen:api` | Membuat `src/shared/types/api.d.ts` dari `openapi.json` |
+| `pnpm lint` | ESLint (aturan FE §20), Prettier, dan pemeriksaan kunci i18n |
+| `pnpm typecheck` / `pnpm test --run` | TypeScript dan Vitest |
+| `pnpm build` lalu `pnpm size-check` | Build produksi, lalu anggaran gzip FE §4 (`/exam` < 250 KB, `/admin` < 450 KB) |
+
+Kontrak API mengalir satu arah: setelah mengubah handler atau skema di `crates/api`, jalankan
+`cargo xtask gen-openapi` di root, lalu `pnpm gen:api`, dan commit `openapi.json` serta `api.d.ts`. CI
+menolak keduanya bila tidak cocok. Teks galat `frontend/src/shared/i18n/{id,en}/errors.json` berasal dari
+katalog Rust: setelah mengubah `crates/api/src/error/messages.rs`, jalankan
+`EZCBT_UPDATE_FE_I18N=1 cargo test -p api frontend_catalog`.
+
+Aplikasi memanggil API di origin yang sama (`/api/v1`, `/ws`) dan memilih area dari `kind` di
+`GET /api/v1/bootstrap`: `tenant` (`/login`, `/exam`, `/admin`), `platform` (`/platform`), atau `signup`
+(`/daftar`). Server dev belum memasang proxy ke `ezcbt-api`. Komponen Base UI hanya boleh diimpor di
+`src/shared/ui`, dan build gagal bila TailAdmin atau pustaka berat masuk chunk `/exam` (ADR-0010).
