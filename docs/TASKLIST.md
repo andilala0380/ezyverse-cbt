@@ -80,7 +80,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | F0-20 | Runner job + penjadwal (`jobs`, `job_schedules`, `dedupe_key`), job `assignment_expiry`, `partition_maintenance` | F0-07 | BE §12, §10.4 | 3 worker paralel tidak menjalankan job yang sama dua kali; partisi 3 bulan ke depan terbentuk | READY | – |
 | F0-21 | Observability dasar: tracing + OTLP, metrik BE §16, redaksi log | F0-01 | BE §16 | Tes redaksi: field sensitif tidak pernah muncul di keluaran log | DONE | agen-claude-code |
 | F0-22 | Audit log tenant (`audit_logs`) dan platform (`platform_audit_logs`, Q-021); pencatatan login (`login_logs`) | F0-10 | PRD AUD-02, AUD-03 | Semua aksi sensitif F0 (penugasan, kebijakan, impersonasi, dekripsi) tercatat dengan pelaku | READY | – |
-| F0-27 | Tindak lanjut Q-042: refresh memperpanjang TTL kunci `session` bila `sid`-nya sama; `claim` memakai perangkat di kunci `presence` bila kunci `session` tidak ada | F0-11 | BE §8.3, §8.4; PRD AUTH-03; Q-042; ADR-0008 | Kunci `session` hilang (kedaluwarsa atau data Dragonfly hilang) dan `presence` berisi perangkat lain → login dari perangkat lain ditolak `account_in_use`; refresh memperpanjang TTL kunci `session` milik sesi itu | IN_PROGRESS | agen-claude-code |
+| F0-27 | Tindak lanjut Q-042: refresh memperpanjang TTL kunci `session` bila `sid`-nya sama; `claim` memakai perangkat di kunci `presence` bila kunci `session` tidak ada | F0-11 | BE §8.3, §8.4; PRD AUTH-03; Q-042; ADR-0008 | Kunci `session` hilang (kedaluwarsa atau data Dragonfly hilang) dan `presence` berisi perangkat lain → login dari perangkat lain ditolak `account_in_use`; refresh memperpanjang TTL kunci `session` milik sesi itu | REVIEW | agen-claude-code |
 
 ### 3.2 Frontend
 

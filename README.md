@@ -94,8 +94,10 @@ argon2id saat login berhasil.
 Siswa wajib mengirim `device_id`. Satu siswa hanya punya satu sesi aktif (BE §8.4): login baru mencabut
 sesi lain dan mengirim `force_logout` ke kanal `t:{tid}:user:{uid}`. Selama perangkat lama terhubung
 (kunci `t:{tid}:presence:{uid}`, diisi heartbeat WebSocket di F0-19), login dari perangkat lain ditolak
-`account_in_use`. Saat Dragonfly tidak tersedia, login siswa ditolak (`internal_error`, Q-040); login staf
-tetap berjalan. Dragonfly dev berjalan dengan `--proactor_threads=4 --maxmemory=2gb` (ADR-0007).
+`account_in_use`, juga bila kunci `t:{tid}:session:{uid}` sudah hilang (ADR-0008). Setiap refresh sesi siswa
+menghitung ulang TTL kunci itu menjadi umur refresh token. Saat Dragonfly tidak tersedia, login siswa
+ditolak (`internal_error`, Q-040); login staf tetap berjalan. Dragonfly dev berjalan dengan
+`--proactor_threads=4 --maxmemory=2gb` (ADR-0007).
 
 ### Isolasi tenant
 
