@@ -15,7 +15,8 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use fred::clients::Client;
 use infrastructure::dragonfly::{
-    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyRevocations,
+    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher, DragonflyRevocations,
+    DragonflySessionRegistry,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
@@ -42,13 +43,17 @@ pub const ACCESS_SECRET: &str = "rahasia-akses-uji-0123456789abcdef";
 const REFRESH_SECRET: &str = "rahasia-segar-uji-0123456789abcdef";
 pub const ACCESS_TTL_SECS: u64 = 43_200;
 pub const REFRESH_TTL_SECS: u64 = 604_800;
+/// Node aplikasi per lingkungan uji (F0-11: login serentak di 3 node).
+pub const NODES: usize = 3;
 
 pub struct Env {
     _postgres: ContainerAsync<GenericImage>,
     pub dragonfly: ContainerAsync<GenericImage>,
     pg_base: String,
     pub redis: Client,
-    app: Router,
+    pub redis_url: String,
+    /// Node aplikasi; masing-masing dengan pool PostgreSQL dan klien Dragonfly sendiri.
+    nodes: Vec<Router>,
     hasher: PasswordHasher,
 }
 
@@ -66,7 +71,15 @@ impl Env {
     }
 
     pub async fn send(&self, request: Request<Body>) -> Reply {
-        let response = self.app.clone().oneshot(request).await.expect("router");
+        self.send_to(0, request).await
+    }
+
+    pub async fn send_to(&self, node: usize, request: Request<Body>) -> Reply {
+        let response = self.nodes[node]
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("router");
         let status = response.status();
         let headers = response.headers().clone();
         let body = to_bytes(response.into_body(), 64 * 1024)
@@ -126,6 +139,8 @@ pub async fn setup() -> Env {
         GenericImage::new("docker.dragonflydb.io/dragonflydb/dragonfly", "v2.1.0")
             .with_exposed_port(6379.tcp())
             .with_wait_for(WaitFor::message_on_stderr("AcceptServer - listening on"))
+            // Sama dengan dev/compose.yaml (ADR-0007).
+            .with_cmd(["--proactor_threads=4", "--maxmemory=2gb"])
             .start()
             .await
             .expect("kontainer dragonfly");
@@ -170,10 +185,6 @@ pub async fn setup() -> Env {
         .await
         .expect("klien dragonfly");
 
-    // Perakitan sama dengan `main`; parameter argon2id kecil agar uji cepat.
-    let pool = connect_pool(&url(&pg_base, "ezcbt_app"), 4, 0)
-        .await
-        .expect("pool app");
     let hasher = PasswordHasher::new(&PasswordHashConfig {
         memory_kib: 64,
         iterations: 1,
@@ -182,6 +193,30 @@ pub async fn setup() -> Env {
     })
     .await
     .expect("hasher");
+    let mut nodes = Vec::new();
+    for _ in 0..NODES {
+        nodes.push(node(&pg_base, &redis_url, &hasher).await);
+    }
+
+    Env {
+        _postgres: postgres,
+        dragonfly: dragonfly_container,
+        pg_base,
+        redis,
+        redis_url,
+        nodes,
+        hasher,
+    }
+}
+
+/// Satu node aplikasi, dirakit sama dengan `main`; parameter argon2id kecil agar uji cepat.
+async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router {
+    let pool = connect_pool(&url(pg_base, "ezcbt_app"), 4, 0)
+        .await
+        .expect("pool app");
+    let redis = dragonfly::connect(redis_url, Duration::from_millis(500))
+        .await
+        .expect("klien dragonfly");
     let tokens = Arc::new(
         Tokens::new(&JwtConfig {
             access_secret: Secret::new(ACCESS_SECRET.to_owned()),
@@ -199,26 +234,16 @@ pub async fn setup() -> Env {
         ),
         PgSessionStore::new(pool.clone()),
         DragonflyRevocations::new(redis.clone()),
+        DragonflySessionRegistry::new(redis.clone(), tokens.refresh_ttl()),
+        DragonflyPublisher::new(redis.clone()),
         Arc::clone(&tokens),
     );
     let directory = PgTenantDirectory::new(pool);
     let tenancy = TenancyState::new(
-        ResolveTenant::new(
-            directory.clone(),
-            DragonflyHostCache::new(redis.clone(), 300),
-        ),
+        ResolveTenant::new(directory.clone(), DragonflyHostCache::new(redis, 300)),
         tokens,
         Some("konsol.goschool.id"),
         "goschool.id",
     );
-    let app = router(tenancy, GetTenantProfile::new(directory), routes(auth));
-
-    Env {
-        _postgres: postgres,
-        dragonfly: dragonfly_container,
-        pg_base,
-        redis,
-        app,
-        hasher,
-    }
+    router(tenancy, GetTenantProfile::new(directory), routes(auth))
 }
