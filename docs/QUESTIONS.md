@@ -478,3 +478,43 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: job harian berjalan di jam sibuk ujian; jadwal "tiap 10 detik" (`presence_status_sweep`) tidak bisa dinyatakan dengan cron 5 kolom.
 - Opsi yang terlihat: (a) cron 5 kolom standar (`*`, daftar, rentang, langkah) dihitung dalam UTC, dengan parser kecil di crate `worker` tanpa dependensi baru; zona tenant ditambahkan bersama `tenant_usage_daily`; `presence_status_sweep` tidak memakai `job_schedules`; jadwal global dibuat lewat migrasi: `partition_maintenance` `0 18 * * *` UTC (01.00 WIB); (b) crate cron dari crates.io lewat ADR; (c) kolom `cron` berisi interval detik, bukan ekspresi cron.
 - Jawaban: (a). Cron 5 kolom standar dihitung dalam UTC, parser di crate `worker` tanpa dependensi baru; `presence_status_sweep` tidak memakai `job_schedules`; jadwal global dibuat lewat migrasi, `partition_maintenance` `0 18 * * *` UTC.
+
+## Q-050 · OPEN · 2026-12-08
+- Tugas: F0-22; memengaruhi F0-12, F0-13, F0-14, F0-16, F0-18, dan tugas dekripsi Kartu Login
+- Dokumen: TASKLIST.md F0-22 (penerimaan: "Semua aksi sensitif F0 (penugasan, kebijakan, impersonasi, dekripsi) tercatat dengan pelaku"); dependensi F0-22 hanya F0-10
+- Pertanyaan: Aksi penugasan (F0-12/13), kebijakan (F0-14), impersonasi (F0-18), dan dekripsi (`RevealCardPasswords`) belum ada. Bagaimana kriteria penerimaan F0-22 dipenuhi?
+- Dampak bila salah: F0-22 tidak pernah bisa `DONE`, atau aksi sensitif yang dibuat belakangan lupa ditulis ke audit.
+- Opsi yang terlihat: (a) F0-22 menyediakan tabel, port `AuditLog`, adapter, dan pencatatan login (AUD-02 login staf, AUD-03); penerimaan F0-22 diubah menjadi "port `AuditLog` tersedia dan diuji; login staf tercatat di `audit_logs`, setiap login tercatat di `login_logs`"; kriteria "tercatat di `audit_logs` dengan pelaku (F0-22)" ditambahkan ke baris F0-12, F0-13, F0-14, F0-16, dan F0-18 (beserta `platform_audit_logs` untuk F0-18); (b) F0-22 `BLOCKED` sampai tugas-tugas itu selesai.
+- Jawaban: (diisi pemilik produk)
+
+## Q-051 · OPEN · 2026-12-08
+- Tugas: F0-22
+- Dokumen: PRD 8 (hanya nama tabel `audit_logs`, `login_logs`, `platform_audit_logs`); PRD AUD-03 (waktu, perangkat, IP); BE §10.4 (partisi `RANGE (created_at)`, PK menyertakan `created_at`)
+- Pertanyaan: Kolom ketiga tabel tidak tertulis. Bolehkah kolom usulan dikunci lewat persetujuan rencana F0-22, seperti Q-021 dan Q-028?
+- Dampak bila salah: skema audit harus diubah setelah berisi data yang tidak boleh hilang.
+- Opsi yang terlihat: (a) kolom usulan dikunci lewat persetujuan rencana F0-22; (b) F0-22 `BLOCKED` sampai kolom dirinci di BE.
+- Jawaban: (diisi pemilik produk)
+
+## Q-052 · OPEN · 2026-12-08
+- Tugas: F0-22; memengaruhi semua tugas yang menulis audit dan F3-09 (UI audit)
+- Dokumen: PRD AUD-02 (kategori aksi), PRD 3.2 (kode izin `sumber:aksi`); tidak ada daftar kode aksi audit
+- Pertanyaan: Kode apa yang disimpan di kolom aksi `audit_logs` dan `platform_audit_logs`?
+- Dampak bila salah: kode aksi tidak konsisten antartugas sehingga filter dan rekap audit (F3-09, PRD 3.7) tidak dapat diandalkan.
+- Opsi yang terlihat: (a) format `sumber:aksi` seperti katalog izin: aksi yang dijaga izin memakai kode izinnya (misalnya `credentials:decrypt`), aksi tanpa izin memakai kode baru yang disetujui di rencana tugasnya; F0-22 hanya menambah `auth:login`; daftar dikunci sebagai enum di crate `domain` dan diperluas tugas pemakai; (b) teks bebas tanpa daftar.
+- Jawaban: (diisi pemilik produk)
+
+## Q-053 · OPEN · 2026-12-08
+- Tugas: F0-22; memengaruhi ABAC-09 (rentang IP sekolah) dan `RateLimiter`
+- Dokumen: PRD AUD-03 (IP); BE §16 (API hanya di belakang reverse proxy, ADR-S06); BE §4 (tidak ada variabel proxy tepercaya)
+- Pertanyaan: Dari mana IP klien diambil? Di belakang reverse proxy, alamat soket adalah alamat proxy.
+- Dampak bila salah: semua riwayat login berisi IP proxy, atau IP dapat dipalsukan klien lewat header `X-Forwarded-For`.
+- Opsi yang terlihat: (a) entri paling kanan `X-Forwarded-For` (ditambahkan reverse proxy; API tidak terbuka ke internet menurut BE §16), bila tidak ada pakai alamat soket; tanpa variabel lingkungan baru; (b) variabel lingkungan daftar proxy tepercaya (perubahan BE §4 lewat ADR); (c) IP tidak dicatat sampai S-06.
+- Jawaban: (diisi pemilik produk)
+
+## Q-054 · OPEN · 2026-12-08
+- Tugas: F0-22
+- Dokumen: BE §8.1 langkah 7 (`login_logs` dicatat setelah sesi dibuat); PRD AUD-03 (riwayat login per pengguna); AGENT.md §8 (password tidak boleh masuk log)
+- Pertanyaan: Apakah login yang gagal juga dicatat di `login_logs`?
+- Dampak bila salah: percobaan menebak password akun tertentu tidak terlihat di riwayat login, atau password yang salah diketik di kolom username tersimpan di log.
+- Opsi yang terlihat: (a) dicatat berhasil dan gagal untuk akun yang ada, dengan hasil berupa `success` atau kode galat BE §7.2 yang dikembalikan; username yang tidak dikenal tidak dicatat (bisa berisi password salah ketik); siswa juga dicatat; (b) hanya login berhasil, sesuai letak langkah 7.
+- Jawaban: (diisi pemilik produk)
