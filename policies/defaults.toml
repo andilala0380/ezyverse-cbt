@@ -1,0 +1,7 @@
+# Mode bawaan kebijakan Cedar per tenant (BE §9.7, PRD 3.8). Dipakai bila tenant tidak punya baris
+# `authz_policies` untuk kebijakan itu. Setiap kebijakan di policies/abac wajib tercantum di sini.
+# Format: satu `"ID" = "mode"` per baris, mode `off`, `shadow`, atau `enforce`. ABAC-01 ditegakkan
+# di Rust; BASE selalu ditegakkan. ABAC-01 s.d. 04 terkunci `enforce`.
+"ABAC-02" = "enforce"
+"ABAC-03" = "enforce"
+"ABAC-04" = "enforce"

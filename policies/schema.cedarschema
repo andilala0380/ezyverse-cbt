@@ -1,0 +1,109 @@
+// Dihasilkan `cargo xtask gen-cedar-schema` dari crates/domain/src/authz (katalog izin dan grup
+// action, BE §9.6, Q-065). Jangan diubah manual; `cargo xtask check-cedar` memeriksanya.
+
+entity Role;
+entity Tenant;
+entity User in [Role] { impersonating: Bool };
+entity Exam { owner: User, status: String };
+entity Participant { exam: Exam };
+entity QuestionPackage { owner: User, shared_with: Set<User> };
+
+// Context per request (BE §9.6). Atribut ABAC-06 s.d. 08 ditambahkan bersama kebijakannya.
+type Ctx = {
+  rbac_granted: Bool,
+  grant_scope_kinds: Set<String>,
+  granted_via_admin_branch: Bool,
+  granted_via_curriculum_branch: Bool,
+  tenant_status: String,
+  proctor_scope: String,
+  client_ip: ipaddr
+};
+
+// Grup action (bukan izin).
+action "exam_runtime_writes";
+action "proctoring_actions";
+action "owned_content_writes";
+action "tenant_writes";
+action "data_deletes";
+
+// Satu action per kunci izin di catalog.rs.
+action "questions:view"
+  appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
+action "questions:create" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
+action "questions:update" in [Action::"owned_content_writes", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
+action "questions:delete" in [Action::"owned_content_writes", Action::"tenant_writes", Action::"data_deletes"]
+  appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
+action "exams:view"
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "exams:create" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "exams:update" in [Action::"owned_content_writes", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "exams:delete" in [Action::"owned_content_writes", Action::"tenant_writes", Action::"data_deletes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "exams:monitor" in [Action::"proctoring_actions"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "participants:warn" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "participants:extend_time" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "administration:view" in [Action::"proctoring_actions"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "administration:update" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "violations:view" in [Action::"proctoring_actions"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "devices:decide" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "students:end_session" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [User], context: Ctx };
+action "participants:unblock" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "participants:reopen" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "participants:kick" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "participants:force_submit" in [Action::"proctoring_actions", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "results:view"
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "results:grade" in [Action::"owned_content_writes", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "results:recalculate" in [Action::"owned_content_writes", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "exports:create" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "master:view"
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "master:manage" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "accounts:unlock" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [User], context: Ctx };
+action "users:view"
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "credentials:reset" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [User], context: Ctx };
+action "credentials:decrypt" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [User], context: Ctx };
+action "users:manage" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "settings:view"
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "settings:update" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "settings:security" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "access:review"
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "access:manage" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "audit:view"
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
+action "exams:take" in [Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
+action "answers:save" in [Action::"exam_runtime_writes", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+action "exams:submit" in [Action::"exam_runtime_writes", Action::"tenant_writes"]
+  appliesTo { principal: [User], resource: [Participant], context: Ctx };

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO authz_decision_logs\n             (tenant_id, id, user_id, session_id, active_role_ids, action, resource_type,\n              resource_id, decision, rbac_granted, policy_ids, mode)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c5d07c7295178e302674bd2bd434eb1dc3fcb6f6673e3a8321c4ceac1e362249"
+}

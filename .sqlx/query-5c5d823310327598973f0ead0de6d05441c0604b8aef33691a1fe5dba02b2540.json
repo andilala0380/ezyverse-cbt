@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM user_role_assignments\n                    WHERE tenant_id = $1\n                      AND ((valid_from > $2 AND valid_from <= now())\n                        OR (valid_until > $2 AND valid_until <= now()))\n               ) AS \"changed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "changed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5c5d823310327598973f0ead0de6d05441c0604b8aef33691a1fe5dba02b2540"
+}

@@ -25,6 +25,8 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # Tanpa fitur TLS bawaan (ring): klien Docker lokal saja, hanya untuk tes (BE §3).
 testcontainers = { version = "0.28", default-features = false }
 thiserror = "2"
+# Kebijakan otorisasi (BE §3, §9.6; ADR-0009).
+cedar-policy = "4.15"
 # Dragonfly (protokol Redis), BE §3. F0-06 hanya memakai GET/SET (i-keys).
 fred = { version = "10", default-features = false, features = ["i-keys", "i-hashes", "i-scripts", "i-pubsub"] }
 # JWT HS256 (PRD 10.2), backend kripto murni Rust.

@@ -19,6 +19,7 @@ use crate::ports::rbac::{
     AddParentOutcome, AssignOutcome, AssignmentValidity, NewAssignment, RbacPortError, RbacStore,
     RevokeOutcome, SeedOutcome, SetMaxOutcome,
 };
+use crate::ports::realtime::{EventPublisher, publish_authz_changed};
 
 impl From<RbacPortError> for AppError {
     fn from(err: RbacPortError) -> Self {
@@ -80,13 +81,14 @@ pub struct AddRoleParentCmd {
 /// Menambah sisi hierarki peran; sisi yang membentuk siklus ditolak dengan
 /// `constraint_violation` (`details.constraint = "role_hierarchy_cycle"`).
 #[derive(Clone)]
-pub struct AddRoleParent<S> {
+pub struct AddRoleParent<S, P> {
     store: S,
+    publisher: P,
 }
 
-impl<S: RbacStore> AddRoleParent<S> {
-    pub fn new(store: S) -> Self {
-        Self { store }
+impl<S: RbacStore, P: EventPublisher> AddRoleParent<S, P> {
+    pub fn new(store: S, publisher: P) -> Self {
+        Self { store, publisher }
     }
 
     pub async fn execute(&self, cmd: AddRoleParentCmd) -> Result<(), AppError> {
@@ -103,7 +105,11 @@ impl<S: RbacStore> AddRoleParent<S> {
             .add_role_parent(cmd.tenant, cmd.senior, cmd.parent, &audit)
             .await?
         {
-            AddParentOutcome::Added | AddParentOutcome::AlreadyExists => Ok(()),
+            AddParentOutcome::Added => {
+                publish_authz_changed(&self.publisher, cmd.tenant).await;
+                Ok(())
+            }
+            AddParentOutcome::AlreadyExists => Ok(()),
             AddParentOutcome::Cycle => Err(cycle()),
             AddParentOutcome::RoleNotFound => Err(AppError::not_found("role")),
         }
@@ -125,13 +131,14 @@ pub struct AssignRoleCmd {
 /// Menugaskan peran ke pengguna dengan pemeriksaan batasan PRD 3.4 (BE §9.5): SSD, `max_active`,
 /// dan prasyarat akun staf aktif. Pelanggaran menjadi `constraint_violation` (Q-061).
 #[derive(Clone)]
-pub struct AssignRole<S> {
+pub struct AssignRole<S, P> {
     store: S,
+    publisher: P,
 }
 
-impl<S: RbacStore> AssignRole<S> {
-    pub fn new(store: S) -> Self {
-        Self { store }
+impl<S: RbacStore, P: EventPublisher> AssignRole<S, P> {
+    pub fn new(store: S, publisher: P) -> Self {
+        Self { store, publisher }
     }
 
     pub async fn execute(&self, cmd: AssignRoleCmd) -> Result<RoleAssignmentId, AppError> {
@@ -158,7 +165,10 @@ impl<S: RbacStore> AssignRole<S> {
             .assign_role(cmd.tenant, &assignment, &audit)
             .await?
         {
-            AssignOutcome::Assigned => Ok(id),
+            AssignOutcome::Assigned => {
+                publish_authz_changed(&self.publisher, cmd.tenant).await;
+                Ok(id)
+            }
             AssignOutcome::UserNotFound => Err(AppError::not_found("user")),
             AssignOutcome::RoleNotFound => Err(AppError::not_found("role")),
             AssignOutcome::NotActiveStaff => {
@@ -187,13 +197,14 @@ pub struct RevokeRoleCmd {
 /// Mencabut (menghapus) penugasan; ditolak bila jumlah aktif peran turun di bawah `min_active`
 /// (`cardinality_min_active`). Riwayatnya ada di `audit_logs`.
 #[derive(Clone)]
-pub struct RevokeRole<S> {
+pub struct RevokeRole<S, P> {
     store: S,
+    publisher: P,
 }
 
-impl<S: RbacStore> RevokeRole<S> {
-    pub fn new(store: S) -> Self {
-        Self { store }
+impl<S: RbacStore, P: EventPublisher> RevokeRole<S, P> {
+    pub fn new(store: S, publisher: P) -> Self {
+        Self { store, publisher }
     }
 
     pub async fn execute(&self, cmd: RevokeRoleCmd) -> Result<(), AppError> {
@@ -211,7 +222,10 @@ impl<S: RbacStore> RevokeRole<S> {
             .revoke_role(cmd.tenant, cmd.assignment, &audit)
             .await?
         {
-            RevokeOutcome::Revoked => Ok(()),
+            RevokeOutcome::Revoked => {
+                publish_authz_changed(&self.publisher, cmd.tenant).await;
+                Ok(())
+            }
             RevokeOutcome::NotFound => Err(AppError::not_found("user_role_assignment")),
             RevokeOutcome::MinActive => Err(violation(ConstraintCode::CardinalityMinActive, None)),
         }
@@ -231,13 +245,14 @@ pub struct SetRoleMaxActiveCmd {
 /// Mengatur batas atas jumlah pemegang aktif sebuah peran (PRD 3.4: "Batas atas jumlah Admin dapat
 /// diatur").
 #[derive(Clone)]
-pub struct SetRoleMaxActive<S> {
+pub struct SetRoleMaxActive<S, P> {
     store: S,
+    publisher: P,
 }
 
-impl<S: RbacStore> SetRoleMaxActive<S> {
-    pub fn new(store: S) -> Self {
-        Self { store }
+impl<S: RbacStore, P: EventPublisher> SetRoleMaxActive<S, P> {
+    pub fn new(store: S, publisher: P) -> Self {
+        Self { store, publisher }
     }
 
     pub async fn execute(&self, cmd: SetRoleMaxActiveCmd) -> Result<(), AppError> {
@@ -251,7 +266,10 @@ impl<S: RbacStore> SetRoleMaxActive<S> {
             .set_role_max_active(cmd.tenant, cmd.role, cmd.max_active, &audit)
             .await?
         {
-            SetMaxOutcome::Updated => Ok(()),
+            SetMaxOutcome::Updated => {
+                publish_authz_changed(&self.publisher, cmd.tenant).await;
+                Ok(())
+            }
             SetMaxOutcome::RoleNotFound => Err(AppError::not_found("role")),
             SetMaxOutcome::BelowCurrent => {
                 Err(violation(ConstraintCode::CardinalityMaxActive, None))
@@ -272,6 +290,7 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::*;
+    use crate::ports::realtime::{AuthzAudience, Event};
 
     const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
     const ADMIN: UserId = UserId::from_uuid(Uuid::from_u128(2));
@@ -292,6 +311,27 @@ mod tests {
         parent_calls: Mutex<Vec<(RoleId, RoleId)>>,
         assignments: Mutex<Vec<NewAssignment>>,
         seeded: Mutex<Vec<(usize, Actor)>>,
+        events: Events,
+    }
+
+    /// Publisher palsu yang mencatat event.
+    #[derive(Default)]
+    struct Events(Mutex<Vec<Event>>);
+
+    impl EventPublisher for &Events {
+        async fn publish(&self, tenant: TenantId, event: &Event) {
+            assert_eq!(tenant, TENANT);
+            if let Ok(mut list) = self.0.lock() {
+                list.push(event.clone());
+            }
+        }
+    }
+
+    fn authz_changed() -> Vec<Event> {
+        vec![
+            Event::AuthzChanged(AuthzAudience::Staff),
+            Event::AuthzChanged(AuthzAudience::Internal),
+        ]
     }
 
     fn push<T>(list: &Mutex<Vec<T>>, item: T) -> Result<(), RbacPortError> {
@@ -405,7 +445,9 @@ mod tests {
             parent: Some(AddParentOutcome::Cycle),
             ..FakeStore::default()
         };
-        let result = AddRoleParent::new(&fake).execute(parent_cmd(10, 11)).await;
+        let result = AddRoleParent::new(&fake, &fake.events)
+            .execute(parent_cmd(10, 11))
+            .await;
         assert_eq!(error(result), constraint("role_hierarchy_cycle"));
     }
 
@@ -415,7 +457,9 @@ mod tests {
             parent: Some(AddParentOutcome::Added),
             ..FakeStore::default()
         };
-        let result = AddRoleParent::new(&fake).execute(parent_cmd(10, 10)).await;
+        let result = AddRoleParent::new(&fake, &fake.events)
+            .execute(parent_cmd(10, 10))
+            .await;
         assert_eq!(error(result), constraint("role_hierarchy_cycle"));
         assert!(taken(&fake.parent_calls).is_empty());
     }
@@ -427,7 +471,7 @@ mod tests {
             ..FakeStore::default()
         };
         assert!(
-            AddRoleParent::new(&fake)
+            AddRoleParent::new(&fake, &fake.events)
                 .execute(parent_cmd(10, 11))
                 .await
                 .is_ok()
@@ -452,14 +496,16 @@ mod tests {
             parent: Some(AddParentOutcome::RoleNotFound),
             ..FakeStore::default()
         };
-        let result = AddRoleParent::new(&fake).execute(parent_cmd(10, 11)).await;
+        let result = AddRoleParent::new(&fake, &fake.events)
+            .execute(parent_cmd(10, 11))
+            .await;
         assert_eq!(result.err().map(|e| e.code()), Some(ErrorCode::NotFound));
         let fake = FakeStore {
             parent: Some(AddParentOutcome::AlreadyExists),
             ..FakeStore::default()
         };
         assert!(
-            AddRoleParent::new(&fake)
+            AddRoleParent::new(&fake, &fake.events)
                 .execute(parent_cmd(10, 11))
                 .await
                 .is_ok()
@@ -479,7 +525,9 @@ mod tests {
             assign: Some(AssignOutcome::Assigned),
             ..FakeStore::default()
         };
-        let id = AssignRole::new(&fake).execute(assign_cmd()).await;
+        let id = AssignRole::new(&fake, &fake.events)
+            .execute(assign_cmd())
+            .await;
         let assignments = taken(&fake.assignments);
         let [assignment] = assignments.as_slice() else {
             panic!("satu penugasan diharapkan: {assignments:?}");
@@ -491,6 +539,7 @@ mod tests {
         assert_eq!(audits[0].actor, Actor::User(ADMIN));
         assert_eq!(audits[0].resource_id, Some(assignment.id.to_string()));
         assert_eq!(audits[0].details.get("scope_type"), Some(&json!("tenant")));
+        assert_eq!(taken(&fake.events.0), authz_changed());
     }
 
     #[tokio::test]
@@ -519,15 +568,20 @@ mod tests {
                 assign: Some(outcome),
                 ..FakeStore::default()
             };
-            let result = AssignRole::new(&fake).execute(assign_cmd()).await;
+            let result = AssignRole::new(&fake, &fake.events)
+                .execute(assign_cmd())
+                .await;
             assert_eq!(error(result), expected, "{outcome:?}");
+            assert!(taken(&fake.events.0).is_empty(), "{outcome:?}");
         }
         for outcome in [AssignOutcome::UserNotFound, AssignOutcome::RoleNotFound] {
             let fake = FakeStore {
                 assign: Some(outcome),
                 ..FakeStore::default()
             };
-            let result = AssignRole::new(&fake).execute(assign_cmd()).await;
+            let result = AssignRole::new(&fake, &fake.events)
+                .execute(assign_cmd())
+                .await;
             assert_eq!(result.err().map(|e| e.code()), Some(ErrorCode::NotFound));
         }
     }
@@ -545,7 +599,7 @@ mod tests {
                 assignment: RoleAssignmentId::from_uuid(Uuid::from_u128(5)),
                 ip: None,
             };
-            let result = RevokeRole::new(&fake).execute(cmd).await;
+            let result = RevokeRole::new(&fake, &fake.events).execute(cmd).await;
             (error(result), taken(&fake.audits))
         };
         let (err, audits) = revoke(RevokeOutcome::MinActive).await;
@@ -566,7 +620,9 @@ mod tests {
                 max_active: NonZeroU32::new(2),
                 ip: None,
             };
-            let result = SetRoleMaxActive::new(&fake).execute(cmd).await;
+            let result = SetRoleMaxActive::new(&fake, &fake.events)
+                .execute(cmd)
+                .await;
             (error(result), taken(&fake.audits))
         };
         let (err, audits) = set_max(SetMaxOutcome::BelowCurrent).await;

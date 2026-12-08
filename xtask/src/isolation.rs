@@ -291,6 +291,9 @@ mod tests {
             found,
             set(&[
                 "audit_logs",
+                "authz_decision_logs",
+                "authz_divergences",
+                "authz_policies",
                 "job_schedules",
                 "jobs",
                 "login_attempts",

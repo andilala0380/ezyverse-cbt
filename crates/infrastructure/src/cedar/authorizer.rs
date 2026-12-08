@@ -1,0 +1,240 @@
+//! `CedarAuthorizer` (BE §9.6): memuat izin efektif (cache atau PostgreSQL) dan PolicySet tenant,
+//! memutuskan lewat [`super::decision::evaluate`], lalu menulis log keputusan dan divergensi.
+
+use std::collections::HashMap;
+use std::sync::{Arc, PoisonError, RwLock};
+
+use application::ports::authz::{Action, Authorizer, EffectivePermissions, Principal, Resource};
+use domain::authz::Sensitivity;
+use domain::authz::policy::{PolicyMode, TENANT_SUSPENDED_POLICY};
+use domain::tenant::TenantId;
+use serde_json::{Value, json};
+use shared::error::{AppError, DenyReason};
+use shared::metrics::{AUTHZ_DECISIONS_TOTAL, AUTHZ_DIVERGENCES_TOTAL};
+use sqlx::PgPool;
+use time::OffsetDateTime;
+
+use super::decision::{DecisionInput, Environment, Evaluation, evaluate};
+use super::{ComposedPolicies, GrantCache, PolicyLibrary};
+use crate::postgres::authz::{
+    DecisionRecord, DivergenceRecord, TenantAuthzState, insert_decision, insert_divergence,
+    load_modes, load_permissions, tenant_state,
+};
+use crate::postgres::{PgTenantUnitOfWork, TenantTx};
+
+/// PolicySet satu tenant pada satu `authz_epoch` (BE §9.7).
+struct TenantPolicies {
+    epoch: i64,
+    policies: Arc<ComposedPolicies>,
+}
+
+/// [`Authorizer`] berbasis Cedar. Pool harus terhubung sebagai `ezcbt_app`.
+pub struct CedarAuthorizer<C> {
+    uow: PgTenantUnitOfWork,
+    cache: C,
+    library: Arc<PolicyLibrary>,
+    engine: cedar_policy::Authorizer,
+    tenants: RwLock<HashMap<TenantId, TenantPolicies>>,
+}
+
+fn internal(error: impl std::error::Error + Send + Sync + 'static) -> AppError {
+    AppError::internal(error)
+}
+
+impl<C: GrantCache> CedarAuthorizer<C> {
+    pub fn new(pool: PgPool, cache: C, library: Arc<PolicyLibrary>) -> Self {
+        Self {
+            uow: PgTenantUnitOfWork::new(pool),
+            cache,
+            library,
+            engine: cedar_policy::Authorizer::new(),
+            tenants: RwLock::new(HashMap::new()),
+        }
+    }
+
+    /// Izin efektif dari cache bila masih berlaku pada `state.epoch`; selain itu dari PostgreSQL.
+    async fn permissions_in(
+        &self,
+        tx: &mut TenantTx<'_>,
+        who: &Principal,
+        state: &TenantAuthzState,
+    ) -> Result<EffectivePermissions, AppError> {
+        let now = OffsetDateTime::now_utc();
+        if let Some(cached) = self.cache.get(who.tenant, who.session).await
+            && cached.epoch == state.epoch
+            && cached.valid_until.is_none_or(|until| until > now)
+        {
+            return Ok(cached);
+        }
+        let permissions = load_permissions(tx, who.user, state.epoch)
+            .await
+            .map_err(internal)?;
+        self.cache.put(who.tenant, who.session, &permissions).await;
+        Ok(permissions)
+    }
+
+    /// PolicySet tenant dari cache proses dengan kunci `(tenant, epoch)`; disusun ulang dari
+    /// `authz_policies` bila epoch berubah.
+    async fn policies_in(
+        &self,
+        tx: &mut TenantTx<'_>,
+        tenant: TenantId,
+        epoch: i64,
+    ) -> Result<Arc<ComposedPolicies>, AppError> {
+        {
+            let tenants = self.tenants.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some(cached) = tenants.get(&tenant).filter(|cached| cached.epoch == epoch) {
+                return Ok(Arc::clone(&cached.policies));
+            }
+        }
+        let modes = load_modes(tx).await.map_err(internal)?;
+        let policies = Arc::new(self.library.compose(&modes).map_err(internal)?);
+        let mut tenants = self.tenants.write().unwrap_or_else(PoisonError::into_inner);
+        let stale = tenants
+            .get(&tenant)
+            .is_none_or(|cached| cached.epoch < epoch);
+        if stale {
+            tenants.insert(
+                tenant,
+                TenantPolicies {
+                    epoch,
+                    policies: Arc::clone(&policies),
+                },
+            );
+        }
+        Ok(policies)
+    }
+
+    async fn record(
+        tx: &mut TenantTx<'_>,
+        input: &DecisionInput<'_>,
+        evaluation: &Evaluation,
+    ) -> Result<(), AppError> {
+        let action = input.action;
+        let resource_type = input.resource.kind().entity_type();
+        let allowed = evaluation.enforce.allowed;
+        if !allowed || action.sensitivity != Sensitivity::Normal {
+            insert_decision(
+                tx,
+                &DecisionRecord {
+                    user: input.principal.user,
+                    session: input.principal.session.as_uuid(),
+                    roles: &input.permissions.roles,
+                    action: action.key,
+                    resource_type,
+                    resource_id: input.resource.id(),
+                    allowed,
+                    rbac_granted: evaluation.rbac_granted,
+                    policy_ids: &evaluation.enforce.policy_ids,
+                    mode: PolicyMode::Enforce,
+                },
+            )
+            .await
+            .map_err(internal)?;
+        }
+        if let Some(shadow) = evaluation.divergence() {
+            insert_divergence(
+                tx,
+                &DivergenceRecord {
+                    user: input.principal.user,
+                    session: input.principal.session.as_uuid(),
+                    action: action.key,
+                    resource_type,
+                    resource_id: input.resource.id(),
+                    enforce_allowed: allowed,
+                    shadow_allowed: shadow.allowed,
+                    policy_ids: &shadow.policy_ids,
+                },
+            )
+            .await
+            .map_err(internal)?;
+            for policy in shadow
+                .policy_ids
+                .iter()
+                .chain(&evaluation.enforce.policy_ids)
+            {
+                metrics::counter!(
+                    AUTHZ_DIVERGENCES_TOTAL,
+                    "policy_id" => policy.clone(),
+                    "tenant" => input.principal.tenant.to_string()
+                )
+                .increment(1);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `forbidden` dengan izin dan kebijakan penentu, atau `tenant_suspended` bila ABAC-03 yang
+/// menolak (Q-066).
+fn denial(action: Action, policy_ids: &[String]) -> AppError {
+    if policy_ids.iter().any(|id| id == TENANT_SUSPENDED_POLICY) {
+        return AppError::Forbidden {
+            reason: DenyReason::TenantSuspended,
+            details: json!({}),
+        };
+    }
+    let mut details = serde_json::Map::new();
+    details.insert("permission".to_owned(), json!(action.key));
+    if let Some(policy) = policy_ids.first() {
+        details.insert("policy_id".to_owned(), json!(policy));
+    }
+    AppError::Forbidden {
+        reason: DenyReason::Forbidden,
+        details: Value::Object(details),
+    }
+}
+
+impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
+    async fn authorize(
+        &self,
+        who: &Principal,
+        action: Action,
+        resource: &Resource,
+    ) -> Result<(), AppError> {
+        let mut tx = self.uow.begin(who.tenant).await.map_err(internal)?;
+        let state = tenant_state(&mut tx).await.map_err(internal)?;
+        let permissions = self.permissions_in(&mut tx, who, &state).await?;
+        let policies = self.policies_in(&mut tx, who.tenant, state.epoch).await?;
+        let environment = Environment {
+            tenant_status: state.status,
+            proctor_scope: state.proctor_scope,
+        };
+        let input = DecisionInput {
+            principal: who,
+            permissions: &permissions,
+            action,
+            resource,
+            environment: &environment,
+        };
+        let evaluation = evaluate(&self.engine, &policies, &input);
+        // Log gagal ditulis = request gagal, sehingga izin sensitif tidak pernah dipakai tanpa
+        // tercatat.
+        Self::record(&mut tx, &input, &evaluation).await?;
+        tx.commit().await.map_err(internal)?;
+
+        let verdict = &evaluation.enforce;
+        metrics::counter!(
+            AUTHZ_DECISIONS_TOTAL,
+            "decision" => if verdict.allowed { "allow" } else { "deny" },
+            "policy_id" => verdict.policy_ids.first().cloned().unwrap_or_default()
+        )
+        .increment(1);
+        if verdict.allowed {
+            Ok(())
+        } else {
+            Err(denial(action, &verdict.policy_ids))
+        }
+    }
+
+    async fn effective_permissions(
+        &self,
+        who: &Principal,
+    ) -> Result<EffectivePermissions, AppError> {
+        let mut tx = self.uow.begin(who.tenant).await.map_err(internal)?;
+        let state = tenant_state(&mut tx).await.map_err(internal)?;
+        let permissions = self.permissions_in(&mut tx, who, &state).await?;
+        tx.commit().await.map_err(internal)?;
+        Ok(permissions)
+    }
+}

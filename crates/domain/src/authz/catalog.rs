@@ -7,6 +7,9 @@
 
 use std::collections::BTreeSet;
 
+use super::ResourceKind::{
+    self, Exam as ExamRes, Participant, QuestionPackage, Tenant as TenantRes, User,
+};
 use super::ScopeType::{self, Class, Exam, ExamRoom, ExamSession, Subject, Tenant};
 use super::Sensitivity::{self, Locked, Normal, Sensitive};
 use crate::identity::UserRole;
@@ -19,17 +22,21 @@ pub struct PermissionDef {
     pub sensitivity: Sensitivity,
     /// Cakupan penugasan yang sah untuk izin ini.
     pub scopes: &'static [ScopeType],
+    /// Jenis sumber daya action Cedar (`appliesTo`, Q-065).
+    pub resource: ResourceKind,
 }
 
 const fn p(
     key: &'static str,
     sensitivity: Sensitivity,
     scopes: &'static [ScopeType],
+    resource: ResourceKind,
 ) -> PermissionDef {
     PermissionDef {
         key,
         sensitivity,
         scopes,
+        resource,
     }
 }
 
@@ -38,58 +45,64 @@ const TENANT_CLASS: &[ScopeType] = &[Tenant, Class];
 const AUTHORING: &[ScopeType] = &[Tenant, Subject];
 const EXAM_OWNED: &[ScopeType] = &[Tenant, Exam, Subject];
 const EXAM_READ: &[ScopeType] = &[Tenant, Exam, Class, Subject];
-const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
+/// Cakupan izin pengawasan; izin bercakupan ini membentuk grup `proctoring_actions` (Q-065).
+pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 
 /// Katalog izin lengkap (40 izin).
 pub const PERMISSIONS: &[PermissionDef] = &[
     // Bank soal.
-    p("questions:view", Normal, AUTHORING),
-    p("questions:create", Normal, AUTHORING),
-    p("questions:update", Normal, AUTHORING),
-    p("questions:delete", Normal, AUTHORING),
+    p("questions:view", Normal, AUTHORING, QuestionPackage),
+    p("questions:create", Normal, AUTHORING, QuestionPackage),
+    p("questions:update", Normal, AUTHORING, QuestionPackage),
+    p("questions:delete", Normal, AUTHORING, QuestionPackage),
     // Ujian.
-    p("exams:view", Normal, EXAM_READ),
-    p("exams:create", Normal, AUTHORING),
-    p("exams:update", Normal, EXAM_OWNED),
-    p("exams:delete", Normal, EXAM_OWNED),
+    p("exams:view", Normal, EXAM_READ, ExamRes),
+    p("exams:create", Normal, AUTHORING, TenantRes),
+    p("exams:update", Normal, EXAM_OWNED, ExamRes),
+    p("exams:delete", Normal, EXAM_OWNED, ExamRes),
     // Pengawasan dan administrasi ujian.
-    p("exams:monitor", Normal, PROCTORING),
-    p("participants:warn", Normal, PROCTORING),
-    p("participants:extend_time", Normal, PROCTORING),
-    p("administration:view", Normal, PROCTORING),
-    p("administration:update", Normal, PROCTORING),
-    p("violations:view", Normal, PROCTORING),
+    p("exams:monitor", Normal, PROCTORING, ExamRes),
+    p("participants:warn", Normal, PROCTORING, Participant),
+    p("participants:extend_time", Normal, PROCTORING, Participant),
+    p("administration:view", Normal, PROCTORING, ExamRes),
+    p("administration:update", Normal, PROCTORING, ExamRes),
+    p("violations:view", Normal, PROCTORING, ExamRes),
     // Tindakan proktor.
-    p("devices:decide", Normal, PROCTORING),
-    p("students:end_session", Normal, PROCTORING),
-    p("participants:unblock", Normal, PROCTORING),
-    p("participants:reopen", Normal, PROCTORING),
-    p("participants:kick", Normal, PROCTORING),
-    p("participants:force_submit", Sensitive, PROCTORING),
+    p("devices:decide", Normal, PROCTORING, Participant),
+    p("students:end_session", Normal, PROCTORING, User),
+    p("participants:unblock", Normal, PROCTORING, Participant),
+    p("participants:reopen", Normal, PROCTORING, Participant),
+    p("participants:kick", Normal, PROCTORING, Participant),
+    p(
+        "participants:force_submit",
+        Sensitive,
+        PROCTORING,
+        Participant,
+    ),
     // Hasil.
-    p("results:view", Normal, EXAM_READ),
-    p("results:grade", Normal, EXAM_OWNED),
-    p("results:recalculate", Sensitive, EXAM_OWNED),
-    p("exports:create", Sensitive, EXAM_READ),
+    p("results:view", Normal, EXAM_READ, ExamRes),
+    p("results:grade", Normal, EXAM_OWNED, ExamRes),
+    p("results:recalculate", Sensitive, EXAM_OWNED, ExamRes),
+    p("exports:create", Sensitive, EXAM_READ, ExamRes),
     // Data master, akun, dan kredensial siswa.
-    p("master:view", Normal, TENANT),
-    p("master:manage", Normal, TENANT),
-    p("accounts:unlock", Normal, TENANT),
-    p("users:view", Normal, TENANT),
-    p("credentials:reset", Sensitive, TENANT_CLASS),
-    p("credentials:decrypt", Locked, TENANT_CLASS),
+    p("master:view", Normal, TENANT, TenantRes),
+    p("master:manage", Normal, TENANT, TenantRes),
+    p("accounts:unlock", Normal, TENANT, User),
+    p("users:view", Normal, TENANT, TenantRes),
+    p("credentials:reset", Sensitive, TENANT_CLASS, User),
+    p("credentials:decrypt", Locked, TENANT_CLASS, User),
     // Pengaturan sekolah, pengguna, kontrol akses, audit.
-    p("users:manage", Sensitive, TENANT),
-    p("settings:view", Normal, TENANT),
-    p("settings:update", Sensitive, TENANT),
-    p("settings:security", Locked, TENANT),
-    p("access:review", Normal, TENANT),
-    p("access:manage", Locked, TENANT),
-    p("audit:view", Normal, TENANT),
+    p("users:manage", Sensitive, TENANT, TenantRes),
+    p("settings:view", Normal, TENANT, TenantRes),
+    p("settings:update", Sensitive, TENANT, TenantRes),
+    p("settings:security", Locked, TENANT, TenantRes),
+    p("access:review", Normal, TENANT, TenantRes),
+    p("access:manage", Locked, TENANT, TenantRes),
+    p("audit:view", Normal, TENANT, TenantRes),
     // Siswa.
-    p("exams:take", Normal, TENANT),
-    p("answers:save", Normal, TENANT),
-    p("exams:submit", Normal, TENANT),
+    p("exams:take", Normal, TENANT, ExamRes),
+    p("answers:save", Normal, TENANT, Participant),
+    p("exams:submit", Normal, TENANT, Participant),
 ];
 
 /// Izin katalog dengan kunci `key`.

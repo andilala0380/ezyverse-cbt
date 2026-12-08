@@ -195,13 +195,18 @@ pub struct MigratorConfig {
     pub app_database_url: Option<Secret<String>>,
 }
 
-/// Konfigurasi `ezcbt-worker`. Hanya variabel yang dipakai job saat ini; job tenant menambah
-/// `DATABASE_URL` bersama tugasnya.
+/// Konfigurasi `ezcbt-worker`. Hanya variabel yang dipakai job saat ini.
 #[derive(Debug, Clone)]
 pub struct WorkerConfig {
     pub common: CommonConfig,
     /// `DATABASE_WORKER_QUEUE_URL`: role `ezcbt_worker` lewat PgBouncer (BE §5.1).
     pub queue_url: Secret<String>,
+    /// `DATABASE_URL`: role `ezcbt_app` untuk pekerjaan tenant (`assignment_expiry`, BE §5.1).
+    pub app_url: Secret<String>,
+    /// `DRAGONFLY_URL`: penerbitan `authz_changed` (BE §9.8).
+    pub dragonfly_url: Secret<String>,
+    /// `DRAGONFLY_COMMAND_TIMEOUT_MS`, bawaan `500` (Q-035).
+    pub dragonfly_command_timeout_ms: u64,
     pub max_connections: u32,
     pub min_connections: u32,
     /// `WORKER_POLL_INTERVAL_MS`, bawaan `1000` (Q-048).
@@ -300,6 +305,9 @@ impl WorkerConfig {
         let mut r = Reader::new(vars);
         let common = CommonConfig::read(&mut r);
         let queue_url = r.secret("DATABASE_WORKER_QUEUE_URL");
+        let app_url = r.secret("DATABASE_URL");
+        let dragonfly_url = r.secret("DRAGONFLY_URL");
+        let dragonfly_command_timeout_ms = r.positive("DRAGONFLY_COMMAND_TIMEOUT_MS", 500);
         let max_connections = r.positive("DB_MAX_CONNECTIONS", 50);
         let min_connections = r.parse_raw("DB_MIN_CONNECTIONS").unwrap_or(5);
         if min_connections > max_connections {
@@ -311,6 +319,9 @@ impl WorkerConfig {
         r.finish(Self {
             common,
             queue_url,
+            app_url,
+            dragonfly_url,
+            dragonfly_command_timeout_ms,
             max_connections,
             min_connections,
             poll_interval_ms,
@@ -831,7 +842,9 @@ mod tests {
             err.problems,
             [
                 "EZCBT_ENV wajib diisi",
-                "DATABASE_WORKER_QUEUE_URL wajib diisi"
+                "DATABASE_WORKER_QUEUE_URL wajib diisi",
+                "DATABASE_URL wajib diisi",
+                "DRAGONFLY_URL wajib diisi"
             ]
         );
         let vars = || {
@@ -841,14 +854,25 @@ mod tests {
                     "DATABASE_WORKER_QUEUE_URL".to_owned(),
                     "postgres://ezcbt_worker:rahasia-db@db/ezcbt".to_owned(),
                 ),
+                (
+                    "DATABASE_URL".to_owned(),
+                    "postgres://ezcbt_app:rahasia-app@db/ezcbt".to_owned(),
+                ),
+                (
+                    "DRAGONFLY_URL".to_owned(),
+                    "redis://:rahasia-df@df:6379".to_owned(),
+                ),
             ]
         };
         let c = WorkerConfig::from_vars(vars()).expect("valid");
+        assert_eq!(c.dragonfly_command_timeout_ms, 500);
         assert_eq!(c.poll_interval_ms, 1000);
         assert_eq!(c.batch_size, 10);
         assert_eq!(c.lease_secs, 300);
         assert_eq!((c.max_connections, c.min_connections), (50, 5));
-        assert!(!format!("{c:?}").contains("rahasia-db"));
+        for secret in ["rahasia-db", "rahasia-app", "rahasia-df"] {
+            assert!(!format!("{c:?}").contains(secret), "{secret}");
+        }
 
         let c = WorkerConfig::from_vars(with(
             with(

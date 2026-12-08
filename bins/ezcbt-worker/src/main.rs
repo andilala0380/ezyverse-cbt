@@ -5,9 +5,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use infrastructure::dragonfly::{self, DragonflyPublisher};
 use infrastructure::observability::{self, ObservabilityConfig};
-use infrastructure::postgres::{PgJobQueue, PgPartitionMaintenance, connect_pool};
+use infrastructure::postgres::{PgAuthzEpochs, PgJobQueue, PgPartitionMaintenance, connect_pool};
 use shared::config::WorkerConfig;
+use worker::assignment_expiry::AssignmentExpiryJob;
 use worker::partition::PartitionMaintenanceJob;
 use worker::runner::{JobHandler, Runner, RunnerSettings};
 
@@ -56,9 +58,29 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
     .await
     .context("gagal terhubung ke PostgreSQL sebagai ezcbt_worker")?;
 
-    let handlers: Vec<Arc<dyn JobHandler>> = vec![Arc::new(PartitionMaintenanceJob::new(
-        PgPartitionMaintenance::new(pool.clone()),
-    ))];
+    let app_pool = connect_pool(
+        config.app_url.expose(),
+        config.max_connections,
+        config.min_connections,
+    )
+    .await
+    .context("gagal terhubung ke PostgreSQL sebagai ezcbt_app")?;
+    let dragonfly = dragonfly::connect(
+        config.dragonfly_url.expose(),
+        Duration::from_millis(config.dragonfly_command_timeout_ms),
+    )
+    .await
+    .context("gagal terhubung ke Dragonfly")?;
+
+    let handlers: Vec<Arc<dyn JobHandler>> = vec![
+        Arc::new(PartitionMaintenanceJob::new(PgPartitionMaintenance::new(
+            pool.clone(),
+        ))),
+        Arc::new(AssignmentExpiryJob::new(
+            PgAuthzEpochs::new(app_pool),
+            DragonflyPublisher::new(dragonfly),
+        )),
+    ];
     let worker_id = format!(
         "ezcbt-worker:{}:{}",
         std::process::id(),

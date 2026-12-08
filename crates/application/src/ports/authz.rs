@@ -1,0 +1,248 @@
+//! Port otorisasi (BE §9.6–9.8; PRD 3.5, 3.6). Implementasi Cedar di
+//! `infrastructure::cedar`; handler dan use case hanya memanggil [`Authorizer::authorize`].
+
+use std::error::Error as StdError;
+use std::future::Future;
+use std::net::IpAddr;
+
+use domain::authz::catalog::PermissionDef;
+use domain::authz::constraints::{AssignmentScope, ScopeRefs};
+use domain::authz::policy::PolicyMode;
+use domain::authz::{ResourceKind, RoleId};
+use domain::identity::{SessionId, UserId};
+use domain::tenant::TenantId;
+use shared::error::AppError;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::audit::AuditEntry;
+
+/// Pelaku sebuah keputusan: pengguna terautentikasi dalam satu sesi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Principal {
+    pub tenant: TenantId,
+    pub user: UserId,
+    pub session: SessionId,
+    /// Sesi impersonasi staf platform (ABAC-04); selalu `false` sampai F0-18.
+    pub impersonating: bool,
+    pub client_ip: IpAddr,
+}
+
+/// Action = satu izin katalog (BE §9.6: satu action per kunci izin).
+pub type Action = &'static PermissionDef;
+
+/// Ujian sebagai sumber daya. Atribut diisi tugas yang membuat tabel ujian (F1-08, Q-065).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExamRef {
+    pub id: Uuid,
+    /// `created_by` (ABAC-02).
+    pub owner: UserId,
+    pub status: String,
+    pub class_id: Option<Uuid>,
+    pub subject_id: Option<Uuid>,
+}
+
+/// Peserta ujian sebagai sumber daya.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParticipantRef {
+    pub id: Uuid,
+    pub exam: ExamRef,
+    pub session_slot_id: Option<Uuid>,
+    pub room_id: Option<Uuid>,
+    pub class_id: Option<Uuid>,
+}
+
+/// Paket soal sebagai sumber daya (F1-05, Q-065).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionPackageRef {
+    pub id: Uuid,
+    pub owner: UserId,
+    pub shared_with: Vec<UserId>,
+    pub subject_id: Option<Uuid>,
+}
+
+/// Akun pengguna sebagai sumber daya (buka kunci, kredensial, sesi siswa).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserRef {
+    pub id: UserId,
+    pub class_id: Option<Uuid>,
+}
+
+/// Sasaran sebuah action, satu varian per [`ResourceKind`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// Izin tanpa sumber daya tertentu.
+    Tenant,
+    Exam(ExamRef),
+    Participant(ParticipantRef),
+    QuestionPackage(QuestionPackageRef),
+    User(UserRef),
+}
+
+/// Sumber daya sebuah keputusan. `tenant` dibandingkan dengan tenant pelaku (ABAC-01).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resource {
+    pub tenant: TenantId,
+    pub target: Target,
+}
+
+impl Resource {
+    pub fn tenant(tenant: TenantId) -> Self {
+        Self {
+            tenant,
+            target: Target::Tenant,
+        }
+    }
+
+    pub fn kind(&self) -> ResourceKind {
+        match self.target {
+            Target::Tenant => ResourceKind::Tenant,
+            Target::Exam(_) => ResourceKind::Exam,
+            Target::Participant(_) => ResourceKind::Participant,
+            Target::QuestionPackage(_) => ResourceKind::QuestionPackage,
+            Target::User(_) => ResourceKind::User,
+        }
+    }
+
+    /// ID untuk log keputusan; `None` untuk [`Target::Tenant`].
+    pub fn id(&self) -> Option<String> {
+        match &self.target {
+            Target::Tenant => None,
+            Target::Exam(exam) => Some(exam.id.to_string()),
+            Target::Participant(participant) => Some(participant.id.to_string()),
+            Target::QuestionPackage(package) => Some(package.id.to_string()),
+            Target::User(user) => Some(user.id.to_string()),
+        }
+    }
+
+    /// Referensi cakupan untuk `rbac_granted` (BE §9.3).
+    pub fn scope_refs(&self) -> ScopeRefs {
+        match &self.target {
+            Target::Tenant => ScopeRefs::default(),
+            Target::Exam(exam) => ScopeRefs {
+                exam_id: Some(exam.id),
+                class_id: exam.class_id,
+                subject_id: exam.subject_id,
+                ..ScopeRefs::default()
+            },
+            Target::Participant(p) => ScopeRefs {
+                exam_id: Some(p.exam.id),
+                session_slot_id: p.session_slot_id,
+                room_id: p.room_id,
+                class_id: p.class_id,
+                subject_id: p.exam.subject_id,
+            },
+            Target::QuestionPackage(package) => ScopeRefs {
+                subject_id: package.subject_id,
+                ..ScopeRefs::default()
+            },
+            Target::User(user) => ScopeRefs {
+                class_id: user.class_id,
+                ..ScopeRefs::default()
+            },
+        }
+    }
+}
+
+/// Satu izin yang diberikan sebuah penugasan aktif (BE §9.3 `grant_sources`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub permission: String,
+    /// Peran yang ditugaskan (peran asal).
+    pub role: RoleId,
+    pub scope: AssignmentScope,
+    /// Peran asal adalah Operator atau di atasnya (ABAC-05).
+    pub via_admin_branch: bool,
+    /// Peran asal adalah Koordinator Kurikulum atau di atasnya (ABAC-02, ADR-0009).
+    pub via_curriculum_branch: bool,
+}
+
+/// Izin efektif satu sesi, dihitung pada `epoch` tenant (BE §9.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectivePermissions {
+    pub epoch: i64,
+    /// Peran yang ditugaskan dan sedang berlaku (sampai F0-16: semua penugasan aktif).
+    pub roles: Vec<RoleId>,
+    pub grants: Vec<Grant>,
+    /// Batas masa berlaku penugasan berikutnya (mulai atau berakhir); hasil ini tidak boleh
+    /// dipakai sesudahnya.
+    pub valid_until: Option<OffsetDateTime>,
+}
+
+impl EffectivePermissions {
+    /// Grant atas `permission` yang cakupannya mencakup `resource`.
+    pub fn matching<'a>(
+        &'a self,
+        permission: &'a str,
+        resource: &'a Resource,
+    ) -> impl Iterator<Item = &'a Grant> + 'a {
+        let refs = resource.scope_refs();
+        self.grants
+            .iter()
+            .filter(move |grant| grant.permission == permission && grant.scope.covers(&refs))
+    }
+}
+
+/// Titik keputusan otorisasi (BE §9.6). Gagal tertutup: galat evaluasi menjadi penolakan.
+pub trait Authorizer: Send + Sync {
+    /// `Ok(())` bila diizinkan; selain itu `forbidden` (atau `tenant_suspended` bila ABAC-03 yang
+    /// menolak, Q-066).
+    fn authorize(
+        &self,
+        who: &Principal,
+        action: Action,
+        resource: &Resource,
+    ) -> impl Future<Output = Result<(), AppError>> + Send;
+
+    fn effective_permissions(
+        &self,
+        who: &Principal,
+    ) -> impl Future<Output = Result<EffectivePermissions, AppError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("galat penyimpanan otorisasi")]
+pub struct AuthzPortError(#[source] pub Box<dyn StdError + Send + Sync>);
+
+impl AuthzPortError {
+    pub fn new(source: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
+        Self(source.into())
+    }
+}
+
+/// Hasil [`PolicyModeStore::set_mode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetModeOutcome {
+    Updated,
+    /// Mode sudah sama; tidak ada yang ditulis.
+    Unchanged,
+    /// `policy_id` bukan kebijakan yang dimuat.
+    UnknownPolicy,
+}
+
+/// Mode kebijakan per tenant (`authz_policies`, BE §9.7).
+pub trait PolicyModeStore: Send + Sync {
+    /// Menulis mode, menaikkan `authz_epoch`, dan menulis `audit` (dengan `details` mode lama dan
+    /// baru) dalam satu transaksi. Pemeriksaan kebijakan terkunci dilakukan use case.
+    fn set_mode(
+        &self,
+        tenant: TenantId,
+        policy_id: &str,
+        mode: PolicyMode,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<SetModeOutcome, AuthzPortError>> + Send;
+}
+
+/// Data untuk job `assignment_expiry` (BE §12, Q-047).
+pub trait AuthzEpochs: Send + Sync {
+    /// Tenant yang belum diakhiri.
+    fn tenants(&self) -> impl Future<Output = Result<Vec<TenantId>, AuthzPortError>> + Send;
+
+    /// Menaikkan `authz_epoch` tenant bila ada penugasan yang mulai atau berakhir dalam
+    /// `(since, now]`. `true` bila epoch dinaikkan.
+    fn bump_if_assignments_changed(
+        &self,
+        tenant: TenantId,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, AuthzPortError>> + Send;
+}

@@ -6,6 +6,9 @@
 //! `UPDATE`), sehingga pemeriksaan siklus, SSD, dan kardinalitas tidak berpacu dengan transaksi
 //! lain. Setiap
 //! peran punya baris `role_closure` diri sendiri (depth 0); pembuat peran wajib menulisnya.
+//!
+//! Setiap perubahan yang di-commit menaikkan `tenants.authz_epoch` dalam transaksi yang sama
+//! (BE §9.8, Q-064), sehingga cache izin dan PolicySet tenant dihitung ulang.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -29,6 +32,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
+use super::authz::bump_epoch;
 use super::{PgTenantUnitOfWork, TenantTx};
 
 /// [`RbacStore`]. Pool harus terhubung sebagai `ezcbt_app`.
@@ -227,6 +231,9 @@ impl RbacStore for PgRbacStore {
             .await
             .map_err(RbacPortError::new)?;
         outcome.constraints_created = usize::try_from(constraints).map_err(RbacPortError::new)?;
+        if outcome != SeedOutcome::default() {
+            bump_epoch(&mut tx).await.map_err(RbacPortError::new)?;
+        }
         tx.commit().await.map_err(RbacPortError::new)?;
         Ok(outcome)
     }
@@ -243,11 +250,7 @@ impl RbacStore for PgRbacStore {
         let outcome = add_parent_in(&mut tx, senior, junior, audit)
             .await
             .map_err(RbacPortError::new)?;
-        if outcome == AddParentOutcome::Added {
-            tx.commit().await.map_err(RbacPortError::new)?;
-        } else {
-            tx.rollback().await.map_err(RbacPortError::new)?;
-        }
+        finish(tx, outcome == AddParentOutcome::Added).await?;
         Ok(outcome)
     }
 
@@ -295,9 +298,11 @@ impl RbacStore for PgRbacStore {
     }
 }
 
-/// Commit bila `success`, selain itu rollback (tidak ada perubahan yang tertinggal).
-async fn finish(tx: TenantTx<'_>, success: bool) -> Result<(), RbacPortError> {
+/// Bila `success`: naikkan `authz_epoch` lalu commit; selain itu rollback (tidak ada perubahan yang
+/// tertinggal).
+async fn finish(mut tx: TenantTx<'_>, success: bool) -> Result<(), RbacPortError> {
     if success {
+        bump_epoch(&mut tx).await.map_err(RbacPortError::new)?;
         tx.commit().await
     } else {
         tx.rollback().await
