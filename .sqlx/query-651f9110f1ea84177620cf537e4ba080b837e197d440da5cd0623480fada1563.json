@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH pairs AS (\n               SELECT s.id AS student_id, r.id AS staff_id\n                 FROM roles s\n                 JOIN roles r ON r.tenant_id = s.tenant_id\n                WHERE s.tenant_id = $1 AND s.key = $2 AND r.key = ANY($3)\n           ), created AS (\n               INSERT INTO sod_constraints (tenant_id, id, kind, role_ids, max_count, enabled,\n                                            is_system)\n               SELECT $1, uuidv7(), 'ssd', ARRAY[p.student_id, p.staff_id], $4::int, true, true\n                 FROM pairs p\n                WHERE NOT EXISTS (SELECT 1 FROM sod_constraints c\n                                   WHERE c.tenant_id = $1 AND c.kind = 'ssd' AND c.is_system\n                                     AND c.role_ids @> ARRAY[p.student_id, p.staff_id]\n                                     AND c.role_ids <@ ARRAY[p.student_id, p.staff_id])\n               RETURNING id, role_ids, max_count\n           ), audited AS (\n               INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action, resource_type,\n                                       resource_id, details)\n               SELECT $1, uuidv7(), $5, $6, $7, 'sod_constraint', c.id::text,\n                      jsonb_build_object('kind', 'ssd', 'role_ids', c.role_ids,\n                                         'max_count', c.max_count)\n                 FROM created c\n           )\n           SELECT count(*) AS \"count!\" FROM created",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "TextArray",
+        "Int4",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "651f9110f1ea84177620cf537e4ba080b837e197d440da5cd0623480fada1563"
+}

@@ -72,8 +72,8 @@ async fn seed_system_roles(config: &MigratorConfig) -> anyhow::Result<()> {
         .context("seed peran sistem gagal")?;
     for (tenant, outcome) in &results {
         println!(
-            "seed peran sistem tenant {tenant}: {} peran, {} penugasan baru",
-            outcome.roles_created, outcome.assignments_created
+            "seed peran sistem tenant {tenant}: {} peran, {} penugasan, {} batasan baru",
+            outcome.roles_created, outcome.assignments_created, outcome.constraints_created
         );
     }
     println!("seed-system-roles selesai: {} tenant", results.len());

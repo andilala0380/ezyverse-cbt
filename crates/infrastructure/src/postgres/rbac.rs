@@ -1,15 +1,28 @@
-//! `roles`, `role_hierarchy`, `role_closure`, `role_permissions`, dan `user_role_assignments`
-//! (BE §9.2, §9.3) lewat [`TenantTx`].
+//! `roles`, `role_hierarchy`, `role_closure`, `role_permissions`, `user_role_assignments`,
+//! `sod_constraints`, dan `role_cardinality` (BE §9.2, §9.3, §9.5) lewat [`TenantTx`].
 //!
-//! Perubahan hierarki dan seed per tenant diserialkan dengan advisory lock transaksi, sehingga
-//! pemeriksaan siklus dan pembaruan `role_closure` tidak berpacu dengan transaksi lain. Setiap
+//! Seed, perubahan hierarki, penugasan, pencabutan, dan perubahan batasan per tenant diserialkan
+//! dengan advisory lock transaksi (pengganti `SELECT … FOR UPDATE` BE §9.5, yang butuh hak
+//! `UPDATE`), sehingga pemeriksaan siklus, SSD, dan kardinalitas tidak berpacu dengan transaksi
+//! lain. Setiap
 //! peran punya baris `role_closure` diri sendiri (depth 0); pembuat peran wajib menulisnya.
 
+use std::collections::BTreeSet;
+use std::num::NonZeroU32;
+
 use application::ports::audit::AuditEntry;
-use application::ports::rbac::{AddParentOutcome, RbacPortError, RbacStore, SeedOutcome};
+use application::ports::rbac::{
+    AddParentOutcome, AssignOutcome, NewAssignment, RbacPortError, RbacStore, RevokeOutcome,
+    SeedOutcome, SetMaxOutcome,
+};
 use domain::audit::{Actor, AuditAction};
-use domain::authz::RoleId;
 use domain::authz::catalog::SystemRoleDef;
+use domain::authz::constraints::{
+    CardinalityRule, SYSTEM_CARDINALITY, SYSTEM_SSD_MAX_COUNT, SodKind, SodRule, ssd_violation,
+    system_ssd_pairs,
+};
+use domain::authz::{RoleAssignmentId, RoleId};
+use domain::identity::UserRole;
 use domain::tenant::TenantId;
 use serde_json::json;
 use sqlx::PgPool;
@@ -210,6 +223,10 @@ impl RbacStore for PgRbacStore {
             .await
             .map_err(RbacPortError::new)?;
         outcome.assignments_created = usize::try_from(assigned).map_err(RbacPortError::new)?;
+        let constraints = seed_system_constraints(&mut tx, actor)
+            .await
+            .map_err(RbacPortError::new)?;
+        outcome.constraints_created = usize::try_from(constraints).map_err(RbacPortError::new)?;
         tx.commit().await.map_err(RbacPortError::new)?;
         Ok(outcome)
     }
@@ -233,6 +250,59 @@ impl RbacStore for PgRbacStore {
         }
         Ok(outcome)
     }
+
+    async fn assign_role(
+        &self,
+        tenant: TenantId,
+        assignment: &NewAssignment,
+        audit: &AuditEntry,
+    ) -> Result<AssignOutcome, RbacPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(RbacPortError::new)?;
+        let outcome = assign_in(&mut tx, assignment, audit)
+            .await
+            .map_err(RbacPortError::new)?;
+        finish(tx, outcome == AssignOutcome::Assigned).await?;
+        Ok(outcome)
+    }
+
+    async fn revoke_role(
+        &self,
+        tenant: TenantId,
+        assignment: RoleAssignmentId,
+        audit: &AuditEntry,
+    ) -> Result<RevokeOutcome, RbacPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(RbacPortError::new)?;
+        let outcome = revoke_in(&mut tx, assignment, audit)
+            .await
+            .map_err(RbacPortError::new)?;
+        finish(tx, outcome == RevokeOutcome::Revoked).await?;
+        Ok(outcome)
+    }
+
+    async fn set_role_max_active(
+        &self,
+        tenant: TenantId,
+        role: RoleId,
+        max_active: Option<NonZeroU32>,
+        audit: &AuditEntry,
+    ) -> Result<SetMaxOutcome, RbacPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(RbacPortError::new)?;
+        let outcome = set_max_in(&mut tx, role.as_uuid(), max_active, audit)
+            .await
+            .map_err(RbacPortError::new)?;
+        finish(tx, outcome == SetMaxOutcome::Updated).await?;
+        Ok(outcome)
+    }
+}
+
+/// Commit bila `success`, selain itu rollback (tidak ada perubahan yang tertinggal).
+async fn finish(tx: TenantTx<'_>, success: bool) -> Result<(), RbacPortError> {
+    if success {
+        tx.commit().await
+    } else {
+        tx.rollback().await
+    }
+    .map_err(RbacPortError::new)
 }
 
 async fn add_parent_in(
@@ -274,4 +344,335 @@ async fn add_parent_in(
     }
     insert_audit_entry(tx, audit).await?;
     Ok(AddParentOutcome::Added)
+}
+
+/// Batasan sistem yang belum ada (Q-059, Q-060): SSD {siswa, peran staf} per peran staf dan
+/// kardinalitas [`SYSTEM_CARDINALITY`], masing-masing dengan entri audit. Mengembalikan jumlah baris
+/// baru. Peran sistem harus sudah ada.
+async fn seed_system_constraints(tx: &mut TenantTx<'_>, actor: Actor) -> Result<i64, sqlx::Error> {
+    let tenant = tx.tenant_id().as_uuid();
+    let staff: Vec<String> = system_ssd_pairs()
+        .map(|(_, staff)| staff.as_str().to_owned())
+        .collect();
+    let max_count = to_i32(SYSTEM_SSD_MAX_COUNT)?;
+    let mut created = sqlx::query_scalar!(
+        r#"WITH pairs AS (
+               SELECT s.id AS student_id, r.id AS staff_id
+                 FROM roles s
+                 JOIN roles r ON r.tenant_id = s.tenant_id
+                WHERE s.tenant_id = $1 AND s.key = $2 AND r.key = ANY($3)
+           ), created AS (
+               INSERT INTO sod_constraints (tenant_id, id, kind, role_ids, max_count, enabled,
+                                            is_system)
+               SELECT $1, uuidv7(), 'ssd', ARRAY[p.student_id, p.staff_id], $4::int, true, true
+                 FROM pairs p
+                WHERE NOT EXISTS (SELECT 1 FROM sod_constraints c
+                                   WHERE c.tenant_id = $1 AND c.kind = 'ssd' AND c.is_system
+                                     AND c.role_ids @> ARRAY[p.student_id, p.staff_id]
+                                     AND c.role_ids <@ ARRAY[p.student_id, p.staff_id])
+               RETURNING id, role_ids, max_count
+           ), audited AS (
+               INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action, resource_type,
+                                       resource_id, details)
+               SELECT $1, uuidv7(), $5, $6, $7, 'sod_constraint', c.id::text,
+                      jsonb_build_object('kind', 'ssd', 'role_ids', c.role_ids,
+                                         'max_count', c.max_count)
+                 FROM created c
+           )
+           SELECT count(*) AS "count!" FROM created"#,
+        tenant,
+        UserRole::Siswa.as_str(),
+        &staff,
+        max_count,
+        actor.kind(),
+        actor.id().map(|id| id.as_uuid()),
+        AuditAction::AccessManage.as_str()
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    for (role, rule) in SYSTEM_CARDINALITY {
+        created += sqlx::query_scalar!(
+            r#"WITH created AS (
+                   INSERT INTO role_cardinality (tenant_id, role_id, min_active, max_active)
+                   SELECT $1, r.id, $3::int, $4::int FROM roles r
+                    WHERE r.tenant_id = $1 AND r.key = $2
+                   ON CONFLICT DO NOTHING
+                   RETURNING role_id, min_active, max_active
+               ), audited AS (
+                   INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action,
+                                           resource_type, resource_id, details)
+                   SELECT $1, uuidv7(), $5, $6, $7, 'role_cardinality', c.role_id::text,
+                          jsonb_build_object('min_active', c.min_active,
+                                             'max_active', c.max_active)
+                     FROM created c
+               )
+               SELECT count(*) AS "count!" FROM created"#,
+            tenant,
+            role.as_str(),
+            to_i32(rule.min_active)?,
+            rule.max_active.map(|m| to_i32(m.get())).transpose()?,
+            actor.kind(),
+            actor.id().map(|id| id.as_uuid()),
+            AuditAction::AccessManage.as_str()
+        )
+        .fetch_one(tx.conn())
+        .await?;
+    }
+    Ok(created)
+}
+
+fn to_i32(value: u32) -> Result<i32, sqlx::Error> {
+    i32::try_from(value).map_err(|err| sqlx::Error::Encode(Box::new(err)))
+}
+
+fn to_u32(value: i32) -> Result<u32, sqlx::Error> {
+    u32::try_from(value).map_err(|err| sqlx::Error::Decode(Box::new(err)))
+}
+
+/// `role_cardinality` peran `role`, bila ada.
+async fn load_cardinality(
+    tx: &mut TenantTx<'_>,
+    role: Uuid,
+) -> Result<Option<CardinalityRule>, sqlx::Error> {
+    let row = sqlx::query!(
+        "SELECT min_active, max_active FROM role_cardinality WHERE tenant_id = $1 AND role_id = $2",
+        tx.tenant_id().as_uuid(),
+        role
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    row.map(|row| {
+        Ok(CardinalityRule {
+            min_active: to_u32(row.min_active)?,
+            max_active: row
+                .max_active
+                .map(to_u32)
+                .transpose()?
+                .and_then(NonZeroU32::new),
+        })
+    })
+    .transpose()
+}
+
+/// Jumlah pemegang aktif peran `role` (Q-062): pengguna berbeda berstatus `active` dengan
+/// penugasan bercakupan `tenant` yang berlaku sekarang. `permanent_only` (untuk `min_active`)
+/// hanya menghitung penugasan tanpa `valid_until`.
+async fn count_active(
+    tx: &mut TenantTx<'_>,
+    role: Uuid,
+    permanent_only: bool,
+) -> Result<u64, sqlx::Error> {
+    let count = sqlx::query_scalar!(
+        r#"SELECT count(DISTINCT a.user_id) AS "count!"
+             FROM user_role_assignments a
+             JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.user_id
+            WHERE a.tenant_id = $1 AND a.role_id = $2 AND a.scope_type = 'tenant'
+              AND u.status = 'active' AND a.valid_from <= now()
+              AND (a.valid_until IS NULL OR (NOT $3::bool AND a.valid_until > now()))"#,
+        tx.tenant_id().as_uuid(),
+        role,
+        permanent_only
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    u64::try_from(count).map_err(|err| sqlx::Error::Decode(Box::new(err)))
+}
+
+/// SSD aktif yang memuat peran `role`.
+async fn ssd_rules(tx: &mut TenantTx<'_>, role: Uuid) -> Result<Vec<SodRule>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT id, role_ids, max_count FROM sod_constraints
+          WHERE tenant_id = $1 AND enabled AND kind = 'ssd' AND $2 = ANY(role_ids)",
+        tx.tenant_id().as_uuid(),
+        role
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(SodRule {
+                id: row.id,
+                kind: SodKind::Ssd,
+                role_ids: row.role_ids.into_iter().map(RoleId::from_uuid).collect(),
+                max_count: to_u32(row.max_count)?,
+            })
+        })
+        .collect()
+}
+
+async fn assign_in(
+    tx: &mut TenantTx<'_>,
+    a: &NewAssignment,
+    audit: &AuditEntry,
+) -> Result<AssignOutcome, sqlx::Error> {
+    lock_tenant_rbac(tx).await?;
+    let tenant = tx.tenant_id().as_uuid();
+    let (user, role) = (a.user_id.as_uuid(), a.role_id.as_uuid());
+    let Some(account) = sqlx::query!(
+        "SELECT role, status FROM users WHERE tenant_id = $1 AND id = $2",
+        tenant,
+        user
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    else {
+        return Ok(AssignOutcome::UserNotFound);
+    };
+    let role_exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM roles WHERE tenant_id = $1 AND id = $2) AS "exists!""#,
+        tenant,
+        role
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if !role_exists {
+        return Ok(AssignOutcome::RoleNotFound);
+    }
+    // Prasyarat PRD 3.4: cakupan ruang/sesi hanya untuk akun staf aktif.
+    if a.scope.requires_active_staff()
+        && (account.status != "active" || account.role == UserRole::Siswa.as_str())
+    {
+        return Ok(AssignOutcome::NotActiveStaff);
+    }
+    // SSD: peran berbeda dari penugasan yang belum kedaluwarsa (Q-060).
+    let held: BTreeSet<RoleId> = sqlx::query_scalar!(
+        "SELECT DISTINCT role_id FROM user_role_assignments
+          WHERE tenant_id = $1 AND user_id = $2 AND (valid_until IS NULL OR valid_until > now())",
+        tenant,
+        user
+    )
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .map(RoleId::from_uuid)
+    .collect();
+    let rules = ssd_rules(tx, role).await?;
+    if let Some(rule) = ssd_violation(&held, a.role_id, &rules) {
+        return Ok(AssignOutcome::Ssd {
+            constraint_id: rule.id,
+        });
+    }
+    let cardinality = load_cardinality(tx, role).await?;
+    let before = match cardinality {
+        Some(_) => count_active(tx, role, false).await?,
+        None => 0,
+    };
+    sqlx::query!(
+        "INSERT INTO user_role_assignments (tenant_id, id, user_id, role_id, scope_type, exam_id,
+                                            session_slot_id, room_id, class_id, subject_id,
+                                            valid_from, valid_until, granted_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+        tenant,
+        a.id.as_uuid(),
+        user,
+        role,
+        a.scope.scope_type().as_str(),
+        a.scope.exam_id(),
+        a.scope.session_slot_id(),
+        a.scope.room_id(),
+        a.scope.class_id(),
+        a.scope.subject_id(),
+        a.validity.valid_from(),
+        a.validity.valid_until(),
+        a.granted_by.map(|id| id.as_uuid())
+    )
+    .execute(tx.conn())
+    .await?;
+    if let Some(rule) = cardinality {
+        let after = count_active(tx, role, false).await?;
+        if rule.check(before, after).is_some() {
+            return Ok(AssignOutcome::MaxActive);
+        }
+    }
+    insert_audit_entry(tx, audit).await?;
+    Ok(AssignOutcome::Assigned)
+}
+
+async fn revoke_in(
+    tx: &mut TenantTx<'_>,
+    assignment: RoleAssignmentId,
+    audit: &AuditEntry,
+) -> Result<RevokeOutcome, sqlx::Error> {
+    lock_tenant_rbac(tx).await?;
+    let tenant = tx.tenant_id().as_uuid();
+    let Some(row) = sqlx::query!(
+        "SELECT user_id, role_id, scope_type FROM user_role_assignments
+          WHERE tenant_id = $1 AND id = $2",
+        tenant,
+        assignment.as_uuid()
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    else {
+        return Ok(RevokeOutcome::NotFound);
+    };
+    let cardinality = load_cardinality(tx, row.role_id).await?;
+    let before = match cardinality {
+        Some(_) => count_active(tx, row.role_id, true).await?,
+        None => 0,
+    };
+    sqlx::query!(
+        "DELETE FROM user_role_assignments WHERE tenant_id = $1 AND id = $2",
+        tenant,
+        assignment.as_uuid()
+    )
+    .execute(tx.conn())
+    .await?;
+    if let Some(rule) = cardinality {
+        let after = count_active(tx, row.role_id, true).await?;
+        if rule.check(before, after).is_some() {
+            return Ok(RevokeOutcome::MinActive);
+        }
+    }
+    let mut entry = audit.clone();
+    entry.details.extend([
+        ("user_id".to_owned(), json!(row.user_id.to_string())),
+        ("role_id".to_owned(), json!(row.role_id.to_string())),
+        ("scope_type".to_owned(), json!(row.scope_type)),
+    ]);
+    insert_audit_entry(tx, &entry).await?;
+    Ok(RevokeOutcome::Revoked)
+}
+
+async fn set_max_in(
+    tx: &mut TenantTx<'_>,
+    role: Uuid,
+    max_active: Option<NonZeroU32>,
+    audit: &AuditEntry,
+) -> Result<SetMaxOutcome, sqlx::Error> {
+    lock_tenant_rbac(tx).await?;
+    let tenant = tx.tenant_id().as_uuid();
+    let role_exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM roles WHERE tenant_id = $1 AND id = $2) AS "exists!""#,
+        tenant,
+        role
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if !role_exists {
+        return Ok(SetMaxOutcome::RoleNotFound);
+    }
+    if let Some(max) = max_active {
+        let min = load_cardinality(tx, role)
+            .await?
+            .map_or(0, |rule| rule.min_active);
+        if max.get() < min {
+            return Ok(SetMaxOutcome::BelowMinimum);
+        }
+        if count_active(tx, role, false).await? > u64::from(max.get()) {
+            return Ok(SetMaxOutcome::BelowCurrent);
+        }
+    }
+    sqlx::query!(
+        "INSERT INTO role_cardinality (tenant_id, role_id, min_active, max_active)
+         VALUES ($1, $2, 0, $3)
+         ON CONFLICT (tenant_id, role_id) DO UPDATE SET max_active = EXCLUDED.max_active",
+        tenant,
+        role,
+        max_active.map(|m| to_i32(m.get())).transpose()?
+    )
+    .execute(tx.conn())
+    .await?;
+    insert_audit_entry(tx, audit).await?;
+    Ok(SetMaxOutcome::Updated)
 }
