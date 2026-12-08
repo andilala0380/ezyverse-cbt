@@ -699,3 +699,11 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: frontend tidak punya sumber peran aktif dan izin efektif.
 - Opsi yang terlihat: (a) F0-16, karena peran aktif dan izin efektif (F0-14 `effective_permissions`) baru tersedia sekarang; TASKLIST diperbarui; (b) tugas terpisah baru setelah F0-15 (rute ber-`.perm()`/login).
 - Jawaban: (a). `GET /auth/me` dibuat di F0-16; TASKLIST diperbarui.
+
+## Q-077 · ANSWERED · 2026-12-08
+- Tugas: F0-16; memengaruhi FE §9
+- Dokumen: FE §9 ("`GET /api/v1/auth/me` mengembalikan profil, peran aktif, dan izin efektif (kunci + cakupan ringkas)"); PRD 9; Q-076. Bentuk respons tidak didefinisikan.
+- Pertanyaan: Apa bentuk respons `GET /auth/me`?
+- Dampak bila salah: frontend dan backend berbeda kontrak untuk menu dan pemeriksaan izin di UI.
+- Opsi yang terlihat: (a) `{ "user": { "id", "username", "role" }, "roles": [bentuk sama dengan GET /auth/session/roles], "role_switch_required", "permissions": [{ "key", "scopes": [{ "type", "exam_id"?, "session_slot_id"?, "room_id"?, "class_id"?, "subject_id"? }] }] }`, hanya izin dari peran aktif, digabung per kunci; (b) bentuk lain.
+- Jawaban: (a).
