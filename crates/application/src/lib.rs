@@ -2,4 +2,5 @@
 
 pub mod identity;
 pub mod ports;
+pub mod rbac;
 pub mod tenancy;

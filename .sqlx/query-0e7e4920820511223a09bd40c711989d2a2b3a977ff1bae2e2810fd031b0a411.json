@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_closure (tenant_id, ancestor_id, descendant_id, depth)\n         SELECT $1, a.ancestor_id, d.descendant_id, min(a.depth + 1 + d.depth)\n           FROM role_closure a\n           JOIN role_closure d ON d.tenant_id = a.tenant_id\n          WHERE a.tenant_id = $1 AND a.descendant_id = $2 AND d.ancestor_id = $3\n          GROUP BY a.ancestor_id, d.descendant_id\n         ON CONFLICT (tenant_id, ancestor_id, descendant_id)\n         DO UPDATE SET depth = EXCLUDED.depth WHERE role_closure.depth > EXCLUDED.depth",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0e7e4920820511223a09bd40c711989d2a2b3a977ff1bae2e2810fd031b0a411"
+}

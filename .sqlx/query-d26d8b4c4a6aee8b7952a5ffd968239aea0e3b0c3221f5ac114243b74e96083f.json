@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO roles (tenant_id, id, key, name, is_system, is_locked)\n         VALUES ($1, $2, $3, $4, true, $5)\n         ON CONFLICT (tenant_id, key) DO NOTHING\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d26d8b4c4a6aee8b7952a5ffd968239aea0e3b0c3221f5ac114243b74e96083f"
+}

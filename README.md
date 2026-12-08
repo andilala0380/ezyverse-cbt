@@ -10,8 +10,8 @@ panggil skripnya langsung (`bash dev/up.sh`, `bash dev/seed.sh`).
 | --- | --- |
 | `make dev-up` | Menjalankan PostgreSQL 18, PgBouncer (mode transaksi), Dragonfly, Garage 1 node, dan Mailpit; aman diulang |
 | `make dev-down` | Menghentikan layanan; data di volume tetap ada |
-| `make dev-migrate` | Menjalankan `ezcbt-migrator` dari host dengan `EZCBT_ENV` dan `DATABASE_MIGRATOR_URL` dari `dev/.env` |
-| `make dev-seed` | Menjalankan `dev/seed/*.sql` ke database `ezcbt` (setelah `make dev-migrate`), lalu `ezcbt-migrator dev-deks`; aman diulang |
+| `make dev-migrate` | Menjalankan `ezcbt-migrator` dari host dengan `EZCBT_ENV` dan `DATABASE_MIGRATOR_URL` dari `dev/.env`: migrasi lalu sinkronisasi katalog izin ke `permissions` |
+| `make dev-seed` | Menjalankan `dev/seed/*.sql` ke database `ezcbt` (setelah `make dev-migrate`), lalu `ezcbt-migrator dev-deks` dan `ezcbt-migrator seed-system-roles`; aman diulang |
 
 `dev/up.sh` membuat `dev/.env` berisi secret acak, port host, dan variabel `DATABASE_*_URL`, `S3_*`,
 `DRAGONFLY_URL`, `EZCBT_ENV=development`, KEK acak (`EZCBT_KEK_CURRENT`, versi 1), `JWT_*_SECRET`, serta
@@ -45,6 +45,8 @@ role aplikasi: setiap migrasi wajib menulis `GRANT` eksplisit (Q-019).
 nyata. File SQL mengisi DEK tiruan (`dek_kek_version = 0`, Q-023). Setelah itu `make dev-seed` menjalankan
 `ezcbt-migrator dev-deks`, yang mengganti setiap DEK tiruan dengan DEK acak yang dibungkus KEK dari
 `dev/.env` (Q-027). Perintah itu hanya berjalan bila `EZCBT_ENV=development` dan tidak menyentuh DEK asli.
+Terakhir, `ezcbt-migrator seed-system-roles` membuat 7 peran sistem (PRD 3.2) di setiap tenant lewat
+`DATABASE_URL` (role `ezcbt_app`, Q-057) dan menugaskan setiap pengguna ke peran `users.role`-nya (Q-056).
 `dev/.env` lama mendapat variabel baru dengan menjalankan `make dev-up` lagi.
 
 ### Query sqlx

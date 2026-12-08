@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO permissions (key, sensitivity, scopes) VALUES ($1, $2, $3)\n             ON CONFLICT (key) DO UPDATE\n                SET sensitivity = EXCLUDED.sensitivity, scopes = EXCLUDED.scopes\n              WHERE (permissions.sensitivity, permissions.scopes)\n                    IS DISTINCT FROM (EXCLUDED.sensitivity, EXCLUDED.scopes)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80915e001de8dbdbb33b878bd3aa290a35a40586e96ce469147231be6e16d7fc"
+}

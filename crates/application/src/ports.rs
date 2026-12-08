@@ -4,5 +4,6 @@ pub mod audit;
 pub mod identity;
 pub mod jobs;
 pub mod platform;
+pub mod rbac;
 pub mod realtime;
 pub mod tenancy;

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_closure (tenant_id, ancestor_id, descendant_id, depth)\n         VALUES ($1, $2, $2, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bec3d6984c9fe4976ba2a1bb10b9cb04a2a57a55988844c4e3bf4645d0fcd7c6"
+}

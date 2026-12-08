@@ -92,6 +92,9 @@ async fn setup() -> Db {
     migrator::run_migrations(&migrator_pool)
         .await
         .expect("migrasi");
+    migrator::catalog::sync_permissions(&migrator_pool)
+        .await
+        .expect("katalog izin");
     sqlx::raw_sql(TENANTS_SQL)
         .execute(&mut su)
         .await

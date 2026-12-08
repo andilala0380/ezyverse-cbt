@@ -5,6 +5,7 @@ pub mod audit;
 pub mod identity;
 pub mod jobs;
 pub mod platform;
+pub mod rbac;
 pub mod tenancy;
 pub mod tenant_tx;
 
@@ -16,6 +17,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 pub use audit::{PgAuditLog, PgPlatformAuditLog};
 pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use jobs::{PgJobQueue, PgPartitionMaintenance};
+pub use rbac::PgRbacStore;
 pub use tenancy::PgTenantDirectory;
 pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
 

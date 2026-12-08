@@ -296,9 +296,14 @@ mod tests {
                 "login_attempts",
                 "login_logs",
                 "platform_audit_logs",
+                "role_closure",
+                "role_hierarchy",
+                "role_permissions",
+                "roles",
                 "sessions",
                 "tenant_domains",
                 "tenant_settings",
+                "user_role_assignments",
                 "users",
             ])
         );

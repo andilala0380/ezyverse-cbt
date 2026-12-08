@@ -191,6 +191,8 @@ pub struct MigratorConfig {
     pub env: Environment,
     /// `DATABASE_MIGRATOR_URL`: role `ezcbt_migrator`, langsung tanpa PgBouncer (BE §5.6).
     pub database_url: Secret<String>,
+    /// `DATABASE_URL`: role `ezcbt_app`, hanya untuk `seed-system-roles` (Q-057).
+    pub app_database_url: Option<Secret<String>>,
 }
 
 /// Konfigurasi `ezcbt-worker`. Hanya variabel yang dipakai job saat ini; job tenant menambah
@@ -278,7 +280,12 @@ impl MigratorConfig {
         let mut r = Reader::new(vars);
         let env = r.environment();
         let database_url = r.secret("DATABASE_MIGRATOR_URL");
-        r.finish(Self { env, database_url })
+        let app_database_url = r.optional("DATABASE_URL").map(Secret);
+        r.finish(Self {
+            env,
+            database_url,
+            app_database_url,
+        })
     }
 }
 
@@ -884,5 +891,22 @@ mod tests {
         ])
         .expect("valid");
         assert_eq!(c.env, Environment::Staging);
+        assert!(c.app_database_url.is_none());
+        let c = MigratorConfig::from_vars([
+            ("EZCBT_ENV".to_owned(), "staging".to_owned()),
+            (
+                "DATABASE_MIGRATOR_URL".to_owned(),
+                "postgres://m@db/ezcbt".to_owned(),
+            ),
+            (
+                "DATABASE_URL".to_owned(),
+                "postgres://a@db/ezcbt".to_owned(),
+            ),
+        ])
+        .expect("valid");
+        assert_eq!(
+            c.app_database_url.as_ref().map(|u| u.expose().as_str()),
+            Some("postgres://a@db/ezcbt")
+        );
     }
 }
