@@ -16,6 +16,8 @@ text_enum!(AuditError;
     AuditAction, "action", {
         AuthLogin => "auth:login",
         AccessManage => "access:manage",
+        // Ganti peran aktif sesi (BE §9.4, F0-16).
+        AuthSwitchRoles => "auth:switch_roles",
     }
 );
 

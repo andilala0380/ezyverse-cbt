@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH active AS (\n               SELECT a.role_id, a.scope_type, a.exam_id, a.session_slot_id, a.room_id,\n                      a.class_id, a.subject_id\n                 FROM user_role_assignments a\n                WHERE a.tenant_id = $1 AND a.user_id = $2\n                  AND a.valid_from <= now()\n                  AND (a.valid_until IS NULL OR a.valid_until > now())\n           ),\n           branch AS (\n               SELECT DISTINCT c.ancestor_id AS role_id, r.key\n                 FROM role_closure c\n                 JOIN roles r ON r.tenant_id = c.tenant_id AND r.id = c.descendant_id\n                WHERE c.tenant_id = $1 AND r.key IN ('operator', 'koordinator_kurikulum')\n           )\n           SELECT DISTINCT a.role_id AS \"role_id!\", a.scope_type AS \"scope_type!\",\n                  a.exam_id, a.session_slot_id, a.room_id, a.class_id, a.subject_id,\n                  rp.permission_key AS \"permission!\",\n                  EXISTS (SELECT 1 FROM branch b WHERE b.role_id = a.role_id\n                                                   AND b.key = 'operator') AS \"via_admin!\",\n                  EXISTS (SELECT 1 FROM branch b WHERE b.role_id = a.role_id\n                                                   AND b.key = 'koordinator_kurikulum')\n                    AS \"via_curriculum!\"\n             FROM active a\n             JOIN role_closure c ON c.tenant_id = $1 AND c.ancestor_id = a.role_id\n             JOIN role_permissions rp ON rp.tenant_id = $1 AND rp.role_id = c.descendant_id\n            ORDER BY 1, 8",
+  "query": "WITH active AS (\n               SELECT a.role_id, a.scope_type, a.exam_id, a.session_slot_id, a.room_id,\n                      a.class_id, a.subject_id\n                 FROM user_role_assignments a\n                WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.role_id = ANY($3)\n                  AND a.valid_from <= now()\n                  AND (a.valid_until IS NULL OR a.valid_until > now())\n           ),\n           branch AS (\n               SELECT DISTINCT c.ancestor_id AS role_id, r.key\n                 FROM role_closure c\n                 JOIN roles r ON r.tenant_id = c.tenant_id AND r.id = c.descendant_id\n                WHERE c.tenant_id = $1 AND r.key IN ('operator', 'koordinator_kurikulum')\n           )\n           SELECT DISTINCT a.role_id AS \"role_id!\", a.scope_type AS \"scope_type!\",\n                  a.exam_id, a.session_slot_id, a.room_id, a.class_id, a.subject_id,\n                  rp.permission_key AS \"permission!\",\n                  EXISTS (SELECT 1 FROM branch b WHERE b.role_id = a.role_id\n                                                   AND b.key = 'operator') AS \"via_admin!\",\n                  EXISTS (SELECT 1 FROM branch b WHERE b.role_id = a.role_id\n                                                   AND b.key = 'koordinator_kurikulum')\n                    AS \"via_curriculum!\"\n             FROM active a\n             JOIN role_closure c ON c.tenant_id = $1 AND c.ancestor_id = a.role_id\n             JOIN role_permissions rp ON rp.tenant_id = $1 AND rp.role_id = c.descendant_id\n            ORDER BY 1, 8",
   "describe": {
     "columns": [
       {
@@ -107,7 +107,8 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -123,5 +124,5 @@
       null
     ]
   },
-  "hash": "bb1c3b4278347ca55d3e4972880740be85d1be539a88b3d7e7f1c54ec216097e"
+  "hash": "a1556b9615eb766098f9d5861e6286def24a7df3628ef5d94d817d40abc95c1c"
 }

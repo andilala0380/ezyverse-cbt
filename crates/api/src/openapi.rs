@@ -73,6 +73,9 @@ impl Modify for BearerAuth {
         crate::auth::routes::login,
         crate::auth::routes::refresh,
         crate::auth::routes::logout,
+        crate::auth::session::get_roles,
+        crate::auth::session::put_roles,
+        crate::auth::session::me,
     ),
     components(schemas(ErrorEnvelope)),
     modifiers(&BearerAuth)
@@ -104,6 +107,8 @@ mod tests {
             "/api/v1/auth/login",
             "/api/v1/auth/refresh",
             "/api/v1/auth/logout",
+            "/api/v1/auth/session/roles",
+            "/api/v1/auth/me",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

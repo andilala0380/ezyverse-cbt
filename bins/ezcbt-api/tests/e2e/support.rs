@@ -14,14 +14,16 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use fred::clients::Client;
+use infrastructure::cedar::{CedarAuthorizer, PolicyLibrary};
 use infrastructure::dragonfly::{
-    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher, DragonflyRevocations,
-    DragonflySessionRegistry,
+    self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
+    DragonflyRevocations, DragonflySessionRegistry,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgLoginAttempts, PgSessionStore, PgTenantDirectory, connect_pool,
+    LocalPasswordProvider, PgLoginAttempts, PgSessionRoleStore, PgSessionStore, PgTenantDirectory,
+    connect_pool,
 };
 use serde_json::Value;
 use shared::config::{JwtConfig, PasswordHashConfig, Secret};
@@ -237,6 +239,12 @@ async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router
         DragonflySessionRegistry::new(redis.clone(), tokens.refresh_ttl()),
         DragonflyPublisher::new(redis.clone()),
         Arc::clone(&tokens),
+        PgSessionRoleStore::new(pool.clone()),
+        CedarAuthorizer::new(
+            pool.clone(),
+            DragonflyGrantCache::new(redis.clone()),
+            Arc::new(PolicyLibrary::embedded().expect("kebijakan Cedar")),
+        ),
     );
     let directory = PgTenantDirectory::new(pool);
     let tenancy = TenancyState::new(

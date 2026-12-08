@@ -111,6 +111,7 @@ async fn login_berhasil_respons_dan_cookie() {
             "token_type": "Bearer",
             "expires_in": ACCESS_TTL_SECS,
             "user": { "id": id, "username": "siswa-a", "role": "siswa" },
+            "role_switch_required": false,
         })
     );
     assert_eq!(

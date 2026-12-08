@@ -1,6 +1,6 @@
-//! Cache izin efektif per sesi `t:{tid}:authz:{sid}` (BE §9.8): daftar grant + `authz_epoch` saat
-//! dihitung. TTL 15 menit, dipendekkan sampai batas masa berlaku penugasan berikutnya. Entri dengan
-//! epoch lama diabaikan pemanggil.
+//! Cache izin efektif per sesi `t:{tid}:authz:{sid}` (BE §9.8): daftar grant + `authz_epoch`
+//! tenant dan sesi saat dihitung (Q-073). TTL 15 menit, dipendekkan sampai batas masa berlaku
+//! penugasan berikutnya. Entri dengan epoch lama diabaikan pemanggil.
 
 use application::ports::authz::{EffectivePermissions, Grant};
 use domain::authz::constraints::{AssignmentScope, ScopeRefs};
@@ -38,6 +38,8 @@ fn key(tenant: TenantId, session: SessionId) -> String {
 #[derive(Serialize, Deserialize)]
 struct Entry {
     epoch: i64,
+    /// `sessions.authz_epoch` (Q-073).
+    session_epoch: i64,
     roles: Vec<String>,
     grants: Vec<CachedGrant>,
     /// Detik Unix.
@@ -65,6 +67,7 @@ fn text(id: Option<Uuid>) -> Option<String> {
 fn encode(permissions: &EffectivePermissions) -> Entry {
     Entry {
         epoch: permissions.epoch,
+        session_epoch: permissions.session_epoch,
         roles: permissions.roles.iter().map(ToString::to_string).collect(),
         grants: permissions
             .grants
@@ -129,6 +132,7 @@ fn decode(raw: &str) -> Option<EffectivePermissions> {
     };
     Some(EffectivePermissions {
         epoch: entry.epoch,
+        session_epoch: entry.session_epoch,
         roles,
         grants,
         valid_until,
@@ -204,6 +208,7 @@ mod tests {
         let id = Uuid::from_u128;
         EffectivePermissions {
             epoch: 7,
+            session_epoch: 2,
             roles: vec![RoleId::from_uuid(id(1))],
             grants: vec![
                 Grant {

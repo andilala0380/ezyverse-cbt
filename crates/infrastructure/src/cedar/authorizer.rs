@@ -52,7 +52,8 @@ impl<C: GrantCache> CedarAuthorizer<C> {
         }
     }
 
-    /// Izin efektif dari cache bila masih berlaku pada `state.epoch`; selain itu dari PostgreSQL.
+    /// Izin efektif dari cache bila masih berlaku pada epoch tenant dan epoch sesi `state` (Q-073);
+    /// selain itu dari PostgreSQL.
     async fn permissions_in(
         &self,
         tx: &mut TenantTx<'_>,
@@ -62,11 +63,12 @@ impl<C: GrantCache> CedarAuthorizer<C> {
         let now = OffsetDateTime::now_utc();
         if let Some(cached) = self.cache.get(who.tenant, who.session).await
             && cached.epoch == state.epoch
+            && cached.session_epoch == state.session_epoch
             && cached.valid_until.is_none_or(|until| until > now)
         {
             return Ok(cached);
         }
-        let permissions = load_permissions(tx, who.user, state.epoch)
+        let permissions = load_permissions(tx, who.user, who.session, state)
             .await
             .map_err(internal)?;
         self.cache.put(who.tenant, who.session, &permissions).await;
@@ -193,7 +195,7 @@ impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
         resource: &Resource,
     ) -> Result<(), AppError> {
         let mut tx = self.uow.begin(who.tenant).await.map_err(internal)?;
-        let state = tenant_state(&mut tx).await.map_err(internal)?;
+        let state = tenant_state(&mut tx, who.session).await.map_err(internal)?;
         let permissions = self.permissions_in(&mut tx, who, &state).await?;
         let policies = self.policies_in(&mut tx, who.tenant, state.epoch).await?;
         let environment = Environment {
@@ -232,7 +234,7 @@ impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
         who: &Principal,
     ) -> Result<EffectivePermissions, AppError> {
         let mut tx = self.uow.begin(who.tenant).await.map_err(internal)?;
-        let state = tenant_state(&mut tx).await.map_err(internal)?;
+        let state = tenant_state(&mut tx, who.session).await.map_err(internal)?;
         let permissions = self.permissions_in(&mut tx, who, &state).await?;
         tx.commit().await.map_err(internal)?;
         Ok(permissions)

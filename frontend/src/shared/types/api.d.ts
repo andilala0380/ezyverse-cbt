@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profil, peran sesi, dan izin efektif peran aktif (FE §9, Q-077). */
+        get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -49,6 +66,24 @@ export interface paths {
         put?: never;
         /** Rotasi refresh token dari cookie (BE §8.3). */
         post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/session/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Peran yang ditugaskan dan sedang berlaku, dengan status aktifnya di sesi ini (Q-071). */
+        get: operations["get_roles"];
+        /** Mengganti peran aktif sesi (BE §9.4): DSD dicek, epoch sesi dinaikkan, perubahan diaudit. */
+        put: operations["put_roles"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -124,6 +159,46 @@ export interface components {
             /** @default  */
             username?: string;
         };
+        /** @description Respons `GET /auth/me` (FE §9, Q-077). */
+        MeResponse: {
+            permissions: components["schemas"]["PermissionResponse"][];
+            role_switch_required: boolean;
+            roles: components["schemas"]["SessionRoleResponse"][];
+            user: components["schemas"]["UserResponse"];
+        };
+        /** @description Izin efektif peran aktif (Q-077). */
+        PermissionResponse: {
+            key: string;
+            scopes: components["schemas"]["ScopeResponse"][];
+        };
+        /** @description Satu cakupan izin (Q-077). Kolom referensi hanya ada untuk cakupan yang memakainya. */
+        ScopeResponse: {
+            class_id?: string | null;
+            exam_id?: string | null;
+            room_id?: string | null;
+            session_slot_id?: string | null;
+            subject_id?: string | null;
+            /** @description `tenant`, `exam`, `exam_session`, `exam_room`, `class`, atau `subject`. */
+            type: string;
+        };
+        /** @description Satu peran yang ditugaskan dan sedang berlaku (Q-071). */
+        SessionRoleResponse: {
+            active: boolean;
+            id: string;
+            key: string;
+            name: string;
+        };
+        /** @description Respons `GET`/`PUT /auth/session/roles` (Q-071), urut prioritas peran (Q-072). */
+        SessionRolesResponse: {
+            /** @description Ada peran yang tidak aktif karena DSD dan belum dipilih pengguna. */
+            role_switch_required: boolean;
+            roles: components["schemas"]["SessionRoleResponse"][];
+        };
+        /** @description Body `PUT /auth/session/roles` (Q-071): peran yang diaktifkan; peran lain dinonaktifkan. */
+        SetSessionRolesRequest: {
+            /** @default [] */
+            role_ids?: string[];
+        };
         TenantBootstrap: {
             /** @description `#rrggbb`; `null` = aksen bawaan. */
             accent_color?: string | null;
@@ -143,6 +218,11 @@ export interface components {
              * @description Umur access token dalam detik.
              */
             expires_in: number;
+            /**
+             * @description Ada peran yang tidak aktif karena DSD dan belum dipilih; klien menampilkan pengalih
+             *     *Bertindak sebagai* (BE §9.4, FE §9).
+             */
+            role_switch_required: boolean;
             /** @description Selalu `Bearer`. */
             token_type: string;
             user: components["schemas"]["UserResponse"];
@@ -222,6 +302,35 @@ export interface operations {
             };
         };
     };
+    me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pengguna terautentikasi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     refresh: {
         parameters: {
             query?: never;
@@ -241,6 +350,68 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Peran sesi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRolesResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSessionRolesRequest"];
+            };
+        };
+        responses: {
+            /** @description Peran sesi setelah diganti. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRolesResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `validation_failed` (`role_ids`: `required` atau `invalid`), `constraint_violation` (`dsd`). */
             default: {
                 headers: {
                     [name: string]: unknown;

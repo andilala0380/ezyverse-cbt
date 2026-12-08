@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.authz_epoch, t.status, coalesce(s.proctor_scope, 'all') AS \"proctor_scope!\"\n             FROM tenants t\n             LEFT JOIN tenant_settings s ON s.tenant_id = t.id\n            WHERE t.id = $1",
+  "query": "SELECT t.authz_epoch, t.status, coalesce(s.proctor_scope, 'all') AS \"proctor_scope!\",\n                  coalesce(se.authz_epoch, 0) AS \"session_epoch!\"\n             FROM tenants t\n             LEFT JOIN tenant_settings s ON s.tenant_id = t.id\n             LEFT JOIN sessions se ON se.tenant_id = t.id AND se.id = $2\n            WHERE t.id = $1",
   "describe": {
     "columns": [
       {
@@ -30,18 +30,26 @@
         "name": "proctor_scope!",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "session_epoch!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
     "nullable": [
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "cb9083f9966aa2caa7d4ffd19f4373cc2663a5591a6cf6ab20b33397bca24f1f"
+  "hash": "c0e53da322fc0893666ab0a5f0b7e1d489c9574234ea3e818cc5985bbabc40db"
 }

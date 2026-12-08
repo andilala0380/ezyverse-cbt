@@ -11,16 +11,17 @@ use api::auth::routes::{AuthState, routes};
 use api::router::router;
 use api::tenancy::TenancyState;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
-use infrastructure::cedar::PolicyLibrary;
+use infrastructure::cedar::{CedarAuthorizer, PolicyLibrary};
 use infrastructure::dragonfly::{
-    self, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher, DragonflyRevocations,
-    DragonflySessionRegistry,
+    self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
+    DragonflyRevocations, DragonflySessionRegistry,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgLoginAttempts, PgSessionStore, PgTenantDirectory, connect_pool,
+    LocalPasswordProvider, PgLoginAttempts, PgSessionRoleStore, PgSessionStore, PgTenantDirectory,
+    connect_pool,
 };
 use shared::config::ApiConfig;
 use tokio::net::TcpListener;
@@ -76,9 +77,9 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     .context("observability gagal dipasang")?;
 
     // Skema dan kebijakan Cedar di-parse dan divalidasi sekali saat start (BE §9.7, ADR-0009);
-    // kebijakan tidak sah menghentikan proses. `CedarAuthorizer` dirakit bersama extractor
-    // `.perm()` (F0-15), rute pertama yang memakainya.
-    PolicyLibrary::embedded().context("kebijakan Cedar tidak sah")?;
+    // kebijakan tidak sah menghentikan proses. `GET /auth/me` (F0-16) memakai `CedarAuthorizer`
+    // untuk izin efektif; extractor `.perm()` menyusul di F0-15.
+    let policies = Arc::new(PolicyLibrary::embedded().context("kebijakan Cedar tidak sah")?);
 
     let pool = connect_pool(
         config.database.url.expose(),
@@ -110,6 +111,12 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         DragonflySessionRegistry::new(dragonfly.clone(), tokens.refresh_ttl()),
         DragonflyPublisher::new(dragonfly.clone()),
         Arc::clone(&tokens),
+        PgSessionRoleStore::new(pool.clone()),
+        CedarAuthorizer::new(
+            pool.clone(),
+            DragonflyGrantCache::new(dragonfly.clone()),
+            policies,
+        ),
     );
 
     let directory = PgTenantDirectory::new(pool);

@@ -438,6 +438,7 @@ mod tests {
     fn grants(keys: &[&str], curriculum: bool) -> EffectivePermissions {
         EffectivePermissions {
             epoch: 1,
+            session_epoch: 0,
             roles: vec![ROLE],
             grants: keys
                 .iter()

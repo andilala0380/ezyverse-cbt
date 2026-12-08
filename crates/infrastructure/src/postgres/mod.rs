@@ -7,6 +7,7 @@ pub mod identity;
 pub mod jobs;
 pub mod platform;
 pub mod rbac;
+pub mod session_roles;
 pub mod tenancy;
 pub mod tenant_tx;
 
@@ -20,6 +21,7 @@ pub use authz::{PgAuthzEpochs, PgPolicyModeStore};
 pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use jobs::{PgJobQueue, PgPartitionMaintenance};
 pub use rbac::PgRbacStore;
+pub use session_roles::PgSessionRoleStore;
 pub use tenancy::PgTenantDirectory;
 pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
 

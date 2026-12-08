@@ -76,6 +76,42 @@
         ]
       }
     },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Profil, peran sesi, dan izin efektif peran aktif (FE §9, Q-077).",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Pengguna terautentikasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/refresh": {
       "post": {
         "tags": [
@@ -105,6 +141,86 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/auth/session/roles": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Peran yang ditugaskan dan sedang berlaku, dengan status aktifnya di sesi ini (Q-071).",
+        "operationId": "get_roles",
+        "responses": {
+          "200": {
+            "description": "Peran sesi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRolesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mengganti peran aktif sesi (BE §9.4): DSD dicek, epoch sesi dinaikkan, perubahan diaudit.",
+        "operationId": "put_roles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSessionRolesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Peran sesi setelah diganti.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRolesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `validation_failed` (`role_ids`: `required` atau `invalid`), `constraint_violation` (`dsd`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/bootstrap": {
@@ -273,6 +389,155 @@
           }
         }
       },
+      "MeResponse": {
+        "type": "object",
+        "description": "Respons `GET /auth/me` (FE §9, Q-077).",
+        "required": [
+          "user",
+          "roles",
+          "role_switch_required",
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionResponse"
+            }
+          },
+          "role_switch_required": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionRoleResponse"
+            }
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "PermissionResponse": {
+        "type": "object",
+        "description": "Izin efektif peran aktif (Q-077).",
+        "required": [
+          "key",
+          "scopes"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopeResponse"
+            }
+          }
+        }
+      },
+      "ScopeResponse": {
+        "type": "object",
+        "description": "Satu cakupan izin (Q-077). Kolom referensi hanya ada untuk cakupan yang memakainya.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "class_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exam_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_slot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "description": "`tenant`, `exam`, `exam_session`, `exam_room`, `class`, atau `subject`."
+          }
+        }
+      },
+      "SessionRoleResponse": {
+        "type": "object",
+        "description": "Satu peran yang ditugaskan dan sedang berlaku (Q-071).",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionRolesResponse": {
+        "type": "object",
+        "description": "Respons `GET`/`PUT /auth/session/roles` (Q-071), urut prioritas peran (Q-072).",
+        "required": [
+          "roles",
+          "role_switch_required"
+        ],
+        "properties": {
+          "role_switch_required": {
+            "type": "boolean",
+            "description": "Ada peran yang tidak aktif karena DSD dan belum dipilih pengguna."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionRoleResponse"
+            }
+          }
+        }
+      },
+      "SetSessionRolesRequest": {
+        "type": "object",
+        "description": "Body `PUT /auth/session/roles` (Q-071): peran yang diaktifkan; peran lain dinonaktifkan.",
+        "properties": {
+          "role_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          }
+        }
+      },
       "TenantBootstrap": {
         "type": "object",
         "required": [
@@ -315,7 +580,8 @@
           "access_token",
           "token_type",
           "expires_in",
-          "user"
+          "user",
+          "role_switch_required"
         ],
         "properties": {
           "access_token": {
@@ -326,6 +592,10 @@
             "format": "int64",
             "description": "Umur access token dalam detik.",
             "minimum": 0
+          },
+          "role_switch_required": {
+            "type": "boolean",
+            "description": "Ada peran yang tidak aktif karena DSD dan belum dipilih; klien menampilkan pengalih\n*Bertindak sebagai* (BE §9.4, FE §9)."
           },
           "token_type": {
             "type": "string",

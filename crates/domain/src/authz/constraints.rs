@@ -18,6 +18,8 @@ text_enum!(AuthzError;
         SsdPackageAuthorProctor => "ssd_package_author_proctor",
         DsdAuditorAdmin => "dsd_auditor_admin",
         DsdImpersonation => "dsd_impersonation",
+        // DSD umum saat aktivasi peran (Q-075); `details.constraint_id` menunjuk barisnya.
+        Dsd => "dsd",
         SsdPlatformTenant => "ssd_platform_tenant",
         CardinalityMinActive => "cardinality_min_active",
         CardinalityMaxActive => "cardinality_max_active",

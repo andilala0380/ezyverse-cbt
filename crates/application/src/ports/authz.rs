@@ -1,6 +1,7 @@
 //! Port otorisasi (BE §9.6–9.8; PRD 3.5, 3.6). Implementasi Cedar di
 //! `infrastructure::cedar`; handler dan use case hanya memanggil [`Authorizer::authorize`].
 
+use std::collections::BTreeSet;
 use std::error::Error as StdError;
 use std::future::Future;
 use std::net::IpAddr;
@@ -16,6 +17,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::audit::AuditEntry;
+use super::identity::Account;
 
 /// Pelaku sebuah keputusan: pengguna terautentikasi dalam satu sesi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,8 +162,12 @@ pub struct Grant {
 /// Izin efektif satu sesi, dihitung pada `epoch` tenant (BE §9.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectivePermissions {
+    /// `tenants.authz_epoch` saat dihitung.
     pub epoch: i64,
-    /// Peran yang ditugaskan dan sedang berlaku (sampai F0-16: semua penugasan aktif).
+    /// `sessions.authz_epoch` saat dihitung (Q-073).
+    pub session_epoch: i64,
+    /// Peran aktif sesi (BE §9.4): ditugaskan, sedang berlaku, dan aktif menurut
+    /// [`domain::authz::activation::resolve`]. Grant hanya dari peran ini.
     pub roles: Vec<RoleId>,
     pub grants: Vec<Grant>,
     /// Batas masa berlaku penugasan berikutnya (mulai atau berakhir); hasil ini tidak boleh
@@ -231,6 +237,65 @@ pub trait PolicyModeStore: Send + Sync {
         mode: PolicyMode,
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<SetModeOutcome, AuthzPortError>> + Send;
+}
+
+/// Satu peran yang ditugaskan dan sedang berlaku, beserta statusnya di sesi (Q-071).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRole {
+    pub id: RoleId,
+    pub key: String,
+    pub name: String,
+    pub active: bool,
+}
+
+/// Peran sesi (`GET /auth/session/roles`, Q-071), urut prioritas (Q-072).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRoles {
+    pub roles: Vec<SessionRole>,
+    pub role_switch_required: bool,
+}
+
+/// Hasil [`SessionRoleStore::set`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetRolesOutcome {
+    Updated(SessionRoles),
+    /// Ada peran yang tidak ditugaskan kepada pengguna atau tidak sedang berlaku.
+    InvalidRole,
+    /// Kombinasi melanggar aturan DSD `constraint_id` (Q-075).
+    Dsd {
+        constraint_id: Uuid,
+    },
+    /// Sesi tidak ada.
+    SessionNotFound,
+}
+
+/// Peran aktif sesi (BE §9.4, Q-071 s.d. Q-075).
+pub trait SessionRoleStore: Send + Sync {
+    fn resolve(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        session: SessionId,
+    ) -> impl Future<Output = Result<SessionRoles, AuthzPortError>> + Send;
+
+    /// Dalam satu transaksi yang mengunci sesi: memeriksa `roles` (berlaku dan lolos DSD),
+    /// menyimpan pilihan untuk setiap peran yang berlaku (`active` = ada di `roles`), menaikkan
+    /// `sessions.authz_epoch`, dan menulis `audit` dengan peran aktif lama dan baru di `details`.
+    fn set(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        session: SessionId,
+        roles: &BTreeSet<RoleId>,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<SetRolesOutcome, AuthzPortError>> + Send;
+
+    /// Akun pemilik sesi untuk `GET /auth/me`; `None` bila tidak ada.
+    fn account(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+    ) -> impl Future<Output = Result<Option<Account>, AuthzPortError>> + Send;
 }
 
 /// Data untuk job `assignment_expiry` (BE §12, Q-047).

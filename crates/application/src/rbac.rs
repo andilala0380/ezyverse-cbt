@@ -28,7 +28,7 @@ impl From<RbacPortError> for AppError {
 }
 
 /// `constraint_violation` dengan `details.constraint` (Q-061) dan detail tambahan.
-fn violation(code: ConstraintCode, extra: Option<(&str, Value)>) -> AppError {
+pub(crate) fn violation(code: ConstraintCode, extra: Option<(&str, Value)>) -> AppError {
     let mut details = serde_json::Map::new();
     details.insert("constraint".to_owned(), json!(code.as_str()));
     if let Some((key, value)) = extra {

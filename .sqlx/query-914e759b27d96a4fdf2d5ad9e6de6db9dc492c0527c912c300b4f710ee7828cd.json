@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO session_active_roles (tenant_id, session_id, role_id, active)\n         SELECT $1, $2, role_id, active FROM unnest($3::uuid[], $4::bool[]) AS c(role_id, active)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "914e759b27d96a4fdf2d5ad9e6de6db9dc492c0527c912c300b4f710ee7828cd"
+}

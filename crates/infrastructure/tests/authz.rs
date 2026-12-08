@@ -806,6 +806,7 @@ fn evaluasi_kebijakan_p99_di_bawah_1_ms() {
     let who = principal(UserId::from_uuid(Uuid::now_v7()));
     let permissions = EffectivePermissions {
         epoch: 1,
+        session_epoch: 0,
         roles: vec![RoleId::from_uuid(Uuid::now_v7())],
         grants: PERMISSIONS
             .iter()
