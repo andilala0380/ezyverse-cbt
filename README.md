@@ -110,7 +110,9 @@ set -a; . dev/.env; set +a
 METRICS_LISTEN_ADDR=127.0.0.1:9465 cargo run -p ezcbt-worker
 ```
 
-Worker terhubung sebagai `ezcbt_worker` lewat `DATABASE_WORKER_QUEUE_URL`. `METRICS_LISTEN_ADDR` perlu
+Worker mengambil job sebagai `ezcbt_worker` lewat `DATABASE_WORKER_QUEUE_URL`, menjalankan pekerjaan tenant
+sebagai `ezcbt_app` lewat `DATABASE_URL`, dan mengirim event realtime lewat `DRAGONFLY_URL`; ketiganya wajib.
+`METRICS_LISTEN_ADDR` perlu
 diganti bila `ezcbt-api` berjalan di host yang sama, karena bawaan keduanya `127.0.0.1:9464`. Angka antrean
 bisa diatur: `WORKER_POLL_INTERVAL_MS` (bawaan 1000), `WORKER_BATCH_SIZE` (job yang berjalan bersamaan per
 proses, bawaan 10), dan `WORKER_LEASE_SECS` (bawaan 300). Job gagal dicoba lagi dengan jeda
@@ -121,7 +123,18 @@ Kolom `cron` memakai cron 5 kolom yang dihitung dalam UTC (Q-049). Job `partitio
 tiap hari pukul 18.00 UTC (01.00 WIB), dan sekali sesaat setelah migrasi 0004. Job ini membuat partisi
 `<tabel>_pYYYYMM` untuk bulan berjalan dan 3 bulan berikutnya bagi setiap tabel `PARTITION BY RANGE
 (created_at)`, lewat fungsi `ensure_monthly_partitions` milik `ezcbt_owner` (Q-045). Tabel berpartisi baru
-tidak perlu didaftarkan di mana pun.
+tidak perlu didaftarkan di mana pun. Job `assignment_expiry` berjalan tiap 5 menit: tenant yang punya penugasan
+peran mulai atau berakhir sejak pemeriksaan sebelumnya dinaikkan `authz_epoch`-nya dan menerima event
+`authz_changed` (Q-047, Q-064, Q-068).
+
+### Kebijakan Cedar
+
+Skema dan kebijakan otorisasi ada di `policies/` (BE §9.6–9.7, ADR-0009): `base.cedar`, `abac/*.cedar`, mode
+bawaan di `defaults.toml`, dan `schema.cedarschema` yang dihasilkan dari katalog izin. Setelah mengubah katalog
+(`crates/domain/src/authz/catalog.rs`) atau grup action, jalankan `cargo xtask gen-cedar-schema` dan commit
+hasilnya. `cargo xtask check-cedar` (juga di CI) memastikan skema sama dengan katalog, berkas kebijakan sama
+dengan yang ditanam di biner, dan semuanya lolos validasi `Strict`. Kebijakan baru ditambahkan ke
+`POLICY_FILES` di `crates/infrastructure/src/cedar/library.rs` dan diberi tes di `cedar/decision.rs`.
 
 ### Isolasi tenant
 

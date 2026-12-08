@@ -2,6 +2,7 @@
 //! (`.sqlx/`). Tipe pool tidak diekspos ke `api` atau `application` (BE §5.4).
 
 pub mod audit;
+pub mod authz;
 pub mod identity;
 pub mod jobs;
 pub mod platform;
@@ -15,6 +16,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 pub use audit::{PgAuditLog, PgPlatformAuditLog};
+pub use authz::{PgAuthzEpochs, PgPolicyModeStore};
 pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use jobs::{PgJobQueue, PgPartitionMaintenance};
 pub use rbac::PgRbacStore;

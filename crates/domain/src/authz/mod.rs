@@ -2,6 +2,39 @@
 
 pub mod catalog;
 pub mod constraints;
+pub mod policy;
+
+/// Jenis sumber daya, sama dengan entitas resource di skema Cedar (BE §9.6, Q-065).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ResourceKind {
+    /// Izin tanpa sumber daya tertentu (pengaturan, data master, daftar pengguna).
+    Tenant,
+    Exam,
+    Participant,
+    QuestionPackage,
+    User,
+}
+
+impl ResourceKind {
+    pub const ALL: [Self; 5] = [
+        Self::Tenant,
+        Self::Exam,
+        Self::Participant,
+        Self::QuestionPackage,
+        Self::User,
+    ];
+
+    /// Nama tipe entitas Cedar.
+    pub const fn entity_type(self) -> &'static str {
+        match self {
+            Self::Tenant => "Tenant",
+            Self::Exam => "Exam",
+            Self::Participant => "Participant",
+            Self::QuestionPackage => "QuestionPackage",
+            Self::User => "User",
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AuthzError {

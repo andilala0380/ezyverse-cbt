@@ -1,5 +1,6 @@
 //! Runner job dan jadwal berulang (BE §2.1, §12).
 
+pub mod assignment_expiry;
 pub mod cron;
 pub mod partition;
 pub mod runner;

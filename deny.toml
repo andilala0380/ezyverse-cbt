@@ -29,6 +29,11 @@ confidence-threshold = 0.8
 # Daftar di atas adalah kebijakan (Q-008), bukan cermin dependensi saat ini.
 unused-allowed-license = "allow"
 
+# Pengecualian per crate (Q-070): dependensi build cedar-policy-core → stacker → psm (ADR-0009).
+[[licenses.exceptions]]
+crate = "ar_archive_writer"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
 [licenses.private]
 # Crate workspace (publish = false) tidak berlisensi publik.
 ignore = true

@@ -34,6 +34,16 @@ text_enum!(AuthzError;
     }
 );
 
+/// Referensi cakupan sebuah sumber daya, dicocokkan dengan cakupan penugasan (BE §9.3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScopeRefs {
+    pub exam_id: Option<Uuid>,
+    pub session_slot_id: Option<Uuid>,
+    pub room_id: Option<Uuid>,
+    pub class_id: Option<Uuid>,
+    pub subject_id: Option<Uuid>,
+}
+
 /// Cakupan sebuah penugasan beserta kolom referensinya (BE §9.3). Kombinasi kolom yang tidak sah
 /// tidak dapat dibentuk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +116,48 @@ impl AssignmentScope {
         match self {
             Self::Subject { subject_id } => Some(*subject_id),
             _ => None,
+        }
+    }
+
+    /// Cakupan dari kolom `user_role_assignments`; `None` bila kolom referensi yang wajib kosong.
+    /// Kolom yang tidak relevan diabaikan (dijaga constraint `CHECK` tabel).
+    pub fn from_parts(scope_type: ScopeType, refs: ScopeRefs) -> Option<Self> {
+        Some(match scope_type {
+            ScopeType::Tenant => Self::Tenant,
+            ScopeType::Exam => Self::Exam {
+                exam_id: refs.exam_id?,
+            },
+            ScopeType::ExamSession => Self::ExamSession {
+                exam_id: refs.exam_id?,
+                session_slot_id: refs.session_slot_id?,
+            },
+            ScopeType::ExamRoom => Self::ExamRoom {
+                exam_id: refs.exam_id?,
+                room_id: refs.room_id?,
+            },
+            ScopeType::Class => Self::Class {
+                class_id: refs.class_id?,
+            },
+            ScopeType::Subject => Self::Subject {
+                subject_id: refs.subject_id?,
+            },
+        })
+    }
+
+    /// Penugasan bercakupan ini mencakup sumber daya dengan referensi `res` (BE §9.3).
+    pub fn covers(&self, res: &ScopeRefs) -> bool {
+        match *self {
+            Self::Tenant => true,
+            Self::Exam { exam_id } => res.exam_id == Some(exam_id),
+            Self::ExamSession {
+                exam_id,
+                session_slot_id,
+            } => res.exam_id == Some(exam_id) && res.session_slot_id == Some(session_slot_id),
+            Self::ExamRoom { exam_id, room_id } => {
+                res.exam_id == Some(exam_id) && res.room_id == Some(room_id)
+            }
+            Self::Class { class_id } => res.class_id == Some(class_id),
+            Self::Subject { subject_id } => res.subject_id == Some(subject_id),
         }
     }
 
@@ -333,6 +385,72 @@ mod tests {
         assert_eq!(
             ConstraintCode::parse("role_hierarchy_cycle"),
             Ok(ConstraintCode::RoleHierarchyCycle)
+        );
+    }
+
+    #[test]
+    fn cakupan_mencakup_sumber_daya_bs_9_3() {
+        let (exam, other, slot, room) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+        );
+        let res = ScopeRefs {
+            exam_id: Some(exam),
+            session_slot_id: Some(slot),
+            room_id: Some(room),
+            ..ScopeRefs::default()
+        };
+        assert!(AssignmentScope::Tenant.covers(&ScopeRefs::default()));
+        assert!(AssignmentScope::Exam { exam_id: exam }.covers(&res));
+        assert!(!AssignmentScope::Exam { exam_id: other }.covers(&res));
+        let session = AssignmentScope::ExamSession {
+            exam_id: exam,
+            session_slot_id: slot,
+        };
+        assert!(session.covers(&res));
+        assert!(!session.covers(&ScopeRefs {
+            exam_id: Some(exam),
+            ..ScopeRefs::default()
+        }));
+        assert!(
+            !AssignmentScope::ExamRoom {
+                exam_id: other,
+                room_id: room
+            }
+            .covers(&res)
+        );
+        assert!(!AssignmentScope::Class { class_id: exam }.covers(&res));
+        assert!(!AssignmentScope::Subject { subject_id: exam }.covers(&ScopeRefs::default()));
+    }
+
+    #[test]
+    fn cakupan_dari_kolom_tabel() {
+        let exam = Uuid::from_u128(1);
+        let refs = ScopeRefs {
+            exam_id: Some(exam),
+            room_id: Some(exam),
+            ..ScopeRefs::default()
+        };
+        assert_eq!(
+            AssignmentScope::from_parts(ScopeType::ExamRoom, refs),
+            Some(AssignmentScope::ExamRoom {
+                exam_id: exam,
+                room_id: exam
+            })
+        );
+        assert_eq!(
+            AssignmentScope::from_parts(ScopeType::Tenant, refs),
+            Some(AssignmentScope::Tenant)
+        );
+        assert_eq!(
+            AssignmentScope::from_parts(ScopeType::ExamSession, refs),
+            None
+        );
+        assert_eq!(
+            AssignmentScope::from_parts(ScopeType::Class, ScopeRefs::default()),
+            None
         );
     }
 }

@@ -13,13 +13,17 @@ const USAGE: &str = "penggunaan: cargo xtask <perintah>
 perintah:
   check-layers     periksa aturan dependensi antar-crate (BE §2.2)
   isolation-list   cetak tabel tenant yang belum masuk suite isolasi (BE §5.8; harus kosong)
-  gen-openapi      tulis openapi.json dari anotasi utoipa (BE §2.3); `--check` gagal bila berbeda";
+  gen-openapi      tulis openapi.json dari anotasi utoipa (BE §2.3); `--check` gagal bila berbeda
+  gen-cedar-schema tulis policies/schema.cedarschema dari katalog izin (BE §9.6, Q-065)
+  check-cedar      validasi Strict policies/*.cedar terhadap skema, mode bawaan, dan katalog (BE §9.6)";
 
 fn main() -> Result<ExitCode> {
     match std::env::args().nth(1).as_deref() {
         Some("check-layers") => check_layers(),
         Some("isolation-list") => isolation_list(),
         Some("gen-openapi") => gen_openapi(std::env::args().nth(2).as_deref() == Some("--check")),
+        Some("gen-cedar-schema") => gen_cedar_schema(),
+        Some("check-cedar") => check_cedar(),
         _ => {
             eprintln!("{USAGE}");
             Ok(ExitCode::from(2))
@@ -171,4 +175,45 @@ fn gen_openapi(check: bool) -> Result<ExitCode> {
         .with_context(|| format!("gagal menulis {}", path.display()))?;
     println!("gen-openapi: {} ditulis", path.display());
     Ok(ExitCode::SUCCESS)
+}
+
+/// Menjalankan `ezcbt-migrator <args>` dan mengembalikan stdout-nya. Skema dan validasi Cedar ada di
+/// `infrastructure::cedar`; xtask tidak boleh bergantung pada crate internal (BE §2.2).
+fn run_migrator(args: &[&str]) -> Result<std::process::Output> {
+    let root = workspace_root()?;
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    Command::new(cargo)
+        .args(["run", "--quiet", "--locked", "-p", "ezcbt-migrator", "--"])
+        .args(args)
+        .current_dir(&root)
+        .output()
+        .context("gagal menjalankan `ezcbt-migrator`")
+}
+
+fn gen_cedar_schema() -> Result<ExitCode> {
+    let output = run_migrator(&["cedar-schema"])?;
+    if !output.status.success() {
+        bail!(
+            "`ezcbt-migrator cedar-schema` gagal: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let path = workspace_root()?
+        .join("policies")
+        .join("schema.cedarschema");
+    std::fs::write(&path, &output.stdout)
+        .with_context(|| format!("gagal menulis {}", path.display()))?;
+    println!("gen-cedar-schema: {} ditulis", path.display());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn check_cedar() -> Result<ExitCode> {
+    let output = run_migrator(&["check-policies", "policies"])?;
+    print!("{}", String::from_utf8_lossy(&output.stdout));
+    if output.status.success() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    eprint!("{}", String::from_utf8_lossy(&output.stderr));
+    eprintln!("check-cedar: gagal");
+    Ok(ExitCode::FAILURE)
 }

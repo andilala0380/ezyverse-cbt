@@ -3,6 +3,7 @@
 //! Cache resolusi tenant, penghitung kegagalan login, kunci pencabutan sesi, `SessionRegistry`
 //! (skrip Lua), dan penerbitan event (ADR-0007). Subscriber dan fan-out WebSocket ada di F0-19.
 
+mod authz_cache;
 mod publisher;
 mod registry;
 mod script;
@@ -21,6 +22,7 @@ use fred::types::{Builder, Expiration, SetOptions};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub use authz_cache::{AUTHZ_CACHE_TTL_SECS, DragonflyGrantCache};
 pub use fred::error::Error as DragonflyError;
 pub use publisher::DragonflyPublisher;
 pub use registry::DragonflySessionRegistry;

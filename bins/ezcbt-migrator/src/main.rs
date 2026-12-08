@@ -1,11 +1,19 @@
 //! Migrasi skema, sinkronisasi katalog izin, ETL v1.6. Main tipis: hanya merakit dependensi (BE §2.1).
 //!
-//! - `ezcbt-migrator`: menerapkan migrasi lalu menyinkronkan katalog izin ke `permissions`.
+//! - `ezcbt-migrator`: memvalidasi kebijakan Cedar (BE §9.6), menerapkan migrasi, lalu
+//!   menyinkronkan katalog izin ke `permissions`.
 //! - `ezcbt-migrator seed-system-roles`: seed peran sistem ke setiap tenant lewat `DATABASE_URL`
 //!   (role `ezcbt_app`, Q-057). Idempoten.
 //! - `ezcbt-migrator dev-deks`: mengganti DEK tiruan seed dev (Q-027), hanya di development.
+//! - `ezcbt-migrator cedar-schema`: mencetak skema Cedar dari katalog izin (`cargo xtask
+//!   gen-cedar-schema`). Tanpa konfigurasi.
+//! - `ezcbt-migrator check-policies <dir>`: memeriksa berkas `policies/` (`cargo xtask
+//!   check-cedar`). Tanpa konfigurasi.
+
+use std::path::Path;
 
 use anyhow::{Context, bail};
+use infrastructure::cedar::{PolicyLibrary, library, schema};
 use infrastructure::crypto::KeyRing;
 use infrastructure::postgres::connect_pool;
 use shared::config::{KekConfig, MigratorConfig};
@@ -23,8 +31,22 @@ async fn main() -> anyhow::Result<()> {
         None => Command::Migrate,
         Some("seed-system-roles") => Command::SeedSystemRoles,
         Some("dev-deks") => Command::DevDeks,
+        Some("cedar-schema") => {
+            print!("{}", schema::schema_text());
+            return Ok(());
+        }
+        Some("check-policies") => {
+            let dir = std::env::args()
+                .nth(2)
+                .context("penggunaan: ezcbt-migrator check-policies <dir>")?;
+            let count = library::check_directory(Path::new(&dir))?;
+            println!("check-policies: OK ({count} berkas kebijakan)");
+            return Ok(());
+        }
         Some(other) => {
-            bail!("perintah tidak dikenal: {other} (pilihan: seed-system-roles, dev-deks)")
+            bail!(
+                "perintah tidak dikenal: {other} (pilihan: seed-system-roles, dev-deks, cedar-schema, check-policies)"
+            )
         }
     };
     let config = MigratorConfig::from_env()?;
@@ -42,6 +64,7 @@ async fn connect(config: &MigratorConfig) -> anyhow::Result<PgPool> {
 }
 
 async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
+    PolicyLibrary::embedded().context("kebijakan Cedar tidak sah")?;
     migrator::run_migrations(pool)
         .await
         .context("migrasi gagal")?;

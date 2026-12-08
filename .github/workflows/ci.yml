@@ -54,6 +54,7 @@ jobs:
       - run: cargo xtask isolation-list
       # openapi.json yang di-commit harus sama dengan anotasi utoipa (BE §2.3, FE §7.1).
       - run: cargo xtask gen-openapi --check
+      - run: cargo xtask check-cedar
 
       # Aktif otomatis begitu sqlx masuk Cargo.lock (mulai F0-04). Tugas yang menambahkan sqlx wajib
       # menyediakan PostgreSQL + DATABASE_URL di job ini; tanpa itu langkah ini gagal, bukan dilewati.

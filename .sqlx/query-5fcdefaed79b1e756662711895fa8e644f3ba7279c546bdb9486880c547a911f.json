@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT min(t) FROM (\n               SELECT valid_from AS t FROM user_role_assignments\n                WHERE tenant_id = $1 AND user_id = $2 AND valid_from > now()\n               UNION ALL\n               SELECT valid_until FROM user_role_assignments\n                WHERE tenant_id = $1 AND user_id = $2 AND valid_until > now()\n           ) boundaries",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5fcdefaed79b1e756662711895fa8e644f3ba7279c546bdb9486880c547a911f"
+}

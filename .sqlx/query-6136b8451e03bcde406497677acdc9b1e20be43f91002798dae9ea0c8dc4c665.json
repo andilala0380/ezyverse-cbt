@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO authz_policies (tenant_id, policy_id, mode) VALUES ($1, $2, $3)\n         ON CONFLICT (tenant_id, policy_id)\n         DO UPDATE SET mode = EXCLUDED.mode, version = authz_policies.version + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6136b8451e03bcde406497677acdc9b1e20be43f91002798dae9ea0c8dc4c665"
+}

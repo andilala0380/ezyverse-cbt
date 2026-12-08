@@ -587,3 +587,67 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: penugasan yang kedaluwarsa atau akun yang dinonaktifkan membuat tenant tanpa Admin Sekolah, atau penugasan ditolak karena batas atas yang dikarang.
 - Opsi yang terlihat: (a) yang dihitung adalah pengguna berbeda berstatus `active` yang punya penugasan peran itu bercakupan `tenant` dan berlaku sekarang; untuk `min_active` hanya penugasan tanpa `valid_until` yang dihitung, sehingga kedaluwarsa tidak dapat menurunkan jumlah di bawah minimum; `max_active` nullable dengan bawaan NULL (tanpa batas atas) sampai tenant mengaturnya; menonaktifkan akun dicek oleh tugas pengelolaan pengguna (F1-03); (b) arti atau angka lain dari pemilik produk.
 - Jawaban: (a). Dihitung pengguna berbeda berstatus `active` dengan penugasan bercakupan `tenant` yang berlaku sekarang; `min_active` hanya menghitung penugasan tanpa `valid_until`; `max_active` nullable, bawaan NULL; penonaktifan akun dicek F1-03.
+
+## Q-063 · ANSWERED · 2026-12-08
+- Tugas: F0-14; memengaruhi F0-28 (`GET /admin/access/divergences`) dan tinjauan akses (PRD 3.7)
+- Dokumen: PRD 3.6 (isi `authz_decision_logs`: pelaku, peran aktif, aksi, sumber daya, keputusan, kebijakan penentu, mode), PRD 3.8 (divergensi `shadow`), BE §9.6 langkah 5–6, BE §10.4 (partisi bulanan, primary key menyertakan `created_at`). Kolom kedua tabel tidak ditulis; isi `authz_divergences` tidak disebut.
+- Pertanyaan: Kolom apa yang dipakai `authz_decision_logs` dan `authz_divergences`?
+- Dampak bila salah: log tidak dapat menjawab "siapa memakai izin sensitif" (PRD 3.7), atau divergensi tidak dapat ditinjau sebelum kebijakan dinaikkan ke `enforce`.
+- Opsi yang terlihat: (a) keduanya dipartisi `RANGE (created_at)` per bulan dengan primary key `(tenant_id, created_at, id)`, RLS `tenant_isolation`, `ezcbt_app` hanya `SELECT, INSERT`. `authz_decision_logs(tenant_id, id, created_at, user_id, session_id, active_role_ids uuid[], action text, resource_type text, resource_id text NULL, decision text CHECK ('allow','deny'), rbac_granted bool, policy_ids text[], mode text CHECK ('enforce','shadow'))`, dengan `policy_ids` = `@id` kebijakan penentu dan `mode` = mode PolicySet yang menghasilkan keputusan itu. `authz_divergences(tenant_id, id, created_at, user_id, session_id, action, resource_type, resource_id NULL, enforce_decision text, shadow_decision text, policy_ids text[])`, dengan `policy_ids` = `@id` penentu keputusan shadow; (b) kolom lain dari pemilik produk.
+- Jawaban: (a). Kedua tabel dipartisi bulanan dengan primary key `(tenant_id, created_at, id)`, RLS `tenant_isolation`, `ezcbt_app` hanya `SELECT, INSERT`; kolom seperti opsi (a).
+
+## Q-064 · ANSWERED · 2026-12-08
+- Tugas: F0-14; memengaruhi F0-12 dan F0-13 (sudah DONE), F0-16, F0-28
+- Dokumen: BE §5.1 (`ezcbt_app` hanya `SELECT` pada `tenants`), BE §9.8 (setiap perubahan peran, hierarki, izin peran, penugasan, batasan, kebijakan, atau `proctor_scope` menaikkan `tenants.authz_epoch` dalam transaksi yang sama), Q-047 (hak `UPDATE` atas `authz_epoch` diputuskan di F0-14). Use case F0-12 dan F0-13 belum menaikkan epoch.
+- Pertanyaan: Bagaimana `ezcbt_app` menaikkan `authz_epoch`, dan apakah F0-14 menambahkannya ke use case F0-12/F0-13 yang sudah ada?
+- Dampak bila salah: izin yang sudah dicabut tetap berlaku sampai cache habis (15 menit), atau `ezcbt_app` dapat mengubah kolom lain di `tenants` atau epoch tenant lain (tabel `tenants` tanpa RLS).
+- Opsi yang terlihat: (a) fungsi `bump_authz_epoch()` `SECURITY DEFINER` milik pemilik migrasi, yang hanya menaikkan epoch tenant dari `app.tenant_id` transaksi berjalan; `EXECUTE` hanya untuk `ezcbt_app`. F0-14 memanggilnya dari semua mutasi yang sudah ada (seed peran sistem, `AddRoleParent`, `AssignRole`, `RevokeRole`, `SetRoleMaxActive`), dari perubahan mode kebijakan, dan dari job `assignment_expiry`; `proctor_scope` dipasang oleh tugas yang mengubah setelan tenant; (b) `GRANT UPDATE (authz_epoch) ON tenants TO ezcbt_app`, ditambah RLS pada `tenants` untuk `UPDATE`; (c) cara lain dari pemilik produk.
+- Jawaban: (a). Fungsi `bump_authz_epoch()` `SECURITY DEFINER` yang hanya menaikkan epoch tenant transaksi berjalan, `EXECUTE` hanya untuk `ezcbt_app`; F0-14 memanggilnya dari seed peran sistem, `AddRoleParent`, `AssignRole`, `RevokeRole`, `SetRoleMaxActive`, perubahan mode kebijakan, dan `assignment_expiry`.
+
+## Q-065 · ANSWERED · 2026-12-08
+- Tugas: F0-14; memengaruhi F1-05, F1-08, F2-xx (pemuat atribut sumber daya)
+- Dokumen: BE §9.1 (`PermissionDef { key, sensitivity, scopes }`), BE §9.6 (skema ringkas: entitas `Exam`, `Participant`, `QuestionPackage`, `User`; "satu action per kunci izin di `catalog.rs`, dihasilkan oleh xtask"; grup `exam_runtime_writes` dan `proctoring_actions`), PRD 3.5 ABAC-02 dan ABAC-05. Skema Cedar membutuhkan tipe resource (`appliesTo`) untuk setiap action, tetapi BE tidak menetapkannya untuk 42 kunci katalog; banyak kunci (`master:manage`, `settings:*`, `users:*`) tidak punya entitas resource; anggota `proctoring_actions` dan grup tulis konten untuk ABAC-02 tidak ditulis.
+- Pertanyaan: Bagaimana tipe resource dan grup setiap action Cedar ditentukan?
+- Dampak bila salah: kebijakan menolak atau mengizinkan action yang salah, atau skema tidak lolos validasi `Strict`.
+- Opsi yang terlihat: (a) `PermissionDef` ditambah `resource` (salah satu entitas `Tenant`, `Exam`, `Participant`, `QuestionPackage`, `User`) dan `xtask` menghasilkan skema dari katalog. Entitas `Tenant` ditambahkan untuk izin tanpa sumber daya tertentu. Grup: `exam_runtime_writes` = `answers:save`, `exams:submit`; `proctoring_actions` = semua izin bercakupan pengawasan (12 kunci, `exams:monitor` sampai `participants:force_submit`); `owned_content_writes` (ABAC-02) = `questions:update`, `questions:delete`, `exams:update`, `exams:delete`, `results:grade`, `results:recalculate`. Atribut `Exam` dan `QuestionPackage` diisi oleh tugas yang membuat tabelnya; F0-14 menguji kebijakan dengan entitas sintetis; (b) pemetaan lain dari pemilik produk.
+- Jawaban: (a). `PermissionDef` ditambah `resource` (`Tenant`, `Exam`, `Participant`, `QuestionPackage`, `User`); skema dihasilkan `xtask` dari katalog; grup `exam_runtime_writes`, `proctoring_actions` (12 kunci), dan `owned_content_writes` seperti opsi (a); atribut `Exam` dan `QuestionPackage` diisi tugas pembuat tabelnya.
+
+## Q-066 · ANSWERED · 2026-12-08
+- Tugas: F0-14
+- Dokumen: PRD 3.5 ABAC-03 ("semua penulisan ditolak, kecuali simpan jawaban dan submit ujian yang sedang berjalan") bertentangan dengan teks ABAC-03 di BE §9.6 (`forbid` semua action, termasuk baca, `unless` `exam_runtime_writes`); BE §5.2 langkah 7 (`suspended` diteruskan, ABAC-03 yang membatasi); BE §7.2 dan PRD 9 (`tenant_suspended` 403).
+- Pertanyaan: Apakah ABAC-03 juga menolak aksi baca, dan kode galat apa yang dikirim saat ABAC-03 menolak?
+- Dampak bila salah: sekolah yang ditangguhkan tidak dapat melihat atau mengekspor datanya sendiri, atau justru masih dapat mengubah data.
+- Opsi yang terlihat: (a) ikut PRD: ABAC-03 hanya menolak izin tulis (semua kunci kecuali `*:view`, `exams:monitor`, `access:review`; `exams:take` dihitung tulis), lewat grup `tenant_writes` yang dihasilkan dari katalog; penolakan oleh ABAC-03 dijawab `tenant_suspended`, penolakan lain `forbidden`; (b) ikut BE: semua action ditolak kecuali `exam_runtime_writes`, dijawab `tenant_suspended`.
+- Jawaban: (a). ABAC-03 hanya menolak izin tulis (grup `tenant_writes` dari katalog; baca = `*:view`, `exams:monitor`, `access:review`); penolakan ABAC-03 dijawab `tenant_suspended`.
+
+## Q-067 · ANSWERED · 2026-12-08
+- Tugas: F0-14; memengaruhi F0-12 (katalog)
+- Dokumen: BE §9.6 ABAC-04 (`Action::"data:delete"`), PRD 3.5 ABAC-04 ("hapus data"), `crates/domain/src/authz/catalog.rs` (F0-12, Q-006: tidak ada izin di luar tabel itu). Katalog tidak memuat `data:delete`; validasi `Strict` menolak action yang tidak ada di skema.
+- Pertanyaan: Izin apa yang dimaksud "hapus data" di ABAC-04?
+- Dampak bila salah: saat impersonasi, staf platform dapat menghapus data sekolah.
+- Opsi yang terlihat: (a) `data:delete` diganti grup `data_deletes` berisi izin hapus di katalog (`questions:delete`, `exams:delete`); izin hapus yang ditambah kemudian masuk grup itu; (b) izin `data:delete` ditambahkan ke katalog.
+- Jawaban: (a). `data:delete` diganti grup `data_deletes` (`questions:delete`, `exams:delete`).
+
+## Q-068 · ANSWERED · 2026-12-08
+- Tugas: F0-14; memengaruhi FE §9 (muat ulang menu), tugas WebSocket
+- Dokumen: BE §9.8 dan FE §10 memakai event `authz_changed`; PRD 7.3 (katalog event) tidak memuatnya; AGENT.md: event harus ada di PRD 7.3.
+- Pertanyaan: Apakah F0-14 mem-publish `authz_changed`, dan dengan isi apa?
+- Dampak bila salah: menu dan izin di frontend tetap lama sampai halaman dimuat ulang, atau event dikirim tanpa kontrak.
+- Opsi yang terlihat: (a) F0-14 mem-publish `authz_changed` dengan data `{}` ke `t:{tid}:staff` dan `t:{tid}:internal` setelah commit; PRD 7.3 diperbarui pemilik produk; evaluasi ulang langganan WebSocket dikerjakan tugas WebSocket. Cache izin selalu dibandingkan dengan `authz_epoch` dari PostgreSQL, sehingga kebenaran tidak bergantung pada event; (b) F0-14 tidak mem-publish; hanya perbandingan epoch; event ditambahkan setelah PRD 7.3 diperbarui.
+- Jawaban: (a). F0-14 mem-publish `authz_changed` dengan data `{}` ke `t:{tid}:staff` dan `t:{tid}:internal` setelah commit; PRD 7.3 diperbarui pemilik produk; evaluasi ulang langganan WebSocket di tugas WebSocket.
+
+## Q-069 · ANSWERED · 2026-12-08
+- Tugas: F0-14; memengaruhi F0-28, F2-xx (ABAC-05 s.d. 07)
+- Dokumen: TASKLIST F0-14 ("perubahan kebijakan dan modenya tercatat di `audit_logs` dengan pelaku", Q-050), BE §9.7 (`authz_policies`, `policies/defaults.toml`, mode ABAC-01 s.d. 04 terkunci `enforce`), PRD 3.8 (ABAC-05 s.d. 07 di Tahap B, F2). Kebijakan F0-14 (BASE, ABAC-01 s.d. 04) semuanya terkunci, jadi tidak ada mode yang dapat diubah; kode galat untuk mengubah kebijakan terkunci tidak ada di BE §7.2.
+- Pertanyaan: Apa yang dibuat F0-14 untuk perubahan mode kebijakan?
+- Dampak bila salah: use case dibuat tanpa kebijakan yang dapat diuji, atau kriteria audit tidak terpenuhi.
+- Opsi yang terlihat: (a) F0-14 membuat tabel `authz_policies`, `policies/defaults.toml`, penyusunan PolicySet per mode (diuji dengan kebijakan `shadow` uji), dan use case `SetPolicyMode` tanpa rute: menolak kebijakan terkunci dengan `forbidden`, kebijakan tak dikenal dengan `not_found`, dan mencatat setiap perubahan di `audit_logs`; (b) F0-14 membuat tabel, `defaults.toml`, dan penyusunan PolicySet per mode; `SetPolicyMode` dan audit perubahan mode dipindah ke tugas yang pertama kali membuat kebijakan dapat diubah (ABAC-05 s.d. 07, F2) bersama rute F0-28; TASKLIST diperbarui.
+- Jawaban: (a). F0-14 membuat `authz_policies`, `policies/defaults.toml`, penyusunan PolicySet per mode, dan use case `SetPolicyMode` tanpa rute (terkunci → `forbidden`, tak dikenal → `not_found`, setiap perubahan diaudit).
+
+## Q-070 · ANSWERED · 2026-12-08
+- Tugas: F0-14
+- Dokumen: Q-008 (daftar lisensi `cargo deny`: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0; lisensi lain butuh keputusan pemilik produk); ADR-0009 (`cedar-policy` 4.15)
+- Pertanyaan: `cedar-policy-core` 4.15 membawa `ar_archive_writer` 0.5.5 berlisensi `Apache-2.0 WITH LLVM-exception` (dependensi build: `cedar-policy-core` → `stacker` → `psm` → `ar_archive_writer`), sehingga `cargo deny check licenses` gagal. Apakah lisensi ini diizinkan?
+- Dampak bila salah: CI F0-14 gagal dan Cedar (ADR-0009) tidak dapat dipakai; atau lisensi di luar Q-008 masuk tanpa keputusan. LLVM-exception hanya menambah izin di atas Apache-2.0 (pengecualian atribusi untuk kode yang tertanam di biner hasil kompilasi).
+- Opsi yang terlihat: (a) izinkan hanya untuk `ar_archive_writer` lewat `[[licenses.exceptions]]` di `deny.toml`, daftar `allow` Q-008 tetap; (b) tambahkan `Apache-2.0 WITH LLVM-exception` ke daftar `allow` untuk semua crate; (c) tidak diizinkan; Cedar diganti lewat ADR baru.
+- Jawaban: (a). `Apache-2.0 WITH LLVM-exception` diizinkan hanya untuk `ar_archive_writer` lewat `[[licenses.exceptions]]`; daftar `allow` Q-008 tetap.
