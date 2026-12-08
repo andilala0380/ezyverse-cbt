@@ -1,12 +1,18 @@
-//! Peran, hierarki, izin peran, dan penugasan (BE §9.2, §9.3). Implementasi di `infrastructure`.
+//! Peran, hierarki, izin peran, penugasan, dan batasan (BE §9.2, §9.3, §9.5). Implementasi di
+//! `infrastructure`.
 
 use std::error::Error as StdError;
 use std::future::Future;
+use std::num::NonZeroU32;
 
 use domain::audit::Actor;
-use domain::authz::RoleId;
 use domain::authz::catalog::SystemRoleDef;
+use domain::authz::constraints::AssignmentScope;
+use domain::authz::{RoleAssignmentId, RoleId};
+use domain::identity::UserId;
 use domain::tenant::TenantId;
+use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::ports::audit::AuditEntry;
 
@@ -26,6 +32,8 @@ impl RbacPortError {
 pub struct SeedOutcome {
     pub roles_created: usize,
     pub assignments_created: usize,
+    /// Baris `sod_constraints` dan `role_cardinality` sistem yang baru.
+    pub constraints_created: usize,
 }
 
 /// Hasil [`RbacStore::add_role_parent`].
@@ -40,6 +48,82 @@ pub enum AddParentOutcome {
     RoleNotFound,
 }
 
+/// Masa berlaku penugasan; `valid_until` selalu setelah `valid_from` (BE §9.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssignmentValidity {
+    valid_from: OffsetDateTime,
+    valid_until: Option<OffsetDateTime>,
+}
+
+impl AssignmentValidity {
+    /// `None` bila `valid_until` tidak setelah `valid_from`.
+    pub fn new(valid_from: OffsetDateTime, valid_until: Option<OffsetDateTime>) -> Option<Self> {
+        match valid_until {
+            Some(until) if until <= valid_from => None,
+            _ => Some(Self {
+                valid_from,
+                valid_until,
+            }),
+        }
+    }
+
+    pub const fn valid_from(&self) -> OffsetDateTime {
+        self.valid_from
+    }
+
+    pub const fn valid_until(&self) -> Option<OffsetDateTime> {
+        self.valid_until
+    }
+}
+
+/// Penugasan baru untuk [`RbacStore::assign_role`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewAssignment {
+    pub id: RoleAssignmentId,
+    pub user_id: UserId,
+    pub role_id: RoleId,
+    pub scope: AssignmentScope,
+    pub validity: AssignmentValidity,
+    /// `None` = sistem (Q-056).
+    pub granted_by: Option<UserId>,
+}
+
+/// Hasil [`RbacStore::assign_role`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignOutcome {
+    Assigned,
+    UserNotFound,
+    RoleNotFound,
+    /// Cakupan ruang/sesi untuk akun yang bukan staf aktif.
+    NotActiveStaff,
+    /// SSD dilanggar; ID baris `sod_constraints`.
+    Ssd {
+        constraint_id: Uuid,
+    },
+    /// Melebihi `role_cardinality.max_active`.
+    MaxActive,
+}
+
+/// Hasil [`RbacStore::revoke_role`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevokeOutcome {
+    Revoked,
+    NotFound,
+    /// Jumlah aktif turun di bawah `role_cardinality.min_active`.
+    MinActive,
+}
+
+/// Hasil [`RbacStore::set_role_max_active`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetMaxOutcome {
+    Updated,
+    RoleNotFound,
+    /// Batas baru di bawah jumlah aktif saat ini.
+    BelowCurrent,
+    /// Batas baru di bawah `min_active`.
+    BelowMinimum,
+}
+
 pub trait RbacStore: Send + Sync {
     /// Seed peran sistem dalam satu transaksi tenant, idempoten (Q-055..Q-057):
     ///
@@ -48,7 +132,9 @@ pub trait RbacStore: Send + Sync {
     /// - setiap pengguna mendapat penugasan bercakupan `tenant` tanpa masa berlaku dan
     ///   `granted_by` NULL untuk peran `users.role`-nya, bila belum punya penugasan peran itu;
     /// - setiap peran dan penugasan baru dicatat di `audit_logs` dengan pelaku `actor` dan aksi
-    ///   `access:manage`.
+    ///   `access:manage`;
+    /// - batasan sistem (SSD Siswa ↔ staf, kardinalitas Admin Sekolah; Q-059, Q-060) yang belum ada
+    ///   ditambahkan dan diaudit.
     ///
     /// `roles` berurutan junior sebelum senior.
     fn seed_system_roles(
@@ -68,4 +154,32 @@ pub trait RbacStore: Send + Sync {
         junior: RoleId,
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<AddParentOutcome, RbacPortError>> + Send;
+
+    /// Menulis penugasan setelah memeriksa, dalam satu transaksi yang diserialkan per tenant:
+    /// prasyarat akun staf aktif, SSD (`sod_constraints` aktif), dan `max_active` (Q-062).
+    /// `audit` ditulis hanya bila penugasan dibuat.
+    fn assign_role(
+        &self,
+        tenant: TenantId,
+        assignment: &NewAssignment,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<AssignOutcome, RbacPortError>> + Send;
+
+    /// Menghapus penugasan bila `min_active` perannya tetap terpenuhi (Q-062). Adapter menambah
+    /// cuplikan penugasan (pengguna, peran, cakupan) ke `details` entri `audit`.
+    fn revoke_role(
+        &self,
+        tenant: TenantId,
+        assignment: RoleAssignmentId,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<RevokeOutcome, RbacPortError>> + Send;
+
+    /// Mengubah `role_cardinality.max_active` sebuah peran (`None` = tanpa batas atas).
+    fn set_role_max_active(
+        &self,
+        tenant: TenantId,
+        role: RoleId,
+        max_active: Option<NonZeroU32>,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<SetMaxOutcome, RbacPortError>> + Send;
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO role_cardinality (tenant_id, role_id, min_active, max_active)\n         VALUES ($1, $2, 0, $3)\n         ON CONFLICT (tenant_id, role_id) DO UPDATE SET max_active = EXCLUDED.max_active",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b1e113c99267802dc9bd5d3b453fd50045786a0e541b43f678b46f1e8c79b4fa"
+}

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT min_active, max_active FROM role_cardinality WHERE tenant_id = $1 AND role_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min_active",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "role_cardinality",
+            "name": "min_active"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "max_active",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "role_cardinality",
+            "name": "max_active"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "bf1c14a0bc49755c0984d0935ae74669358e5b862a66f93306a5f5168d9038ad"
+}

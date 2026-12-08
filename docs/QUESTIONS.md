@@ -550,3 +550,40 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: halaman *Kontrol Akses* F0-25 tidak punya API, atau API dibuat di tugas yang dependensinya belum siap.
 - Opsi yang terlihat: (a) tugas baru F0-28 "API Kontrol Akses" dengan dependensi F0-13, F0-14, F0-15, F0-16, dan F0-25 bergantung padanya; F0-12 hanya menyediakan use case dan repository (termasuk tambah sisi hierarki yang menolak siklus) tanpa rute; (b) digabung ke F0-17.
 - Jawaban: (a). Tugas baru F0-28 "API Kontrol Akses" dengan dependensi F0-13, F0-14, F0-15, F0-16; F0-25 bergantung padanya.
+
+## Q-059 · ANSWERED · 2026-12-08
+- Tugas: F0-13; memengaruhi F0-16, F0-18, F1-01, F1-05, F1-08, peran Auditor (P1)
+- Dokumen: PRD 3.4 (tabel batasan); BE §9.4, §9.5; TASKLIST F0-13 ("Semua aturan tabel PRD 3.4 punya tes")
+- Pertanyaan: Bagaimana aturan PRD 3.4 yang bergantung pada entitas yang belum ada ditangani di F0-13? Lima dari delapan aturan memerlukan tabel atau peran yang belum dibuat:
+  - SSD pembuat paket soal ↔ Pengawas ujian itu membutuhkan paket soal (F1-05) dan ujian (F1-08).
+  - Prasyarat ruang/sesi membutuhkan ujian, ruang, dan sesi (F1-01, F1-08).
+  - SSD peran platform ↔ peran tenant dan DSD impersonasi membutuhkan `platform_users` dan `impersonation_sessions` (F0-18).
+  - DSD Auditor membutuhkan peran Auditor (P1).
+  - DSD dijalankan saat aktivasi peran, yang memakai `session_active_roles` (F0-16).
+- Dampak bila salah: F0-13 tidak dapat memenuhi kriteria "semua aturan punya tes", atau aturan dibuat di atas tabel yang belum dirancang.
+- Opsi yang terlihat: (a) F0-13 membuat `sod_constraints` dan `role_cardinality`, men-seed batasan sistem yang sudah dapat dinyatakan (SSD Siswa ↔ staf, minimal 1 Admin Sekolah aktif), membuat use case `AssignRole` dan `RevokeRole` yang menegakkan SSD, kardinalitas, dan prasyarat "akun staf aktif", serta fungsi domain pemeriksa DSD yang dipakai F0-16; aturan lainnya menjadi kriteria penerimaan tugas pembuat entitasnya (F1-08 untuk SSD paket ↔ Pengawas dan prasyarat ruang/sesi, F0-16 untuk penegakan DSD, F0-18 untuk SSD platform, DSD impersonasi, dan minimal 2 Super Admin Platform; Auditor bersama tugas P1-nya), dan TASKLIST diperbarui; (b) F0-13 ditunda sampai entitas tersebut ada.
+- Jawaban: (a). F0-13 membuat `sod_constraints` dan `role_cardinality`, men-seed SSD Siswa ↔ staf dan minimal 1 Admin Sekolah aktif, membuat `AssignRole` dan `RevokeRole` (SSD, kardinalitas, prasyarat akun staf aktif) dan fungsi domain pemeriksa DSD; aturan lain menjadi kriteria F1-08, F0-16, F0-18, dan tugas Auditor (P1).
+
+## Q-060 · ANSWERED · 2026-12-08
+- Tugas: F0-13; memengaruhi F1-02 (import siswa), F1-03, ETL
+- Dokumen: PRD 3.4 ("Siswa tidak dapat memegang peran staf apa pun"); BE §9.5 (`sod_constraints(kind, role_ids, max_count)`; SSD ditolak bila jumlah peran user dalam himpunan ≥ `max_count`)
+- Pertanyaan: Bagaimana SSD "Siswa tidak dapat memegang peran staf apa pun" dinyatakan dengan `role_ids` dan `max_count`? Satu himpunan {siswa, semua peran staf} dengan `max_count = 1` juga melarang staf memegang dua peran staf (misalnya Guru + Proktor), sedangkan PRD hanya melarang Siswa + staf.
+- Dampak bila salah: staf tidak dapat memegang lebih dari satu peran, atau siswa dapat diberi peran staf.
+- Opsi yang terlihat: (a) satu baris SSD per peran staf, berisi himpunan {siswa, peran itu} dengan `max_count = 1` (enam baris sistem); peran kustom (P1) menambah barisnya saat dibuat. Peran dihitung per peran berbeda, bukan per penugasan, sehingga Guru dengan dua cakupan dihitung satu; (b) aturan Siswa ↔ staf ditegakkan di kode sebagai aturan tetap (peran `siswa` vs peran lain mana pun), dan `sod_constraints` hanya memuat batasan yang dapat diatur.
+- Jawaban: (a). Satu baris SSD sistem per peran staf berisi {siswa, peran itu} dengan `max_count = 1`; peran kustom (P1) menambah barisnya; peran dihitung per peran berbeda.
+
+## Q-061 · ANSWERED · 2026-12-08
+- Tugas: F0-13; memengaruhi F0-16, F0-28, FE (pesan galat)
+- Dokumen: PRD 3.4 ("ditolak dengan kode `constraint_violation` dan nama batasannya, misalnya 'Siswa tidak dapat memegang peran staf'"); BE §7.2; BE §9.2 (satu-satunya nama yang ditulis: `role_hierarchy_cycle`)
+- Pertanyaan: Apa isi `details.constraint` untuk setiap batasan PRD 3.4?
+- Dampak bila salah: frontend tidak dapat menampilkan pesan yang tepat, atau nama berubah di tengah jalan dan memutus klien.
+- Opsi yang terlihat: (a) kode tetap per jenis aturan: `ssd_student_staff`, `ssd_package_author_proctor`, `dsd_auditor_admin`, `dsd_impersonation`, `ssd_platform_tenant`, `cardinality_min_active`, `cardinality_max_active`, `prerequisite_scope`, `prerequisite_active_staff`; untuk baris `sod_constraints` ditambah `details.constraint_id`; teks pesan ("Siswa tidak dapat memegang peran staf") ada di i18n frontend; (b) `details.constraint` = ID baris `sod_constraints`, dan nama tampilan disimpan di tabel itu.
+- Jawaban: (a). Kode tetap per jenis aturan (`ssd_student_staff`, `ssd_package_author_proctor`, `dsd_auditor_admin`, `dsd_impersonation`, `ssd_platform_tenant`, `cardinality_min_active`, `cardinality_max_active`, `prerequisite_scope`, `prerequisite_active_staff`), ditambah `details.constraint_id` untuk baris `sod_constraints`; teks pesan di i18n frontend.
+
+## Q-062 · ANSWERED · 2026-12-08
+- Tugas: F0-13; memengaruhi F0-14 (job `assignment_expiry`), F1-03 (nonaktifkan staf)
+- Dokumen: PRD 3.4 ("Minimal 1 Admin Sekolah aktif per tenant (aturan v1.2.1)", "Batas atas jumlah Admin dapat diatur"); BE §9.5 (`role_cardinality(tenant_id, role_id, min_active, max_active)`)
+- Pertanyaan: Apa arti "aktif" dalam kardinalitas, dan berapa batas atas bawaan jumlah Admin Sekolah?
+- Dampak bila salah: penugasan yang kedaluwarsa atau akun yang dinonaktifkan membuat tenant tanpa Admin Sekolah, atau penugasan ditolak karena batas atas yang dikarang.
+- Opsi yang terlihat: (a) yang dihitung adalah pengguna berbeda berstatus `active` yang punya penugasan peran itu bercakupan `tenant` dan berlaku sekarang; untuk `min_active` hanya penugasan tanpa `valid_until` yang dihitung, sehingga kedaluwarsa tidak dapat menurunkan jumlah di bawah minimum; `max_active` nullable dengan bawaan NULL (tanpa batas atas) sampai tenant mengaturnya; menonaktifkan akun dicek oleh tugas pengelolaan pengguna (F1-03); (b) arti atau angka lain dari pemilik produk.
+- Jawaban: (a). Dihitung pengguna berbeda berstatus `active` dengan penugasan bercakupan `tenant` yang berlaku sekarang; `min_active` hanya menghitung penugasan tanpa `valid_until`; `max_active` nullable, bawaan NULL; penonaktifan akun dicek F1-03.

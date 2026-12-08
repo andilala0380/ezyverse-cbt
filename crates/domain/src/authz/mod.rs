@@ -1,6 +1,7 @@
 //! Otorisasi: katalog izin, peran sistem, dan cakupan penugasan (PRD 3.2, 3.3; BE §9.1–9.3).
 
 pub mod catalog;
+pub mod constraints;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AuthzError {

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(DISTINCT a.user_id) AS \"count!\"\n             FROM user_role_assignments a\n             JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.user_id\n            WHERE a.tenant_id = $1 AND a.role_id = $2 AND a.scope_type = 'tenant'\n              AND u.status = 'active' AND a.valid_from <= now()\n              AND (a.valid_until IS NULL OR (NOT $3::bool AND a.valid_until > now()))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "842c5838ea9c089b083ce6f02b2a7679b1b10464d53e076b7fd2b64535fd8d1b"
+}
