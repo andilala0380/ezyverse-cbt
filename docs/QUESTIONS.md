@@ -518,3 +518,35 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: percobaan menebak password akun tertentu tidak terlihat di riwayat login, atau password yang salah diketik di kolom username tersimpan di log.
 - Opsi yang terlihat: (a) dicatat berhasil dan gagal untuk akun yang ada, dengan hasil berupa `success` atau kode galat BE §7.2 yang dikembalikan; username yang tidak dikenal tidak dicatat (bisa berisi password salah ketik); siswa juga dicatat; (b) hanya login berhasil, sesuai letak langkah 7.
 - Jawaban: (a). Login berhasil dan gagal dicatat untuk akun yang ada; username tidak dikenal tidak dicatat; siswa juga dicatat.
+
+## Q-055 · OPEN · 2026-12-08
+- Tugas: F0-12; memengaruhi API Kontrol Akses, peran kustom (P1), ETL v1.6 (PRD 3.9)
+- Dokumen: BE §9.2 (`roles.is_locked` tanpa definisi); PRD 3.2 (peran kustom boleh mewarisi peran sistem tetapi tidak boleh memuat izin terkunci); PRD 3.3 (izin terkunci hanya untuk peran sistem yang ditentukan platform); PRD 3.9 (matriks hak akses yang diubah sekolah menjadi izin pada peran yang sesuai)
+- Pertanyaan: Apakah tenant boleh mengubah izin peran sistem, dan apa arti `roles.is_locked`?
+- Dampak bila salah: sinkronisasi katalog menimpa perubahan sekolah, atau peran kustom mendapat izin terkunci lewat pewarisan.
+- Opsi yang terlihat: (a) izin bawaan peran sistem ditetapkan di `catalog.rs` dan di-seed per tenant; tenant boleh menambah atau mencabut izin normal dan sensitif pada peran sistem (PRD 3.9), tetapi tidak izin terkunci; seed dan sinkronisasi hanya menambah yang belum ada, tidak pernah mencabut; `is_locked = true` berarti peran itu (atau juniornya) memuat izin terkunci sehingga tidak dapat diwarisi peran kustom, yaitu `admin_sekolah` dan `operator`; (b) izin peran sistem tetap dan tidak dapat diubah tenant; kustomisasi hanya lewat peran kustom (P1); `is_locked` = peran sistem; (c) arti lain dari pemilik produk.
+- Jawaban: (diisi pemilik produk)
+
+## Q-056 · OPEN · 2026-12-08
+- Tugas: F0-12; memengaruhi F0-14 (izin efektif dibaca dari `user_role_assignments`), pembuatan akun, ETL
+- Dokumen: Q-028 (`users.role` dipertahankan di samping `user_role_assignments`); Q-037; BE §9.3
+- Pertanyaan: Apakah pengguna yang sudah ada mendapat penugasan peran otomatis sesuai `users.role`?
+- Dampak bila salah: setelah F0-14, staf yang sudah ada tidak punya izin apa pun, atau penugasan dobel saat ETL.
+- Opsi yang terlihat: (a) seed peran sistem sekaligus membuat satu penugasan bercakupan `tenant`, tanpa masa berlaku, `granted_by` NULL (sistem), untuk setiap pengguna sesuai `users.role` yang belum punya penugasan peran itu; tugas yang membuat akun menulis keduanya; (b) tidak ada penugasan otomatis; penugasan hanya lewat API Kontrol Akses, provisioning (F0-18), dan ETL.
+- Jawaban: (diisi pemilik produk)
+
+## Q-057 · OPEN · 2026-12-08
+- Tugas: F0-12; memengaruhi F0-18 (provisioning), deploy staging
+- Dokumen: BE §5.3 (policy `tenant_isolation` hanya `TO ezcbt_app`, `FORCE ROW LEVEL SECURITY`); bootstrap role (semua `NOBYPASSRLS`); BE §9.1 (migrator hanya menyinkronkan `permissions`); TASKLIST F0-12 ("seed peran sistem per tenant")
+- Pertanyaan: Lewat apa peran sistem di-seed ke tenant yang sudah ada? `ezcbt_migrator` (berjalan sebagai `ezcbt_owner`) tidak dapat menulis tabel tenant karena `FORCE ROW LEVEL SECURITY`.
+- Dampak bila salah: tenant dev dan staging tidak punya peran, atau policy RLS dilonggarkan tanpa ADR.
+- Opsi yang terlihat: (a) seed dijalankan use case `SeedSystemRoles` lewat `ezcbt_app` dalam konteks tenant (idempoten), dipanggil provisioning F0-18; tenant yang sudah ada di-seed lewat subperintah baru `ezcbt-migrator seed-system-roles`, yang memakai `DATABASE_URL` (role `ezcbt_app`, BE §4) dan berjalan untuk semua tenant; `make dev-seed` memanggilnya; (b) policy RLS ditambah untuk `ezcbt_owner` agar migrator men-seed semua tenant setelah migrasi (perubahan BE §5.3 lewat ADR).
+- Jawaban: (diisi pemilik produk)
+
+## Q-058 · OPEN · 2026-12-08
+- Tugas: F0-12 (tidak memblokir); memengaruhi F0-13, F0-25
+- Dokumen: PRD 9 (`/admin/access/roles`, `/admin/access/roles/:id/permissions`, `/admin/access/roles/:id/parents`, `/admin/access/assignments`, `/admin/access/constraints`, `/admin/access/policies`); TASKLIST F0-12 s.d. F0-17 (tidak ada yang menyebut rute ini); F0-25 (halaman *Kontrol Akses* bergantung pada F0-17 dan F0-18)
+- Pertanyaan: Tugas mana yang membuat API Kontrol Akses (peran, izin peran, hierarki, penugasan, batasan, kebijakan)?
+- Dampak bila salah: halaman *Kontrol Akses* F0-25 tidak punya API, atau API dibuat di tugas yang dependensinya belum siap.
+- Opsi yang terlihat: (a) tugas baru F0-28 "API Kontrol Akses" dengan dependensi F0-13, F0-14, F0-15, F0-16, dan F0-25 bergantung padanya; F0-12 hanya menyediakan use case dan repository (termasuk tambah sisi hierarki yang menolak siklus) tanpa rute; (b) digabung ke F0-17.
+- Jawaban: (diisi pemilik produk)
