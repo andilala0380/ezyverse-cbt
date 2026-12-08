@@ -10,6 +10,7 @@ const TOKENS = {
   token_type: "Bearer",
   expires_in: 900,
   user: { id: "u1", username: "guru1", role: "guru" },
+  role_switch_required: false,
 };
 
 function json(status: number, body: unknown): Response {

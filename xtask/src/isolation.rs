@@ -304,6 +304,7 @@ mod tests {
                 "role_hierarchy",
                 "role_permissions",
                 "roles",
+                "session_active_roles",
                 "sessions",
                 "sod_constraints",
                 "tenant_domains",

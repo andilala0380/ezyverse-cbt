@@ -1,7 +1,7 @@
 //! Data otorisasi (BE §9.3, §9.6–9.8; Q-063, Q-064, Q-069): izin efektif, mode kebijakan, log
 //! keputusan dan divergensi, serta `authz_epoch`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use application::ports::audit::AuditEntry;
@@ -11,7 +11,7 @@ use application::ports::authz::{
 use domain::authz::constraints::{AssignmentScope, ScopeRefs};
 use domain::authz::policy::PolicyMode;
 use domain::authz::{RoleId, ScopeType};
-use domain::identity::UserId;
+use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
 use serde_json::json;
 use sqlx::PgPool;
@@ -19,6 +19,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
+use super::session_roles::session_activation;
 use super::{PgTenantUnitOfWork, TenantTx};
 use crate::cedar::PolicyLibrary;
 
@@ -33,45 +34,63 @@ pub async fn bump_epoch(tx: &mut TenantTx<'_>) -> Result<i64, sqlx::Error> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TenantAuthzState {
     pub epoch: i64,
+    /// `sessions.authz_epoch` sesi keputusan (Q-073); 0 bila sesi tidak ada.
+    pub session_epoch: i64,
     pub status: String,
     pub proctor_scope: String,
 }
 
-/// `authz_epoch`, status, dan `proctor_scope` tenant `tx`. Tenant tanpa `tenant_settings` memakai
-/// bawaan kolomnya (`all`).
-pub async fn tenant_state(tx: &mut TenantTx<'_>) -> Result<TenantAuthzState, sqlx::Error> {
+/// `authz_epoch` tenant dan sesi, status, dan `proctor_scope` tenant `tx`. Tenant tanpa
+/// `tenant_settings` memakai bawaan kolomnya (`all`).
+pub async fn tenant_state(
+    tx: &mut TenantTx<'_>,
+    session: SessionId,
+) -> Result<TenantAuthzState, sqlx::Error> {
     let tenant = tx.tenant_id().as_uuid();
     let row = sqlx::query!(
-        r#"SELECT t.authz_epoch, t.status, coalesce(s.proctor_scope, 'all') AS "proctor_scope!"
+        r#"SELECT t.authz_epoch, t.status, coalesce(s.proctor_scope, 'all') AS "proctor_scope!",
+                  coalesce(se.authz_epoch, 0) AS "session_epoch!"
              FROM tenants t
              LEFT JOIN tenant_settings s ON s.tenant_id = t.id
+             LEFT JOIN sessions se ON se.tenant_id = t.id AND se.id = $2
             WHERE t.id = $1"#,
-        tenant
+        tenant,
+        session.as_uuid()
     )
     .fetch_one(tx.conn())
     .await?;
     Ok(TenantAuthzState {
         epoch: row.authz_epoch,
+        session_epoch: row.session_epoch,
         status: row.status,
         proctor_scope: row.proctor_scope,
     })
 }
 
-/// Izin efektif `user` dari penugasan yang berlaku sekarang (BE §9.3), pada `epoch`.
+/// Izin efektif sesi `session` milik `user` (BE §9.3, §9.4): grant dari penugasan yang berlaku
+/// sekarang untuk peran aktif sesi saja, pada `state`.
 /// `via_admin_branch` / `via_curriculum_branch`: peran yang ditugaskan sama dengan atau mewarisi
 /// `operator` / `koordinator_kurikulum` (BE §9.6, ADR-0009).
 pub async fn load_permissions(
     tx: &mut TenantTx<'_>,
     user: UserId,
-    epoch: i64,
+    session: SessionId,
+    state: &TenantAuthzState,
 ) -> Result<EffectivePermissions, sqlx::Error> {
     let tenant = tx.tenant_id().as_uuid();
+    let activation = session_activation(tx, user, session).await?;
+    let active: Vec<Uuid> = activation
+        .activation
+        .active
+        .iter()
+        .map(RoleId::as_uuid)
+        .collect();
     let rows = sqlx::query!(
         r#"WITH active AS (
                SELECT a.role_id, a.scope_type, a.exam_id, a.session_slot_id, a.room_id,
                       a.class_id, a.subject_id
                  FROM user_role_assignments a
-                WHERE a.tenant_id = $1 AND a.user_id = $2
+                WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.role_id = ANY($3)
                   AND a.valid_from <= now()
                   AND (a.valid_until IS NULL OR a.valid_until > now())
            ),
@@ -94,12 +113,12 @@ pub async fn load_permissions(
              JOIN role_permissions rp ON rp.tenant_id = $1 AND rp.role_id = c.descendant_id
             ORDER BY 1, 8"#,
         tenant,
-        user.as_uuid()
+        user.as_uuid(),
+        &active
     )
     .fetch_all(tx.conn())
     .await?;
 
-    let mut roles = BTreeSet::new();
     let mut grants = Vec::with_capacity(rows.len());
     for row in rows {
         let refs = ScopeRefs {
@@ -114,7 +133,6 @@ pub async fn load_permissions(
             .and_then(|scope_type| AssignmentScope::from_parts(scope_type, refs))
             .ok_or_else(|| sqlx::Error::Decode("cakupan penugasan tidak sah".into()))?;
         let role = RoleId::from_uuid(row.role_id);
-        roles.insert(role);
         grants.push(Grant {
             permission: row.permission,
             role,
@@ -123,18 +141,6 @@ pub async fn load_permissions(
             via_curriculum_branch: row.via_curriculum,
         });
     }
-    // Penugasan tanpa izin tetap menjadi peran aktif.
-    let assigned = sqlx::query_scalar!(
-        r#"SELECT DISTINCT role_id AS "role_id!" FROM user_role_assignments
-            WHERE tenant_id = $1 AND user_id = $2 AND valid_from <= now()
-              AND (valid_until IS NULL OR valid_until > now())"#,
-        tenant,
-        user.as_uuid()
-    )
-    .fetch_all(tx.conn())
-    .await?;
-    roles.extend(assigned.into_iter().map(RoleId::from_uuid));
-
     let valid_until = sqlx::query_scalar!(
         r#"SELECT min(t) FROM (
                SELECT valid_from AS t FROM user_role_assignments
@@ -150,8 +156,9 @@ pub async fn load_permissions(
     .await?;
 
     Ok(EffectivePermissions {
-        epoch,
-        roles: roles.into_iter().collect(),
+        epoch: state.epoch,
+        session_epoch: state.session_epoch,
+        roles: activation.activation.active.into_iter().collect(),
         grants,
         valid_until,
     })

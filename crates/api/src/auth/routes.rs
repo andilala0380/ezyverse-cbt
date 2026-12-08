@@ -1,5 +1,6 @@
-//! `POST /api/v1/auth/{login,refresh,logout}` dan extractor [`Principal`] (BE §8.1, §8.3; PRD 9,
-//! AUTH-01, 02, 09). Rute didaftarkan langsung sampai registri `.public()` / `.perm()` (F0-15).
+//! `POST /api/v1/auth/{login,refresh,logout}`, rute sesi di [`super::session`], dan extractor
+//! [`Principal`] (BE §8.1, §8.3, §9.4; PRD 9, AUTH-01, 02, 09). Rute didaftarkan langsung sampai
+//! registri `.public()` / `.perm()` (F0-15).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,6 +9,7 @@ use application::identity::{
     Login, LoginCmd, NewSessionSecrets, PresentedRefresh, RevocationNotice, RotatedRefresh,
     Sessions,
 };
+use application::ports::authz::{Authorizer, SessionRoleStore};
 use application::ports::identity::{
     Account, IdentityProvider, LoginLogs, LoginRateLimiter, RevocationCache, SessionRegistry,
     SessionStore,
@@ -18,7 +20,7 @@ use axum::http::header::SET_COOKIE;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
@@ -30,30 +32,37 @@ use uuid::Uuid;
 use super::client::Client;
 use super::cookie;
 use super::jwt::{Issued, TokenFault, Tokens, bearer_token, now};
+use super::session::{self, SessionAccess};
 use crate::error::ApiError;
 use crate::json::JsonBody;
 use crate::tenancy::RequestContext;
 
+/// Extractor state handler autentikasi.
+pub(crate) type AuthExtract<I, L, S, R, G, P, Z, A> = State<AuthState<I, L, S, R, G, P, Z, A>>;
+
 /// Dependensi rute autentikasi.
-pub struct AuthState<I, L, S, R, G, P> {
+pub struct AuthState<I, L, S, R, G, P, Z, A> {
     login: Login<I, L, S, G, R, P>,
     sessions: Sessions<S, R, G>,
     tokens: Arc<Tokens>,
+    /// Peran sesi dan `/auth/me` (F0-16).
+    pub(crate) access: Arc<SessionAccess<Z, A>>,
 }
 
-impl<I: Clone, L: Clone, S: Clone, R: Clone, G: Clone, P: Clone> Clone
-    for AuthState<I, L, S, R, G, P>
+impl<I: Clone, L: Clone, S: Clone, R: Clone, G: Clone, P: Clone, Z, A> Clone
+    for AuthState<I, L, S, R, G, P, Z, A>
 {
     fn clone(&self) -> Self {
         Self {
             login: self.login.clone(),
             sessions: self.sessions.clone(),
             tokens: Arc::clone(&self.tokens),
+            access: Arc::clone(&self.access),
         }
     }
 }
 
-impl<I, L, S, R, G, P> AuthState<I, L, S, R, G, P>
+impl<I, L, S, R, G, P, Z, A> AuthState<I, L, S, R, G, P, Z, A>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
@@ -61,7 +70,10 @@ where
     R: RevocationCache + Clone,
     G: SessionRegistry + Clone,
     P: EventPublisher,
+    Z: SessionRoleStore + Clone,
+    A: Authorizer,
 {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         identity: I,
         limiter: L,
@@ -70,6 +82,8 @@ where
         registry: G,
         publisher: P,
         tokens: Arc<Tokens>,
+        session_roles: Z,
+        authorizer: A,
     ) -> Self {
         let notice = RevocationNotice::new(revocations.clone(), publisher, tokens.access_ttl());
         Self {
@@ -82,12 +96,13 @@ where
             ),
             sessions: Sessions::new(sessions, revocations, registry),
             tokens,
+            access: Arc::new(SessionAccess::new(session_roles, authorizer)),
         }
     }
 }
 
 /// Rute `/api/v1/auth/*`.
-pub fn routes<I, L, S, R, G, P>(auth: AuthState<I, L, S, R, G, P>) -> Router
+pub fn routes<I, L, S, R, G, P, Z, A>(auth: AuthState<I, L, S, R, G, P, Z, A>) -> Router
 where
     I: IdentityProvider + Clone + 'static,
     L: LoginRateLimiter + Clone + 'static,
@@ -95,13 +110,30 @@ where
     R: RevocationCache + Clone + 'static,
     G: SessionRegistry + Clone + 'static,
     P: EventPublisher + Clone + 'static,
+    Z: SessionRoleStore + Clone + 'static,
+    A: Authorizer + 'static,
 {
     Router::new()
         // Publik (F0-15: `.public()`).
-        .route("/api/v1/auth/login", post(login::<I, L, S, R, G, P>))
-        .route("/api/v1/auth/refresh", post(refresh::<I, L, S, R, G, P>))
+        .route("/api/v1/auth/login", post(login::<I, L, S, R, G, P, Z, A>))
+        .route(
+            "/api/v1/auth/refresh",
+            post(refresh::<I, L, S, R, G, P, Z, A>),
+        )
         // Hanya butuh `Principal`, tanpa izin (F0-15).
-        .route("/api/v1/auth/logout", post(logout::<I, L, S, R, G, P>))
+        .route(
+            "/api/v1/auth/logout",
+            post(logout::<I, L, S, R, G, P, Z, A>),
+        )
+        .route(
+            "/api/v1/auth/session/roles",
+            get(session::get_roles::<I, L, S, R, G, P, Z, A>)
+                .put(session::put_roles::<I, L, S, R, G, P, Z, A>),
+        )
+        .route(
+            "/api/v1/auth/me",
+            get(session::me::<I, L, S, R, G, P, Z, A>),
+        )
         .with_state(auth)
 }
 
@@ -130,9 +162,12 @@ pub struct TokenResponse {
     /// Umur access token dalam detik.
     pub expires_in: u64,
     pub user: UserResponse,
+    /// Ada peran yang tidak aktif karena DSD dan belum dipilih; klien menampilkan pengalih
+    /// *Bertindak sebagai* (BE §9.4, FE §9).
+    pub role_switch_required: bool,
 }
 
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct UserResponse {
     pub id: String,
     pub username: String,
@@ -175,6 +210,7 @@ fn issue(
     session: SessionId,
     account: &Account,
     refresh: &Issued,
+    role_switch_required: bool,
 ) -> Result<Response, ApiError> {
     let access = tokens
         .access(tenant, account.id, session)
@@ -188,6 +224,7 @@ fn issue(
             username: account.username.clone(),
             role: account.role.as_str(),
         },
+        role_switch_required,
     };
     let cookie = cookie::set(&refresh.token, tokens.refresh_ttl())
         .ok_or_else(|| ApiError::from(AppError::internal("cookie refresh tidak valid")))?;
@@ -205,8 +242,8 @@ fn issue(
         (status = "default", description = "Galat (BE §7.1).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn login<I, L, S, R, G, P>(
-    State(auth): State<AuthState<I, L, S, R, G, P>>,
+pub async fn login<I, L, S, R, G, P, Z, A>(
+    State(auth): AuthExtract<I, L, S, R, G, P, Z, A>,
     Extension(ctx): Extension<RequestContext>,
     Client(client): Client,
     JsonBody(body): JsonBody<LoginRequest>,
@@ -218,6 +255,7 @@ where
     R: RevocationCache,
     G: SessionRegistry,
     P: EventPublisher,
+    Z: SessionRoleStore,
 {
     let tenant = tenant_of(ctx)?;
     let session = SessionId::from_uuid(Uuid::now_v7());
@@ -248,7 +286,19 @@ where
             },
         )
         .await?;
-    issue(tokens, tenant, session, &account, &refresh)
+    let roles = auth
+        .access
+        .roles
+        .execute(tenant, account.id, session)
+        .await?;
+    issue(
+        tokens,
+        tenant,
+        session,
+        &account,
+        &refresh,
+        roles.role_switch_required,
+    )
 }
 
 /// Rotasi refresh token dari cookie (BE §8.3).
@@ -261,8 +311,8 @@ where
         (status = "default", description = "Galat (BE §7.1).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn refresh<I, L, S, R, G, P>(
-    State(auth): State<AuthState<I, L, S, R, G, P>>,
+pub async fn refresh<I, L, S, R, G, P, Z, A>(
+    State(auth): AuthExtract<I, L, S, R, G, P, Z, A>,
     Extension(ctx): Extension<RequestContext>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError>
@@ -270,6 +320,7 @@ where
     S: SessionStore,
     R: RevocationCache,
     G: SessionRegistry,
+    Z: SessionRoleStore,
 {
     let tenant = tenant_of(ctx)?;
     let presented =
@@ -300,7 +351,19 @@ where
             auth.tokens.access_ttl(),
         )
         .await?;
-    issue(&auth.tokens, tenant, claims.session, &account, &next)
+    let roles = auth
+        .access
+        .roles
+        .execute(tenant, claims.user, claims.session)
+        .await?;
+    issue(
+        &auth.tokens,
+        tenant,
+        claims.session,
+        &account,
+        &next,
+        roles.role_switch_required,
+    )
 }
 
 /// Logout: mencabut sesi dan menghapus cookie refresh (BE §8.3).
@@ -314,8 +377,8 @@ where
         (status = "default", description = "Galat (BE §7.1).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn logout<I, L, S, R, G, P>(
-    State(auth): State<AuthState<I, L, S, R, G, P>>,
+pub async fn logout<I, L, S, R, G, P, Z, A>(
+    State(auth): AuthExtract<I, L, S, R, G, P, Z, A>,
     principal: Principal,
 ) -> Result<Response, ApiError>
 where
@@ -335,7 +398,7 @@ where
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie::clear())]).into_response())
 }
 
-impl<I, L, S, R, G, P> FromRequestParts<AuthState<I, L, S, R, G, P>> for Principal
+impl<I, L, S, R, G, P, Z, A> FromRequestParts<AuthState<I, L, S, R, G, P, Z, A>> for Principal
 where
     I: Send + Sync,
     L: Send + Sync,
@@ -343,12 +406,14 @@ where
     R: RevocationCache,
     G: SessionRegistry,
     P: Send + Sync,
+    Z: Send + Sync,
+    A: Send + Sync,
 {
     type Rejection = ApiError;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        auth: &AuthState<I, L, S, R, G, P>,
+        auth: &AuthState<I, L, S, R, G, P, Z, A>,
     ) -> Result<Self, Self::Rejection> {
         let ctx = parts
             .extensions

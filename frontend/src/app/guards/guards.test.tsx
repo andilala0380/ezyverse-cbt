@@ -55,6 +55,7 @@ function signIn(role: string) {
       token_type: "Bearer",
       expires_in: 900,
       user: { id: "u1", username: "pengguna", role },
+      role_switch_required: false,
     }),
   );
 }
@@ -82,6 +83,7 @@ describe("guard", () => {
         token_type: "Bearer",
         expires_in: 900,
         user: { id: "u1", username: "pengguna", role: "guru" },
+        role_switch_required: false,
       });
       return true;
     });

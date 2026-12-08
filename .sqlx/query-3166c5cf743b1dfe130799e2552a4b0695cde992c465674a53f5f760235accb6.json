@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.key, r.name,\n                  (SELECT count(*) FROM role_closure c\n                    WHERE c.tenant_id = r.tenant_id AND c.ancestor_id = r.id\n                      AND c.descendant_id <> r.id) AS \"juniors!\"\n             FROM roles r\n            WHERE r.tenant_id = $1\n              AND EXISTS (SELECT 1 FROM user_role_assignments a\n                           WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.role_id = r.id\n                             AND a.valid_from <= now()\n                             AND (a.valid_until IS NULL OR a.valid_until > now()))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "juniors!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3166c5cf743b1dfe130799e2552a4b0695cde992c465674a53f5f760235accb6"
+}

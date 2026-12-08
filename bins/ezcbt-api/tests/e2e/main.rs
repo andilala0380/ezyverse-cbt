@@ -3,4 +3,5 @@
 mod auth;
 mod bootstrap;
 mod session_registry;
+mod session_roles;
 mod support;

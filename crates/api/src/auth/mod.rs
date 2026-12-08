@@ -4,3 +4,4 @@ pub mod client;
 pub mod cookie;
 pub mod jwt;
 pub mod routes;
+pub mod session;
