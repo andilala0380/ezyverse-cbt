@@ -43,13 +43,13 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
 - Jawaban: (diisi pemilik produk)
 
-## Q-006 · OPEN · 2026-11-30
+## Q-006 · ANSWERED · 2026-11-30
 - Tugas: F0-12
 - Dokumen: TASKLIST.md §1; PRD 3.2
 - Pertanyaan: Konfirmasi peran baru *Koordinator Kurikulum* (PRD 3.2) dipertahankan atau dihapus.
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
 - Opsi yang terlihat: (a) dipertahankan, (b) dihapus.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Peran Koordinator Kurikulum dipertahankan.
 
 ## Q-007 · ANSWERED · 2026-12-02
 - Tugas: F0-02
