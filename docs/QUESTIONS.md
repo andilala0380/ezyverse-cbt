@@ -651,3 +651,51 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: CI F0-14 gagal dan Cedar (ADR-0009) tidak dapat dipakai; atau lisensi di luar Q-008 masuk tanpa keputusan. LLVM-exception hanya menambah izin di atas Apache-2.0 (pengecualian atribusi untuk kode yang tertanam di biner hasil kompilasi).
 - Opsi yang terlihat: (a) izinkan hanya untuk `ar_archive_writer` lewat `[[licenses.exceptions]]` di `deny.toml`, daftar `allow` Q-008 tetap; (b) tambahkan `Apache-2.0 WITH LLVM-exception` ke daftar `allow` untuk semua crate; (c) tidak diizinkan; Cedar diganti lewat ADR baru.
 - Jawaban: (a). `Apache-2.0 WITH LLVM-exception` diizinkan hanya untuk `ar_archive_writer` lewat `[[licenses.exceptions]]`; daftar `allow` Q-008 tetap.
+
+## Q-071 · ANSWERED · 2026-12-08
+- Tugas: F0-16; memengaruhi FE §9 (pengalih *Bertindak sebagai*)
+- Dokumen: PRD 9 (`GET /auth/session/roles`, `PUT /auth/session/roles`, "aktivasi peran, dicek DSD"); BE §9.4; tidak ada bentuk request/respons; kode field galat yang ada hanya `required`.
+- Pertanyaan: Apa bentuk request dan respons kedua endpoint, dan galat apa untuk masukan yang tidak sah?
+- Dampak bila salah: kontrak API dan frontend berbeda; galat tidak dapat dipetakan ke form.
+- Opsi yang terlihat: (a) `GET` → `{ "roles": [{ "id", "key", "name", "active": bool }], "role_switch_required": bool }` berisi peran yang ditugaskan dan sedang berlaku; `PUT` body `{ "role_ids": [uuid] }` → 200 dengan bentuk yang sama dengan `GET`. Daftar kosong → `validation_failed` (`role_ids`: `required`); peran yang tidak ditugaskan atau tidak sedang berlaku → `validation_failed` (`role_ids`: kode field baru `invalid`); melanggar DSD → `constraint_violation`; (b) bentuk lain.
+- Jawaban: (a). `GET` → `{ "roles": [{ "id", "key", "name", "active" }], "role_switch_required" }`; `PUT` body `{ "role_ids": [uuid] }` → 200 berbentuk sama; kosong → `required`; tidak ditugaskan/tidak berlaku → kode field baru `invalid`; DSD → `constraint_violation`.
+
+## Q-072 · ANSWERED · 2026-12-08
+- Tugas: F0-16
+- Dokumen: BE §9.4 ("aktivasi mengikuti urutan prioritas peran (tertinggi dulu)"); urutan prioritas tidak didefinisikan di dokumen mana pun.
+- Pertanyaan: Bagaimana urutan prioritas peran saat login bila peran yang ditugaskan melanggar DSD?
+- Dampak bila salah: user login dengan peran aktif yang tidak diharapkan.
+- Opsi yang terlihat: (a) peran dengan junior terbanyak di `role_closure` lebih dulu (Admin Sekolah, Operator, Koordinator/Proktor, Guru/Pengawas, Siswa), seri diurutkan `key`; peran ditambahkan satu per satu dan dilewati bila melanggar DSD dengan yang sudah aktif; (b) urutan tetap peran sistem di katalog; peran kustom (P1) di belakangnya.
+- Jawaban: (a). Junior terbanyak di `role_closure` lebih dulu, seri menurut `key`; peran yang melanggar DSD dengan yang sudah aktif dilewati.
+
+## Q-073 · ANSWERED · 2026-12-08
+- Tugas: F0-16; memengaruhi F0-19 (`ConnCtx.authz_epoch`)
+- Dokumen: BE §9.4 ("`authz_epoch` sesi dinaikkan"), BE §9.8 dan F0-14: `authz_epoch` ada di `tenants`, cache izin per sesi `t:{tid}:authz:{sid}` dibandingkan dengan epoch tenant. Tidak ada epoch per sesi.
+- Pertanyaan: Bagaimana perubahan peran aktif satu sesi membatalkan cache izin sesi itu?
+- Dampak bila salah: izin peran yang sudah dinonaktifkan tetap dipakai sampai TTL cache (15 menit), atau semua sesi tenant kehilangan cache untuk perubahan satu sesi.
+- Opsi yang terlihat: (a) kolom baru `sessions.authz_epoch bigint DEFAULT 0`, dinaikkan di transaksi `PUT`; entri cache menyimpan epoch tenant dan epoch sesi, dan dipakai hanya bila keduanya sama dengan PostgreSQL (dibaca di transaksi keputusan yang sama); (b) tanpa kolom: kunci cache sesi dihapus setelah commit (bila Dragonfly gagal, izin lama bertahan sampai TTL); (c) menaikkan epoch tenant (semua sesi tenant menghitung ulang izin).
+- Jawaban: (a). Kolom `sessions.authz_epoch`, dinaikkan oleh `PUT`; cache dipakai hanya bila epoch tenant dan epoch sesi sama dengan PostgreSQL.
+
+## Q-074 · ANSWERED · 2026-12-08
+- Tugas: F0-16
+- Dokumen: PRD 3.3 ("Saat login, semua peran yang tidak bentrok DSD langsung aktif"); BE §9.4. Tidak diatur untuk peran yang ditugaskan, atau penugasan yang mulai berlaku, saat sesi sudah berjalan.
+- Pertanyaan: Apakah peran yang ditugaskan atau mulai berlaku setelah login langsung aktif di sesi yang sedang berjalan?
+- Dampak bila salah: misalnya Guru yang ditugaskan Pengawas pada hari ujian harus login ulang, atau peran baru aktif melanggar pilihan user.
+- Opsi yang terlihat: (a) ya, bila tidak melanggar DSD dengan peran yang aktif; `session_active_roles` menyimpan peran yang dinonaktifkan user lewat `PUT` sebagai pengecualian (kolom `active bool`), sehingga peran baru aktif kecuali bentrok; (b) tidak, peran baru tidak aktif sampai user memilihnya lewat `PUT` atau login ulang; `GET` menampilkannya dengan `active: false`.
+- Jawaban: (a). Peran baru langsung aktif bila tidak melanggar DSD; `session_active_roles` menyimpan pilihan user dengan kolom `active`.
+
+## Q-075 · ANSWERED · 2026-12-08
+- Tugas: F0-16
+- Dokumen: BE §7.2 (`constraint_violation`, `details.constraint`); Q-061 (`dsd_auditor_admin`, `dsd_impersonation`, masing-masing untuk satu aturan sistem); `sod_constraints` tidak menyimpan kode batasan. Di F0-16 belum ada aturan DSD yang di-seed (Auditor P1, impersonasi F0-18).
+- Pertanyaan: Nilai `details.constraint` apa untuk pelanggaran DSD saat `PUT /auth/session/roles`?
+- Dampak bila salah: frontend tidak dapat menampilkan pesan yang tepat.
+- Opsi yang terlihat: (a) F0-16 memakai kode baru `dsd` (umum) ditambah `details.constraint_id`; kode khusus `dsd_auditor_admin` dan `dsd_impersonation` dipakai tugas yang men-seed aturannya (Auditor, F0-18) lewat kolom kode di `sod_constraints`; (b) F0-16 menambah kolom `code` di `sod_constraints` sekarang dan pelanggaran memakai kode baris itu.
+- Jawaban: (a). Kode baru `dsd` ditambah `details.constraint_id`; kode khusus menyusul bersama aturan yang di-seed.
+
+## Q-076 · ANSWERED · 2026-12-08
+- Tugas: F0-16; memengaruhi FE §9
+- Dokumen: PRD 9 (`GET /auth/me`), FE §9 ("`GET /api/v1/auth/me` mengembalikan profil, peran aktif, dan izin efektif"); endpoint ini belum ada dan tidak ada tugas TASKLIST yang menyebutnya.
+- Pertanyaan: Tugas mana yang membuat `GET /auth/me`?
+- Dampak bila salah: frontend tidak punya sumber peran aktif dan izin efektif.
+- Opsi yang terlihat: (a) F0-16, karena peran aktif dan izin efektif (F0-14 `effective_permissions`) baru tersedia sekarang; TASKLIST diperbarui; (b) tugas terpisah baru setelah F0-15 (rute ber-`.perm()`/login).
+- Jawaban: (a). `GET /auth/me` dibuat di F0-16; TASKLIST diperbarui.
