@@ -644,10 +644,10 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) F0-14 membuat tabel `authz_policies`, `policies/defaults.toml`, penyusunan PolicySet per mode (diuji dengan kebijakan `shadow` uji), dan use case `SetPolicyMode` tanpa rute: menolak kebijakan terkunci dengan `forbidden`, kebijakan tak dikenal dengan `not_found`, dan mencatat setiap perubahan di `audit_logs`; (b) F0-14 membuat tabel, `defaults.toml`, dan penyusunan PolicySet per mode; `SetPolicyMode` dan audit perubahan mode dipindah ke tugas yang pertama kali membuat kebijakan dapat diubah (ABAC-05 s.d. 07, F2) bersama rute F0-28; TASKLIST diperbarui.
 - Jawaban: (a). F0-14 membuat `authz_policies`, `policies/defaults.toml`, penyusunan PolicySet per mode, dan use case `SetPolicyMode` tanpa rute (terkunci → `forbidden`, tak dikenal → `not_found`, setiap perubahan diaudit).
 
-## Q-070 · OPEN · 2026-12-08
+## Q-070 · ANSWERED · 2026-12-08
 - Tugas: F0-14
 - Dokumen: Q-008 (daftar lisensi `cargo deny`: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0; lisensi lain butuh keputusan pemilik produk); ADR-0009 (`cedar-policy` 4.15)
 - Pertanyaan: `cedar-policy-core` 4.15 membawa `ar_archive_writer` 0.5.5 berlisensi `Apache-2.0 WITH LLVM-exception` (dependensi build: `cedar-policy-core` → `stacker` → `psm` → `ar_archive_writer`), sehingga `cargo deny check licenses` gagal. Apakah lisensi ini diizinkan?
 - Dampak bila salah: CI F0-14 gagal dan Cedar (ADR-0009) tidak dapat dipakai; atau lisensi di luar Q-008 masuk tanpa keputusan. LLVM-exception hanya menambah izin di atas Apache-2.0 (pengecualian atribusi untuk kode yang tertanam di biner hasil kompilasi).
 - Opsi yang terlihat: (a) izinkan hanya untuk `ar_archive_writer` lewat `[[licenses.exceptions]]` di `deny.toml`, daftar `allow` Q-008 tetap; (b) tambahkan `Apache-2.0 WITH LLVM-exception` ke daftar `allow` untuk semua crate; (c) tidak diizinkan; Cedar diganti lewat ADR baru.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `Apache-2.0 WITH LLVM-exception` diizinkan hanya untuk `ar_archive_writer` lewat `[[licenses.exceptions]]`; daftar `allow` Q-008 tetap.
