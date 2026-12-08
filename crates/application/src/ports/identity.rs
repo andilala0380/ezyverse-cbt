@@ -2,10 +2,14 @@
 
 use std::error::Error as StdError;
 use std::future::Future;
+use std::net::IpAddr;
 use std::time::Duration;
 
+use domain::audit::LoginOutcome;
 use domain::identity::{SessionId, UserId, UserRole, UserStatus};
 use domain::tenant::TenantId;
+
+use crate::ports::audit::AuditEntry;
 
 /// Galat adapter identitas; detailnya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -27,16 +31,60 @@ pub struct Account {
     pub status: UserStatus,
 }
 
+/// Hasil [`IdentityProvider::verify`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verified {
+    /// Password cocok, apa pun status akunnya.
+    Account(Account),
+    /// Username ada, password tidak cocok (dicatat di `login_logs`, Q-054).
+    WrongPassword(UserId),
+    /// Username tidak ada atau akun tanpa password.
+    Unknown,
+}
+
 /// Penyedia identitas (BE §5.7). Implementasi GA satu-satunya: `LocalPasswordProvider`.
 pub trait IdentityProvider: Send + Sync {
-    /// Akun bila username ada dan password cocok, apa pun statusnya; `None` bila tidak.
-    /// Hash bcrypt asal v1.6 yang cocok di-rehash ke argon2id dalam transaksi yang sama.
+    /// Hash bcrypt asal v1.6 yang cocok di-rehash ke argon2id dalam transaksi yang sama. Waktu
+    /// verifikasi tidak membedakan username yang ada dan yang tidak.
     fn verify(
         &self,
         tenant: TenantId,
         username: &str,
         password: &str,
-    ) -> impl Future<Output = Result<Option<Account>, PortError>> + Send;
+    ) -> impl Future<Output = Result<Verified, PortError>> + Send;
+}
+
+/// Asal permintaan login (AUD-03): dicatat di `login_logs` dan audit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClientInfo {
+    /// Q-053.
+    pub ip: Option<IpAddr>,
+    /// Sudah dipotong [`domain::audit::USER_AGENT_MAX_CHARS`] karakter.
+    pub user_agent: Option<String>,
+}
+
+/// Satu baris `login_logs` (AUD-03, Q-054). Tidak pernah memuat password.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginRecord {
+    pub user_id: UserId,
+    /// Terisi hanya untuk [`LoginOutcome::Success`].
+    pub session_id: Option<SessionId>,
+    pub outcome: LoginOutcome,
+    pub client: ClientInfo,
+    pub device_id: Option<String>,
+    pub device_label: Option<String>,
+}
+
+/// Login gagal di `login_logs`. Login berhasil dicatat [`SessionStore`] dalam transaksi pembuatan
+/// sesi.
+pub trait LoginLogs: Send + Sync {
+    /// Upaya terbaik: kegagalan dicatat adapter, dan galat login aslinya tetap dikembalikan ke
+    /// klien.
+    fn record_failure(
+        &self,
+        tenant: TenantId,
+        record: &LoginRecord,
+    ) -> impl Future<Output = ()> + Send;
 }
 
 /// Penghitung kegagalan login per username (BE §8.5, Q-038).
@@ -70,6 +118,10 @@ pub struct NewSession {
     pub device_label: Option<String>,
     /// Umur refresh token, dihitung dari jam database.
     pub ttl: Duration,
+    /// Untuk baris `login_logs` `success` yang ditulis bersama sesi (BE §8.1 langkah 7).
+    pub client: ClientInfo,
+    /// Entri `audit_logs` yang ditulis bersama sesi (login staf, AUD-02).
+    pub audit: Option<AuditEntry>,
 }
 
 /// Keadaan sesi yang dikunci untuk diputuskan use case.
@@ -91,6 +143,8 @@ pub enum SessionUpdate {
     Rotate { refresh_hash: String, ttl: Duration },
 }
 
+/// `create` dan `create_exclusive` juga menulis baris `login_logs` `success` dan
+/// [`NewSession::audit`] dalam transaksi yang sama dengan sesi.
 pub trait SessionStore: Send + Sync {
     fn create(
         &self,

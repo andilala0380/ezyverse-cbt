@@ -9,7 +9,8 @@ use application::identity::{
     Sessions,
 };
 use application::ports::identity::{
-    Account, IdentityProvider, LoginRateLimiter, RevocationCache, SessionRegistry, SessionStore,
+    Account, IdentityProvider, LoginLogs, LoginRateLimiter, RevocationCache, SessionRegistry,
+    SessionStore,
 };
 use application::ports::realtime::EventPublisher;
 use axum::extract::{FromRequestParts, State};
@@ -26,6 +27,7 @@ use shared::error::{AppError, UnauthorizedCode};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::client::Client;
 use super::cookie;
 use super::jwt::{Issued, TokenFault, Tokens, bearer_token, now};
 use crate::error::ApiError;
@@ -55,7 +57,7 @@ impl<I, L, S, R, G, P> AuthState<I, L, S, R, G, P>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
-    S: SessionStore + Clone,
+    S: SessionStore + LoginLogs + Clone,
     R: RevocationCache + Clone,
     G: SessionRegistry + Clone,
     P: EventPublisher,
@@ -89,7 +91,7 @@ pub fn routes<I, L, S, R, G, P>(auth: AuthState<I, L, S, R, G, P>) -> Router
 where
     I: IdentityProvider + Clone + 'static,
     L: LoginRateLimiter + Clone + 'static,
-    S: SessionStore + Clone + 'static,
+    S: SessionStore + LoginLogs + Clone + 'static,
     R: RevocationCache + Clone + 'static,
     G: SessionRegistry + Clone + 'static,
     P: EventPublisher + Clone + 'static,
@@ -206,12 +208,13 @@ fn issue(
 pub async fn login<I, L, S, R, G, P>(
     State(auth): State<AuthState<I, L, S, R, G, P>>,
     Extension(ctx): Extension<RequestContext>,
+    Client(client): Client,
     JsonBody(body): JsonBody<LoginRequest>,
 ) -> Result<Response, ApiError>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
-    S: SessionStore,
+    S: SessionStore + LoginLogs,
     R: RevocationCache,
     G: SessionRegistry,
     P: EventPublisher,
@@ -228,6 +231,7 @@ where
                 password: body.password,
                 device_id: body.device_id,
                 device_label: body.device_label,
+                client,
             },
             |account| {
                 let refresh = tokens

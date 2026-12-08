@@ -1,5 +1,6 @@
 //! REST /api/v1 dan gateway WebSocket /ws. Main tipis: hanya merakit dependensi (BE §2.1).
 
+use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -119,10 +120,14 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("gagal mendengar di {}", config.listen_addr))?;
     tracing::info!(addr = %config.listen_addr, "ezcbt-api siap");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("server HTTP berhenti dengan galat")
+    // Alamat soket dipakai sebagai IP klien bila tidak ada X-Forwarded-For (Q-053).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .context("server HTTP berhenti dengan galat")
 }
 
 /// Ctrl+C, atau SIGTERM dari pengelola proses.

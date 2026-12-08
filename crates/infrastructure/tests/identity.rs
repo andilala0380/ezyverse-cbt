@@ -5,7 +5,9 @@
 
 use std::time::Duration;
 
-use application::ports::identity::{IdentityProvider, NewSession, PortError, SessionStore};
+use application::ports::identity::{
+    Account, ClientInfo, IdentityProvider, NewSession, PortError, SessionStore, Verified,
+};
 use domain::identity::{SessionId, UserId, UserRole, UserStatus};
 use domain::tenant::TenantId;
 use infrastructure::password::PasswordHasher;
@@ -126,13 +128,23 @@ async fn bcrypt_v16_dihash_ulang_ke_argon2id_saat_login_berhasil() {
     let provider = LocalPasswordProvider::new(db.app().await, hasher().await);
     let stored = || db.text("SELECT password_hash FROM users WHERE username = 'siswa-lama'");
 
-    // Password salah dan pengguna di tenant lain: tidak cocok, hash tidak berubah.
-    for (tenant, password) in [(A, "salah"), (B, "rahasia-uji")] {
+    // Password salah: akunnya dikenali untuk login_logs (Q-054); pengguna di tenant lain tidak
+    // dikenal. Hash tidak berubah.
+    let id = db
+        .text("SELECT id::text FROM users WHERE username = 'siswa-lama'")
+        .await
+        .and_then(|id| Uuid::parse_str(&id).ok())
+        .map(UserId::from_uuid)
+        .expect("id");
+    for (tenant, password, expected) in [
+        (A, "salah", Verified::WrongPassword(id)),
+        (B, "rahasia-uji", Verified::Unknown),
+    ] {
         let found = provider
             .verify(tenant, "siswa-lama", password)
             .await
             .expect("verify");
-        assert_eq!(found, None);
+        assert_eq!(found, expected);
     }
     assert_eq!(stored().await.as_deref(), Some(bcrypt.as_str()));
     for username in ["tanpa-password", "tidak-ada"] {
@@ -140,14 +152,10 @@ async fn bcrypt_v16_dihash_ulang_ke_argon2id_saat_login_berhasil() {
             .verify(A, username, "apa-saja")
             .await
             .expect("verify");
-        assert_eq!(found, None, "{username}");
+        assert_eq!(found, Verified::Unknown, "{username}");
     }
 
-    let account = provider
-        .verify(A, "siswa-lama", "rahasia-uji")
-        .await
-        .expect("verify")
-        .expect("cocok");
+    let account = matched(provider.verify(A, "siswa-lama", "rahasia-uji").await);
     assert_eq!(account.username, "siswa-lama");
     assert_eq!(account.role, UserRole::Siswa);
     assert_eq!(account.status, UserStatus::Active);
@@ -155,12 +163,15 @@ async fn bcrypt_v16_dihash_ulang_ke_argon2id_saat_login_berhasil() {
     assert!(rehashed.starts_with("$argon2id$"), "{rehashed}");
 
     // Login berikutnya memakai hash argon2id dan tidak mengubahnya lagi.
-    provider
-        .verify(A, "siswa-lama", "rahasia-uji")
-        .await
-        .expect("verify")
-        .expect("cocok");
+    matched(provider.verify(A, "siswa-lama", "rahasia-uji").await);
     assert_eq!(stored().await, Some(rehashed));
+}
+
+fn matched(result: Result<Verified, PortError>) -> Account {
+    match result.expect("verify") {
+        Verified::Account(account) => account,
+        other => panic!("diharapkan cocok: {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -229,6 +240,8 @@ fn new_session(user: UserId) -> NewSession {
         device_id: Some("perangkat-uji".to_owned()),
         device_label: None,
         ttl: Duration::from_secs(60),
+        client: ClientInfo::default(),
+        audit: None,
     }
 }
 

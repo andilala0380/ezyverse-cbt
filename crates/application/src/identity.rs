@@ -2,19 +2,21 @@
 //!
 //! Token tidak dibuat di sini: lapisan `api` menerbitkan token dan memberikan hash refresh token
 //! kepada use case. Langkah 5 hanya untuk mode `login` tanpa status ujian (Q-041): izin pindah
-//! perangkat dan Reset Login ada di F2-11, status ujian di F1-10. Aktivasi peran (F0-16) dan
-//! `login_logs` (F0-22) belum ada.
+//! perangkat dan Reset Login ada di F2-11, status ujian di F1-10. Aktivasi peran (F0-16) belum ada.
 
 use std::time::Duration;
 
+use domain::audit::{Actor, AuditAction, LoginOutcome};
 use domain::identity::{SessionId, UserId, UserRole, UserStatus, looks_like_password_hash};
 use domain::tenant::TenantId;
 use serde_json::Value;
 use shared::error::{AppError, DenyReason, FieldError, UnauthorizedCode};
 
+use crate::ports::audit::AuditEntry;
 use crate::ports::identity::{
-    Account, ClaimMode, Claimed, IdentityProvider, LoginRateLimiter, NewSession, PortError,
-    RevocationCache, SessionRegistry, SessionStore, SessionUpdate,
+    Account, ClaimMode, Claimed, ClientInfo, IdentityProvider, LoginLogs, LoginRateLimiter,
+    LoginRecord, NewSession, PortError, RevocationCache, SessionRegistry, SessionStore,
+    SessionUpdate, Verified,
 };
 use crate::ports::realtime::{Event, EventPublisher};
 
@@ -85,6 +87,7 @@ pub struct LoginCmd {
     pub password: String,
     pub device_id: Option<String>,
     pub device_label: Option<String>,
+    pub client: ClientInfo,
 }
 
 /// `POST /auth/login` (BE §8.1).
@@ -101,7 +104,7 @@ impl<I, L, S, G, R, P> Login<I, L, S, G, R, P>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
-    S: SessionStore,
+    S: SessionStore + LoginLogs,
     G: SessionRegistry,
     R: RevocationCache,
     P: EventPublisher,
@@ -125,6 +128,10 @@ where
     /// `issue` dipanggil sekali setelah akun lolos langkah 2–4: lapisan `api` menerbitkan refresh
     /// token untuk akun itu dan mengembalikan ID sesi + hash-nya beserta token (`T`). Token siswa
     /// dibuang bila langkah 5 menolak.
+    ///
+    /// Langkah 7 (Q-054): login berhasil dicatat bersama sesi; login gagal untuk akun yang ada
+    /// dicatat dengan kode galatnya. Username tidak dikenal, input berbentuk hash, dan akun
+    /// terkunci tidak dicatat karena akunnya tidak diperiksa.
     pub async fn execute<T>(
         &self,
         tenant: TenantId,
@@ -146,16 +153,44 @@ where
         }
         // Langkah 3. Input berbentuk hash tidak pernah diverifikasi (SEC-009).
         let verified = if looks_like_password_hash(&cmd.password) {
-            None
+            Verified::Unknown
         } else {
             self.identity
                 .verify(tenant, &cmd.username, &cmd.password)
                 .await?
         };
-        let Some(account) = verified else {
-            self.limiter.record_failure(tenant, &cmd.username).await?;
-            return Err(unauthorized(UnauthorizedCode::InvalidCredentials));
+        let account = match verified {
+            Verified::Account(account) => account,
+            Verified::WrongPassword(user) => {
+                self.limiter.record_failure(tenant, &cmd.username).await?;
+                self.log_failure(tenant, &cmd, user, LoginOutcome::InvalidCredentials)
+                    .await;
+                return Err(unauthorized(UnauthorizedCode::InvalidCredentials));
+            }
+            Verified::Unknown => {
+                self.limiter.record_failure(tenant, &cmd.username).await?;
+                return Err(unauthorized(UnauthorizedCode::InvalidCredentials));
+            }
         };
+
+        let user = account.id;
+        let result = self.admit(tenant, &cmd, account, issue).await;
+        if let Err(err) = &result
+            && let Some(outcome) = failure_outcome(err)
+        {
+            self.log_failure(tenant, &cmd, user, outcome).await;
+        }
+        result
+    }
+
+    /// Langkah 4–6 untuk akun yang password-nya cocok.
+    async fn admit<T>(
+        &self,
+        tenant: TenantId,
+        cmd: &LoginCmd,
+        account: Account,
+        issue: impl FnOnce(&Account) -> Result<(NewSessionSecrets, T), AppError> + Send,
+    ) -> Result<(Account, T), AppError> {
         // Langkah 4 (Q-029).
         match account.status {
             UserStatus::Active => {}
@@ -174,13 +209,23 @@ where
 
         self.limiter.clear(tenant, &cmd.username).await?;
         let (secrets, issued) = issue(&account)?;
+        // Login staf masuk audit tenant (AUD-02); login siswa hanya di `login_logs`.
+        let audit = (account.role != UserRole::Siswa).then(|| {
+            AuditEntry::new(
+                Actor::User(account.id),
+                AuditAction::AuthLogin,
+                cmd.client.ip,
+            )
+        });
         let session = NewSession {
             id: secrets.id,
             user_id: account.id,
             refresh_hash: secrets.refresh_hash,
-            device_id: cmd.device_id,
-            device_label: cmd.device_label,
+            device_id: cmd.device_id.clone(),
+            device_label: cmd.device_label.clone(),
             ttl: secrets.ttl,
+            client: cmd.client.clone(),
+            audit,
         };
         match student_device {
             None => self.sessions.create(tenant, &session).await?,
@@ -214,6 +259,41 @@ where
             }
         }
         Ok((account, issued))
+    }
+
+    async fn log_failure(
+        &self,
+        tenant: TenantId,
+        cmd: &LoginCmd,
+        user: UserId,
+        outcome: LoginOutcome,
+    ) {
+        let record = LoginRecord {
+            user_id: user,
+            session_id: None,
+            outcome,
+            client: cmd.client.clone(),
+            device_id: cmd.device_id.clone(),
+            device_label: cmd.device_label.clone(),
+        };
+        self.sessions.record_failure(tenant, &record).await;
+    }
+}
+
+/// Kode `login_logs.outcome` untuk penolakan login (Q-054); `None` untuk galat yang bukan
+/// keputusan autentikasi (validasi, galat internal).
+fn failure_outcome(err: &AppError) -> Option<LoginOutcome> {
+    match err {
+        AppError::Unauthorized {
+            code: UnauthorizedCode::InvalidCredentials,
+        } => Some(LoginOutcome::InvalidCredentials),
+        AppError::Forbidden { reason, .. } => match reason {
+            DenyReason::AccountBlockedViolation => Some(LoginOutcome::AccountBlockedViolation),
+            DenyReason::AccountInUse => Some(LoginOutcome::AccountInUse),
+            DenyReason::DeviceApprovalPending => Some(LoginOutcome::DeviceApprovalPending),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -404,6 +484,15 @@ mod tests {
     use super::*;
     use crate::ports::identity::SessionState;
 
+    const IP: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 7));
+
+    fn client() -> ClientInfo {
+        ClientInfo {
+            ip: Some(IP),
+            user_agent: Some("UA-uji".to_owned()),
+        }
+    }
+
     const T: TenantId = TenantId::from_uuid(Uuid::from_u128(0xa));
     const USER: UserId = UserId::from_uuid(Uuid::from_u128(0x11));
     const SID: SessionId = SessionId::from_uuid(Uuid::from_u128(0x51));
@@ -431,6 +520,10 @@ mod tests {
         /// `None` = cache pencabutan tidak dapat dibaca.
         marked: Arc<Mutex<Option<Vec<SessionId>>>>,
         published: Arc<Mutex<Vec<Event>>>,
+        /// Sesi yang berhasil dibuat, apa adanya.
+        created: Arc<Mutex<Vec<NewSession>>>,
+        /// `LoginLogs::record_failure`.
+        login_failures: Arc<Mutex<Vec<LoginRecord>>>,
     }
 
     impl Fake {
@@ -449,6 +542,8 @@ mod tests {
                 registry: Arc::default(),
                 marked: Arc::new(Mutex::new(Some(Vec::new()))),
                 published: Arc::default(),
+                created: Arc::default(),
+                login_failures: Arc::default(),
             }
         }
 
@@ -513,9 +608,13 @@ mod tests {
             _: TenantId,
             username: &str,
             password: &str,
-        ) -> Result<Option<Account>, PortError> {
+        ) -> Result<Verified, PortError> {
             *lock(&self.verified) += 1;
-            Ok((username == "siswa-a" && password == PASSWORD).then(|| self.account()))
+            Ok(match (username, password) {
+                ("siswa-a", PASSWORD) => Verified::Account(self.account()),
+                ("siswa-a", _) => Verified::WrongPassword(USER),
+                _ => Verified::Unknown,
+            })
         }
     }
 
@@ -539,6 +638,7 @@ mod tests {
         async fn create(&self, _: TenantId, session: &NewSession) -> Result<(), PortError> {
             let entry = self.new_state(session);
             lock(&self.sessions).push(entry);
+            lock(&self.created).push(session.clone());
             Ok(())
         }
 
@@ -583,6 +683,7 @@ mod tests {
             admit().await?;
             let entry = self.new_state(session);
             lock(&self.sessions).push(entry);
+            lock(&self.created).push(session.clone());
             Ok(self.revoke_others(Some(session.id)))
         }
 
@@ -602,6 +703,12 @@ mod tests {
             }
             release().await?;
             Ok(Some(self.revoke_others(None)))
+        }
+    }
+
+    impl LoginLogs for Fake {
+        async fn record_failure(&self, _: TenantId, record: &LoginRecord) {
+            lock(&self.login_failures).push(record.clone());
         }
     }
 
@@ -687,6 +794,7 @@ mod tests {
                 password: password.to_owned(),
                 device_id: device.map(str::to_owned),
                 device_label: None,
+                client: client(),
             },
             |_| {
                 let secrets = NewSessionSecrets {
@@ -876,6 +984,139 @@ mod tests {
         assert_eq!(fake.active(), vec![SID, SID2]);
         assert!(fake.calls().is_empty());
         assert!(lock(&fake.published).is_empty());
+    }
+
+    fn failure(outcome: LoginOutcome, device: &str) -> LoginRecord {
+        LoginRecord {
+            user_id: USER,
+            session_id: None,
+            outcome,
+            client: client(),
+            device_id: Some(device.to_owned()),
+            device_label: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn login_berhasil_dicatat_bersama_sesi_dan_staf_masuk_audit() {
+        let student = Fake::new(UserStatus::Active);
+        login(&student, "siswa-a", PASSWORD)
+            .await
+            .expect("login siswa");
+        let created = lock(&student.created).clone();
+        assert_eq!(created.len(), 1);
+        assert_eq!(created[0].client, client());
+        assert_eq!(created[0].audit, None, "login siswa hanya di login_logs");
+
+        let staff = Fake::with_role(UserRole::Operator, UserStatus::Active);
+        login_with(&staff, "siswa-a", PASSWORD, None, SID)
+            .await
+            .expect("login staf");
+        let created = lock(&staff.created).clone();
+        assert_eq!(created[0].client, client());
+        assert_eq!(
+            created[0].audit,
+            Some(AuditEntry::new(
+                Actor::User(USER),
+                AuditAction::AuthLogin,
+                Some(IP)
+            ))
+        );
+        assert!(lock(&student.login_failures).is_empty());
+        assert!(lock(&staff.login_failures).is_empty());
+    }
+
+    #[tokio::test]
+    async fn login_gagal_dicatat_untuk_akun_yang_ada() {
+        let fake = Fake::new(UserStatus::Active);
+        login(&fake, "siswa-a", "salah").await.expect_err("gagal");
+        assert_eq!(
+            *lock(&fake.login_failures),
+            vec![failure(LoginOutcome::InvalidCredentials, "perangkat-a")]
+        );
+
+        for (status, outcome) in [
+            (UserStatus::Inactive, LoginOutcome::InvalidCredentials),
+            (
+                UserStatus::BlockedViolation,
+                LoginOutcome::AccountBlockedViolation,
+            ),
+        ] {
+            let fake = Fake::new(status);
+            login(&fake, "siswa-a", PASSWORD)
+                .await
+                .expect_err("ditolak");
+            assert_eq!(
+                *lock(&fake.login_failures),
+                vec![failure(outcome, "perangkat-a")]
+            );
+        }
+
+        for (claimed, outcome) in [
+            (Claimed::AccountInUse, LoginOutcome::AccountInUse),
+            (
+                Claimed::DeviceApprovalPending,
+                LoginOutcome::DeviceApprovalPending,
+            ),
+        ] {
+            let fake = Fake::new(UserStatus::Active);
+            login(&fake, "siswa-a", PASSWORD).await.expect("login 1");
+            *lock(&fake.claim) = Some(claimed);
+            login_with(&fake, "siswa-a", PASSWORD, Some("perangkat-b"), SID2)
+                .await
+                .expect_err("ditolak");
+            assert_eq!(
+                *lock(&fake.login_failures),
+                vec![failure(outcome, "perangkat-b")]
+            );
+            assert_eq!(lock(&fake.created).len(), 1, "sesi kedua tidak dibuat");
+        }
+    }
+
+    #[tokio::test]
+    async fn yang_tidak_dicatat_sebagai_login_gagal() {
+        let fake = Fake::new(UserStatus::Active);
+        // Username tidak dikenal: isinya bisa password yang salah ketik (Q-054).
+        login(&fake, "tidak-ada", PASSWORD)
+            .await
+            .expect_err("gagal");
+        // Input berbentuk hash tidak diverifikasi (SEC-009).
+        let hash = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA";
+        login(&fake, "siswa-a", hash).await.expect_err("gagal");
+        // Validasi dan galat internal bukan keputusan autentikasi.
+        login_with(&fake, "siswa-a", PASSWORD, None, SID)
+            .await
+            .expect_err("validasi");
+        *lock(&fake.claim) = None;
+        login(&fake, "siswa-a", PASSWORD)
+            .await
+            .expect_err("internal");
+        assert!(lock(&fake.login_failures).is_empty());
+
+        // Akun terkunci: password tidak diperiksa.
+        let locked = Fake::new(UserStatus::Active);
+        for _ in 0..5 {
+            login(&locked, "tidak-ada", "x").await.expect_err("gagal");
+        }
+        lock(&locked.failures).insert("siswa-a".to_owned(), 5);
+        login(&locked, "siswa-a", PASSWORD)
+            .await
+            .expect_err("terkunci");
+        assert!(lock(&locked.login_failures).is_empty());
+    }
+
+    #[tokio::test]
+    async fn password_tidak_masuk_catatan_login() {
+        let fake = Fake::with_role(UserRole::Guru, UserStatus::Active);
+        login_with(&fake, "siswa-a", "salah-ketik-rahasia", None, SID)
+            .await
+            .expect_err("gagal");
+        login_with(&fake, "siswa-a", PASSWORD, None, SID2)
+            .await
+            .expect("login");
+        let written = format!("{:?} {:?}", lock(&fake.login_failures), lock(&fake.created));
+        assert!(!written.contains("salah-ketik-rahasia"));
+        assert!(!written.contains(PASSWORD));
     }
 
     fn presented(hash: &str) -> PresentedRefresh {
