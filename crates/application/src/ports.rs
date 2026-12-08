@@ -1,5 +1,6 @@
 //! Port (trait) yang diimplementasikan `infrastructure` (BE §6.2).
 
+pub mod audit;
 pub mod identity;
 pub mod jobs;
 pub mod platform;

@@ -290,9 +290,12 @@ mod tests {
         assert_eq!(
             found,
             set(&[
+                "audit_logs",
                 "job_schedules",
                 "jobs",
                 "login_attempts",
+                "login_logs",
+                "platform_audit_logs",
                 "sessions",
                 "tenant_domains",
                 "tenant_settings",
@@ -304,7 +307,12 @@ mod tests {
                 .expect("platform-tables"),
         );
         // Tabel platform dengan kolom tenant_id dikecualikan dari suite isolasi (BE §5.5).
-        for table in ["tenant_domains", "jobs", "job_schedules"] {
+        for table in [
+            "tenant_domains",
+            "jobs",
+            "job_schedules",
+            "platform_audit_logs",
+        ] {
             assert!(platform.contains(table), "{table}");
         }
     }

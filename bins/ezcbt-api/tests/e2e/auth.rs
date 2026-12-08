@@ -131,6 +131,47 @@ async fn login_berhasil_respons_dan_cookie() {
     assert!(stored.ends_with("|Chrome · Android"));
 }
 
+/// F0-22: riwayat login (AUD-03) dengan IP dari `X-Forwarded-For` (Q-053) dan user agent; login
+/// gagal untuk akun yang ada ikut tercatat, username tidak dikenal tidak (Q-054).
+#[tokio::test]
+async fn login_tercatat_di_login_logs_dengan_ip_dan_user_agent() {
+    let env = setup().await;
+    env.add_user(A, "siswa-a", PASSWORD, "active").await;
+
+    for password in ["salah", PASSWORD] {
+        let body = json!({
+            "username": "siswa-a",
+            "password": password,
+            "device_id": "perangkat-uji",
+        });
+        env.send(
+            post(HOST_A, "login")
+                .header(CONTENT_TYPE, "application/json")
+                .header("x-forwarded-for", "198.51.100.9, 203.0.113.7")
+                .header("user-agent", "UA-uji")
+                .body(json_body(&body))
+                .expect("request"),
+        )
+        .await;
+    }
+    env.login(HOST_A, "tidak-ada", PASSWORD).await;
+
+    let logs = env
+        .scalar(
+            "SELECT string_agg(concat_ws('|', outcome, host(ip), user_agent, device_id,
+                                         (session_id IS NOT NULL)::text), ',' ORDER BY created_at, id)
+             FROM login_logs",
+        )
+        .await;
+    assert_eq!(
+        logs.as_deref(),
+        Some(
+            "invalid_credentials|203.0.113.7|UA-uji|perangkat-uji|false,\
+             success|203.0.113.7|UA-uji|perangkat-uji|true"
+        )
+    );
+}
+
 #[tokio::test]
 async fn semua_kode_galat_login() {
     let env = setup().await;

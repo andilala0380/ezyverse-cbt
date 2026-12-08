@@ -1,0 +1,83 @@
+//! Audit log dan riwayat login (PRD AUD-02, AUD-03; Q-050..Q-054).
+
+use crate::identity::UserId;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AuditError {
+    #[error("nilai {field} tidak dikenal: {value}")]
+    UnknownValue { field: &'static str, value: String },
+}
+
+text_enum!(AuditError;
+    /// Kode aksi audit berformat `sumber:aksi` seperti katalog izin (Q-052). Aksi yang dijaga izin
+    /// memakai kode izinnya; aksi lain ditambahkan lewat rencana tugas pemakainya. `auth:login`:
+    /// login staf berhasil (AUD-02); login siswa hanya di `login_logs`.
+    AuditAction, "action", {
+        AuthLogin => "auth:login",
+    }
+);
+
+text_enum!(AuditError;
+    /// Hasil login di `login_logs.outcome` (Q-054): `success` atau kode galat BE §7.2 yang
+    /// dikembalikan.
+    LoginOutcome, "outcome", {
+        Success => "success",
+        InvalidCredentials => "invalid_credentials",
+        AccountBlockedViolation => "account_blocked_violation",
+        AccountInUse => "account_in_use",
+        DeviceApprovalPending => "device_approval_pending",
+    }
+);
+
+/// Pelaku aksi tenant (`audit_logs.actor_kind`, `actor_id`). Pengguna platform (impersonasi)
+/// ditambahkan F0-18.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Actor {
+    User(UserId),
+    /// Job atau proses tanpa pengguna.
+    System,
+}
+
+impl Actor {
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::User(_) => "user",
+            Self::System => "system",
+        }
+    }
+
+    pub const fn id(&self) -> Option<UserId> {
+        match self {
+            Self::User(id) => Some(*id),
+            Self::System => None,
+        }
+    }
+}
+
+/// Batas panjang `login_logs.user_agent` dalam karakter (Q-051).
+pub const USER_AGENT_MAX_CHARS: usize = 512;
+
+/// Memotong user agent menjadi paling banyak [`USER_AGENT_MAX_CHARS`] karakter.
+pub fn truncate_user_agent(value: &str) -> String {
+    value.chars().take(USER_AGENT_MAX_CHARS).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kode_aksi_berformat_sumber_aksi() {
+        assert_eq!(AuditAction::AuthLogin.as_str(), "auth:login");
+        assert_eq!(AuditAction::parse("auth:login"), Ok(AuditAction::AuthLogin));
+        assert!(AuditAction::parse("auth:logout").is_err());
+    }
+
+    #[test]
+    fn user_agent_dipotong_per_karakter() {
+        let long = "é".repeat(USER_AGENT_MAX_CHARS + 10);
+        let cut = truncate_user_agent(&long);
+        assert_eq!(cut.chars().count(), USER_AGENT_MAX_CHARS);
+        assert_eq!(truncate_user_agent("Chrome"), "Chrome");
+    }
+}

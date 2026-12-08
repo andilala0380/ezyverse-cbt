@@ -48,5 +48,6 @@ macro_rules! text_enum {
     };
 }
 
+pub mod audit;
 pub mod identity;
 pub mod tenant;

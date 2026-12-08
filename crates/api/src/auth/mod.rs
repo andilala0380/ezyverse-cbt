@@ -1,5 +1,6 @@
 //! Autentikasi (BE §8).
 
+pub mod client;
 pub mod cookie;
 pub mod jwt;
 pub mod routes;

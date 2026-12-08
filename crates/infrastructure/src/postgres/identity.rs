@@ -1,17 +1,21 @@
-//! Repository identitas (BE §8): `users`, `sessions`, `login_attempts`, semuanya lewat [`TenantTx`].
+//! Repository identitas (BE §8): `users`, `sessions`, `login_attempts`, `login_logs`, semuanya lewat
+//! [`TenantTx`].
 
 use std::future::Future;
 use std::time::Duration;
 
 use application::ports::identity::{
-    Account, IdentityProvider, NewSession, PortError, SessionState, SessionStore, SessionUpdate,
+    Account, IdentityProvider, LoginLogs, LoginRecord, NewSession, PortError, SessionState,
+    SessionStore, SessionUpdate, Verified,
 };
+use domain::audit::LoginOutcome;
 use domain::identity::{
     LOGIN_FAILURE_WINDOW, LOGIN_LOCK, LOGIN_MAX_FAILURES, SessionId, UserId, UserRole, UserStatus,
 };
 use domain::tenant::TenantId;
 use sqlx::PgPool;
 
+use super::audit::{insert_audit_entry, insert_login_record};
 use super::{PgTenantUnitOfWork, TenantTx};
 use crate::password::{PasswordHasher, Verification};
 
@@ -46,7 +50,7 @@ impl IdentityProvider for LocalPasswordProvider {
         tenant: TenantId,
         username: &str,
         password: &str,
-    ) -> Result<Option<Account>, PortError> {
+    ) -> Result<Verified, PortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let row = sqlx::query!(
             r#"SELECT id, username, password_hash, role, status
@@ -67,10 +71,14 @@ impl IdentityProvider for LocalPasswordProvider {
             .await
             .map_err(port)?;
         let Some(row) = row else {
-            return Ok(None);
+            return Ok(Verified::Unknown);
         };
         match verification {
-            Verification::Mismatch => return Ok(None),
+            // Akun tanpa password (OIDC, BE §5.7) tidak pernah cocok dan bukan salah ketik password.
+            Verification::Mismatch if stored.is_none() => return Ok(Verified::Unknown),
+            Verification::Mismatch => {
+                return Ok(Verified::WrongPassword(UserId::from_uuid(row.id)));
+            }
             Verification::Match => {}
             Verification::MatchRehashed(new_hash) => {
                 // Hanya mengganti hash bcrypt yang baru saja diverifikasi (BE §8.1 langkah 3).
@@ -89,7 +97,7 @@ impl IdentityProvider for LocalPasswordProvider {
                 tx.commit().await.map_err(port)?;
             }
         }
-        Ok(Some(Account {
+        Ok(Verified::Account(Account {
             id: UserId::from_uuid(row.id),
             username: row.username,
             role: UserRole::parse(&row.role).map_err(port)?,
@@ -117,24 +125,43 @@ impl PgSessionStore {
     }
 }
 
+/// Menulis sesi baru beserta baris `login_logs` `success` dan entri audit login (BE §8.1 langkah 6
+/// dan 7) di transaksi `tx`.
+async fn insert_session(tx: &mut TenantTx<'_>, session: &NewSession) -> Result<(), PortError> {
+    sqlx::query!(
+        r#"INSERT INTO sessions (tenant_id, id, user_id, refresh_token_hash, device_id,
+                                 device_label, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))"#,
+        tx.tenant_id().as_uuid(),
+        session.id.as_uuid(),
+        session.user_id.as_uuid(),
+        session.refresh_hash,
+        session.device_id,
+        session.device_label,
+        secs(session.ttl)
+    )
+    .execute(tx.conn())
+    .await
+    .map_err(port)?;
+    let record = LoginRecord {
+        user_id: session.user_id,
+        session_id: Some(session.id),
+        outcome: LoginOutcome::Success,
+        client: session.client.clone(),
+        device_id: session.device_id.clone(),
+        device_label: session.device_label.clone(),
+    };
+    insert_login_record(tx, &record).await.map_err(port)?;
+    if let Some(entry) = &session.audit {
+        insert_audit_entry(tx, entry).await.map_err(port)?;
+    }
+    Ok(())
+}
+
 impl SessionStore for PgSessionStore {
     async fn create(&self, tenant: TenantId, session: &NewSession) -> Result<(), PortError> {
         let mut tx = self.begin(tenant).await?;
-        sqlx::query!(
-            r#"INSERT INTO sessions (tenant_id, id, user_id, refresh_token_hash, device_id,
-                                     device_label, expires_at)
-               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))"#,
-            tenant.as_uuid(),
-            session.id.as_uuid(),
-            session.user_id.as_uuid(),
-            session.refresh_hash,
-            session.device_id,
-            session.device_label,
-            secs(session.ttl)
-        )
-        .execute(tx.conn())
-        .await
-        .map_err(port)?;
+        insert_session(&mut tx, session).await?;
         tx.commit().await.map_err(port)
     }
 
@@ -250,21 +277,7 @@ impl SessionStore for PgSessionStore {
         .map_err(port)?;
         // Ditolak → transaksi dibatalkan saat `tx` dilepas.
         admit().await?;
-        sqlx::query!(
-            r#"INSERT INTO sessions (tenant_id, id, user_id, refresh_token_hash, device_id,
-                                     device_label, expires_at)
-               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))"#,
-            tenant.as_uuid(),
-            session.id.as_uuid(),
-            session.user_id.as_uuid(),
-            session.refresh_hash,
-            session.device_id,
-            session.device_label,
-            secs(session.ttl)
-        )
-        .execute(tx.conn())
-        .await
-        .map_err(port)?;
+        insert_session(&mut tx, session).await?;
         let revoked = sqlx::query_scalar!(
             r#"UPDATE sessions SET revoked_at = now()
                WHERE tenant_id = $1 AND user_id = $2 AND id <> $3
@@ -322,6 +335,24 @@ impl SessionStore for PgSessionStore {
         Ok(Some(
             revoked.into_iter().map(SessionId::from_uuid).collect(),
         ))
+    }
+}
+
+impl LoginLogs for PgSessionStore {
+    async fn record_failure(&self, tenant: TenantId, record: &LoginRecord) {
+        let result = async {
+            let mut tx = self.begin(tenant).await?;
+            insert_login_record(&mut tx, record).await.map_err(port)?;
+            tx.commit().await.map_err(port)
+        }
+        .await;
+        if let Err(err) = result {
+            tracing::error!(
+                error = ?err,
+                outcome = record.outcome.as_str(),
+                "login gagal tidak tercatat di login_logs"
+            );
+        }
     }
 }
 
