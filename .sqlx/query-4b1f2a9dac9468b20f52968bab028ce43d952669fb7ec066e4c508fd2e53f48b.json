@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH created AS (\n               INSERT INTO user_role_assignments (tenant_id, id, user_id, role_id, scope_type)\n               SELECT u.tenant_id, uuidv7(), u.id, r.id, 'tenant'\n                 FROM users u\n                 JOIN roles r ON r.tenant_id = u.tenant_id AND r.key = u.role AND r.is_system\n                WHERE u.tenant_id = $1\n                  AND NOT EXISTS (SELECT 1 FROM user_role_assignments a\n                                   WHERE a.tenant_id = u.tenant_id AND a.user_id = u.id\n                                     AND a.role_id = r.id)\n               RETURNING id, user_id, role_id\n           ), audited AS (\n               INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action, resource_type,\n                                       resource_id, details)\n               SELECT $1, uuidv7(), $2, $3, $4, 'user_role_assignment', c.id::text,\n                      jsonb_build_object('user_id', c.user_id, 'role_id', c.role_id,\n                                         'scope_type', 'tenant')\n                 FROM created c\n           )\n           SELECT count(*) AS \"count!\" FROM created",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4b1f2a9dac9468b20f52968bab028ce43d952669fb7ec066e4c508fd2e53f48b"
+}

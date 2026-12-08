@@ -11,9 +11,11 @@ pub enum AuditError {
 text_enum!(AuditError;
     /// Kode aksi audit berformat `sumber:aksi` seperti katalog izin (Q-052). Aksi yang dijaga izin
     /// memakai kode izinnya; aksi lain ditambahkan lewat rencana tugas pemakainya. `auth:login`:
-    /// login staf berhasil (AUD-02); login siswa hanya di `login_logs`.
+    /// login staf berhasil (AUD-02); login siswa hanya di `login_logs`. `access:manage`: perubahan
+    /// peran, hierarki, atau penugasan (F0-12).
     AuditAction, "action", {
         AuthLogin => "auth:login",
+        AccessManage => "access:manage",
     }
 );
 
