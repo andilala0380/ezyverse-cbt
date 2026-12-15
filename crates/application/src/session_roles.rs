@@ -15,6 +15,7 @@ use shared::error::{AppError, FieldError};
 use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Authorizer, Principal, SessionRoleStore, SessionRoles, SetRolesOutcome};
 use crate::ports::identity::Account;
+use crate::ports::realtime::{AuthzAudience, Event, EventPublisher};
 use crate::rbac::violation;
 
 fn field(code: &str) -> AppError {
@@ -49,15 +50,17 @@ impl<S: SessionRoleStore> GetSessionRoles<S> {
 /// `PUT /auth/session/roles` (BE §9.4, Q-071, Q-075). Daftar kosong → `validation_failed`
 /// (`required`); peran yang tidak ditugaskan atau tidak berlaku → `validation_failed` (`invalid`);
 /// kombinasi yang melanggar DSD → `constraint_violation` (`dsd`, `constraint_id`). Perubahan
-/// diaudit `auth:switch_roles` dengan pelaku (Q-050).
+/// diaudit `auth:switch_roles` dengan pelaku (Q-050). Setelah commit, `authz_changed` diterbitkan
+/// ke kanal pengguna agar koneksi WebSocket-nya mengevaluasi ulang langganan (Q-086).
 #[derive(Clone)]
-pub struct SetSessionRoles<S> {
+pub struct SetSessionRoles<S, P> {
     store: S,
+    publisher: P,
 }
 
-impl<S: SessionRoleStore> SetSessionRoles<S> {
-    pub fn new(store: S) -> Self {
-        Self { store }
+impl<S: SessionRoleStore, P: EventPublisher> SetSessionRoles<S, P> {
+    pub fn new(store: S, publisher: P) -> Self {
+        Self { store, publisher }
     }
 
     pub async fn execute(
@@ -78,7 +81,15 @@ impl<S: SessionRoleStore> SetSessionRoles<S> {
             .set(who.tenant, who.user, who.session, &roles, &audit)
             .await?
         {
-            SetRolesOutcome::Updated(roles) => Ok(roles),
+            SetRolesOutcome::Updated(roles) => {
+                self.publisher
+                    .publish(
+                        who.tenant,
+                        &Event::AuthzChanged(AuthzAudience::User(who.user)),
+                    )
+                    .await;
+                Ok(roles)
+            }
             SetRolesOutcome::InvalidRole => Err(field("invalid")),
             SetRolesOutcome::Dsd { constraint_id } => Err(violation(
                 ConstraintCode::Dsd,
@@ -192,6 +203,7 @@ mod tests {
     struct Fake {
         outcome: SetRolesOutcome,
         calls: Mutex<Vec<(BTreeSet<RoleId>, AuditEntry)>>,
+        events: Mutex<Vec<(TenantId, Event)>>,
     }
 
     impl Fake {
@@ -199,7 +211,14 @@ mod tests {
             Self {
                 outcome,
                 calls: Mutex::new(Vec::new()),
+                events: Mutex::new(Vec::new()),
             }
+        }
+    }
+
+    impl EventPublisher for &Fake {
+        async fn publish(&self, tenant: TenantId, event: &Event) {
+            self.events.lock().unwrap().push((tenant, event.clone()));
         }
     }
 
@@ -250,7 +269,7 @@ mod tests {
     #[tokio::test]
     async fn daftar_kosong_dan_peran_tidak_sah_menjadi_validation_failed() {
         let fake = Fake::new(SetRolesOutcome::InvalidRole);
-        let use_case = SetSessionRoles::new(&fake);
+        let use_case = SetSessionRoles::new(&fake, &fake);
         let err = use_case.execute(&principal(), &[], None).await.unwrap_err();
         assert_eq!(
             details(err),
@@ -278,7 +297,7 @@ mod tests {
     async fn dsd_menjadi_constraint_violation_dengan_constraint_id() {
         let id = Uuid::from_u128(0xd5d);
         let fake = Fake::new(SetRolesOutcome::Dsd { constraint_id: id });
-        let err = SetSessionRoles::new(&fake)
+        let err = SetSessionRoles::new(&fake, &fake)
             .execute(&principal(), &[role(10), role(11)], None)
             .await
             .unwrap_err();
@@ -294,7 +313,7 @@ mod tests {
     #[tokio::test]
     async fn perubahan_diaudit_dengan_pelaku_dan_sesi() {
         let fake = Fake::new(SetRolesOutcome::Updated(roles()));
-        let result = SetSessionRoles::new(&fake)
+        let result = SetSessionRoles::new(&fake, &fake)
             .execute(&principal(), &[role(10), role(10)], Some(IP))
             .await
             .unwrap();
@@ -307,16 +326,24 @@ mod tests {
         assert_eq!(audit.resource_type.as_deref(), Some("session"));
         assert_eq!(audit.resource_id, Some(principal().session.to_string()));
         assert_eq!(audit.ip, Some(IP));
+        assert_eq!(
+            *fake.events.lock().unwrap(),
+            [(
+                principal().tenant,
+                Event::AuthzChanged(AuthzAudience::User(principal().user))
+            )]
+        );
     }
 
     #[tokio::test]
     async fn sesi_tidak_ada_menjadi_not_found() {
         let fake = Fake::new(SetRolesOutcome::SessionNotFound);
-        let err = SetSessionRoles::new(&fake)
+        let err = SetSessionRoles::new(&fake, &fake)
             .execute(&principal(), &[role(10)], None)
             .await
             .unwrap_err();
         assert_eq!(err.code(), ErrorCode::NotFound);
+        assert!(fake.events.lock().unwrap().is_empty());
     }
 
     struct Effective(Vec<Grant>);

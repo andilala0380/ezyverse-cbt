@@ -1,0 +1,211 @@
+//! Frame klien dan balasan server (Q-044, Q-084, Q-088, Q-090).
+
+use application::ports::realtime::timestamp;
+use domain::tenant::TenantId;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use shared::error::ErrorCode;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use uuid::Uuid;
+
+/// Frame klien terbesar; yang lebih besar menutup koneksi dengan kode 1009 (Q-088).
+pub(crate) const FRAME_LIMIT: usize = 4 * 1024;
+
+/// Frame klien: amplop event dengan `type` dan, untuk langganan, `topic` (Q-044).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Inbound {
+    Ping,
+    Subscribe(String),
+    Unsubscribe(String),
+    /// Diterima tanpa efek sampai event yang memakainya ada (Q-088).
+    Ack,
+    /// Bukan JSON, `type` tak dikenal, atau `topic` tidak ada.
+    Invalid {
+        topic: Option<String>,
+    },
+}
+
+#[derive(Deserialize)]
+struct Raw {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    topic: Option<String>,
+}
+
+pub(crate) fn parse(text: &str) -> Inbound {
+    let Ok(raw) = serde_json::from_str::<Raw>(text) else {
+        return Inbound::Invalid { topic: None };
+    };
+    match (raw.kind.as_str(), raw.topic) {
+        ("ping", _) => Inbound::Ping,
+        ("ack", _) => Inbound::Ack,
+        ("subscribe", Some(topic)) => Inbound::Subscribe(topic),
+        ("unsubscribe", Some(topic)) => Inbound::Unsubscribe(topic),
+        (_, topic) => Inbound::Invalid { topic },
+    }
+}
+
+/// Topik dari frame klien, relatif terhadap tenant koneksi (BE §11.3).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Topic {
+    /// Topik katalog: kanal otomatis (`user:{uid}`, `staff`, `platform:broadcast`), kanal internal,
+    /// atau kanal ujian. Di F0-19 tidak satu pun dapat dilanggani lewat frame (Q-084).
+    Known,
+    /// Menyebut kanal Dragonfly langsung (`t:{tid}:…`), termasuk kanal tenant lain.
+    Foreign,
+    Unknown,
+}
+
+pub(crate) fn classify(topic: &str) -> Topic {
+    if topic.starts_with("t:") {
+        return Topic::Foreign;
+    }
+    let id = |raw: &str| Uuid::parse_str(raw).is_ok();
+    let parts: Vec<&str> = topic.split(':').collect();
+    let known = match parts.as_slice() {
+        ["staff"] | ["internal"] | ["platform", "broadcast"] => true,
+        ["user", user] => id(user),
+        ["exam", exam, "staff" | "students"] => id(exam),
+        _ => false,
+    };
+    if known { Topic::Known } else { Topic::Unknown }
+}
+
+/// Balasan untuk langganan yang ditolak atau frame yang tidak sah (Q-088), tanpa `tenant_id`/`seq`.
+pub(crate) fn error(topic: Option<&str>, code: ErrorCode, at: OffsetDateTime) -> String {
+    json!({
+        "type": "error",
+        "topic": topic,
+        "at": timestamp(at),
+        "data": { "code": code.as_str() },
+    })
+    .to_string()
+}
+
+/// Petunjuk menyambung ulang ke node lain saat node berhenti (Q-090).
+pub(crate) fn reconnect_hint(tenant: TenantId, at: OffsetDateTime) -> String {
+    json!({
+        "type": "reconnect_hint",
+        "tenant_id": tenant.to_string(),
+        "topic": null,
+        "seq": null,
+        "at": timestamp(at),
+        "data": {},
+    })
+    .to_string()
+}
+
+/// Bagian amplop event (BE §11.4) yang dibaca gateway.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Head {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub at: Option<String>,
+    #[serde(default)]
+    pub data: Value,
+}
+
+impl Head {
+    pub(crate) fn parse(payload: &str) -> Option<Self> {
+        serde_json::from_str(payload).ok()
+    }
+
+    /// Umur event sejak `at` dibuat pengirim, untuk `ws_event_latency_seconds`.
+    pub(crate) fn age(&self, now: OffsetDateTime) -> Option<f64> {
+        let at = OffsetDateTime::parse(self.at.as_deref()?, &Rfc3339).ok()?;
+        let age = (now - at).as_seconds_f64();
+        (age >= 0.0).then_some(age)
+    }
+
+    /// `data.session_id` event `force_logout`.
+    pub(crate) fn session_id(&self) -> Option<Uuid> {
+        Uuid::parse_str(self.data.get("session_id")?.as_str()?).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0193a000-0000-7000-8000-00000000a001";
+
+    #[test]
+    fn frame_klien_dikenali() {
+        assert_eq!(parse(r#"{"type":"ping"}"#), Inbound::Ping);
+        assert_eq!(parse(r#"{"type":"ack","seq":3}"#), Inbound::Ack);
+        assert_eq!(
+            parse(r#"{"type":"subscribe","topic":"staff"}"#),
+            Inbound::Subscribe("staff".to_owned())
+        );
+        assert_eq!(
+            parse(r#"{"type":"unsubscribe","topic":"x"}"#),
+            Inbound::Unsubscribe("x".to_owned())
+        );
+        assert_eq!(
+            parse(r#"{"type":"subscribe"}"#),
+            Inbound::Invalid { topic: None }
+        );
+        assert_eq!(
+            parse(r#"{"type":"kick","topic":"staff"}"#),
+            Inbound::Invalid {
+                topic: Some("staff".to_owned())
+            }
+        );
+        for bad in ["", "ping", "[]", r#"{"type":1}"#, r#"{"topic":"staff"}"#] {
+            assert_eq!(parse(bad), Inbound::Invalid { topic: None }, "{bad}");
+        }
+    }
+
+    #[test]
+    fn topik_dikelompokkan() {
+        for known in [
+            "staff".to_owned(),
+            "internal".to_owned(),
+            "platform:broadcast".to_owned(),
+            format!("user:{ID}"),
+            format!("exam:{ID}:staff"),
+            format!("exam:{ID}:students"),
+        ] {
+            assert_eq!(classify(&known), Topic::Known, "{known}");
+        }
+        assert_eq!(classify(&format!("t:{ID}:staff")), Topic::Foreign);
+        for unknown in ["", "exam:1:staff", "user:", "staffs", "exam:x", "platform"] {
+            assert_eq!(classify(unknown), Topic::Unknown, "{unknown}");
+        }
+    }
+
+    #[test]
+    fn galat_dan_reconnect_hint_memakai_amplop() {
+        let at = OffsetDateTime::UNIX_EPOCH;
+        let error: Value =
+            serde_json::from_str(&error(Some("staff"), ErrorCode::Forbidden, at)).expect("json");
+        assert_eq!(
+            error,
+            json!({"type": "error", "topic": "staff", "at": "1970-01-01T00:00:00.000Z",
+                   "data": {"code": "forbidden"}})
+        );
+        let tenant = TenantId::from_uuid(Uuid::parse_str(ID).expect("uuid"));
+        let hint: Value = serde_json::from_str(&reconnect_hint(tenant, at)).expect("json");
+        assert_eq!(
+            hint,
+            json!({"type": "reconnect_hint", "tenant_id": ID, "topic": null, "seq": null,
+                   "at": "1970-01-01T00:00:00.000Z", "data": {}})
+        );
+    }
+
+    #[test]
+    fn kepala_amplop_dibaca() {
+        let head = Head::parse(&format!(
+            r#"{{"type":"force_logout","tenant_id":"x","topic":"user:1","seq":4,"at":"2026-12-01T08:15:02.120Z","data":{{"session_id":"{ID}"}}}}"#
+        ))
+        .expect("head");
+        assert_eq!(head.kind, "force_logout");
+        assert_eq!(head.session_id(), Uuid::parse_str(ID).ok());
+        let now = OffsetDateTime::parse("2026-12-01T08:15:03.120Z", &Rfc3339).expect("now");
+        assert_eq!(head.age(now), Some(1.0));
+        assert!(Head::parse("bukan json").is_none());
+    }
+}

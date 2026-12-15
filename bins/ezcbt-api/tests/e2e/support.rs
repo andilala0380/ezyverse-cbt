@@ -1,7 +1,9 @@
 //! Lingkungan uji: PostgreSQL 18 asli (peran `ezcbt_app` dengan RLS) dan Dragonfly asli lewat
 //! testcontainers, migrasi, seed tenant dev (sintetis), lalu router yang dirakit sama dengan `main`.
-//! Password, kunci JWT, dan pengguna sintetis.
+//! Setiap node juga melayani TCP lokal untuk uji WebSocket. Password, kunci JWT, dan pengguna
+//! sintetis.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,6 +12,8 @@ use api::auth::jwt::Tokens;
 use api::auth::routes::{AuthState, routes};
 use api::router::router;
 use api::tenancy::TenancyState;
+use api::ws::{self, Hub, HubConfig, WsState};
+use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -18,7 +22,7 @@ use fred::clients::Client;
 use infrastructure::cedar::{CedarAccessReview, CedarAuthorizer, PolicyLibrary};
 use infrastructure::dragonfly::{
     self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
-    DragonflyRevocations, DragonflySessionRegistry,
+    DragonflyRevocations, DragonflySessionRegistry, DragonflyWsTickets,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
@@ -55,8 +59,12 @@ pub struct Env {
     pg_base: String,
     pub redis: Client,
     pub redis_url: String,
-    /// Node aplikasi; masing-masing dengan pool PostgreSQL dan klien Dragonfly sendiri.
+    /// Node aplikasi; masing-masing dengan pool PostgreSQL, klien Dragonfly, dan subscriber
+    /// sendiri.
     nodes: Vec<Router>,
+    /// Hub WebSocket dan alamat TCP lokal tiap node.
+    pub hubs: Vec<Hub>,
+    pub addrs: Vec<SocketAddr>,
     hasher: PasswordHasher,
 }
 
@@ -125,6 +133,11 @@ fn url(base: &str, user: &str) -> String {
 }
 
 pub async fn setup() -> Env {
+    setup_with(HubConfig::new(256)).await
+}
+
+/// Lingkungan dengan pengaturan hub WebSocket tertentu (antrean kecil, batas diam pendek).
+pub async fn setup_with(ws: HubConfig) -> Env {
     let postgres = GenericImage::new("postgres", "18.7")
         .with_exposed_port(5432.tcp())
         .with_wait_for(WaitFor::message_on_stderr(
@@ -196,9 +209,12 @@ pub async fn setup() -> Env {
     })
     .await
     .expect("hasher");
-    let mut nodes = Vec::new();
+    let (mut nodes, mut hubs, mut addrs) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..NODES {
-        nodes.push(node(&pg_base, &redis_url, &hasher).await);
+        let (router, hub, addr) = node(&pg_base, &redis_url, &hasher, ws).await;
+        nodes.push(router);
+        hubs.push(hub);
+        addrs.push(addr);
     }
 
     Env {
@@ -208,12 +224,19 @@ pub async fn setup() -> Env {
         redis,
         redis_url,
         nodes,
+        hubs,
+        addrs,
         hasher,
     }
 }
 
 /// Satu node aplikasi, dirakit sama dengan `main`; parameter argon2id kecil agar uji cepat.
-async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router {
+async fn node(
+    pg_base: &str,
+    redis_url: &str,
+    hasher: &PasswordHasher,
+    ws: HubConfig,
+) -> (Router, Hub, SocketAddr) {
     let pool = connect_pool(&url(pg_base, "ezcbt_app"), 4, 0)
         .await
         .expect("pool app");
@@ -235,15 +258,33 @@ async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router
         DragonflyGrantCache::new(redis.clone()),
         Arc::clone(&policies),
     ));
+    let sessions = PgSessionStore::new(pool.clone());
+    let registry = DragonflySessionRegistry::new(redis.clone(), tokens.refresh_ttl());
+    let (subscriber, messages) = dragonfly::subscriber(redis_url, Duration::from_millis(500))
+        .await
+        .expect("subscriber dragonfly");
+    let hub = Hub::new(
+        Realtime::new(
+            DragonflyWsTickets::new(redis.clone()),
+            sessions.clone(),
+            DragonflyRevocations::new(redis.clone()),
+            registry.clone(),
+            PgSessionRoleStore::new(pool.clone()),
+            sessions.clone(),
+        ),
+        subscriber,
+        ws,
+    );
+    tokio::spawn(hub.clone().run(messages));
     let auth = AuthState::new(
         LocalPasswordProvider::new(pool.clone(), hasher.clone()),
         LoginLimiter::new(
             DragonflyLoginCounter::new(redis.clone()),
             PgLoginAttempts::new(pool.clone()),
         ),
-        PgSessionStore::new(pool.clone()),
+        sessions,
         DragonflyRevocations::new(redis.clone()),
-        DragonflySessionRegistry::new(redis.clone(), tokens.refresh_ttl()),
+        registry,
         DragonflyPublisher::new(redis.clone()),
         Arc::clone(&tokens),
         PgSessionRoleStore::new(pool.clone()),
@@ -254,6 +295,7 @@ async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router
         authorizer,
         auth.authenticator(),
     );
+    let realtime = ws::routes(WsState::new(hub.clone(), auth.authenticator()));
     let directory = PgTenantDirectory::new(pool);
     let tenancy = TenancyState::new(
         ResolveTenant::new(directory.clone(), DragonflyHostCache::new(redis, 300)),
@@ -261,9 +303,22 @@ async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router
         Some("konsol.goschool.id"),
         "goschool.id",
     );
-    router(
+    let app = router(
         tenancy,
         GetTenantProfile::new(directory),
-        routes(auth).merge(access::routes(review)),
-    )
+        routes(auth).merge(access::routes(review)).merge(realtime),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listener");
+    let addr = listener.local_addr().expect("alamat");
+    let served = app.clone();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            served.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+    });
+    (app, hub, addr)
 }

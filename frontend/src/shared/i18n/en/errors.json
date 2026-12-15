@@ -30,5 +30,6 @@
   "token_expired": "Your session has expired. Please sign in again.",
   "token_invalid": "The exam token is incorrect.",
   "token_rate_limited": "Too many incorrect token attempts. Please try again later.",
-  "validation_failed": "The submitted data is invalid. Please check your input."
+  "validation_failed": "The submitted data is invalid. Please check your input.",
+  "ws_ticket_invalid": "The realtime connection could not be opened. Please try again."
 }

@@ -1,18 +1,50 @@
-//! Penerbitan event realtime ke kanal Dragonfly (BE §11, ADR-0007). Implementasi di
-//! `infrastructure`.
+//! Realtime (BE §11, ADR-0007): penerbitan event, langganan kanal per node, dan tiket WebSocket.
+//! Implementasi di `infrastructure`.
 
 use std::future::Future;
+use std::time::Duration;
 
 use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 
-/// Penerima `authz_changed` (BE §9.8): staf (frontend memuat ulang menu) dan kanal internal antar
-/// node (cache izin dibuang).
+use super::identity::PortError;
+
+/// Umur tiket WebSocket (BE §11.1).
+pub const WS_TICKET_TTL: Duration = Duration::from_secs(30);
+
+/// Kanal siaran platform ke semua staf (BE §11.3).
+pub const PLATFORM_BROADCAST: &str = "platform:broadcast";
+
+/// Kanal Dragonfly topik tenant: `t:{tid}:{topic}` (BE §11.3).
+pub fn tenant_channel(tenant: TenantId, topic: &str) -> String {
+    format!("t:{tenant}:{topic}")
+}
+
+/// Nilai `at` amplop: `2026-12-01T08:15:02.120Z` (BE §11.4).
+pub fn timestamp(at: OffsetDateTime) -> String {
+    let at = at.to_offset(time::UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        at.year(),
+        u8::from(at.month()),
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+        at.millisecond()
+    )
+}
+
+/// Penerima `authz_changed` (BE §9.8): staf (frontend memuat ulang menu), kanal internal antar
+/// node (cache izin dibuang, langganan dievaluasi ulang), dan satu pengguna yang mengganti peran
+/// aktif sesinya (Q-086).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthzAudience {
     Staff,
     Internal,
+    User(UserId),
 }
 
 /// Event katalog PRD 7.3 yang sudah dipakai.
@@ -39,6 +71,7 @@ impl Event {
             Self::ForceLogout { user, .. } => format!("user:{user}"),
             Self::AuthzChanged(AuthzAudience::Staff) => "staff".to_owned(),
             Self::AuthzChanged(AuthzAudience::Internal) => "internal".to_owned(),
+            Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
         }
     }
 
@@ -64,4 +97,49 @@ pub async fn publish_authz_changed<P: EventPublisher>(publisher: &P, tenant: Ten
             .publish(tenant, &Event::AuthzChanged(audience))
             .await;
     }
+}
+
+/// Pesan yang diterima dari sebuah kanal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusMessage {
+    pub channel: String,
+    pub payload: String,
+}
+
+/// Langganan kanal satu node (BE §11.2). Adapter mengingat kanal yang diminta dan berlangganan ulang
+/// setelah koneksinya pulih (ADR-0007 butir 2).
+pub trait TopicBus: Send + Sync {
+    fn subscribe(&self, channel: &str) -> impl Future<Output = Result<(), PortError>> + Send;
+
+    fn unsubscribe(&self, channel: &str) -> impl Future<Output = Result<(), PortError>> + Send;
+}
+
+/// Aliran pesan kanal yang dilanggani [`TopicBus`]. Pesan yang hilang di adapter dicatat adapter.
+pub trait BusReceiver: Send {
+    /// `None` bila subscriber berhenti.
+    fn recv(&mut self) -> impl Future<Output = Option<BusMessage>> + Send;
+}
+
+/// Pemilik tiket WebSocket: `{uid, sid}` (BE §11.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TicketHolder {
+    pub user: UserId,
+    pub session: SessionId,
+}
+
+/// Tiket WebSocket sekali pakai (BE §11.1, Q-087), per tenant.
+pub trait WsTickets: Send + Sync {
+    /// Tiket acak 256-bit (64 karakter hex), berlaku [`WS_TICKET_TTL`].
+    fn issue(
+        &self,
+        tenant: TenantId,
+        holder: TicketHolder,
+    ) -> impl Future<Output = Result<String, PortError>> + Send;
+
+    /// Mengambil dan menghapus tiket. `None` bila tidak ada, kedaluwarsa, atau sudah dipakai.
+    fn take(
+        &self,
+        tenant: TenantId,
+        ticket: &str,
+    ) -> impl Future<Output = Result<Option<TicketHolder>, PortError>> + Send;
 }

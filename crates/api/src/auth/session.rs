@@ -3,6 +3,7 @@
 
 use application::ports::authz::{Authorizer, SessionRole, SessionRoleStore, SessionRoles};
 use application::ports::identity::{RevocationCache, SessionRegistry, SessionStore};
+use application::ports::realtime::EventPublisher;
 use application::session_roles::{CurrentUser, GetSessionRoles, Me, SetSessionRoles};
 use axum::Json;
 use axum::extract::State;
@@ -19,17 +20,17 @@ use crate::error::ApiError;
 use crate::json::JsonBody;
 
 /// Use case peran sesi dan profil, dipegang [`AuthState`](super::routes::AuthState).
-pub struct SessionAccess<Z, A> {
+pub struct SessionAccess<Z, A, P> {
     pub(crate) roles: GetSessionRoles<Z>,
-    set_roles: SetSessionRoles<Z>,
+    set_roles: SetSessionRoles<Z, P>,
     me: CurrentUser<Z, A>,
 }
 
-impl<Z: SessionRoleStore + Clone, A: Authorizer> SessionAccess<Z, A> {
-    pub fn new(store: Z, authorizer: A) -> Self {
+impl<Z: SessionRoleStore + Clone, A: Authorizer, P: EventPublisher> SessionAccess<Z, A, P> {
+    pub fn new(store: Z, authorizer: A, publisher: P) -> Self {
         Self {
             roles: GetSessionRoles::new(store.clone()),
-            set_roles: SetSessionRoles::new(store.clone()),
+            set_roles: SetSessionRoles::new(store.clone(), publisher),
             me: CurrentUser::new(store, authorizer),
         }
     }
@@ -199,6 +200,7 @@ where
     S: SessionStore,
     R: RevocationCache,
     G: SessionRegistry,
+    P: EventPublisher,
     Z: SessionRoleStore,
 {
     let role_ids = body

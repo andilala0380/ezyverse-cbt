@@ -1,6 +1,6 @@
 //! Penerbit event realtime (BE §11.4, ADR-0007 keputusan 3).
 
-use application::ports::realtime::{Event, EventPublisher};
+use application::ports::realtime::{Event, EventPublisher, tenant_channel, timestamp};
 use domain::tenant::TenantId;
 use fred::clients::Client;
 use serde_json::Value;
@@ -30,20 +30,6 @@ impl DragonflyPublisher {
     }
 }
 
-/// `2026-12-01T08:15:02.120Z` (BE §11.4).
-fn timestamp(at: OffsetDateTime) -> String {
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        at.year(),
-        u8::from(at.month()),
-        at.day(),
-        at.hour(),
-        at.minute(),
-        at.second(),
-        at.millisecond()
-    )
-}
-
 /// Amplop BE §11.4 dibelah di posisi nilai `seq`, yang diisi skrip.
 fn envelope(tenant: TenantId, topic: &str, event: &Event, at: OffsetDateTime) -> (String, String) {
     let string = |s: String| Value::String(s).to_string();
@@ -69,7 +55,7 @@ impl EventPublisher for DragonflyPublisher {
             .call(
                 &self.client,
                 vec![format!("t:{tenant}:seq:{topic}")],
-                vec![format!("t:{tenant}:{topic}"), head, tail],
+                vec![tenant_channel(tenant, &topic), head, tail],
             )
             .await;
         if let Err(error) = result {

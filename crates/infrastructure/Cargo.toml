@@ -15,6 +15,7 @@ application.workspace = true
 domain.workspace = true
 sqlx.workspace = true
 fred.workspace = true
+rand.workspace = true
 uuid.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
