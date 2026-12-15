@@ -431,13 +431,13 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) masuk F0-24 bersama halaman login dan `ActAsSwitcher`; (b) tugas backend baru setelah F0-15. Sampai dijawab, F0-23 menyediakan `useCan(permission)` dan `<CanRender perm>` yang hanya memeriksa kunci izin dari store sesi; argumen `scope` belum ada. Tidak memblokir F0-23.
 - Jawaban: (diisi pemilik produk)
 
-## Q-044 · OPEN · 2026-12-05
+## Q-044 · ANSWERED · 2026-12-05
 - Tugas: F0-19, F0-23 (`ws-client`)
 - Dokumen: ARCHITECTURE-BACKEND.md §11.4 (amplop event `type`, `topic`, `seq`, `at`, `data`), §11.7 (frame `ping`); PRD 7 (frame klien `ping`, `subscribe`/`unsubscribe`, `ack`; `reconnect_hint`); ARCHITECTURE-FRONTEND.md §10.1
 - Pertanyaan: Apa bentuk JSON frame dari klien (`ping`, `subscribe`, `unsubscribe`, `ack`) dan pesan `reconnect_hint` dari server? Dokumen hanya menyebut namanya; amplop BE §11.4 hanya untuk event.
 - Dampak bila salah: klien dan gateway tidak saling mengerti; heartbeat tidak tercatat sebagai presence.
 - Opsi yang terlihat: (a) frame klien memakai amplop yang sama dengan event, misalnya `{"type": "subscribe", "topic": "exam:…:staff"}`; (b) ditetapkan di `events.schema.json` saat F0-19. Sampai dijawab, `ws-client` F0-23 menerima codec dari pemanggil dan tidak menetapkan format kabel. Tidak memblokir F0-23.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Frame klien memakai amplop yang sama dengan event, misalnya `{"type": "subscribe", "topic": "exam:…:staff"}`; `reconnect_hint` dari server memakai amplop event yang sama.
 
 ## Q-045 · ANSWERED · 2026-12-05
 - Tugas: F0-20 (`partition_maintenance`); memengaruhi semua tugas yang membuat tabel berpartisi (BE §10.4)
@@ -724,58 +724,58 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) RBAC murni dari izin efektif sesi (cache F0-14): lolos bila peran aktif punya grant `x` pada cakupan apa pun; tanpa Cedar; gagal → 403 `forbidden` dengan `details.permission = x` dan satu baris `authz_decision_logs` (`decision = deny`, `rbac_granted = false`, `policy_ids` kosong, `resource_type = tenant`); pemeriksaan atribut dan kebijakan ABAC tetap di use case lewat `Authorizer`; (b) sama dengan (a) tetapi penolakan tingkat rute tidak dicatat; (c) memanggil `Authorizer::authorize` dengan sumber daya tenant (Cedar penuh); grant bercakupan ujian/kelas/mapel tidak lolos di rute.
 - Jawaban: (diisi pemilik produk)
 
-## Q-080 · OPEN · 2026-12-15
+## Q-080 · ANSWERED · 2026-12-15
 - Tugas: F0-17
 - Dokumen: PRD 3.7 ("Izin → peran yang memberinya (langsung atau warisan) → user dan cakupan penugasannya → kebijakan yang membatasi"); PRD 9 (`GET /admin/access/review/permissions/:key`, paginasi cursor); BE §9.10. Bentuk respons tidak didefinisikan.
 - Pertanyaan: Apa bentuk respons `GET /admin/access/review/permissions/:key` ("siapa bisa X")?
 - Dampak bila salah: frontend tab *Tinjauan Akses* dan backend berbeda kontrak; izin yang dimiliki semua siswa (misalnya `exams:take`) menghasilkan ribuan baris tanpa paginasi.
 - Opsi yang terlihat: (a) `{ "permission": { "key", "sensitivity" }, "items": [{ "user": { "id", "username", "role" }, "assigned_role": { "id", "key", "name" }, "source_role": { "id", "key", "name" }, "path": [key peran dari assigned_role turun ke source_role], "scope": { bentuk cakupan Q-077 }, "valid_from", "valid_until" }], "next_cursor": string | null, "policies": [{ "id", "mode" }] }`; satu baris per penugasan yang sedang berlaku dan memberi X; urut `username` lalu key peran; `?cursor=&limit=` dengan bawaan 50 dan maksimum 200; `policies` = kebijakan `forbid` yang scope action-nya mencakup X beserta mode di tenant itu; key di luar katalog → 404 `not_found`; (b) bentuk lain.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a).
 
-## Q-081 · OPEN · 2026-12-15
+## Q-081 · ANSWERED · 2026-12-15
 - Tugas: F0-17
 - Dokumen: PRD 3.7 ("Izin efektif Y, dikelompokkan per peran, dengan asal (peran langsung, warisan dari peran mana, cakupan, masa berlaku)"); PRD 9 (`GET /admin/access/review/users/:id`); BE §9.10. Bentuk respons tidak didefinisikan.
 - Pertanyaan: Apa bentuk respons `GET /admin/access/review/users/:id` ("Y bisa apa")?
 - Dampak bila salah: frontend dan backend berbeda kontrak; tidak jelas apakah yang ditampilkan peran yang ditugaskan atau hanya peran aktif sesi tertentu.
 - Opsi yang terlihat: (a) `{ "user": { "id", "username", "role", "status" }, "assignments": [{ "id", "role": { "id", "key", "name" }, "scope", "valid_from", "valid_until", "permissions": [{ "key", "source_role": { "id", "key", "name" }, "path": [key peran] }] }] }`; dikelompokkan per penugasan yang sedang berlaku, mencakup semua peran yang ditugaskan (bukan peran aktif sesi), tanpa paginasi; pengguna tidak ada → 404 `not_found`; (b) bentuk lain.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a).
 
-## Q-082 · OPEN · 2026-12-15
+## Q-082 · ANSWERED · 2026-12-15
 - Tugas: F0-17
 - Dokumen: PRD 3.7 ("Bisakah Y melakukan X pada Z sekarang? ... diizinkan/ditolak, kebijakan penentu, dan alasannya"); PRD 9 (`POST /admin/access/simulate`); BE §9.10 (`Principal` sintetis, tanpa decision log). Bentuk body/respons dan cara menyebut Z tidak didefinisikan; tabel ujian, peserta, dan paket soal belum ada (F1-05, F1-08).
 - Pertanyaan: Apa bentuk `POST /admin/access/simulate`, dan sumber daya Z apa yang didukung di F0-17?
 - Dampak bila salah: simulasi memberi jawaban yang berbeda dari keputusan sebenarnya, atau frontend dan backend berbeda kontrak.
 - Opsi yang terlihat: (a) body `{ "user_id", "permission", "resource": { "type": "tenant" } | { "type": "user", "id" } }`; tipe `exam`, `participant`, dan `question_package` ditambahkan tugas yang membuat tabelnya, sampai itu → 422 `validation_failed` (`resource`: `invalid`); principal sintetis = sesi baru tanpa pilihan peran (peran aktif sama dengan saat login, Q-072), `impersonating` false, `client_ip` dari permintaan; hanya PolicySet enforce yang dievaluasi; respons `{ "decision": "allow" | "deny", "rbac_granted", "policy_ids": [ID kebijakan penentu], "reason": "allowed" | "no_grant" | "policy_forbid" }`; tidak menulis `authz_decision_logs`; (b) bentuk lain.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a).
 
-## Q-083 · OPEN · 2026-12-15
+## Q-083 · ANSWERED · 2026-12-15
 - Tugas: F0-17
 - Dokumen: PRD 9 (`GET /admin/access/divergences`, paginasi cursor); BE §9.6 butir 5, §9.7; tabel `authz_divergences` (migrasi 0008). Filter dan bentuk respons tidak didefinisikan.
 - Pertanyaan: Apa filter dan bentuk respons `GET /admin/access/divergences`?
 - Dampak bila salah: admin tidak dapat menilai kebijakan shadow sebelum dipindah ke enforce.
 - Opsi yang terlihat: (a) `?from=&to=&policy_id=&cursor=&limit=` (semua opsional; bawaan 50, maksimum 200), urut terbaru dulu; `{ "items": [{ "id", "created_at", "user": { "id", "username" }, "action", "resource_type", "resource_id", "enforce_decision", "shadow_decision", "policy_ids" }], "next_cursor": string | null }`; (b) bentuk lain.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a).
 
-## Q-084 · OPEN · 2026-12-15
+## Q-084 · ANSWERED · 2026-12-15
 - Tugas: F0-19
 - Dokumen: BE §11.3 (`exam:{eid}:staff` lewat frame `subscribe`, syarat `Authorizer` `exams:monitor` pada ujian itu termasuk ABAC-05/06; `exam:{eid}:students` otomatis saat peserta memulai ujian); TASKLIST F1-08 (manajemen ujian, peserta) dan F2-01 (katalog event). Tabel ujian dan peserta belum ada di F0-19.
 - Pertanyaan: Bagaimana F0-19 menangani kanal ujian sebelum tabel ujian dan peserta ada?
 - Dampak bila salah: pengawas menerima event ujian yang tidak berhak diawasinya, atau gateway dibangun dengan pemeriksaan sementara yang lupa diganti.
 - Opsi yang terlihat: (a) F0-19 membangun frame `subscribe`/`unsubscribe` dan `TopicRouter` untuk semua kanal, tetapi langganan `exam:{eid}:staff` selalu ditolak dan tidak ada penggabungan otomatis `exam:{eid}:students`; pemeriksaan `exams:monitor` dengan `ExamRef` dan penggabungan peserta ditambahkan F1-08/F2-01; uji realtime F0-19 memakai kanal `user` dan `staff`; (b) F0-19 memeriksa `exams:monitor` atas sumber daya tenant (tanpa atribut dan cakupan ujian) sampai tabel ujian ada.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Langganan `exam:{eid}:staff` ditolak dan tidak ada penggabungan otomatis `exam:{eid}:students` di F0-19; pemeriksaan `exams:monitor` dengan `ExamRef` dan penggabungan peserta ditambahkan F1-08/F2-01.
 
-## Q-085 · OPEN · 2026-12-15
+## Q-085 · ANSWERED · 2026-12-15
 - Tugas: F0-19
 - Dokumen: BE §11.1 (tiket sekali pakai TTL 30 detik, `GETDEL`); BE §7.2 ("Kode baru hanya lewat perubahan dokumen ini") tidak memuat kode untuk tiket WebSocket yang salah, kedaluwarsa, atau sudah dipakai.
 - Pertanyaan: Apa respons `GET /ws?ticket=…` bila tiket tidak sah, kedaluwarsa, sudah dipakai, atau sesinya sudah dicabut?
 - Dampak bila salah: klien tidak tahu harus meminta tiket baru, me-refresh token, atau keluar; bisa terjadi loop sambung ulang.
 - Opsi yang terlihat: (a) 401 dengan kode baru `ws_ticket_invalid` (ditambahkan pemilik produk ke BE §7.2); sesi yang sudah dicabut → 401 `session_revoked`; klien meminta tiket baru sekali, lalu menjalankan refresh bila gagal lagi; (b) 401 `token_expired` untuk semua kasus (klien refresh lalu meminta tiket baru).
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Kode `ws_ticket_invalid` (401) ditambahkan pemilik produk ke BE §7.2; sesi dicabut → 401 `session_revoked`.
 
-## Q-086 · OPEN · 2026-12-15
+## Q-086 · ANSWERED · 2026-12-15
 - Tugas: F0-19; memengaruhi F0-16
 - Dokumen: BE §11.3 (`t:{tid}:staff` dan `platform:broadcast` otomatis untuk staf, syarat "Peran staf aktif"); BE §11.1 (`ConnCtx` memuat `active_roles`, `authz_epoch`); BE §9.8 (`authz_changed` hanya saat `tenants.authz_epoch` naik); F0-16 (`PUT /auth/session/roles` menaikkan `sessions.authz_epoch` tanpa event).
 - Pertanyaan: Siapa yang dihitung "staf" untuk kanal staf, dan bagaimana koneksi WebSocket tahu bahwa peran aktif sesinya diganti?
 - Dampak bila salah: setelah beralih dari peran staf ke peran lain, koneksi tetap menerima notifikasi staf (pelanggaran, perangkat) yang tidak lagi berhak diterimanya.
 - Opsi yang terlihat: (a) staf = sesi punya minimal satu peran aktif selain peran sistem `siswa`; `PUT /auth/session/roles` mem-publish `authz_changed` (data `{}`) ke `t:{tid}:user:{uid}` setelah commit, sehingga koneksi pengguna itu mengevaluasi ulang langganannya dan frontend memuat ulang `me` seperti pada `authz_changed` tenant (FE §9); PRD 7.3 diperbarui pemilik produk; (b) staf = `users.role` bukan `siswa`, tetap selama koneksi; `PUT` tidak memberi tahu WebSocket dan frontend menyambung ulang setelah ganti peran.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Staf = sesi dengan minimal satu peran aktif selain `siswa`; `PUT /auth/session/roles` mem-publish `authz_changed` ke `t:{tid}:user:{uid}` setelah commit; PRD 7.3 diperbarui pemilik produk.
