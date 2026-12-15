@@ -779,3 +779,35 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: setelah beralih dari peran staf ke peran lain, koneksi tetap menerima notifikasi staf (pelanggaran, perangkat) yang tidak lagi berhak diterimanya.
 - Opsi yang terlihat: (a) staf = sesi punya minimal satu peran aktif selain peran sistem `siswa`; `PUT /auth/session/roles` mem-publish `authz_changed` (data `{}`) ke `t:{tid}:user:{uid}` setelah commit, sehingga koneksi pengguna itu mengevaluasi ulang langganannya dan frontend memuat ulang `me` seperti pada `authz_changed` tenant (FE §9); PRD 7.3 diperbarui pemilik produk; (b) staf = `users.role` bukan `siswa`, tetap selama koneksi; `PUT` tidak memberi tahu WebSocket dan frontend menyambung ulang setelah ganti peran.
 - Jawaban: (a). Staf = sesi dengan minimal satu peran aktif selain `siswa`; `PUT /auth/session/roles` mem-publish `authz_changed` ke `t:{tid}:user:{uid}` setelah commit; PRD 7.3 diperbarui pemilik produk.
+
+## Q-087 · OPEN · 2026-12-15
+- Tugas: F0-19
+- Dokumen: BE §11.1 (tiket acak 256-bit, TTL 30 detik, sekali pakai); PRD 9 (`POST /ws/ticket`, login); FE §10.1 langkah 1; ADR-0004 (tanpa base64). Status HTTP dan bentuk respons tidak didefinisikan.
+- Pertanyaan: Apa status dan bentuk respons `POST /api/v1/ws/ticket`?
+- Dampak bila salah: `ws-client` frontend dan gateway berbeda kontrak, sehingga realtime tidak pernah tersambung.
+- Opsi yang terlihat: (a) 200 `{ "ticket": "<64 karakter hex>" }`, tanpa body request; tiket hanya berlaku di host tenant yang menerbitkannya; (b) 200 `{ "ticket", "expires_in": 30 }`; (c) bentuk lain.
+- Jawaban: (diisi pemilik produk)
+
+## Q-088 · OPEN · 2026-12-15
+- Tugas: F0-19
+- Dokumen: PRD 7.1 (frame klien dibatasi `ping`, `subscribe`/`unsubscribe`, `ack`; langganan yang tidak berhak ditolak); BE §11.3; Q-044 (amplop frame klien); Q-084 (`exam:{eid}:staff` selalu ditolak di F0-19). Balasan server untuk langganan yang ditolak dan untuk frame yang tidak sah tidak didefinisikan.
+- Pertanyaan: Apa yang dikirim server saat `subscribe` ditolak (kanal tenant lain, kanal tak dikenal, kanal ujian) dan saat frame klien tidak sah (bukan JSON, `type` tak dikenal, terlalu besar)?
+- Dampak bila salah: halaman Live Monitoring menunggu event tanpa tahu langganannya ditolak, atau klien yang salah kirim frame diputus berulang-ulang.
+- Opsi yang terlihat: (a) server membalas amplop `{ "type": "error", "topic": <topic dari frame, bila ada>, "at", "data": { "code": "forbidden" | "validation_failed" } }` (kode BE §7.2, tanpa `tenant_id`/`seq`) dan koneksi tetap terbuka; frame lebih dari 4 KiB → koneksi ditutup kode 1009; `ack` diterima tanpa efek sampai event yang memakainya ada (F2); PRD 7.3 diperbarui pemilik produk; (b) langganan ditolak dan frame tidak sah diabaikan tanpa balasan; (c) frame tidak sah → koneksi ditutup kode 1008.
+- Jawaban: (diisi pemilik produk)
+
+## Q-089 · OPEN · 2026-12-15
+- Tugas: F0-19
+- Dokumen: BE §11.7 dan PRD 7.4 (`ping` tiap 15 detik, presence TTL 45 detik); BE §11.1 (koneksi terikat `session_id`); PRD 7.3 (`force_logout` di kanal user); FE §8 (`force_logout`/`kick` mengakhiri sesi di klien). Balasan `ping`, batas diam koneksi, dan nasib koneksi saat sesinya dicabut tidak didefinisikan.
+- Pertanyaan: Apakah server membalas `ping`, kapan koneksi yang diam ditutup, dan apakah server menutup koneksi yang sesinya dicabut?
+- Dampak bila salah: koneksi mati (perangkat hilang sinyal) tetap memegang langganan, atau koneksi milik sesi yang sudah dicabut tetap menerima event staf.
+- Opsi yang terlihat: (a) `ping` tidak dibalas (hanya memperbarui presence); koneksi tanpa frame klien selama 45 detik (= TTL presence) ditutup kode 1000; setelah meneruskan `force_logout` untuk sesi koneksi itu, atau bila evaluasi ulang menemukan sesi sudah dicabut, server menutup koneksi dengan kode 1000; umur koneksi tidak dibatasi masa berlaku access token; (b) server membalas `{ "type": "pong" }` dan klien yang menutup koneksi diam; sesi dicabut tidak menutup koneksi (klien yang keluar sendiri); (c) aturan lain.
+- Jawaban: (diisi pemilik produk)
+
+## Q-090 · OPEN · 2026-12-15
+- Tugas: F0-19
+- Dokumen: Q-044 (`reconnect_hint` memakai amplop event); BE §11.4 (amplop `{type, tenant_id, topic, seq, at, data}`, `seq` per kanal); BE §19.4 langkah 3 (kirim `reconnect_hint`, berhenti menerima koneksi baru, tunggu maks. 60 detik, lalu berhenti); FE §10.1 langkah 4. `reconnect_hint` tidak dikirim lewat kanal, jadi `topic` dan `seq`-nya tidak terdefinisi; kode tutup untuk koneksi yang tersisa setelah 60 detik juga tidak.
+- Pertanyaan: Apa isi `topic` dan `seq` pada `reconnect_hint`, dan dengan kode apa koneksi yang tersisa ditutup saat node berhenti?
+- Dampak bila salah: klien menganggap `reconnect_hint` sebagai lompatan `seq` lalu mengambil snapshot, atau tidak menyambung ulang ke node lain.
+- Opsi yang terlihat: (a) `{ "type": "reconnect_hint", "tenant_id", "topic": null, "seq": null, "at", "data": {} }`, tidak memengaruhi `seq` klien; koneksi yang tersisa setelah 60 detik ditutup kode 1001; PRD 7.3 diperbarui pemilik produk; (b) `topic` = `user:{uid}` dan `seq` diambil dari `INCR` kanal user; (c) bentuk lain.
+- Jawaban: (diisi pemilik produk)
