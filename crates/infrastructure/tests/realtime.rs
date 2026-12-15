@@ -413,6 +413,17 @@ async fn numsub(client: &Client, channel: &str) -> i64 {
     reply[1].parse().expect("jumlah")
 }
 
+/// Balasan `SUBSCRIBE`/`UNSUBSCRIBE` dapat tiba sebelum `PUBLISH` dari koneksi lain melihat
+/// perubahannya (Dragonfly multi-thread), jadi uji menunggu `NUMSUB` lebih dulu.
+async fn wait_numsub(client: &Client, channel: &str, expected: i64) {
+    let mut waited = 0;
+    while numsub(client, channel).await != expected {
+        assert!(waited < 100, "{channel}: NUMSUB ≠ {expected}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        waited += 1;
+    }
+}
+
 #[tokio::test]
 async fn subscriber_berlangganan_ulang_setelah_koneksi_putus() {
     let (_container, url, client) = dragonfly().await;
@@ -422,6 +433,8 @@ async fn subscriber_berlangganan_ulang_setelah_koneksi_putus() {
     bus.subscribe("kanal-a").await.expect("subscribe");
     bus.subscribe("kanal-b").await.expect("subscribe");
     bus.unsubscribe("kanal-b").await.expect("unsubscribe");
+    wait_numsub(&client, "kanal-a", 1).await;
+    wait_numsub(&client, "kanal-b", 0).await;
     let _: i64 = client.publish("kanal-b", "x").await.expect("publish");
     let _: i64 = client.publish("kanal-a", "1").await.expect("publish");
     assert_eq!(next(&mut messages).await, message("kanal-a", "1"));
@@ -455,12 +468,7 @@ async fn subscriber_berlangganan_ulang_setelah_koneksi_putus() {
     }
 
     // Kanal yang diminta dilanggani ulang di koneksi baru (ADR-0007 butir 2); yang dilepas tidak.
-    let mut waited = 0;
-    while numsub(&client, "kanal-a").await != 1 {
-        assert!(waited < 100, "kanal-a tidak dilanggani ulang");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        waited += 1;
-    }
+    wait_numsub(&client, "kanal-a", 1).await;
     assert_eq!(numsub(&client, "kanal-b").await, 0);
     let _: i64 = client.publish("kanal-a", "2").await.expect("publish");
     assert_eq!(next(&mut messages).await, message("kanal-a", "2"));
