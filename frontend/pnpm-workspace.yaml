@@ -10,3 +10,5 @@ overrides:
   "i18next-parser>i18next": "^27.2.10"
   # broccoli-plugin hanya dipakai integrasi Broccoli i18next-parser (bukan CLI); rimraf 5 tetap punya `sync`.
   "broccoli-plugin>rimraf": "^5.0.10"
+  # css-what 8 hanya ESM; css-select 5 (cheerio lewat i18next-parser) memuatnya dengan require(esm) Node >=26.
+  "css-what@>=3.0.0 <8.1.0": "^8.1.0"

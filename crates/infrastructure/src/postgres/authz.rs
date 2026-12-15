@@ -30,6 +30,17 @@ pub async fn bump_epoch(tx: &mut TenantTx<'_>) -> Result<i64, sqlx::Error> {
         .await
 }
 
+/// Cakupan penugasan dari kolom `user_role_assignments`.
+pub(crate) fn assignment_scope(
+    scope_type: &str,
+    refs: ScopeRefs,
+) -> Result<AssignmentScope, sqlx::Error> {
+    ScopeType::parse(scope_type)
+        .ok()
+        .and_then(|scope_type| AssignmentScope::from_parts(scope_type, refs))
+        .ok_or_else(|| sqlx::Error::Decode("cakupan penugasan tidak sah".into()))
+}
+
 /// Keadaan tenant untuk satu keputusan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TenantAuthzState {
@@ -128,10 +139,7 @@ pub async fn load_permissions(
             class_id: row.class_id,
             subject_id: row.subject_id,
         };
-        let scope = ScopeType::parse(&row.scope_type)
-            .ok()
-            .and_then(|scope_type| AssignmentScope::from_parts(scope_type, refs))
-            .ok_or_else(|| sqlx::Error::Decode("cakupan penugasan tidak sah".into()))?;
+        let scope = assignment_scope(&row.scope_type, refs)?;
         let role = RoleId::from_uuid(row.role_id);
         grants.push(Grant {
             permission: row.permission,

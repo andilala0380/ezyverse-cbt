@@ -15,11 +15,11 @@ use crate::error::localize_errors;
 use crate::observability::observe_http;
 use crate::tenancy::{TenancyState, resolve_tenant};
 
-/// `auth`: rute dari [`crate::auth::routes::routes`].
+/// `routes`: rute ber-state, yaitu [`crate::auth::routes::routes`] dan [`crate::access::routes`].
 pub fn router<D, C>(
     tenancy: TenancyState<D, C>,
     profile: GetTenantProfile<D>,
-    auth: Router,
+    routes: Router,
 ) -> Router
 where
     D: TenantDirectory + Clone + 'static,
@@ -29,7 +29,7 @@ where
         // Publik (F0-15: `.public()`).
         .route("/api/v1/bootstrap", get(bootstrap::<D>))
         .with_state(profile)
-        .merge(auth)
+        .merge(routes)
         .layer(from_fn_with_state(tenancy, resolve_tenant::<D, C>))
         .layer(from_fn(localize_errors))
         .layer(from_fn(observe_http))

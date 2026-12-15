@@ -6,12 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use api::access::{self, AccessState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{AuthState, routes};
 use api::router::router;
 use api::tenancy::TenancyState;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
-use infrastructure::cedar::{CedarAuthorizer, PolicyLibrary};
+use infrastructure::cedar::{CedarAccessReview, CedarAuthorizer, PolicyLibrary};
 use infrastructure::dragonfly::{
     self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
     DragonflyRevocations, DragonflySessionRegistry,
@@ -77,8 +78,8 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     .context("observability gagal dipasang")?;
 
     // Skema dan kebijakan Cedar di-parse dan divalidasi sekali saat start (BE §9.7, ADR-0009);
-    // kebijakan tidak sah menghentikan proses. `GET /auth/me` (F0-16) memakai `CedarAuthorizer`
-    // untuk izin efektif; extractor `.perm()` menyusul di F0-15.
+    // kebijakan tidak sah menghentikan proses. `GET /auth/me` (F0-16) dan tinjauan akses (F0-17)
+    // memakai satu `CedarAuthorizer`; extractor `.perm()` menyusul di F0-15.
     let policies = Arc::new(PolicyLibrary::embedded().context("kebijakan Cedar tidak sah")?);
 
     let pool = connect_pool(
@@ -100,6 +101,11 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         .context("PASSWORD_HASH_* tidak valid")?;
     let tokens = Arc::new(Tokens::new(&config.jwt).context("JWT_*_SECRET tidak valid")?);
     let sessions = PgSessionStore::new(pool.clone());
+    let authorizer = Arc::new(CedarAuthorizer::new(
+        pool.clone(),
+        DragonflyGrantCache::new(dragonfly.clone()),
+        Arc::clone(&policies),
+    ));
     let auth = AuthState::new(
         LocalPasswordProvider::new(pool.clone(), hasher),
         LoginLimiter::new(
@@ -112,11 +118,12 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         DragonflyPublisher::new(dragonfly.clone()),
         Arc::clone(&tokens),
         PgSessionRoleStore::new(pool.clone()),
-        CedarAuthorizer::new(
-            pool.clone(),
-            DragonflyGrantCache::new(dragonfly.clone()),
-            policies,
-        ),
+        Arc::clone(&authorizer),
+    );
+    let review = AccessState::new(
+        CedarAccessReview::new(pool.clone(), policies),
+        authorizer,
+        auth.authenticator(),
     );
 
     let directory = PgTenantDirectory::new(pool);
@@ -127,7 +134,11 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         config.platform.console_host.as_deref(),
         &config.platform.primary_domain,
     );
-    let app = router(tenancy, GetTenantProfile::new(directory), routes(auth));
+    let app = router(
+        tenancy,
+        GetTenantProfile::new(directory),
+        routes(auth).merge(access::routes(review)),
+    );
 
     let listener = TcpListener::bind(config.listen_addr)
         .await

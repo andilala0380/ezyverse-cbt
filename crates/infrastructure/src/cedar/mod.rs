@@ -3,6 +3,7 @@
 mod authorizer;
 pub mod decision;
 pub mod library;
+pub mod review;
 pub mod schema;
 
 use std::future::Future;
@@ -13,6 +14,7 @@ use domain::tenant::TenantId;
 
 pub use authorizer::CedarAuthorizer;
 pub use library::{ComposedPolicies, PolicyLibrary};
+pub use review::CedarAccessReview;
 
 /// Galat memuat kebijakan atau membangun request.
 #[derive(Debug, thiserror::Error)]

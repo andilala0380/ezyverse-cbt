@@ -206,6 +206,25 @@ pub trait Authorizer: Send + Sync {
     ) -> impl Future<Output = Result<EffectivePermissions, AppError>> + Send;
 }
 
+/// Satu titik keputusan (beserta cache PolicySet-nya) dipakai bersama beberapa kelompok rute.
+impl<T: Authorizer> Authorizer for std::sync::Arc<T> {
+    fn authorize(
+        &self,
+        who: &Principal,
+        action: Action,
+        resource: &Resource,
+    ) -> impl Future<Output = Result<(), AppError>> + Send {
+        T::authorize(self, who, action, resource)
+    }
+
+    fn effective_permissions(
+        &self,
+        who: &Principal,
+    ) -> impl Future<Output = Result<EffectivePermissions, AppError>> + Send {
+        T::effective_permissions(self, who)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("galat penyimpanan otorisasi")]
 pub struct AuthzPortError(#[source] pub Box<dyn StdError + Send + Sync>);

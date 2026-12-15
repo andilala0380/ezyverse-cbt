@@ -76,6 +76,10 @@ impl Modify for BearerAuth {
         crate::auth::session::get_roles,
         crate::auth::session::put_roles,
         crate::auth::session::me,
+        crate::access::permission,
+        crate::access::user,
+        crate::access::simulate,
+        crate::access::divergences,
     ),
     components(schemas(ErrorEnvelope)),
     modifiers(&BearerAuth)
@@ -109,6 +113,10 @@ mod tests {
             "/api/v1/auth/logout",
             "/api/v1/auth/session/roles",
             "/api/v1/auth/me",
+            "/api/v1/admin/access/review/permissions/{key}",
+            "/api/v1/admin/access/review/users/{id}",
+            "/api/v1/admin/access/simulate",
+            "/api/v1/admin/access/divergences",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

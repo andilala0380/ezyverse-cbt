@@ -6,6 +6,244 @@
     "version": "v1"
   },
   "paths": {
+    "/api/v1/admin/access/divergences": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Divergensi keputusan enforce ↔ shadow, terbaru dulu (Q-083).",
+        "operationId": "divergences",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inklusif.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, eksklusif.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "policy_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Divergensi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DivergencesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:review`, `validation_failed` (`from`, `to`, `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/review/permissions/{key}": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Siapa bisa X: penugasan yang memberi izin `key`, dan kebijakan yang dapat membatasinya (Q-080).",
+        "operationId": "permission",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "Kunci izin katalog.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pemegang izin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionReviewResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`permission`), `validation_failed` (`cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/review/users/{id}": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Y bisa apa: penugasan pengguna `id` yang sedang berlaku beserta izin dan asalnya (Q-081).",
+        "operationId": "user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID pengguna.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Akses pengguna.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAccessResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`user`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/simulate": {
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Bisakah Y melakukan X pada Z sekarang (Q-082). Tidak menulis log keputusan.",
+        "operationId": "simulate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Hasil simulasi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`user`), `validation_failed` (`user_id`, `permission`, `resource`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -257,6 +495,43 @@
   },
   "components": {
     "schemas": {
+      "AssignmentResponse": {
+        "type": "object",
+        "description": "Satu penugasan yang sedang berlaku (Q-081).",
+        "required": [
+          "id",
+          "role",
+          "scope",
+          "valid_from",
+          "permissions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionSourceResponse"
+            }
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleResponse"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeResponse"
+          },
+          "valid_from": {
+            "type": "string"
+          },
+          "valid_until": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BootstrapResponse": {
         "type": "object",
         "required": [
@@ -280,6 +555,91 @@
               {
                 "type": "null"
               }
+            ]
+          }
+        }
+      },
+      "DivergenceResponse": {
+        "type": "object",
+        "description": "Satu divergensi enforce ↔ shadow (Q-083).",
+        "required": [
+          "id",
+          "created_at",
+          "user",
+          "action",
+          "resource_type",
+          "enforce_decision",
+          "shadow_decision",
+          "policy_ids"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "enforce_decision": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "policy_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "resource_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resource_type": {
+            "type": "string"
+          },
+          "shadow_decision": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/DivergenceUser"
+          }
+        }
+      },
+      "DivergenceUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "username"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "DivergencesResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/divergences` (Q-083).",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DivergenceResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
             ]
           }
         }
@@ -338,6 +698,50 @@
           "message": {
             "type": "string",
             "description": "Pesan sesuai `Accept-Language` (`id` | `en`)."
+          }
+        }
+      },
+      "HolderResponse": {
+        "type": "object",
+        "description": "Satu penugasan yang memberi izin (Q-080).",
+        "required": [
+          "user",
+          "assigned_role",
+          "source_role",
+          "path",
+          "scope",
+          "valid_from"
+        ],
+        "properties": {
+          "assigned_role": {
+            "$ref": "#/components/schemas/RoleResponse"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Key peran dari `assigned_role` turun ke `source_role`."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeResponse"
+          },
+          "source_role": {
+            "$ref": "#/components/schemas/RoleResponse",
+            "description": "Peran asal izin yang terdekat."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          },
+          "valid_from": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "valid_until": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -435,6 +839,138 @@
             "items": {
               "$ref": "#/components/schemas/ScopeResponse"
             }
+          }
+        }
+      },
+      "PermissionReviewResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/review/permissions/{key}` (Q-080).",
+        "required": [
+          "permission",
+          "items",
+          "policies"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HolderResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permission": {
+            "$ref": "#/components/schemas/PermissionSummary"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyResponse"
+            }
+          }
+        }
+      },
+      "PermissionSourceResponse": {
+        "type": "object",
+        "description": "Satu izin sebuah penugasan beserta asalnya.",
+        "required": [
+          "key",
+          "source_role",
+          "path"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source_role": {
+            "$ref": "#/components/schemas/RoleResponse"
+          }
+        }
+      },
+      "PermissionSummary": {
+        "type": "object",
+        "required": [
+          "key",
+          "sensitivity"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "sensitivity": {
+            "type": "string",
+            "description": "`normal`, `sensitive`, atau `locked`."
+          }
+        }
+      },
+      "PolicyResponse": {
+        "type": "object",
+        "description": "Kebijakan `forbid` yang dapat membatasi izin, dengan modenya di tenant.",
+        "required": [
+          "id",
+          "mode"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`off`, `shadow`, atau `enforce`."
+          }
+        }
+      },
+      "ReviewedUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "Kode peran `users.role`."
+          },
+          "status": {
+            "type": "string",
+            "description": "`users.status`."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "RoleResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -538,6 +1074,73 @@
           }
         }
       },
+      "SimulateRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/access/simulate` (Q-082).",
+        "properties": {
+          "permission": {
+            "type": "string",
+            "default": ""
+          },
+          "resource": {
+            "$ref": "#/components/schemas/SimulatedResourceRequest",
+            "default": {
+              "type": ""
+            }
+          },
+          "user_id": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "SimulatedResourceRequest": {
+        "type": "object",
+        "description": "Sumber daya Z simulasi (Q-082): `{\"type\": \"tenant\"}` atau `{\"type\": \"user\", \"id\": …}`.",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "type": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "SimulationResponse": {
+        "type": "object",
+        "description": "Respons `POST /admin/access/simulate` (Q-082).",
+        "required": [
+          "decision",
+          "rbac_granted",
+          "policy_ids",
+          "reason"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "description": "`allow` atau `deny`."
+          },
+          "policy_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`@id` kebijakan penentu."
+          },
+          "rbac_granted": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`allowed`, `no_grant`, atau `policy_forbid`."
+          }
+        }
+      },
       "TenantBootstrap": {
         "type": "object",
         "required": [
@@ -603,6 +1206,25 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "UserAccessResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/review/users/{id}` (Q-081).",
+        "required": [
+          "user",
+          "assignments"
+        ],
+        "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssignmentResponse"
+            }
+          },
+          "user": {
+            "$ref": "#/components/schemas/ReviewedUser"
           }
         }
       },

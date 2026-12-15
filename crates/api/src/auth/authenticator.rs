@@ -1,0 +1,122 @@
+//! Extractor [`Principal`] (BE §8.3): access token sah, tenant token sama dengan host, dan sesi belum
+//! dicabut. State-nya, [`Authenticator`], diambil lewat `FromRef`, sehingga router mana pun yang
+//! state-nya memuat `Authenticator` dapat memakai `Principal`.
+
+use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr};
+use std::pin::Pin;
+use std::sync::Arc;
+
+use application::identity::Sessions;
+use application::ports::authz;
+use application::ports::identity::{RevocationCache, SessionRegistry, SessionStore};
+use axum::extract::{FromRef, FromRequestParts};
+use axum::http::request::Parts;
+use domain::identity::{SessionId, UserId};
+use domain::tenant::TenantId;
+use shared::error::{AppError, UnauthorizedCode};
+
+use super::jwt::{TokenFault, Tokens, bearer_token};
+use super::routes::tenant_of;
+use crate::error::ApiError;
+use crate::tenancy::RequestContext;
+
+type Pending<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
+
+/// Pemeriksa sesi aktif tanpa parameter tipe, agar `Authenticator` bertipe konkret.
+trait ActiveSessions: Send + Sync {
+    fn ensure_active(&self, tenant: TenantId, session: SessionId) -> Pending<'_>;
+}
+
+impl<S, R, G> ActiveSessions for Sessions<S, R, G>
+where
+    S: SessionStore,
+    R: RevocationCache,
+    G: SessionRegistry,
+{
+    fn ensure_active(&self, tenant: TenantId, session: SessionId) -> Pending<'_> {
+        Box::pin(Sessions::ensure_active(self, tenant, session))
+    }
+}
+
+/// State extractor [`Principal`].
+#[derive(Clone)]
+pub struct Authenticator {
+    tokens: Arc<Tokens>,
+    sessions: Arc<dyn ActiveSessions>,
+}
+
+impl Authenticator {
+    pub fn new<S, R, G>(tokens: Arc<Tokens>, sessions: Sessions<S, R, G>) -> Self
+    where
+        S: SessionStore + 'static,
+        R: RevocationCache + 'static,
+        G: SessionRegistry + 'static,
+    {
+        Self {
+            tokens,
+            sessions: Arc::new(sessions),
+        }
+    }
+}
+
+/// Pengguna terautentikasi dari access token yang sah dan sesinya belum dicabut (BE §8.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Principal {
+    pub tenant: TenantId,
+    pub user: UserId,
+    pub session: SessionId,
+    /// Detik Unix kedaluwarsa access token.
+    pub expires_at: u64,
+}
+
+impl Principal {
+    /// Pelaku untuk port otorisasi. IP hanya dipakai konteks Cedar; tanpa IP (soket tidak
+    /// diketahui) dipakai alamat tak tertentu.
+    pub fn actor(&self, ip: Option<IpAddr>) -> authz::Principal {
+        authz::Principal {
+            tenant: self.tenant,
+            user: self.user,
+            session: self.session,
+            impersonating: false,
+            client_ip: ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+        }
+    }
+}
+
+fn unauthorized(code: UnauthorizedCode) -> ApiError {
+    AppError::Unauthorized { code }.into()
+}
+
+impl<St> FromRequestParts<St> for Principal
+where
+    St: Send + Sync,
+    Authenticator: FromRef<St>,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &St) -> Result<Self, Self::Rejection> {
+        let auth = Authenticator::from_ref(state);
+        let ctx = parts
+            .extensions
+            .get::<RequestContext>()
+            .copied()
+            .ok_or_else(|| AppError::internal("resolve_tenant tidak terpasang"))?;
+        let tenant = tenant_of(ctx)?;
+        // Tanpa token, token tidak sah, atau kedaluwarsa: klien menjalankan refresh (FE §7.1).
+        let claims = bearer_token(&parts.headers)
+            .ok_or(TokenFault::Invalid)
+            .and_then(|token| auth.tokens.read_access(token))
+            .map_err(|_| unauthorized(UnauthorizedCode::TokenExpired))?;
+        if claims.tenant != Some(tenant) {
+            return Err(unauthorized(UnauthorizedCode::TenantMismatch));
+        }
+        auth.sessions.ensure_active(tenant, claims.session).await?;
+        Ok(Self {
+            tenant,
+            user: claims.user,
+            session: claims.session,
+            expires_at: claims.expires_at,
+        })
+    }
+}

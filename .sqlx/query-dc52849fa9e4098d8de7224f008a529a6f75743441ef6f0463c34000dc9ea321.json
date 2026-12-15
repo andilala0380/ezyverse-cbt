@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (a.id, rp.permission_key)\n                  a.id AS \"assignment!\", a.role_id AS \"role_id!\",\n                  rp.permission_key AS \"key!\", s.id AS \"source_id!\", s.key AS \"source_key!\",\n                  s.name AS \"source_name!\"\n             FROM user_role_assignments a\n             JOIN role_closure c ON c.tenant_id = a.tenant_id AND c.ancestor_id = a.role_id\n             JOIN role_permissions rp\n               ON rp.tenant_id = a.tenant_id AND rp.role_id = c.descendant_id\n             JOIN roles s ON s.tenant_id = a.tenant_id AND s.id = rp.role_id\n            WHERE a.tenant_id = $1 AND a.user_id = $2\n              AND a.valid_from <= now() AND (a.valid_until IS NULL OR a.valid_until > now())\n            ORDER BY a.id, rp.permission_key, c.depth, s.key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "assignment!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "role_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "role_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_permissions",
+            "name": "permission_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "source_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "source_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "source_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dc52849fa9e4098d8de7224f008a529a6f75743441ef6f0463c34000dc9ea321"
+}
