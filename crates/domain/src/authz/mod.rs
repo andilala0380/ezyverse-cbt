@@ -3,6 +3,7 @@
 pub mod activation;
 pub mod catalog;
 pub mod constraints;
+pub mod hierarchy;
 pub mod policy;
 
 /// Jenis sumber daya, sama dengan entitas resource di skema Cedar (BE §9.6, Q-065).

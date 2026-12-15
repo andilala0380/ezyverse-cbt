@@ -4,6 +4,74 @@
  */
 
 export interface paths {
+    "/api/v1/admin/access/divergences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Divergensi keputusan enforce ↔ shadow, terbaru dulu (Q-083). */
+        get: operations["divergences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/access/review/permissions/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Siapa bisa X: penugasan yang memberi izin `key`, dan kebijakan yang dapat membatasinya (Q-080). */
+        get: operations["permission"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/access/review/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Y bisa apa: penugasan pengguna `id` yang sedang berlaku beserta izin dan asalnya (Q-081). */
+        get: operations["user"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/access/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bisakah Y melakukan X pada Z sekarang (Q-082). Tidak menulis log keputusan. */
+        post: operations["simulate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -111,11 +179,41 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Satu penugasan yang sedang berlaku (Q-081). */
+        AssignmentResponse: {
+            id: string;
+            permissions: components["schemas"]["PermissionSourceResponse"][];
+            role: components["schemas"]["RoleResponse"];
+            scope: components["schemas"]["ScopeResponse"];
+            valid_from: string;
+            valid_until?: string | null;
+        };
         BootstrapResponse: {
             /** @description Versi build backend. */
             build_version: string;
             kind: components["schemas"]["HostKind"];
             tenant?: components["schemas"]["TenantBootstrap"] | null;
+        };
+        /** @description Satu divergensi enforce ↔ shadow (Q-083). */
+        DivergenceResponse: {
+            action: string;
+            created_at: string;
+            enforce_decision: string;
+            id: string;
+            policy_ids: string[];
+            resource_id?: string | null;
+            resource_type: string;
+            shadow_decision: string;
+            user: components["schemas"]["DivergenceUser"];
+        };
+        DivergenceUser: {
+            id: string;
+            username: string;
+        };
+        /** @description Respons `GET /admin/access/divergences` (Q-083). */
+        DivergencesResponse: {
+            items: components["schemas"]["DivergenceResponse"][];
+            next_cursor?: string | null;
         };
         ErrorEnvelope: {
             /**
@@ -129,6 +227,19 @@ export interface components {
             };
             /** @description Pesan sesuai `Accept-Language` (`id` | `en`). */
             message: string;
+        };
+        /** @description Satu penugasan yang memberi izin (Q-080). */
+        HolderResponse: {
+            assigned_role: components["schemas"]["RoleResponse"];
+            /** @description Key peran dari `assigned_role` turun ke `source_role`. */
+            path: string[];
+            scope: components["schemas"]["ScopeResponse"];
+            /** @description Peran asal izin yang terdekat. */
+            source_role: components["schemas"]["RoleResponse"];
+            user: components["schemas"]["UserResponse"];
+            /** @description RFC 3339. */
+            valid_from: string;
+            valid_until?: string | null;
         };
         /** @enum {string} */
         HostKind: "tenant" | "platform" | "signup";
@@ -171,6 +282,43 @@ export interface components {
             key: string;
             scopes: components["schemas"]["ScopeResponse"][];
         };
+        /** @description Respons `GET /admin/access/review/permissions/{key}` (Q-080). */
+        PermissionReviewResponse: {
+            items: components["schemas"]["HolderResponse"][];
+            next_cursor?: string | null;
+            permission: components["schemas"]["PermissionSummary"];
+            policies: components["schemas"]["PolicyResponse"][];
+        };
+        /** @description Satu izin sebuah penugasan beserta asalnya. */
+        PermissionSourceResponse: {
+            key: string;
+            path: string[];
+            source_role: components["schemas"]["RoleResponse"];
+        };
+        PermissionSummary: {
+            key: string;
+            /** @description `normal`, `sensitive`, atau `locked`. */
+            sensitivity: string;
+        };
+        /** @description Kebijakan `forbid` yang dapat membatasi izin, dengan modenya di tenant. */
+        PolicyResponse: {
+            id: string;
+            /** @description `off`, `shadow`, atau `enforce`. */
+            mode: string;
+        };
+        ReviewedUser: {
+            id: string;
+            /** @description Kode peran `users.role`. */
+            role: string;
+            /** @description `users.status`. */
+            status: string;
+            username: string;
+        };
+        RoleResponse: {
+            id: string;
+            key: string;
+            name: string;
+        };
         /** @description Satu cakupan izin (Q-077). Kolom referensi hanya ada untuk cakupan yang memakainya. */
         ScopeResponse: {
             class_id?: string | null;
@@ -198,6 +346,36 @@ export interface components {
         SetSessionRolesRequest: {
             /** @default [] */
             role_ids?: string[];
+        };
+        /** @description Body `POST /admin/access/simulate` (Q-082). */
+        SimulateRequest: {
+            /** @default  */
+            permission?: string;
+            /**
+             * @default {
+             *       "type": ""
+             *     }
+             */
+            resource?: components["schemas"]["SimulatedResourceRequest"];
+            /** @default  */
+            user_id?: string;
+        };
+        /** @description Sumber daya Z simulasi (Q-082): `{"type": "tenant"}` atau `{"type": "user", "id": …}`. */
+        SimulatedResourceRequest: {
+            /** @default null */
+            id?: string | null;
+            /** @default  */
+            type?: string;
+        };
+        /** @description Respons `POST /admin/access/simulate` (Q-082). */
+        SimulationResponse: {
+            /** @description `allow` atau `deny`. */
+            decision: string;
+            /** @description `@id` kebijakan penentu. */
+            policy_ids: string[];
+            rbac_granted: boolean;
+            /** @description `allowed`, `no_grant`, atau `policy_forbid`. */
+            reason: string;
         };
         TenantBootstrap: {
             /** @description `#rrggbb`; `null` = aksen bawaan. */
@@ -227,6 +405,11 @@ export interface components {
             token_type: string;
             user: components["schemas"]["UserResponse"];
         };
+        /** @description Respons `GET /admin/access/review/users/{id}` (Q-081). */
+        UserAccessResponse: {
+            assignments: components["schemas"]["AssignmentResponse"][];
+            user: components["schemas"]["ReviewedUser"];
+        };
         UserResponse: {
             id: string;
             /** @description Kode peran `users.role` (Q-037). */
@@ -242,6 +425,145 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    divergences: {
+        parameters: {
+            query?: {
+                /** @description RFC 3339, inklusif. */
+                from?: string;
+                /** @description RFC 3339, eksklusif. */
+                to?: string;
+                policy_id?: string;
+                cursor?: string;
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Divergensi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DivergencesResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `access:review`, `validation_failed` (`from`, `to`, `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    permission: {
+        parameters: {
+            query?: {
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Kunci izin katalog. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pemegang izin. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionReviewResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`permission`), `validation_failed` (`cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID pengguna. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Akses pengguna. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAccessResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`user`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    simulate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description Hasil simulasi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`user`), `validation_failed` (`user_id`, `permission`, `resource`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;

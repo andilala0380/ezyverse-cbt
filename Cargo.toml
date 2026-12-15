@@ -22,6 +22,8 @@ axum = { version = "0.8", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 # Tanpa TLS: PostgreSQL hanya di jaringan privat (BE §19.3).
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "time", "json", "migrate", "macros"] }
+# Tes properti (BE §3): tanpa fitur bawaan (fork, timeout, regex), hanya runner.
+proptest = { version = "1", default-features = false, features = ["std"] }
 # Tanpa fitur TLS bawaan (ring): klien Docker lokal saja, hanya untuk tes (BE §3).
 testcontainers = { version = "0.28", default-features = false }
 thiserror = "2"

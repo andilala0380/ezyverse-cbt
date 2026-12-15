@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.senior_id, h.junior_id\n               FROM role_hierarchy h\n               JOIN roles j ON j.tenant_id = h.tenant_id AND j.id = h.junior_id\n              WHERE h.tenant_id = $1\n              ORDER BY j.key, h.senior_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "senior_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "role_hierarchy",
+            "name": "senior_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "junior_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "role_hierarchy",
+            "name": "junior_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ce6b213cb02f89229b9f933d913af3c9bb286a07da446c44e7923e682ebd814c"
+}

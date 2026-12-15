@@ -1,6 +1,6 @@
-//! `POST /api/v1/auth/{login,refresh,logout}`, rute sesi di [`super::session`], dan extractor
-//! [`Principal`] (BE §8.1, §8.3, §9.4; PRD 9, AUTH-01, 02, 09). Rute didaftarkan langsung sampai
-//! registri `.public()` / `.perm()` (F0-15).
+//! `POST /api/v1/auth/{login,refresh,logout}` dan rute sesi di [`super::session`] (BE §8.1, §8.3,
+//! §9.4; PRD 9, AUTH-01, 02, 09); extractor [`Principal`] ada di [`super::authenticator`]. Rute
+//! didaftarkan langsung sampai registri `.public()` / `.perm()` (F0-15).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,23 +15,24 @@ use application::ports::identity::{
     SessionStore,
 };
 use application::ports::realtime::EventPublisher;
-use axum::extract::{FromRequestParts, State};
+use axum::extract::{FromRef, State};
 use axum::http::header::SET_COOKIE;
-use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use domain::identity::{SessionId, UserId};
+use domain::identity::SessionId;
 use domain::tenant::TenantId;
 use serde::{Deserialize, Serialize};
 use shared::error::{AppError, UnauthorizedCode};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::authenticator::Authenticator;
+pub use super::authenticator::Principal;
 use super::client::Client;
 use super::cookie;
-use super::jwt::{Issued, TokenFault, Tokens, bearer_token, now};
+use super::jwt::{Issued, Tokens, now};
 use super::session::{self, SessionAccess};
 use crate::error::ApiError;
 use crate::json::JsonBody;
@@ -45,6 +46,7 @@ pub struct AuthState<I, L, S, R, G, P, Z, A> {
     login: Login<I, L, S, G, R, P>,
     sessions: Sessions<S, R, G>,
     tokens: Arc<Tokens>,
+    authenticator: Authenticator,
     /// Peran sesi dan `/auth/me` (F0-16).
     pub(crate) access: Arc<SessionAccess<Z, A>>,
 }
@@ -57,6 +59,7 @@ impl<I: Clone, L: Clone, S: Clone, R: Clone, G: Clone, P: Clone, Z, A> Clone
             login: self.login.clone(),
             sessions: self.sessions.clone(),
             tokens: Arc::clone(&self.tokens),
+            authenticator: self.authenticator.clone(),
             access: Arc::clone(&self.access),
         }
     }
@@ -66,9 +69,9 @@ impl<I, L, S, R, G, P, Z, A> AuthState<I, L, S, R, G, P, Z, A>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
-    S: SessionStore + LoginLogs + Clone,
-    R: RevocationCache + Clone,
-    G: SessionRegistry + Clone,
+    S: SessionStore + LoginLogs + Clone + 'static,
+    R: RevocationCache + Clone + 'static,
+    G: SessionRegistry + Clone + 'static,
     P: EventPublisher,
     Z: SessionRoleStore + Clone,
     A: Authorizer,
@@ -94,10 +97,25 @@ where
                 registry.clone(),
                 notice,
             ),
+            authenticator: Authenticator::new(
+                Arc::clone(&tokens),
+                Sessions::new(sessions.clone(), revocations.clone(), registry.clone()),
+            ),
             sessions: Sessions::new(sessions, revocations, registry),
             tokens,
             access: Arc::new(SessionAccess::new(session_roles, authorizer)),
         }
+    }
+
+    /// Extractor [`Principal`] untuk kelompok rute lain.
+    pub fn authenticator(&self) -> Authenticator {
+        self.authenticator.clone()
+    }
+}
+
+impl<I, L, S, R, G, P, Z, A> FromRef<AuthState<I, L, S, R, G, P, Z, A>> for Authenticator {
+    fn from_ref(state: &AuthState<I, L, S, R, G, P, Z, A>) -> Self {
+        state.authenticator.clone()
     }
 }
 
@@ -175,16 +193,6 @@ pub struct UserResponse {
     pub role: &'static str,
 }
 
-/// Pengguna terautentikasi dari access token yang sah dan sesinya belum dicabut (BE §8.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Principal {
-    pub tenant: TenantId,
-    pub user: UserId,
-    pub session: SessionId,
-    /// Detik Unix kedaluwarsa access token.
-    pub expires_at: u64,
-}
-
 fn unauthorized(code: UnauthorizedCode) -> ApiError {
     AppError::Unauthorized { code }.into()
 }
@@ -194,7 +202,7 @@ fn internal(err: impl std::error::Error + Send + Sync + 'static) -> ApiError {
 }
 
 /// Rute autentikasi hanya ada di host tenant; host platform (F0-18) dan pendaftaran dijawab 404.
-fn tenant_of(ctx: RequestContext) -> Result<TenantId, ApiError> {
+pub(crate) fn tenant_of(ctx: RequestContext) -> Result<TenantId, ApiError> {
     match ctx {
         RequestContext::Tenant(ctx) => Ok(ctx.tenant_id),
         RequestContext::Platform | RequestContext::Signup => {
@@ -396,45 +404,4 @@ where
         )
         .await?;
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie::clear())]).into_response())
-}
-
-impl<I, L, S, R, G, P, Z, A> FromRequestParts<AuthState<I, L, S, R, G, P, Z, A>> for Principal
-where
-    I: Send + Sync,
-    L: Send + Sync,
-    S: SessionStore,
-    R: RevocationCache,
-    G: SessionRegistry,
-    P: Send + Sync,
-    Z: Send + Sync,
-    A: Send + Sync,
-{
-    type Rejection = ApiError;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        auth: &AuthState<I, L, S, R, G, P, Z, A>,
-    ) -> Result<Self, Self::Rejection> {
-        let ctx = parts
-            .extensions
-            .get::<RequestContext>()
-            .copied()
-            .ok_or_else(|| AppError::internal("resolve_tenant tidak terpasang"))?;
-        let tenant = tenant_of(ctx)?;
-        // Tanpa token, token tidak sah, atau kedaluwarsa: klien menjalankan refresh (FE §7.1).
-        let claims = bearer_token(&parts.headers)
-            .ok_or(TokenFault::Invalid)
-            .and_then(|token| auth.tokens.read_access(token))
-            .map_err(|_| unauthorized(UnauthorizedCode::TokenExpired))?;
-        if claims.tenant != Some(tenant) {
-            return Err(unauthorized(UnauthorizedCode::TenantMismatch));
-        }
-        auth.sessions.ensure_active(tenant, claims.session).await?;
-        Ok(Self {
-            tenant,
-            user: claims.user,
-            session: claims.session,
-            expires_at: claims.expires_at,
-        })
-    }
 }

@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use api::access::{self, AccessState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{AuthState, routes};
 use api::router::router;
@@ -14,7 +15,7 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use fred::clients::Client;
-use infrastructure::cedar::{CedarAuthorizer, PolicyLibrary};
+use infrastructure::cedar::{CedarAccessReview, CedarAuthorizer, PolicyLibrary};
 use infrastructure::dragonfly::{
     self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
     DragonflyRevocations, DragonflySessionRegistry,
@@ -228,6 +229,12 @@ async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router
         })
         .expect("kunci uji"),
     );
+    let policies = Arc::new(PolicyLibrary::embedded().expect("kebijakan Cedar"));
+    let authorizer = Arc::new(CedarAuthorizer::new(
+        pool.clone(),
+        DragonflyGrantCache::new(redis.clone()),
+        Arc::clone(&policies),
+    ));
     let auth = AuthState::new(
         LocalPasswordProvider::new(pool.clone(), hasher.clone()),
         LoginLimiter::new(
@@ -240,11 +247,12 @@ async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router
         DragonflyPublisher::new(redis.clone()),
         Arc::clone(&tokens),
         PgSessionRoleStore::new(pool.clone()),
-        CedarAuthorizer::new(
-            pool.clone(),
-            DragonflyGrantCache::new(redis.clone()),
-            Arc::new(PolicyLibrary::embedded().expect("kebijakan Cedar")),
-        ),
+        Arc::clone(&authorizer),
+    );
+    let review = AccessState::new(
+        CedarAccessReview::new(pool.clone(), policies),
+        authorizer,
+        auth.authenticator(),
     );
     let directory = PgTenantDirectory::new(pool);
     let tenancy = TenancyState::new(
@@ -253,5 +261,9 @@ async fn node(pg_base: &str, redis_url: &str, hasher: &PasswordHasher) -> Router
         Some("konsol.goschool.id"),
         "goschool.id",
     );
-    router(tenancy, GetTenantProfile::new(directory), routes(auth))
+    router(
+        tenancy,
+        GetTenantProfile::new(directory),
+        routes(auth).merge(access::routes(review)),
+    )
 }

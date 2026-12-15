@@ -3,6 +3,7 @@
 
 pub mod audit;
 pub mod authz;
+pub mod authz_review;
 pub mod identity;
 pub mod jobs;
 pub mod platform;

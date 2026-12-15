@@ -5,8 +5,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::str::FromStr;
 
-use cedar_policy::{Policy, PolicyId, PolicySet, Schema, ValidationMode, Validator};
-use domain::authz::policy::{BASE_POLICY, PolicyMode, is_locked};
+use application::ports::review::RestrictingPolicy;
+use cedar_policy::{
+    ActionConstraint, Effect, EntityUid, Policy, PolicyId, PolicySet, Schema, ValidationMode,
+    Validator,
+};
+use domain::authz::catalog::PermissionDef;
+use domain::authz::policy::{ActionGroup, BASE_POLICY, PolicyMode, is_locked};
 
 use super::CedarError;
 
@@ -42,6 +47,18 @@ struct ManagedPolicy {
     id: String,
     policy: Policy,
     default: PolicyMode,
+}
+
+impl ManagedPolicy {
+    /// Mode di tenant: kebijakan terkunci selalu `enforce`; tanpa baris `overrides` memakai mode
+    /// bawaan.
+    fn mode(&self, overrides: &HashMap<String, PolicyMode>) -> PolicyMode {
+        if is_locked(&self.id) {
+            PolicyMode::Enforce
+        } else {
+            overrides.get(&self.id).copied().unwrap_or(self.default)
+        }
+    }
 }
 
 /// PolicySet satu tenant pada satu `authz_epoch`.
@@ -154,12 +171,7 @@ impl PolicyLibrary {
         }
         let mut shadow_only = Vec::new();
         for policy in &self.managed {
-            let mode = if is_locked(&policy.id) {
-                PolicyMode::Enforce
-            } else {
-                overrides.get(&policy.id).copied().unwrap_or(policy.default)
-            };
-            match mode {
+            match policy.mode(overrides) {
                 PolicyMode::Enforce => add(&mut enforce, &policy.policy)?,
                 PolicyMode::Shadow => shadow_only.push(&policy.policy),
                 PolicyMode::Off => {}
@@ -175,6 +187,36 @@ impl PolicyLibrary {
             Some(shadow)
         };
         Ok(ComposedPolicies { enforce, shadow })
+    }
+
+    /// Kebijakan `forbid` yang scope action-nya mencakup `action`, langsung atau lewat grup
+    /// action, dengan mode tenant seperti [`Self::compose`]; urut ID (BE §9.10, Q-080). ABAC-01
+    /// ditegakkan di Rust untuk semua action, jadi tidak termasuk.
+    pub fn restricting(
+        &self,
+        action: &PermissionDef,
+        overrides: &HashMap<String, PolicyMode>,
+    ) -> Vec<RestrictingPolicy> {
+        let names: Vec<&str> = std::iter::once(action.key)
+            .chain(ActionGroup::of(action).map(ActionGroup::name))
+            .collect();
+        let covers = |uid: &EntityUid| names.contains(&uid.id().unescaped());
+        let mut found: Vec<RestrictingPolicy> = self
+            .managed
+            .iter()
+            .filter(|managed| managed.policy.effect() == Effect::Forbid)
+            .filter(|managed| match managed.policy.action_constraint() {
+                ActionConstraint::Any => true,
+                ActionConstraint::Eq(uid) => covers(&uid),
+                ActionConstraint::In(uids) => uids.iter().any(covers),
+            })
+            .map(|managed| RestrictingPolicy {
+                id: managed.id.clone(),
+                mode: managed.mode(overrides),
+            })
+            .collect();
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        found
     }
 }
 
@@ -390,5 +432,62 @@ mod tests {
         let shadow = composed.shadow.unwrap();
         assert!(ids(&shadow).contains(&"TEST-SHADOW".to_owned()));
         assert!(ids(&shadow).contains(&"ABAC-03".to_owned()));
+    }
+
+    #[test]
+    fn kebijakan_pembatas_mengikuti_scope_action_dan_mode() {
+        let mut policies = texts();
+        policies.push(
+            "@id(\"TEST-ANY\") forbid (principal, action, resource) when { context.rbac_granted };",
+        );
+        policies.push(
+            "@id(\"TEST-PERMIT\") permit (principal, action == Action::\"exams:view\", resource);",
+        );
+        let defaults = format!(
+            "{DEFAULTS_FILE}\"TEST-ANY\" = \"off\"
+\"TEST-PERMIT\" = \"enforce\"
+"
+        );
+        let library = PolicyLibrary::from_sources(SCHEMA_FILE, &policies, &defaults).unwrap();
+        let of = |key: &str, overrides: &HashMap<String, PolicyMode>| {
+            let action = domain::authz::catalog::permission(key).unwrap();
+            library
+                .restricting(action, overrides)
+                .into_iter()
+                .map(|policy| (policy.id, policy.mode))
+                .collect::<Vec<_>>()
+        };
+        let id = |id: &str, mode| (id.to_owned(), mode);
+        let bawaan = HashMap::new();
+        assert_eq!(
+            of("exams:update", &bawaan),
+            [
+                id("ABAC-02", PolicyMode::Enforce),
+                id("ABAC-03", PolicyMode::Enforce),
+                id("TEST-ANY", PolicyMode::Off),
+            ]
+        );
+        assert_eq!(
+            of("access:manage", &bawaan),
+            [
+                id("ABAC-03", PolicyMode::Enforce),
+                id("ABAC-04", PolicyMode::Enforce),
+                id("TEST-ANY", PolicyMode::Off),
+            ]
+        );
+        // `permit` tidak membatasi; `exams:view` tidak termasuk grup tulis mana pun.
+        assert_eq!(of("exams:view", &bawaan), [id("TEST-ANY", PolicyMode::Off)]);
+
+        let overrides = HashMap::from([
+            ("TEST-ANY".to_owned(), PolicyMode::Shadow),
+            ("ABAC-03".to_owned(), PolicyMode::Off),
+        ]);
+        assert_eq!(
+            of("exams:create", &overrides),
+            [
+                id("ABAC-03", PolicyMode::Enforce),
+                id("TEST-ANY", PolicyMode::Shadow),
+            ]
+        );
     }
 }

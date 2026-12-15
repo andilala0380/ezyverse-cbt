@@ -1,11 +1,7 @@
 //! `GET`/`PUT /api/v1/auth/session/roles` dan `GET /api/v1/auth/me` (BE §9.4; PRD 3.3, 9; FE §9;
 //! Q-071, Q-076, Q-077). Hanya butuh login; deklarasi rute menyusul registri F0-15.
 
-use std::net::{IpAddr, Ipv4Addr};
-
-use application::ports::authz::{
-    self as authz, Authorizer, SessionRole, SessionRoleStore, SessionRoles,
-};
+use application::ports::authz::{Authorizer, SessionRole, SessionRoleStore, SessionRoles};
 use application::ports::identity::{RevocationCache, SessionRegistry, SessionStore};
 use application::session_roles::{CurrentUser, GetSessionRoles, Me, SetSessionRoles};
 use axum::Json;
@@ -119,7 +115,7 @@ fn id(value: Option<Uuid>) -> Option<String> {
     value.map(|value| value.to_string())
 }
 
-fn scope(scope: &AssignmentScope) -> ScopeResponse {
+pub(crate) fn scope(scope: &AssignmentScope) -> ScopeResponse {
     ScopeResponse {
         scope_type: scope.scope_type().as_str(),
         exam_id: id(scope.exam_id()),
@@ -149,18 +145,6 @@ impl From<Me> for MeResponse {
                 })
                 .collect(),
         }
-    }
-}
-
-/// Pelaku untuk port otorisasi. IP hanya dipakai konteks Cedar; tanpa IP (soket tidak diketahui)
-/// dipakai alamat tak tertentu.
-fn actor(principal: &Principal, ip: Option<IpAddr>) -> authz::Principal {
-    authz::Principal {
-        tenant: principal.tenant,
-        user: principal.user,
-        session: principal.session,
-        impersonating: false,
-        client_ip: ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
     }
 }
 
@@ -231,7 +215,7 @@ where
     let roles = auth
         .access
         .set_roles
-        .execute(&actor(&principal, client.ip), &role_ids, client.ip)
+        .execute(&principal.actor(client.ip), &role_ids, client.ip)
         .await?;
     Ok(Json(roles.into()))
 }
@@ -259,10 +243,6 @@ where
     Z: SessionRoleStore,
     A: Authorizer,
 {
-    let me = auth
-        .access
-        .me
-        .execute(&actor(&principal, client.ip))
-        .await?;
+    let me = auth.access.me.execute(&principal.actor(client.ip)).await?;
     Ok(Json(me.into()))
 }

@@ -1,0 +1,142 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.created_at, d.user_id, u.username, d.action, d.resource_type,\n                  d.resource_id, d.enforce_decision, d.shadow_decision, d.policy_ids\n             FROM authz_divergences d\n             JOIN users u ON u.tenant_id = d.tenant_id AND u.id = d.user_id\n            WHERE d.tenant_id = $1\n              AND ($2::timestamptz IS NULL OR d.created_at >= $2)\n              AND ($3::timestamptz IS NULL OR d.created_at < $3)\n              AND ($4::text IS NULL OR $4 = ANY (d.policy_ids))\n              AND ($5::timestamptz IS NULL OR (d.created_at, d.id) < ($5, $6::uuid))\n            ORDER BY d.created_at DESC, d.id DESC\n            LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "resource_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "resource_type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "resource_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "resource_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "enforce_decision",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "enforce_decision"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "shadow_decision",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "shadow_decision"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "policy_ids",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "authz_divergences",
+            "name": "policy_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1218f62e4b9a859c744fc88062f0e0982add76408add6054543f099240fc9a90"
+}
