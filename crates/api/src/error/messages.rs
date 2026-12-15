@@ -135,6 +135,10 @@ fn texts(code: ErrorCode) -> (&'static str, &'static str) {
             "Layanan untuk sekolah ini sudah tidak tersedia.",
             "This school's service is no longer available.",
         ),
+        C::WsTicketInvalid => (
+            "Koneksi realtime gagal dibuka. Silakan coba lagi.",
+            "The realtime connection could not be opened. Please try again.",
+        ),
     }
 }
 

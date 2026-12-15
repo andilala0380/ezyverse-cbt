@@ -90,7 +90,11 @@ pub(super) mod tests {
             | "package_locked"
             | "duplicates"
             | "idempotency_conflict" => 409,
-            "tenant_mismatch" | "token_expired" | "session_revoked" | "invalid_credentials" => 401,
+            "tenant_mismatch"
+            | "token_expired"
+            | "session_revoked"
+            | "invalid_credentials"
+            | "ws_ticket_invalid" => 401,
             "token_rate_limited" | "quota_exceeded" => 429,
             "tenant_terminated" => 410,
             "internal_error" => 500,

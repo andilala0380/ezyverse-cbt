@@ -143,6 +143,16 @@ pub enum SessionUpdate {
     Rotate { refresh_hash: String, ttl: Duration },
 }
 
+/// Perangkat sesi (`sessions.device_id`), untuk presence (BE §11.7).
+pub trait SessionDevices: Send + Sync {
+    /// `None` bila sesi tidak ada atau tanpa perangkat.
+    fn device(
+        &self,
+        tenant: TenantId,
+        session: SessionId,
+    ) -> impl Future<Output = Result<Option<String>, PortError>> + Send;
+}
+
 /// `create` dan `create_exclusive` juga menulis baris `login_logs` `success` dan
 /// [`NewSession::audit`] dalam transaksi yang sama dengan sesi.
 pub trait SessionStore: Send + Sync {

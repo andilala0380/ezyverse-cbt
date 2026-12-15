@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 
 macro_rules! error_codes {
     ($($variant:ident => $code:literal),+ $(,)?) => {
-        /// Semua kode galat BE §7.2 ditambah `internal_error` dan `tenant_terminated` (ADR-0001).
+        /// Semua kode galat BE §7.2 ditambah `internal_error` dan `tenant_terminated` (ADR-0001) serta
+        /// `ws_ticket_invalid` (Q-085).
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum ErrorCode { $($variant),+ }
 
@@ -58,6 +59,7 @@ error_codes! {
     StaleWrite => "stale_write",
     InternalError => "internal_error",
     TenantTerminated => "tenant_terminated",
+    WsTicketInvalid => "ws_ticket_invalid",
 }
 
 /// Enum kode milik satu variant `AppError`; nama variant-nya sama dengan di [`ErrorCode`].
@@ -119,7 +121,7 @@ code_subset! {
 
 code_subset! {
     /// Kode 401.
-    UnauthorizedCode { TenantMismatch, TokenExpired, SessionRevoked, InvalidCredentials }
+    UnauthorizedCode { TenantMismatch, TokenExpired, SessionRevoked, InvalidCredentials, WsTicketInvalid }
 }
 
 /// Galat validasi satu field; dikirim ke klien sebagai `details.fields` (FE §17).
@@ -229,8 +231,8 @@ fn object_or_empty(details: &Value) -> Value {
 mod tests {
     use super::*;
 
-    /// Kode BE §7.2 ditambah dua kode ADR-0001, persis dan tanpa tambahan lain.
-    const CATALOG: [&str; 32] = [
+    /// Kode BE §7.2 ditambah dua kode ADR-0001 dan `ws_ticket_invalid` (Q-085), persis.
+    const CATALOG: [&str; 33] = [
         "validation_failed",
         "not_found",
         "forbidden",
@@ -263,6 +265,7 @@ mod tests {
         "stale_write",
         "internal_error",
         "tenant_terminated",
+        "ws_ticket_invalid",
     ];
 
     #[test]

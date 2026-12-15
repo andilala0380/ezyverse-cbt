@@ -1,18 +1,24 @@
-//! F0-11: `DragonflySessionRegistry` dan `DragonflyPublisher` dengan Dragonfly asli lewat
-//! testcontainers (BE §8.4, §11.4; ADR-0007). Tenant, pengguna, dan sesi sintetis.
+//! F0-11 dan F0-19: `DragonflySessionRegistry`, `DragonflyPublisher`, `DragonflyWsTickets`, dan
+//! subscriber per node dengan Dragonfly asli lewat testcontainers (BE §8.4, §11; ADR-0007). Tenant,
+//! pengguna, dan sesi sintetis.
 
 use std::time::Duration;
 
 use application::ports::identity::{ClaimMode, Claimed, SessionRegistry};
-use application::ports::realtime::{Event, EventPublisher};
+use application::ports::realtime::{
+    BusMessage, BusReceiver, Event, EventPublisher, TicketHolder, TopicBus, WsTickets,
+};
 use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
 use fred::clients::Client;
+use fred::cmd;
 use fred::interfaces::{
-    EventInterface as _, HashesInterface as _, KeysInterface as _, LuaInterface as _,
-    PubsubInterface as _,
+    ClientLike as _, EventInterface as _, HashesInterface as _, KeysInterface as _,
+    LuaInterface as _, PubsubInterface as _,
 };
-use infrastructure::dragonfly::{self, DragonflyPublisher, DragonflySessionRegistry};
+use infrastructure::dragonfly::{
+    self, DragonflyPublisher, DragonflySessionRegistry, DragonflyWsTickets,
+};
 use serde_json::Value;
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
@@ -351,4 +357,111 @@ async fn publish_berurutan_dengan_seq_per_topik() {
         .await
         .expect("seq");
     assert_eq!(seq, Some(3));
+}
+
+#[tokio::test]
+async fn tiket_ws_sekali_pakai_per_tenant_dengan_ttl_30_detik() {
+    let (_container, _, client) = dragonfly().await;
+    let tickets = DragonflyWsTickets::new(client.clone());
+    let holder = TicketHolder {
+        user: USER,
+        session: sid(1),
+    };
+    let ticket = tickets.issue(A, holder).await.expect("issue");
+    let key = format!("t:{A}:wsticket:{ticket}");
+    assert!((1..=30).contains(&ttl(&client, key.clone()).await));
+    let stored: String = client.get(&key).await.expect("get");
+    let stored: Value = serde_json::from_str(&stored).expect("json");
+    assert_eq!(
+        stored,
+        serde_json::json!({ "uid": USER.to_string(), "sid": sid(1).to_string() })
+    );
+
+    // Tiket hanya berlaku di tenant penerbitnya, dan sekali (GETDEL).
+    assert_eq!(tickets.take(B, &ticket).await.expect("take"), None);
+    assert_eq!(tickets.take(A, &ticket).await.expect("take"), Some(holder));
+    assert_eq!(tickets.take(A, &ticket).await.expect("take"), None);
+    assert_ne!(tickets.issue(A, holder).await.expect("issue"), ticket);
+}
+
+async fn next(messages: &mut impl BusReceiver) -> BusMessage {
+    tokio::time::timeout(Duration::from_secs(5), messages.recv())
+        .await
+        .expect("pesan tepat waktu")
+        .expect("subscriber hidup")
+}
+
+fn message(channel: &str, payload: &str) -> BusMessage {
+    BusMessage {
+        channel: channel.to_owned(),
+        payload: payload.to_owned(),
+    }
+}
+
+async fn client_ids(client: &Client) -> Vec<String> {
+    let list: String = client
+        .custom(cmd!("CLIENT"), vec!["LIST"])
+        .await
+        .expect("CLIENT LIST");
+    list.lines()
+        .filter_map(|line| Some(line.strip_prefix("id=")?.split(' ').next()?.to_owned()))
+        .collect()
+}
+
+async fn numsub(client: &Client, channel: &str) -> i64 {
+    let reply: Vec<String> = client.pubsub_numsub(channel).await.expect("NUMSUB");
+    reply[1].parse().expect("jumlah")
+}
+
+#[tokio::test]
+async fn subscriber_berlangganan_ulang_setelah_koneksi_putus() {
+    let (_container, url, client) = dragonfly().await;
+    let (bus, mut messages) = dragonfly::subscriber(&url, Duration::from_millis(500))
+        .await
+        .expect("subscriber");
+    bus.subscribe("kanal-a").await.expect("subscribe");
+    bus.subscribe("kanal-b").await.expect("subscribe");
+    bus.unsubscribe("kanal-b").await.expect("unsubscribe");
+    let _: i64 = client.publish("kanal-b", "x").await.expect("publish");
+    let _: i64 = client.publish("kanal-a", "1").await.expect("publish");
+    assert_eq!(next(&mut messages).await, message("kanal-a", "1"));
+
+    // Memutus semua koneksi selain klien uji, termasuk koneksi subscriber.
+    let own: i64 = client
+        .custom(cmd!("CLIENT"), vec!["ID"])
+        .await
+        .expect("CLIENT ID");
+    let killed: Vec<String> = client_ids(&client)
+        .await
+        .into_iter()
+        .filter(|id| *id != own.to_string())
+        .collect();
+    assert!(!killed.is_empty());
+    for id in &killed {
+        let _: i64 = client
+            .custom(cmd!("CLIENT"), vec!["KILL", "ID", id.as_str()])
+            .await
+            .expect("CLIENT KILL");
+    }
+    let mut waited = 0;
+    while client_ids(&client)
+        .await
+        .iter()
+        .any(|id| killed.contains(id))
+    {
+        assert!(waited < 100, "koneksi lama tidak terputus");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        waited += 1;
+    }
+
+    // Kanal yang diminta dilanggani ulang di koneksi baru (ADR-0007 butir 2); yang dilepas tidak.
+    let mut waited = 0;
+    while numsub(&client, "kanal-a").await != 1 {
+        assert!(waited < 100, "kanal-a tidak dilanggani ulang");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        waited += 1;
+    }
+    assert_eq!(numsub(&client, "kanal-b").await, 0);
+    let _: i64 = client.publish("kanal-a", "2").await.expect("publish");
+    assert_eq!(next(&mut messages).await, message("kanal-a", "2"));
 }

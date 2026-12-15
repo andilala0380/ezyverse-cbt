@@ -1,12 +1,14 @@
 //! Adapter Dragonfly (protokol Redis) lewat `fred` (BE §3).
 //!
 //! Cache resolusi tenant, penghitung kegagalan login, kunci pencabutan sesi, `SessionRegistry`
-//! (skrip Lua), dan penerbitan event (ADR-0007). Subscriber dan fan-out WebSocket ada di F0-19.
+//! (skrip Lua), penerbitan event dan subscriber per node (ADR-0007), serta tiket WebSocket.
 
 mod authz_cache;
 mod publisher;
 mod registry;
 mod script;
+mod subscriber;
+mod tickets;
 
 use std::time::Duration;
 
@@ -26,6 +28,8 @@ pub use authz_cache::{AUTHZ_CACHE_TTL_SECS, DragonflyGrantCache};
 pub use fred::error::Error as DragonflyError;
 pub use publisher::DragonflyPublisher;
 pub use registry::DragonflySessionRegistry;
+pub use subscriber::{DragonflyMessages, DragonflySubscriber, subscriber};
+pub use tickets::DragonflyWsTickets;
 
 /// Klien bersama. Tersambung ulang otomatis bila koneksi putus (kebijakan bawaan `fred`).
 ///

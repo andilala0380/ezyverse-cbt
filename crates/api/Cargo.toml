@@ -9,7 +9,7 @@ publish.workspace = true
 shared.workspace = true
 application.workspace = true
 domain.workspace = true
-axum = { workspace = true, features = ["matched-path", "query"] }
+axum = { workspace = true, features = ["matched-path", "query", "ws"] }
 serde.workspace = true
 serde_json.workspace = true
 time = { workspace = true, features = ["parsing"] }
@@ -18,7 +18,7 @@ tracing.workspace = true
 uuid.workspace = true
 jsonwebtoken.workspace = true
 utoipa.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
 tower.workspace = true

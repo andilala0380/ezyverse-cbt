@@ -5,8 +5,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use application::ports::identity::{
-    Account, IdentityProvider, LoginLogs, LoginRecord, NewSession, PortError, SessionState,
-    SessionStore, SessionUpdate, Verified,
+    Account, IdentityProvider, LoginLogs, LoginRecord, NewSession, PortError, SessionDevices,
+    SessionState, SessionStore, SessionUpdate, Verified,
 };
 use domain::audit::LoginOutcome;
 use domain::identity::{
@@ -335,6 +335,22 @@ impl SessionStore for PgSessionStore {
         Ok(Some(
             revoked.into_iter().map(SessionId::from_uuid).collect(),
         ))
+    }
+}
+
+impl SessionDevices for PgSessionStore {
+    async fn device(&self, tenant: TenantId, id: SessionId) -> Result<Option<String>, PortError> {
+        let mut tx = self.begin(tenant).await?;
+        let device = sqlx::query_scalar!(
+            "SELECT device_id FROM sessions WHERE tenant_id = $1 AND id = $2",
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(device.flatten())
     }
 }
 

@@ -11,11 +11,13 @@ use api::auth::jwt::Tokens;
 use api::auth::routes::{AuthState, routes};
 use api::router::router;
 use api::tenancy::TenancyState;
+use api::ws::{self, Hub, HubConfig, WsState};
+use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use infrastructure::cedar::{CedarAccessReview, CedarAuthorizer, PolicyLibrary};
 use infrastructure::dragonfly::{
     self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
-    DragonflyRevocations, DragonflySessionRegistry,
+    DragonflyRevocations, DragonflySessionRegistry, DragonflyWsTickets,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::observability::{self, ObservabilityConfig};
@@ -26,6 +28,10 @@ use infrastructure::postgres::{
 };
 use shared::config::ApiConfig;
 use tokio::net::TcpListener;
+use tokio::sync::watch;
+
+/// Batas tunggu koneksi WebSocket berkurang saat node berhenti (BE §19.4).
+const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
     // `ezcbt-api openapi`: cetak dokumen OpenAPI tanpa konfigurasi (dipakai `cargo xtask gen-openapi`).
@@ -89,18 +95,35 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     )
     .await
     .context("gagal terhubung ke PostgreSQL sebagai ezcbt_app")?;
-    let dragonfly = dragonfly::connect(
-        config.dragonfly_url.expose(),
-        Duration::from_millis(config.dragonfly_command_timeout_ms),
-    )
-    .await
-    .context("gagal terhubung ke Dragonfly")?;
+    let command_timeout = Duration::from_millis(config.dragonfly_command_timeout_ms);
+    let dragonfly = dragonfly::connect(config.dragonfly_url.expose(), command_timeout)
+        .await
+        .context("gagal terhubung ke Dragonfly")?;
+    let (subscriber, messages) =
+        dragonfly::subscriber(config.dragonfly_url.expose(), command_timeout)
+            .await
+            .context("subscriber Dragonfly gagal dibuka")?;
 
     let hasher = PasswordHasher::new(&config.password_hash)
         .await
         .context("PASSWORD_HASH_* tidak valid")?;
     let tokens = Arc::new(Tokens::new(&config.jwt).context("JWT_*_SECRET tidak valid")?);
     let sessions = PgSessionStore::new(pool.clone());
+    let registry = DragonflySessionRegistry::new(dragonfly.clone(), tokens.refresh_ttl());
+    let realtime = Realtime::new(
+        DragonflyWsTickets::new(dragonfly.clone()),
+        sessions.clone(),
+        DragonflyRevocations::new(dragonfly.clone()),
+        registry.clone(),
+        PgSessionRoleStore::new(pool.clone()),
+        sessions.clone(),
+    );
+    let hub = Hub::new(
+        realtime,
+        subscriber,
+        HubConfig::new(config.ws_outbound_queue),
+    );
+    tokio::spawn(hub.clone().run(messages));
     let authorizer = Arc::new(CedarAuthorizer::new(
         pool.clone(),
         DragonflyGrantCache::new(dragonfly.clone()),
@@ -114,7 +137,7 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         ),
         sessions,
         DragonflyRevocations::new(dragonfly.clone()),
-        DragonflySessionRegistry::new(dragonfly.clone(), tokens.refresh_ttl()),
+        registry,
         DragonflyPublisher::new(dragonfly.clone()),
         Arc::clone(&tokens),
         PgSessionRoleStore::new(pool.clone()),
@@ -125,6 +148,7 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         authorizer,
         auth.authenticator(),
     );
+    let realtime_routes = ws::routes(WsState::new(hub.clone(), auth.authenticator()));
 
     let directory = PgTenantDirectory::new(pool);
     let cache = DragonflyHostCache::new(dragonfly, config.tenant_host_cache_ttl_secs);
@@ -137,21 +161,38 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     let app = router(
         tenancy,
         GetTenantProfile::new(directory),
-        routes(auth).merge(access::routes(review)),
+        routes(auth)
+            .merge(access::routes(review))
+            .merge(realtime_routes),
     );
 
     let listener = TcpListener::bind(config.listen_addr)
         .await
         .with_context(|| format!("gagal mendengar di {}", config.listen_addr))?;
     tracing::info!(addr = %config.listen_addr, "ezcbt-api siap");
+    let (stop, stopped) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = stop.send(true);
+    });
     // Alamat soket dipakai sebagai IP klien bila tidak ada X-Forwarded-For (Q-053).
-    axum::serve(
+    let server = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .context("server HTTP berhenti dengan galat")
+    .with_graceful_shutdown(until(stopped.clone()));
+    // Koneksi WebSocket sudah lepas dari server HTTP setelah upgrade, jadi dikosongkan hub
+    // bersamaan dengan berhentinya listener (BE §19.4, Q-090).
+    let drain = async {
+        until(stopped).await;
+        hub.drain(WS_DRAIN_TIMEOUT).await;
+    };
+    let (served, ()) = tokio::join!(server.into_future(), drain);
+    served.context("server HTTP berhenti dengan galat")
+}
+
+async fn until(mut stopped: watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|stopped| *stopped).await;
 }
 
 /// Ctrl+C, atau SIGTERM dari pengelola proses.

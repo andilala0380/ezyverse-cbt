@@ -30,5 +30,6 @@
   "token_expired": "Sesi Anda telah berakhir. Silakan masuk kembali.",
   "token_invalid": "Token ujian salah.",
   "token_rate_limited": "Terlalu banyak percobaan token yang salah. Coba lagi nanti.",
-  "validation_failed": "Data yang dikirim tidak valid. Periksa kembali isian Anda."
+  "validation_failed": "Data yang dikirim tidak valid. Periksa kembali isian Anda.",
+  "ws_ticket_invalid": "Koneksi realtime gagal dibuka. Silakan coba lagi."
 }

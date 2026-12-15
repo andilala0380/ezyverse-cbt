@@ -10,3 +10,4 @@ pub mod openapi;
 pub mod query;
 pub mod router;
 pub mod tenancy;
+pub mod ws;

@@ -4,6 +4,7 @@ pub mod authz;
 pub mod identity;
 pub mod ports;
 pub mod rbac;
+pub mod realtime;
 pub mod review;
 pub mod session_roles;
 pub mod tenancy;

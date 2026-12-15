@@ -17,9 +17,13 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+domain.workspace = true
 fred.workspace = true
 jsonwebtoken.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 testcontainers.workspace = true
+# Klien WebSocket uji (tests/e2e/ws_client.rs).
+tokio = { workspace = true, features = ["io-util"] }
 tower.workspace = true
+uuid.workspace = true

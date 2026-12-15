@@ -491,6 +491,42 @@
           }
         }
       }
+    },
+    "/api/v1/ws/ticket": {
+      "post": {
+        "tags": [
+          "realtime"
+        ],
+        "summary": "Tiket untuk membuka `GET /ws?ticket=…` (BE §11.1, Q-087).",
+        "operationId": "issue_ticket",
+        "responses": {
+          "200": {
+            "description": "Tiket WebSocket sekali pakai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `token_expired`, `tenant_mismatch`, `session_revoked`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -687,7 +723,8 @@
               "idempotency_conflict",
               "stale_write",
               "internal_error",
-              "tenant_terminated"
+              "tenant_terminated",
+              "ws_ticket_invalid"
             ]
           },
           "details": {
@@ -1173,6 +1210,19 @@
           "timezone": {
             "type": "string",
             "description": "`Asia/Jakarta` | `Asia/Makassar` | `Asia/Jayapura`."
+          }
+        }
+      },
+      "TicketResponse": {
+        "type": "object",
+        "description": "Respons `POST /ws/ticket` (Q-087).",
+        "required": [
+          "ticket"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "description": "64 karakter hex, sekali pakai, berlaku 30 detik di host tenant penerbitnya."
           }
         }
       },

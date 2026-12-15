@@ -48,7 +48,7 @@ pub struct AuthState<I, L, S, R, G, P, Z, A> {
     tokens: Arc<Tokens>,
     authenticator: Authenticator,
     /// Peran sesi dan `/auth/me` (F0-16).
-    pub(crate) access: Arc<SessionAccess<Z, A>>,
+    pub(crate) access: Arc<SessionAccess<Z, A, P>>,
 }
 
 impl<I: Clone, L: Clone, S: Clone, R: Clone, G: Clone, P: Clone, Z, A> Clone
@@ -72,7 +72,7 @@ where
     S: SessionStore + LoginLogs + Clone + 'static,
     R: RevocationCache + Clone + 'static,
     G: SessionRegistry + Clone + 'static,
-    P: EventPublisher,
+    P: EventPublisher + Clone,
     Z: SessionRoleStore + Clone,
     A: Authorizer,
 {
@@ -88,6 +88,7 @@ where
         session_roles: Z,
         authorizer: A,
     ) -> Self {
+        let access = SessionAccess::new(session_roles, authorizer, publisher.clone());
         let notice = RevocationNotice::new(revocations.clone(), publisher, tokens.access_ttl());
         Self {
             login: Login::new(
@@ -103,7 +104,7 @@ where
             ),
             sessions: Sessions::new(sessions, revocations, registry),
             tokens,
-            access: Arc::new(SessionAccess::new(session_roles, authorizer)),
+            access: Arc::new(access),
         }
     }
 

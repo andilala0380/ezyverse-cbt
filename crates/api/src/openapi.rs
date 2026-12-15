@@ -80,6 +80,7 @@ impl Modify for BearerAuth {
         crate::access::user,
         crate::access::simulate,
         crate::access::divergences,
+        crate::ws::routes::issue_ticket,
     ),
     components(schemas(ErrorEnvelope)),
     modifiers(&BearerAuth)
@@ -117,6 +118,7 @@ mod tests {
             "/api/v1/admin/access/review/users/{id}",
             "/api/v1/admin/access/simulate",
             "/api/v1/admin/access/divergences",
+            "/api/v1/ws/ticket",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }
