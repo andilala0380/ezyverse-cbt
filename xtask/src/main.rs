@@ -2,6 +2,7 @@
 
 mod isolation;
 mod layers;
+mod routes;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -15,7 +16,8 @@ perintah:
   isolation-list   cetak tabel tenant yang belum masuk suite isolasi (BE §5.8; harus kosong)
   gen-openapi      tulis openapi.json dari anotasi utoipa (BE §2.3); `--check` gagal bila berbeda
   gen-cedar-schema tulis policies/schema.cedarschema dari katalog izin (BE §9.6, Q-065)
-  check-cedar      validasi Strict policies/*.cedar terhadap skema, mode bawaan, dan katalog (BE §9.6)";
+  check-cedar      validasi Strict policies/*.cedar terhadap skema, mode bawaan, dan katalog (BE §9.6)
+  check-routes     tolak rute yang dipasang di luar registri api::routing (BE §9.9, Q-078)";
 
 fn main() -> Result<ExitCode> {
     match std::env::args().nth(1).as_deref() {
@@ -24,6 +26,7 @@ fn main() -> Result<ExitCode> {
         Some("gen-openapi") => gen_openapi(std::env::args().nth(2).as_deref() == Some("--check")),
         Some("gen-cedar-schema") => gen_cedar_schema(),
         Some("check-cedar") => check_cedar(),
+        Some("check-routes") => check_routes(),
         _ => {
             eprintln!("{USAGE}");
             Ok(ExitCode::from(2))
@@ -216,4 +219,63 @@ fn check_cedar() -> Result<ExitCode> {
     eprint!("{}", String::from_utf8_lossy(&output.stderr));
     eprintln!("check-cedar: gagal");
     Ok(ExitCode::FAILURE)
+}
+
+fn check_routes() -> Result<ExitCode> {
+    let root = workspace_root()?;
+    if !root.join(routes::REGISTRY).is_file() {
+        bail!("registri rute {} tidak ditemukan", routes::REGISTRY);
+    }
+    let mut files = Vec::new();
+    for group in ["crates", "bins"] {
+        let dir = root.join(group);
+        for entry in
+            std::fs::read_dir(&dir).with_context(|| format!("membaca {}", dir.display()))?
+        {
+            let src = entry?.path().join("src");
+            if src.is_dir() {
+                rust_files(&src, &mut files)?;
+            }
+        }
+    }
+    files.sort();
+    let mut count = 0;
+    for file in &files {
+        let relative = file
+            .strip_prefix(&root)
+            .context("berkas di luar workspace")?
+            .to_string_lossy()
+            .replace('\\', "/");
+        if relative == routes::REGISTRY {
+            continue;
+        }
+        let source =
+            std::fs::read_to_string(file).with_context(|| format!("membaca {relative}"))?;
+        for violation in routes::violations(&source) {
+            eprintln!(
+                "{relative}:{}: `{}` memasang rute di luar registri; daftarkan lewat api::routing dengan .public(), .authenticated(), atau .perm(x)",
+                violation.line, violation.call
+            );
+            count += 1;
+        }
+    }
+    if count == 0 {
+        println!("check-routes: OK ({} berkas)", files.len());
+        return Ok(ExitCode::SUCCESS);
+    }
+    eprintln!("check-routes: {count} pelanggaran");
+    Ok(ExitCode::FAILURE)
+}
+
+/// Semua berkas `.rs` di bawah `dir`, rekursif.
+fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in std::fs::read_dir(dir).with_context(|| format!("membaca {}", dir.display()))? {
+        let path = entry?.path();
+        if path.is_dir() {
+            rust_files(&path, files)?;
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            files.push(path);
+        }
+    }
+    Ok(())
 }

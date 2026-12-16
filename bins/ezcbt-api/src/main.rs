@@ -1,4 +1,5 @@
-//! REST /api/v1 dan gateway WebSocket /ws. Main tipis: hanya merakit dependensi (BE §2.1).
+//! REST /api/v1 dan gateway WebSocket /ws. Main tipis: membaca konfigurasi, membuka koneksi, lalu
+//! merakit aplikasi lewat [`ezcbt_api::app`] (BE §2.1).
 
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -6,26 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use api::access::{self, AccessState};
 use api::auth::jwt::Tokens;
-use api::auth::routes::{AuthState, routes};
-use api::router::router;
-use api::tenancy::TenancyState;
-use api::ws::{self, Hub, HubConfig, WsState};
-use application::realtime::Realtime;
-use application::tenancy::{GetTenantProfile, ResolveTenant};
-use infrastructure::cedar::{CedarAccessReview, CedarAuthorizer, PolicyLibrary};
-use infrastructure::dragonfly::{
-    self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
-    DragonflyRevocations, DragonflySessionRegistry, DragonflyWsTickets,
-};
-use infrastructure::login_limiter::LoginLimiter;
+use api::ws::HubConfig;
+use ezcbt_api::{App, Deps, app};
+use infrastructure::cedar::PolicyLibrary;
+use infrastructure::dragonfly;
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
-use infrastructure::postgres::{
-    LocalPasswordProvider, PgLoginAttempts, PgSessionRoleStore, PgSessionStore, PgTenantDirectory,
-    connect_pool,
-};
+use infrastructure::postgres::connect_pool;
 use shared::config::ApiConfig;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -84,8 +73,7 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     .context("observability gagal dipasang")?;
 
     // Skema dan kebijakan Cedar di-parse dan divalidasi sekali saat start (BE §9.7, ADR-0009);
-    // kebijakan tidak sah menghentikan proses. `GET /auth/me` (F0-16) dan tinjauan akses (F0-17)
-    // memakai satu `CedarAuthorizer`; extractor `.perm()` menyusul di F0-15.
+    // kebijakan tidak sah menghentikan proses.
     let policies = Arc::new(PolicyLibrary::embedded().context("kebijakan Cedar tidak sah")?);
 
     let pool = connect_pool(
@@ -108,63 +96,19 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         .await
         .context("PASSWORD_HASH_* tidak valid")?;
     let tokens = Arc::new(Tokens::new(&config.jwt).context("JWT_*_SECRET tidak valid")?);
-    let sessions = PgSessionStore::new(pool.clone());
-    let registry = DragonflySessionRegistry::new(dragonfly.clone(), tokens.refresh_ttl());
-    let realtime = Realtime::new(
-        DragonflyWsTickets::new(dragonfly.clone()),
-        sessions.clone(),
-        DragonflyRevocations::new(dragonfly.clone()),
-        registry.clone(),
-        PgSessionRoleStore::new(pool.clone()),
-        sessions.clone(),
-    );
-    let hub = Hub::new(
-        realtime,
+    let App { router, hub, .. } = app(Deps {
+        pool,
+        dragonfly,
         subscriber,
-        HubConfig::new(config.ws_outbound_queue),
-    );
-    tokio::spawn(hub.clone().run(messages));
-    let authorizer = Arc::new(CedarAuthorizer::new(
-        pool.clone(),
-        DragonflyGrantCache::new(dragonfly.clone()),
-        Arc::clone(&policies),
-    ));
-    let auth = AuthState::new(
-        LocalPasswordProvider::new(pool.clone(), hasher),
-        LoginLimiter::new(
-            DragonflyLoginCounter::new(dragonfly.clone()),
-            PgLoginAttempts::new(pool.clone()),
-        ),
-        sessions,
-        DragonflyRevocations::new(dragonfly.clone()),
-        registry,
-        DragonflyPublisher::new(dragonfly.clone()),
-        Arc::clone(&tokens),
-        PgSessionRoleStore::new(pool.clone()),
-        Arc::clone(&authorizer),
-    );
-    let review = AccessState::new(
-        CedarAccessReview::new(pool.clone(), policies),
-        authorizer,
-        auth.authenticator(),
-    );
-    let realtime_routes = ws::routes(WsState::new(hub.clone(), auth.authenticator()));
-
-    let directory = PgTenantDirectory::new(pool);
-    let cache = DragonflyHostCache::new(dragonfly, config.tenant_host_cache_ttl_secs);
-    let tenancy = TenancyState::new(
-        ResolveTenant::new(directory.clone(), cache),
+        messages,
+        policies,
+        hasher,
         tokens,
-        config.platform.console_host.as_deref(),
-        &config.platform.primary_domain,
-    );
-    let app = router(
-        tenancy,
-        GetTenantProfile::new(directory),
-        routes(auth)
-            .merge(access::routes(review))
-            .merge(realtime_routes),
-    );
+        hub: HubConfig::new(config.ws_outbound_queue),
+        tenant_host_cache_ttl_secs: config.tenant_host_cache_ttl_secs,
+        console_host: config.platform.console_host.as_deref(),
+        primary_domain: &config.platform.primary_domain,
+    });
 
     let listener = TcpListener::bind(config.listen_addr)
         .await
@@ -178,7 +122,7 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     // Alamat soket dipakai sebagai IP klien bila tidak ada X-Forwarded-For (Q-053).
     let server = axum::serve(
         listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
+        router.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(until(stopped.clone()));
     // Koneksi WebSocket sudah lepas dari server HTTP setelah upgrade, jadi dikosongkan hub

@@ -1,7 +1,7 @@
 //! Tinjauan akses simetris dan simulasi (BE §9.10; PRD 3.7, 9; Q-080 s.d. Q-083):
 //! `GET /admin/access/review/permissions/{key}`, `GET /admin/access/review/users/{id}`,
-//! `POST /admin/access/simulate`, `GET /admin/access/divergences`. Izin `access:review` dicek use
-//! case lewat `Authorizer`; rute didaftarkan langsung sampai registri `.perm()` (F0-15).
+//! `POST /admin/access/simulate`, `GET /admin/access/divergences`. Rute dideklarasikan
+//! `.perm(access:review)` (BE §9.9); use case tetap memutuskan lewat `Authorizer`.
 
 use std::sync::Arc;
 
@@ -12,9 +12,9 @@ use application::ports::review::{
 use application::review::{
     PermissionReview, ReviewAccess, SimulateCmd, SimulatedResource, SimulationReason,
 };
+use axum::Json;
 use axum::extract::{FromRef, Path, State};
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use domain::authz::catalog::perm::ACCESS_REVIEW;
 use domain::identity::UserId;
 use serde::{Deserialize, Serialize};
 use shared::error::{AppError, FieldError};
@@ -31,6 +31,7 @@ use crate::auth::session::{ScopeResponse, scope};
 use crate::error::ApiError;
 use crate::json::JsonBody;
 use crate::query::QueryParams;
+use crate::routing::{RouteTable, get, post};
 
 /// Dependensi rute tinjauan akses.
 pub struct AccessState<V, A> {
@@ -63,20 +64,32 @@ impl<V, A> FromRef<AccessState<V, A>> for Authenticator {
 }
 
 /// Rute `/api/v1/admin/access/*` tinjauan akses.
-pub fn routes<V, A>(state: AccessState<V, A>) -> Router
+pub fn routes<V, A>(state: AccessState<V, A>) -> RouteTable
 where
     V: AccessReview + 'static,
     A: Authorizer + 'static,
 {
-    Router::new()
-        // `access:review` (F0-15: `.perm()`).
-        .route(
-            "/api/v1/admin/access/review/permissions/{key}",
-            get(permission::<V, A>),
+    RouteTable::new()
+        .register(
+            get("/api/v1/admin/access/review/permissions/{key}")
+                .perm(ACCESS_REVIEW)
+                .handler(permission::<V, A>),
         )
-        .route("/api/v1/admin/access/review/users/{id}", get(user::<V, A>))
-        .route("/api/v1/admin/access/simulate", post(simulate::<V, A>))
-        .route("/api/v1/admin/access/divergences", get(divergences::<V, A>))
+        .register(
+            get("/api/v1/admin/access/review/users/{id}")
+                .perm(ACCESS_REVIEW)
+                .handler(user::<V, A>),
+        )
+        .register(
+            post("/api/v1/admin/access/simulate")
+                .perm(ACCESS_REVIEW)
+                .handler(simulate::<V, A>),
+        )
+        .register(
+            get("/api/v1/admin/access/divergences")
+                .perm(ACCESS_REVIEW)
+                .handler(divergences::<V, A>),
+        )
         .with_state(state)
 }
 

@@ -708,21 +708,21 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) `{ "user": { "id", "username", "role" }, "roles": [bentuk sama dengan GET /auth/session/roles], "role_switch_required", "permissions": [{ "key", "scopes": [{ "type", "exam_id"?, "session_slot_id"?, "room_id"?, "class_id"?, "subject_id"? }] }] }`, hanya izin dari peran aktif, digabung per kunci; (b) bentuk lain.
 - Jawaban: (a).
 
-## Q-078 · OPEN · 2026-12-08
+## Q-078 · ANSWERED · 2026-12-16
 - Tugas: F0-15
 - Dokumen: BE §9.9 dan AGENT.md MUST ("setiap rute ... `.perm(perm::…)` atau ditandai eksplisit `.public()`"); Q-071 dan Q-076 (`GET`/`PUT /auth/session/roles` dan `GET /auth/me` "hanya butuh login, tanpa izin"); `POST /auth/logout` juga butuh access token tanpa izin. Registri hanya mengenal dua jenis deklarasi.
 - Pertanyaan: Bagaimana rute yang butuh login tetapi tanpa izin dideklarasikan di registri?
 - Dampak bila salah: rute berisi data pengguna salah ditandai publik sehingga `check-routes` tidak bisa membedakannya dari rute tanpa login, atau dibuat izin baru yang tidak ada di katalog PRD 3.2.
 - Opsi yang terlihat: (a) deklarasi ketiga `.authenticated()`: wajib access token sah, tanpa izin; `check-routes` menerima `perm`, `public`, atau `authenticated`; tes `tests/authz` untuk rute ini: tanpa token 401, dengan token sah 2xx; (b) ditandai `.public()` dan login tetap dijaga extractor `Principal` di handler; (c) izin katalog baru untuk rute ini (butuh perubahan PRD 3.2).
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Deklarasi ketiga `.authenticated()`: wajib access token sah, tanpa izin; `check-routes` menerima `perm`, `public`, atau `authenticated`; tes `tests/authz` untuk rute ini: tanpa token 401, dengan token sah 2xx.
 
-## Q-079 · OPEN · 2026-12-08
+## Q-079 · ANSWERED · 2026-12-16
 - Tugas: F0-15
 - Dokumen: BE §9.9 ("`perm(...)` menambahkan extractor yang menjalankan pemeriksaan RBAC kasar (`rbac_granted` tanpa atribut sumber daya)"); BE §9.6 butir 6 (`authz_decision_logs` untuk setiap `deny`); BE §7.2 (`forbidden`, detail izin bila aman). Tidak dijelaskan apakah pemeriksaan kasar lewat Cedar, cakupan mana yang dihitung, dan apakah penolakannya dicatat.
 - Pertanyaan: Apa persisnya pemeriksaan `.perm(x)` di tingkat rute?
 - Dampak bila salah: pengawas bercakupan ujian ditolak di rute sebelum use case sempat memeriksa ujiannya, atau penolakan di tingkat rute tidak tercatat di `authz_decision_logs` sehingga percobaan akses tidak terlihat auditor.
 - Opsi yang terlihat: (a) RBAC murni dari izin efektif sesi (cache F0-14): lolos bila peran aktif punya grant `x` pada cakupan apa pun; tanpa Cedar; gagal → 403 `forbidden` dengan `details.permission = x` dan satu baris `authz_decision_logs` (`decision = deny`, `rbac_granted = false`, `policy_ids` kosong, `resource_type = tenant`); pemeriksaan atribut dan kebijakan ABAC tetap di use case lewat `Authorizer`; (b) sama dengan (a) tetapi penolakan tingkat rute tidak dicatat; (c) memanggil `Authorizer::authorize` dengan sumber daya tenant (Cedar penuh); grant bercakupan ujian/kelas/mapel tidak lolos di rute.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). RBAC murni dari izin efektif sesi (cache F0-14): lolos bila peran aktif punya grant `x` pada cakupan apa pun; tanpa Cedar; gagal → 403 `forbidden` dengan `details.permission = x` dan satu baris `authz_decision_logs` (`decision = deny`, `rbac_granted = false`, `policy_ids` kosong, `resource_type = tenant`); pemeriksaan atribut dan kebijakan ABAC tetap di use case lewat `Authorizer`.
 
 ## Q-080 · ANSWERED · 2026-12-15
 - Tugas: F0-17

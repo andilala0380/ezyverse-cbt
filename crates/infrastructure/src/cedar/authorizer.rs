@@ -1,12 +1,15 @@
 //! `CedarAuthorizer` (BE §9.6): memuat izin efektif (cache atau PostgreSQL) dan PolicySet tenant,
-//! memutuskan lewat [`super::decision::evaluate`], lalu menulis log keputusan dan divergensi.
+//! memutuskan lewat [`super::decision::evaluate`], lalu menulis log keputusan dan divergensi. Juga
+//! menjalankan pemeriksaan RBAC kasar deklarasi rute `.perm(x)` ([`RouteGuard`], Q-079).
 
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use application::ports::authz::{Action, Authorizer, EffectivePermissions, Principal, Resource};
-use domain::authz::Sensitivity;
+use application::ports::authz::{
+    Action, Authorizer, EffectivePermissions, Principal, Resource, RouteGuard,
+};
 use domain::authz::policy::{PolicyMode, TENANT_SUSPENDED_POLICY};
+use domain::authz::{ResourceKind, Sensitivity};
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
 use shared::error::{AppError, DenyReason};
@@ -238,5 +241,46 @@ impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
         let permissions = self.permissions_in(&mut tx, who, &state).await?;
         tx.commit().await.map_err(internal)?;
         Ok(permissions)
+    }
+}
+
+impl<C: GrantCache> RouteGuard for CedarAuthorizer<C> {
+    async fn permit_route(&self, who: &Principal, action: Action) -> Result<(), AppError> {
+        let mut tx = self.uow.begin(who.tenant).await.map_err(internal)?;
+        let state = tenant_state(&mut tx, who.session).await.map_err(internal)?;
+        let permissions = self.permissions_in(&mut tx, who, &state).await?;
+        // Cakupan apa pun cukup di tingkat rute; cakupan dicocokkan use case setelah sumber daya
+        // dimuat (Q-079).
+        if permissions
+            .grants
+            .iter()
+            .any(|grant| grant.permission == action.key)
+        {
+            tx.commit().await.map_err(internal)?;
+            return Ok(());
+        }
+        // Log gagal ditulis = request gagal, sama dengan `authorize`.
+        insert_decision(
+            &mut tx,
+            &DecisionRecord {
+                user: who.user,
+                session: who.session.as_uuid(),
+                roles: &permissions.roles,
+                action: action.key,
+                resource_type: ResourceKind::Tenant.entity_type(),
+                resource_id: None,
+                allowed: false,
+                rbac_granted: false,
+                policy_ids: &[],
+                mode: PolicyMode::Enforce,
+            },
+        )
+        .await
+        .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        // Hanya penolakan yang dihitung: izin yang lolos diputuskan dan dihitung lagi oleh use case.
+        metrics::counter!(AUTHZ_DECISIONS_TOTAL, "decision" => "deny", "policy_id" => "")
+            .increment(1);
+        Err(denial(action, &[]))
     }
 }

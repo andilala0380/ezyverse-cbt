@@ -1,6 +1,8 @@
 //! Extractor [`Principal`] (BE §8.3): access token sah, tenant token sama dengan host, dan sesi belum
 //! dicabut. State-nya, [`Authenticator`], diambil lewat `FromRef`, sehingga router mana pun yang
-//! state-nya memuat `Authenticator` dapat memakai `Principal`.
+//! state-nya memuat `Authenticator` dapat memakai `Principal`. Rute `.authenticated()` dan
+//! `.perm(…)` (BE §9.9) sudah mengautentikasi di middleware registri dan menyimpan `Principal` di
+//! extension request; extractor memakai hasil itu tanpa memverifikasi ulang.
 
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr};
@@ -24,7 +26,7 @@ use crate::tenancy::RequestContext;
 type Pending<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
 
 /// Pemeriksa sesi aktif tanpa parameter tipe, agar `Authenticator` bertipe konkret.
-trait ActiveSessions: Send + Sync {
+pub(crate) trait ActiveSessions: Send + Sync {
     fn ensure_active(&self, tenant: TenantId, session: SessionId) -> Pending<'_>;
 }
 
@@ -57,6 +59,43 @@ impl Authenticator {
             tokens,
             sessions: Arc::new(sessions),
         }
+    }
+
+    /// Untuk uji: pemeriksa sesi tiruan.
+    #[cfg(test)]
+    pub(crate) fn with_sessions(
+        tokens: Arc<Tokens>,
+        sessions: impl ActiveSessions + 'static,
+    ) -> Self {
+        Self {
+            tokens,
+            sessions: Arc::new(sessions),
+        }
+    }
+
+    /// Access token sah, tenant token sama dengan host, dan sesi belum dicabut.
+    pub(crate) async fn principal(&self, parts: &Parts) -> Result<Principal, ApiError> {
+        let ctx = parts
+            .extensions
+            .get::<RequestContext>()
+            .copied()
+            .ok_or_else(|| AppError::internal("resolve_tenant tidak terpasang"))?;
+        let tenant = tenant_of(ctx)?;
+        // Tanpa token, token tidak sah, atau kedaluwarsa: klien menjalankan refresh (FE §7.1).
+        let claims = bearer_token(&parts.headers)
+            .ok_or(TokenFault::Invalid)
+            .and_then(|token| self.tokens.read_access(token))
+            .map_err(|_| unauthorized(UnauthorizedCode::TokenExpired))?;
+        if claims.tenant != Some(tenant) {
+            return Err(unauthorized(UnauthorizedCode::TenantMismatch));
+        }
+        self.sessions.ensure_active(tenant, claims.session).await?;
+        Ok(Principal {
+            tenant,
+            user: claims.user,
+            session: claims.session,
+            expires_at: claims.expires_at,
+        })
     }
 }
 
@@ -96,27 +135,9 @@ where
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &St) -> Result<Self, Self::Rejection> {
-        let auth = Authenticator::from_ref(state);
-        let ctx = parts
-            .extensions
-            .get::<RequestContext>()
-            .copied()
-            .ok_or_else(|| AppError::internal("resolve_tenant tidak terpasang"))?;
-        let tenant = tenant_of(ctx)?;
-        // Tanpa token, token tidak sah, atau kedaluwarsa: klien menjalankan refresh (FE §7.1).
-        let claims = bearer_token(&parts.headers)
-            .ok_or(TokenFault::Invalid)
-            .and_then(|token| auth.tokens.read_access(token))
-            .map_err(|_| unauthorized(UnauthorizedCode::TokenExpired))?;
-        if claims.tenant != Some(tenant) {
-            return Err(unauthorized(UnauthorizedCode::TenantMismatch));
+        if let Some(principal) = parts.extensions.get::<Self>() {
+            return Ok(*principal);
         }
-        auth.sessions.ensure_active(tenant, claims.session).await?;
-        Ok(Self {
-            tenant,
-            user: claims.user,
-            session: claims.session,
-            expires_at: claims.expires_at,
-        })
+        Authenticator::from_ref(state).principal(parts).await
     }
 }

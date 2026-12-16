@@ -14,7 +14,6 @@ pub mod tenant_tx;
 
 use std::str::FromStr;
 
-use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 pub use audit::{PgAuditLog, PgPlatformAuditLog};
@@ -23,6 +22,7 @@ pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use jobs::{PgJobQueue, PgPartitionMaintenance};
 pub use rbac::PgRbacStore;
 pub use session_roles::PgSessionRoleStore;
+pub use sqlx::PgPool;
 pub use tenancy::PgTenantDirectory;
 pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
 

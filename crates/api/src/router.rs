@@ -1,35 +1,27 @@
 //! Perakitan router `/api/v1` (BE §6.4).
 //!
 //! Lapisan dari luar ke dalam: `observe_http` (span + metrik), `localize_errors` (bahasa pesan
-//! galat), lalu `resolve_tenant`. Rute didaftarkan langsung sampai registri rute `.perm()` /
-//! `.public()` tersedia (F0-15).
+//! galat), lalu `resolve_tenant`. Rute hanya berasal dari registri [`RouteTable`] (BE §9.9); [`Gate`]
+//! dipasang sebagai extension untuk middleware deklarasi rute.
 
 use application::ports::tenancy::{TenantDirectory, TenantHostCache};
-use application::tenancy::GetTenantProfile;
-use axum::Router;
 use axum::middleware::{from_fn, from_fn_with_state};
-use axum::routing::get;
+use axum::{Extension, Router};
 
-use crate::bootstrap::bootstrap;
 use crate::error::localize_errors;
 use crate::observability::observe_http;
+use crate::routing::{Gate, RouteTable};
 use crate::tenancy::{TenancyState, resolve_tenant};
 
-/// `routes`: rute ber-state, yaitu [`crate::auth::routes::routes`] dan [`crate::access::routes`].
-pub fn router<D, C>(
-    tenancy: TenancyState<D, C>,
-    profile: GetTenantProfile<D>,
-    routes: Router,
-) -> Router
+/// `routes`: gabungan registri semua kelompok rute.
+pub fn router<D, C>(tenancy: TenancyState<D, C>, gate: Gate, routes: RouteTable) -> Router
 where
     D: TenantDirectory + Clone + 'static,
     C: TenantHostCache + Clone + 'static,
 {
-    Router::new()
-        // Publik (F0-15: `.public()`).
-        .route("/api/v1/bootstrap", get(bootstrap::<D>))
-        .with_state(profile)
-        .merge(routes)
+    routes
+        .into_router()
+        .layer(Extension(gate))
         .layer(from_fn_with_state(tenancy, resolve_tenant::<D, C>))
         .layer(from_fn(localize_errors))
         .layer(from_fn(observe_http))
@@ -37,20 +29,27 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
+    use std::pin::Pin;
     use std::sync::Arc;
 
+    use application::ports::authz::{self, RouteGuard};
     use application::ports::tenancy::{DirectoryError, HostTenant, TenantProfile};
-    use application::tenancy::{ResolveTenant, TenantCtx};
+    use application::tenancy::{GetTenantProfile, ResolveTenant, TenantCtx};
     use axum::body::{Body, to_bytes};
     use axum::http::header::{AUTHORIZATION, HOST};
     use axum::http::{Request, StatusCode};
+    use domain::identity::SessionId;
     use domain::tenant::{TenantId, TenantStatus, TenantTimezone};
     use serde_json::{Value, json};
+    use shared::error::AppError;
     use tower::ServiceExt as _;
     use uuid::Uuid;
 
     use super::*;
+    use crate::auth::authenticator::{ActiveSessions, Authenticator};
     use crate::auth::jwt::tests::{SECRET, token, tokens};
+    use crate::bootstrap;
     use crate::tenancy::ResolvedTenant;
 
     const A: &str = "0193a000-0000-7000-8000-00000000a001";
@@ -101,6 +100,26 @@ mod tests {
         async fn put(&self, _: &str, _: &TenantCtx) {}
     }
 
+    impl ActiveSessions for Fake {
+        fn ensure_active(
+            &self,
+            _: TenantId,
+            _: SessionId,
+        ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + '_>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    impl RouteGuard for Fake {
+        async fn permit_route(
+            &self,
+            _: &authz::Principal,
+            _: authz::Action,
+        ) -> Result<(), AppError> {
+            Ok(())
+        }
+    }
+
     fn app() -> Router {
         let tenancy = TenancyState::new(
             ResolveTenant::new(Fake, Fake),
@@ -108,7 +127,12 @@ mod tests {
             Some("Konsol.Test"),
             "daftar.test",
         );
-        router(tenancy, GetTenantProfile::new(Fake), Router::new())
+        let gate = Gate::new(Authenticator::with_sessions(Arc::new(tokens()), Fake), Fake);
+        router(
+            tenancy,
+            gate,
+            bootstrap::routes(GetTenantProfile::new(Fake)),
+        )
     }
 
     async fn call(

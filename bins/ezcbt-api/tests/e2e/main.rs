@@ -2,6 +2,9 @@
 
 mod access_review;
 mod auth;
+// Suite otorisasi registri rute (BE §18): sumbernya di `tests/authz/`.
+#[path = "../../../../tests/authz/routes.rs"]
+mod authz;
 mod bootstrap;
 mod realtime;
 mod session_registry;

@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use authz_cache::{AUTHZ_CACHE_TTL_SECS, DragonflyGrantCache};
+pub use fred::clients::Client as DragonflyClient;
 pub use fred::error::Error as DragonflyError;
 pub use publisher::DragonflyPublisher;
 pub use registry::DragonflySessionRegistry;

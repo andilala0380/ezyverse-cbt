@@ -51,6 +51,8 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo xtask check-layers
+      # Rute hanya lewat registri api::routing dengan deklarasi akses (BE §9.9, Q-078).
+      - run: cargo xtask check-routes
       - run: cargo xtask isolation-list
       # openapi.json yang di-commit harus sama dengan anotasi utoipa (BE §2.3, FE §7.1).
       - run: cargo xtask gen-openapi --check
