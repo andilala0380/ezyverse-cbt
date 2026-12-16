@@ -56,6 +56,13 @@ function examChunkGuard(): Plugin {
   };
 }
 
+/**
+ * Server dev (`pnpm dev`, `pnpm e2e`): `/api` dan `/ws` diteruskan ke ezcbt-api (`make dev-api`)
+ * dengan header `Host` tenant seed dev, karena tenant dikenali dari host (BE §5.2).
+ */
+const devApi = process.env.EZCBT_DEV_API_URL ?? "http://127.0.0.1:8080";
+const devTenantHost = process.env.EZCBT_DEV_TENANT_HOST ?? "sekolah-a.goschool.id";
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
@@ -105,6 +112,12 @@ export default defineConfig({
   ],
   build: {
     manifest: true,
+  },
+  server: {
+    proxy: {
+      "/api": { target: devApi, headers: { host: devTenantHost } },
+      "/ws": { target: devApi, ws: true, headers: { host: devTenantHost } },
+    },
   },
   test: {
     environment: "jsdom",

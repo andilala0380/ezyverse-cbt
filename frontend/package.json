@@ -15,6 +15,7 @@
     "lint": "eslint . --max-warnings 0 && prettier --check . && pnpm run i18n:check",
     "format": "prettier --write .",
     "test": "vitest",
+    "e2e": "playwright test",
     "size-check": "node scripts/size-check.mjs",
     "gen:api": "openapi-typescript ../openapi.json --default-non-nullable=false -o src/shared/types/api.d.ts",
     "i18n:check": "i18next --config i18next-parser.config.js --fail-on-update"
@@ -36,7 +37,9 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
