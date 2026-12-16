@@ -1,6 +1,6 @@
 //! F0-14: `CedarAuthorizer`, izin efektif, `authz_epoch`, log keputusan dan divergensi, mode
 //! kebijakan, dan job `assignment_expiry` dengan PostgreSQL 18 asli lewat testcontainers (peran
-//! `ezcbt_app` dengan RLS). Tenant dari seed dev; pengguna sintetis.
+//! `ezcbt_app` dengan RLS). Tenant dari seed dev; pengguna sintetis. F0-15: `RouteGuard` (Q-079).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use application::ports::audit::AuditEntry;
 use application::ports::authz::{
     Action, Authorizer, AuthzEpochs, EffectivePermissions, PolicyModeStore, Principal, Resource,
-    SetModeOutcome,
+    RouteGuard, SetModeOutcome,
 };
 use application::ports::rbac::{
     AddParentOutcome, AssignOutcome, AssignmentValidity, NewAssignment, RbacStore, RevokeOutcome,
@@ -554,6 +554,99 @@ async fn log_keputusan_untuk_tolak_dan_izin_sensitif() {
                 1
             ),
         ]
+    );
+}
+
+#[tokio::test]
+async fn pemeriksaan_rute_lolos_pada_cakupan_apa_pun_dan_mencatat_penolakan() {
+    let db = postgres().await;
+    let admin = add_user(&db, "admin-1", "admin_sekolah").await;
+    let guru = add_user(&db, "guru-1", "guru").await;
+    seed(&db).await;
+    // Guru menjadi pengawas satu ujian saja: `exams:monitor` hanya bercakupan ujian.
+    let pengawas = db.role("pengawas").await;
+    sqlx::query(
+        "INSERT INTO user_role_assignments
+             (tenant_id, id, user_id, role_id, scope_type, exam_id, valid_from)
+         VALUES ($1, gen_random_uuid(), $2, $3, 'exam', $4, now())",
+    )
+    .bind(A.as_uuid())
+    .bind(guru.as_uuid())
+    .bind(pengawas.as_uuid())
+    .bind(Uuid::now_v7())
+    .execute(&mut db.su().await)
+    .await
+    .expect("penugasan ujian");
+    let authz = authorizer(db.app().await);
+
+    authz
+        .permit_route(&principal(admin), action("access:review"))
+        .await
+        .expect("admin punya access:review");
+    authz
+        .permit_route(&principal(guru), action("exams:monitor"))
+        .await
+        .expect("grant bercakupan ujian cukup di tingkat rute");
+    assert_eq!(
+        db.count("SELECT count(*) FROM authz_decision_logs WHERE tenant_id = $1")
+            .await,
+        0,
+        "rute yang lolos tidak dicatat"
+    );
+
+    let guru_principal = principal(guru);
+    let denied = authz
+        .permit_route(&guru_principal, action("access:review"))
+        .await
+        .expect_err("guru tanpa access:review");
+    match denied {
+        AppError::Forbidden { reason, details } => {
+            assert_eq!(reason, DenyReason::Forbidden);
+            assert_eq!(
+                details,
+                serde_json::json!({ "permission": "access:review" })
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+
+    /// Pengguna, sesi, action, jenis dan ID sumber daya, keputusan, rbac_granted, kebijakan, mode,
+    /// jumlah peran aktif.
+    type LogRow = (
+        Uuid,
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        String,
+        bool,
+        Vec<String>,
+        String,
+        i32,
+    );
+    let rows: Vec<LogRow> = sqlx::query_as(
+        "SELECT user_id, session_id, action, resource_type, resource_id, decision, rbac_granted,
+                policy_ids, mode, cardinality(active_role_ids)
+           FROM authz_decision_logs WHERE tenant_id = $1",
+    )
+    .bind(A.as_uuid())
+    .fetch_all(&mut db.su().await)
+    .await
+    .expect("log");
+    assert_eq!(
+        rows,
+        [(
+            guru.as_uuid(),
+            guru_principal.session.as_uuid(),
+            "access:review".to_owned(),
+            "Tenant".to_owned(),
+            None,
+            "deny".to_owned(),
+            false,
+            vec![],
+            "enforce".to_owned(),
+            2
+        )]
     );
 }
 

@@ -225,6 +225,28 @@ impl<T: Authorizer> Authorizer for std::sync::Arc<T> {
     }
 }
 
+/// Pemeriksaan RBAC kasar deklarasi rute `.perm(x)` (BE §9.9, Q-079): lolos bila peran aktif sesi
+/// punya grant `x` pada cakupan apa pun, tanpa Cedar dan tanpa atribut sumber daya. Penolakan
+/// menjadi `forbidden` dengan `details.permission` dan dicatat di `authz_decision_logs`.
+/// Pemeriksaan atribut dan kebijakan ABAC tetap di use case lewat [`Authorizer`].
+pub trait RouteGuard: Send + Sync {
+    fn permit_route(
+        &self,
+        who: &Principal,
+        action: Action,
+    ) -> impl Future<Output = Result<(), AppError>> + Send;
+}
+
+impl<T: RouteGuard> RouteGuard for std::sync::Arc<T> {
+    fn permit_route(
+        &self,
+        who: &Principal,
+        action: Action,
+    ) -> impl Future<Output = Result<(), AppError>> + Send {
+        T::permit_route(self, who, action)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("galat penyimpanan otorisasi")]
 pub struct AuthzPortError(#[source] pub Box<dyn StdError + Send + Sync>);

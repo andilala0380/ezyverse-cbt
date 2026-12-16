@@ -48,6 +48,14 @@ const EXAM_READ: &[ScopeType] = &[Tenant, Exam, Class, Subject];
 /// Cakupan izin pengawasan; izin bercakupan ini membentuk grup `proctoring_actions` (Q-065).
 pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 
+/// Izin yang dirujuk deklarasi rute `.perm(…)` (BE §9.9). Setiap izin didefinisikan sekali di sini
+/// dan dipakai juga di [`PERMISSIONS`], sehingga kunci tidak tersalin dan tidak dicari saat runtime.
+pub mod perm {
+    use super::{Normal, PermissionDef, TENANT, TenantRes, p};
+
+    pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
+}
+
 /// Katalog izin lengkap (40 izin).
 pub const PERMISSIONS: &[PermissionDef] = &[
     // Bank soal.
@@ -96,7 +104,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("settings:view", Normal, TENANT, TenantRes),
     p("settings:update", Sensitive, TENANT, TenantRes),
     p("settings:security", Locked, TENANT, TenantRes),
-    p("access:review", Normal, TENANT, TenantRes),
+    *perm::ACCESS_REVIEW,
     p("access:manage", Locked, TENANT, TenantRes),
     p("audit:view", Normal, TENANT, TenantRes),
     // Siswa.
@@ -362,6 +370,11 @@ mod tests {
             UserRole::Pengawas,
             UserRole::Siswa,
         ]
+    }
+
+    #[test]
+    fn konstanta_perm_sama_dengan_entri_katalog() {
+        assert_eq!(permission("access:review"), Some(perm::ACCESS_REVIEW));
     }
 
     #[test]
