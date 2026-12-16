@@ -112,6 +112,9 @@ export class WsClient {
 
   private handleOpen(): void {
     this.attempt = 0;
+    // Ping pertama langsung saat tersambung agar presence tercatat tanpa menunggu 15 detik; aturan
+    // satu perangkat (PRD AUTH-03) memakai presence itu.
+    this.send({ kind: "ping" });
     this.heartbeat = setInterval(() => this.send({ kind: "ping" }), HEARTBEAT_MS);
     for (const topic of this.subscriptions) this.send({ kind: "subscribe", topic });
     if (this.hadConnection) {
