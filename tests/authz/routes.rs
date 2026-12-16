@@ -1,0 +1,455 @@
+//! Suite otorisasi (BE §18, §9.9; Q-078, Q-079): setiap entri registri rute diuji positif dan
+//! negatif menurut deklarasinya.
+//!
+//! - `public`: dilayani tanpa access token.
+//! - `authenticated`: tanpa token 401 `token_expired`; dengan token sah 2xx.
+//! - `perm(x)`: tanpa token 401; matriks semua peran sistem PRD 3.2 (dengan pewarisan) × rute:
+//!   pemegang `x` 2xx, selain itu 403 `forbidden` dengan `details.permission` dan satu baris
+//!   `authz_decision_logs`.
+//!
+//! Sumber suite ada di `tests/authz/` (BE §18) dan dikompilasi sebagai modul binary uji `ezcbt-api`
+//! (`bins/ezcbt-api/tests/e2e/main.rs`), sehingga memakai aplikasi dari composition root yang sama
+//! dengan `main` dan lingkungan `support` yang sama dengan uji E2E. Tugas yang menambah rute wajib
+//! menambah kasusnya di [`CASES`]; tes kelengkapan gagal bila ada entri registri tanpa kasus.
+
+use std::collections::BTreeSet;
+
+use api::routing::{Access, RouteInfo, Verb};
+use application::ports::rbac::RbacStore as _;
+use axum::body::Body;
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HOST, SET_COOKIE};
+use axum::http::{Request, StatusCode};
+use domain::audit::Actor;
+use domain::authz::catalog::{PERMISSIONS, SYSTEM_ROLES};
+use domain::identity::UserRole;
+use domain::tenant::TenantId;
+use infrastructure::postgres::PgRbacStore;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::support::{A, Env, HOST_A, setup};
+use crate::ws_client::{Upgrade, connect};
+
+const PASSWORD: &str = "kata-sandi-uji-authz";
+/// Pengguna untuk kasus rute publik (login, refresh, `/ws`).
+const PUBLIC_USER: &str = "authz-publik";
+
+/// Deklarasi yang diharapkan sebuah rute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    Public,
+    Authenticated,
+    Perm(&'static str),
+}
+
+/// Satu kasus per entri registri (metode, pola path, deklarasi).
+const CASES: &[(Verb, &str, Expect)] = &[
+    (Verb::Get, "/api/v1/bootstrap", Expect::Public),
+    (Verb::Post, "/api/v1/auth/login", Expect::Public),
+    (Verb::Post, "/api/v1/auth/refresh", Expect::Public),
+    (Verb::Post, "/api/v1/auth/logout", Expect::Authenticated),
+    (
+        Verb::Get,
+        "/api/v1/auth/session/roles",
+        Expect::Authenticated,
+    ),
+    (
+        Verb::Put,
+        "/api/v1/auth/session/roles",
+        Expect::Authenticated,
+    ),
+    (Verb::Get, "/api/v1/auth/me", Expect::Authenticated),
+    (Verb::Post, "/api/v1/ws/ticket", Expect::Authenticated),
+    // Tiket menggantikan access token (PRD 7.1).
+    (Verb::Get, "/ws", Expect::Public),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/review/permissions/{key}",
+        Expect::Perm("access:review"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/review/users/{id}",
+        Expect::Perm("access:review"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/access/simulate",
+        Expect::Perm("access:review"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/divergences",
+        Expect::Perm("access:review"),
+    ),
+];
+
+fn expected(route: &RouteInfo) -> Expect {
+    CASES
+        .iter()
+        .find(|(verb, path, _)| *verb == route.verb && *path == route.path)
+        .map(|(_, _, expect)| *expect)
+        .unwrap_or_else(|| {
+            panic!(
+                "rute tanpa kasus uji: {} {}",
+                route.verb.as_str(),
+                route.path
+            )
+        })
+}
+
+fn declared(access: Access) -> Expect {
+    match access {
+        Access::Public => Expect::Public,
+        Access::Authenticated => Expect::Authenticated,
+        Access::Permission(action) => Expect::Perm(action.key),
+    }
+}
+
+/// Pengguna yang sudah masuk.
+struct Login {
+    user: String,
+    access: String,
+    refresh: String,
+}
+
+/// Hasil satu kasus: status HTTP (101 untuk upgrade WebSocket) dan body.
+struct Outcome {
+    status: u16,
+    body: Value,
+}
+
+impl Outcome {
+    fn granted(&self) -> bool {
+        (200..300).contains(&self.status) || self.status == 101
+    }
+}
+
+fn request(verb: Verb, uri: &str, access: Option<&str>) -> axum::http::request::Builder {
+    let mut builder = Request::builder()
+        .method(verb.as_str())
+        .uri(uri)
+        .header(HOST, HOST_A);
+    if let Some(access) = access {
+        builder = builder.header(AUTHORIZATION, format!("Bearer {access}"));
+    }
+    builder
+}
+
+fn json_body(builder: axum::http::request::Builder, body: &Value) -> Request<Body> {
+    builder
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::to_vec(body).expect("json")))
+        .expect("request")
+}
+
+fn empty(builder: axum::http::request::Builder) -> Request<Body> {
+    builder.body(Body::empty()).expect("request")
+}
+
+async fn login(env: &Env, user: &str, username: &str) -> Login {
+    let reply = env
+        .send(json_body(
+            request(Verb::Post, "/api/v1/auth/login", None),
+            &json!({ "username": username, "password": PASSWORD, "device_id": "perangkat-authz" }),
+        ))
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "login {username}: {}",
+        reply.body
+    );
+    let refresh = reply
+        .headers
+        .get(SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|cookie| cookie.split(';').next())
+        .and_then(|pair| pair.strip_prefix("ezcbt_refresh="))
+        .expect("cookie refresh")
+        .to_owned();
+    Login {
+        user: user.to_owned(),
+        access: reply.body["access_token"]
+            .as_str()
+            .expect("access_token")
+            .to_owned(),
+        refresh,
+    }
+}
+
+/// Menjalankan kasus `route` sebagai `who` (`None` = tanpa access token). Request dibentuk agar
+/// berhasil bila akses diberikan.
+async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
+    let access = who.map(|login| login.access.as_str());
+    let reply = match (route.verb, route.path) {
+        (Verb::Get, "/api/v1/bootstrap") => {
+            env.send(empty(request(route.verb, route.path, access))).await
+        }
+        (Verb::Post, "/api/v1/auth/login") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "username": PUBLIC_USER, "password": PASSWORD, "device_id": "perangkat-authz" }),
+            ))
+            .await
+        }
+        (Verb::Post, "/api/v1/auth/refresh") => {
+            let fresh = login(env, "", PUBLIC_USER).await;
+            env.send(empty(
+                request(route.verb, route.path, access)
+                    .header(COOKIE, format!("ezcbt_refresh={}", fresh.refresh)),
+            ))
+            .await
+        }
+        (Verb::Get, "/ws") => {
+            let fresh = login(env, "", PUBLIC_USER).await;
+            let ticket = env
+                .send(empty(request(
+                    Verb::Post,
+                    "/api/v1/ws/ticket",
+                    Some(&fresh.access),
+                )))
+                .await;
+            let ticket = ticket.body["ticket"].as_str().expect("tiket").to_owned();
+            return match connect(env.addrs[0], HOST_A, &format!("/ws?ticket={ticket}")).await {
+                Upgrade::Open(_) => Outcome {
+                    status: 101,
+                    body: Value::Null,
+                },
+                Upgrade::Rejected(status, body) => Outcome { status, body },
+            };
+        }
+        (Verb::Put, "/api/v1/auth/session/roles") => {
+            // Pilihan peran yang sudah aktif: selalu sah.
+            let current = match who {
+                Some(login) => {
+                    env.send(empty(request(
+                        Verb::Get,
+                        route.path,
+                        Some(&login.access),
+                    )))
+                    .await
+                    .body
+                }
+                None => json!({ "roles": [] }),
+            };
+            let role_ids: Vec<Value> = current["roles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|role| role["active"] == true)
+                .map(|role| role["id"].clone())
+                .collect();
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "role_ids": role_ids }),
+            ))
+            .await
+        }
+        (Verb::Get, "/api/v1/admin/access/review/permissions/{key}") => {
+            env.send(empty(request(
+                route.verb,
+                "/api/v1/admin/access/review/permissions/access:review",
+                access,
+            )))
+            .await
+        }
+        (Verb::Get, "/api/v1/admin/access/review/users/{id}") => {
+            let user = who.map_or_else(|| Uuid::nil().to_string(), |login| login.user.clone());
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/access/review/users/{user}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/access/simulate") => {
+            let user = who.map_or_else(|| Uuid::nil().to_string(), |login| login.user.clone());
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({
+                    "user_id": user,
+                    "permission": "access:review",
+                    "resource": { "type": "tenant" },
+                }),
+            ))
+            .await
+        }
+        // Rute lain tanpa parameter path dan tanpa body.
+        _ => env.send(empty(request(route.verb, route.path, access))).await,
+    };
+    Outcome {
+        status: reply.status.as_u16(),
+        body: reply.body,
+    }
+}
+
+/// Katalog izin dan peran sistem tenant A (seperti `ezcbt-migrator`), lalu satu pengguna per peran
+/// sistem ditambah pengguna untuk kasus publik. Mengembalikan peran, ID, dan nama pengguna.
+async fn seed(env: &Env) -> Vec<(UserRole, String, String)> {
+    let mut su = env.superuser().await;
+    for def in PERMISSIONS {
+        let scopes: Vec<&str> = def.scopes.iter().map(|scope| scope.as_str()).collect();
+        sqlx::query("INSERT INTO permissions (key, sensitivity, scopes) VALUES ($1, $2, $3)")
+            .bind(def.key)
+            .bind(def.sensitivity.as_str())
+            .bind(scopes)
+            .execute(&mut su)
+            .await
+            .expect("izin katalog");
+    }
+    let mut users = Vec::new();
+    for def in SYSTEM_ROLES {
+        let username = format!("authz-{}", def.key());
+        let id = env
+            .add_user_as(A, &username, PASSWORD, def.key(), "active")
+            .await;
+        users.push((def.role, id, username));
+    }
+    env.add_user_as(A, PUBLIC_USER, PASSWORD, "guru", "active")
+        .await;
+    PgRbacStore::new(env.app_pool().await)
+        .seed_system_roles(
+            TenantId::from_uuid(Uuid::parse_str(A).expect("uuid")),
+            SYSTEM_ROLES,
+            Actor::System,
+        )
+        .await
+        .expect("peran sistem");
+    users
+}
+
+/// Izin peran sistem `role` beserta warisannya (PRD 3.2).
+fn grants(role: UserRole) -> BTreeSet<&'static str> {
+    let def = SYSTEM_ROLES
+        .iter()
+        .find(|def| def.role == role)
+        .expect("peran sistem");
+    let mut keys: BTreeSet<_> = def.permissions.iter().copied().collect();
+    for parent in def.inherits {
+        keys.extend(grants(*parent));
+    }
+    keys
+}
+
+#[tokio::test]
+async fn setiap_entri_registri_punya_kasus_dengan_deklarasi_yang_diharapkan() {
+    let env = setup().await;
+    let registered: BTreeSet<_> = env
+        .routes
+        .iter()
+        .map(|route| (route.verb.as_str(), route.path))
+        .collect();
+    assert_eq!(registered.len(), env.routes.len(), "entri registri ganda");
+    let cases: BTreeSet<_> = CASES
+        .iter()
+        .map(|(verb, path, _)| (verb.as_str(), *path))
+        .collect();
+    assert_eq!(registered, cases, "registri dan kasus uji berbeda");
+    for route in &env.routes {
+        assert_eq!(
+            declared(route.access),
+            expected(route),
+            "{} {}",
+            route.verb.as_str(),
+            route.path
+        );
+    }
+}
+
+#[tokio::test]
+async fn rute_publik_dan_terautentikasi() {
+    let env = setup().await;
+    let users = seed(&env).await;
+    let (_, id, username) = users
+        .iter()
+        .find(|(role, _, _)| *role == UserRole::Guru)
+        .expect("guru");
+    let who = login(&env, id, username).await;
+
+    // Logout mencabut sesi, jadi dijalankan terakhir.
+    let mut routes = env.routes.clone();
+    routes.sort_by_key(|route| route.path == "/api/v1/auth/logout");
+    for route in &routes {
+        let name = format!("{} {}", route.verb.as_str(), route.path);
+        match expected(route) {
+            Expect::Public => {
+                let outcome = run(&env, route, None).await;
+                assert!(outcome.granted(), "{name} tanpa token: {}", outcome.status);
+            }
+            Expect::Authenticated => {
+                let denied = run(&env, route, None).await;
+                assert_eq!(denied.status, 401, "{name} tanpa token");
+                assert_eq!(denied.body["code"], "token_expired", "{name}");
+                let allowed = run(&env, route, Some(&who)).await;
+                assert!(
+                    allowed.granted(),
+                    "{name} dengan token: {} {}",
+                    allowed.status,
+                    allowed.body
+                );
+            }
+            Expect::Perm(_) => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn rute_berizin_matriks_peran_sistem() {
+    let env = setup().await;
+    let users = seed(&env).await;
+    let routes: Vec<_> = env
+        .routes
+        .iter()
+        .filter_map(|route| match expected(route) {
+            Expect::Perm(key) => Some((*route, key)),
+            _ => None,
+        })
+        .collect();
+    assert!(!routes.is_empty());
+
+    for (route, _) in &routes {
+        let denied = run(&env, route, None).await;
+        assert_eq!(denied.status, 401, "{} tanpa token", route.path);
+    }
+
+    for (role, id, username) in &users {
+        let who = login(&env, id, username).await;
+        let held = grants(*role);
+        let mut refused = 0_i64;
+        for (route, key) in &routes {
+            let name = format!(
+                "{} {} sebagai {}",
+                route.verb.as_str(),
+                route.path,
+                role.as_str()
+            );
+            let outcome = run(&env, route, Some(&who)).await;
+            if held.contains(key) {
+                assert!(
+                    outcome.granted(),
+                    "{name}: {} {}",
+                    outcome.status,
+                    outcome.body
+                );
+            } else {
+                refused += 1;
+                assert_eq!(outcome.status, 403, "{name}");
+                assert_eq!(outcome.body["code"], "forbidden", "{name}");
+                assert_eq!(outcome.body["details"]["permission"], *key, "{name}");
+            }
+        }
+        let logged: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM authz_decision_logs
+              WHERE tenant_id = $1::uuid AND user_id = $2::uuid AND decision = 'deny'
+                AND rbac_granted = false AND cardinality(policy_ids) = 0
+                AND resource_type = 'Tenant' AND mode = 'enforce'",
+        )
+        .bind(A)
+        .bind(&who.user)
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("log keputusan");
+        assert_eq!(logged, refused, "log penolakan {}", role.as_str());
+    }
+}
