@@ -828,50 +828,50 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) `details.reason` (string, boleh kosong), diisi F2-11 dari alasan yang dimasukkan pengawas; frontend menampilkannya bila tidak kosong, selain itu hanya pesan galat; (b) nama atau bentuk lain.
 - Jawaban: (a). Alasan di `details.reason` (string, boleh kosong); F0-24 menampilkannya bila tidak kosong, F2-11 mengisinya.
 
-## Q-093 · OPEN · 2026-12-16
+## Q-093 · ANSWERED · 2026-12-16
 - Tugas: F0-28; memengaruhi F0-25 (tab Peran), tugas peran kustom (P1)
 - Dokumen: PRD 9 (`GET/POST/PATCH /admin/access/roles`, `PUT /admin/access/roles/:id/parents`); PRD 3.2 ("Peran kustom (P1) dibuat Admin Sekolah ... boleh mewarisi peran sistem"); PRD 3.8 (peran kustom di Tahap C, setelah GA); Q-055 (tenant hanya boleh mengubah izin normal/sensitif peran sistem). Tidak ada aturan yang membolehkan tenant mengubah nama atau hierarki peran sistem.
 - Pertanyaan: Apakah F0-28 membuat `POST /admin/access/roles`, `PATCH /admin/access/roles/:id`, dan `PUT /admin/access/roles/:id/parents`, padahal di F0 hanya ada peran sistem?
 - Dampak bila salah: fitur Tahap C (peran kustom) masuk F0 tanpa tinjauan, atau sekolah dapat mengubah hierarki peran sistem sehingga, misalnya, Pengawas mewarisi izin Operator.
 - Opsi yang terlihat: (a) F0-28 hanya membuat `GET /admin/access/roles` dan `PUT /admin/access/roles/:id/permissions` (Q-055); `POST`, `PATCH`, dan `PUT …/parents` dibuat bersama tugas peran kustom (P1) dan TASKLIST diperbarui; (b) ketiganya dibuat sekarang dengan aturan: peran yang dibuat `is_system = false`, tidak boleh memuat izin terkunci dan tidak boleh mewarisi peran `is_locked`; `PATCH` hanya mengubah `name` peran non-sistem; `PUT …/parents` hanya untuk peran non-sistem (peran sistem → 403 `forbidden`); siklus → 409 `constraint_violation` `role_hierarchy_cycle` (BE §9.2).
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). F0-28 hanya membuat `GET /admin/access/roles` dan `PUT /admin/access/roles/:id/permissions`; `POST`, `PATCH`, dan `PUT …/parents` dibuat bersama tugas peran kustom (P1).
 
-## Q-094 · OPEN · 2026-12-16
+## Q-094 · ANSWERED · 2026-12-16
 - Tugas: F0-28
 - Dokumen: PRD 9 (`PUT /admin/access/roles/:id/permissions`); Q-055 (tenant boleh menambah atau mencabut izin normal dan sensitif, tidak izin terkunci); PRD 3.3 (izin terkunci hanya untuk peran sistem yang ditentukan platform); BE §7.2 (tidak ada kode khusus untuk izin terkunci). Bentuk body, perlakuan izin terkunci dalam `PUT` (ganti seluruh daftar), dan kode galatnya tidak didefinisikan.
 - Pertanyaan: Apa bentuk dan aturan `PUT /admin/access/roles/:id/permissions`?
 - Dampak bila salah: `PUT` yang tidak menyebut izin terkunci mencabut `access:manage` dari Admin Sekolah sehingga tidak ada yang bisa mengelola akses, atau izin terkunci bisa ditambahkan ke peran lain.
 - Opsi yang terlihat: (a) body `{ "permission_keys": [...] }` = daftar lengkap izin langsung peran itu (bukan warisan); izin terkunci yang sudah dimiliki peran wajib tetap tercantum dan izin terkunci baru tidak boleh ditambahkan; perbedaan pada izin terkunci → 403 `forbidden` dengan `details.permission`; kunci di luar katalog atau ganda → 422 `validation_failed` (`permission_keys`: `invalid`); peran tidak ada → 404 `not_found`; respons 200 berbentuk satu peran seperti `GET /admin/access/roles` (Q-095); perubahan menaikkan `authz_epoch`, mem-publish `authz_changed`, dan dicatat di `audit_logs` (`access:manage`, `details.added`, `details.removed`); tanpa perubahan → 200 tanpa audit; (b) seperti (a) tetapi izin terkunci diabaikan (tidak perlu dicantumkan, tidak pernah berubah); menambah izin terkunci tetap 403 `forbidden`.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Body `{ "permission_keys": [...] }` = daftar lengkap izin langsung; izin terkunci yang dimiliki wajib tetap tercantum dan izin terkunci baru tidak boleh ditambahkan (perbedaan → 403 `forbidden`, `details.permission`); kunci di luar katalog atau ganda → 422; perubahan menaikkan `authz_epoch`, mem-publish `authz_changed`, dan diaudit (`details.added`, `details.removed`).
 
-## Q-095 · OPEN · 2026-12-16
+## Q-095 · ANSWERED · 2026-12-16
 - Tugas: F0-28; memengaruhi F0-25
 - Dokumen: PRD 9 (`GET /admin/access/permissions`, `GET /admin/access/roles`; paginasi cursor kecuali opsi *Semua* pada tabel kecil); BE §9.1, §9.2. Bentuk respons tidak didefinisikan.
 - Pertanyaan: Apa bentuk respons `GET /admin/access/permissions` dan `GET /admin/access/roles`?
 - Dampak bila salah: frontend tab *Peran* dan backend berbeda kontrak.
 - Opsi yang terlihat: (a) keduanya tabel kecil tanpa paginasi. `GET /admin/access/permissions` → `{ "items": [{ "key", "sensitivity": "normal" | "sensitive" | "locked", "scopes": [jenis cakupan] }] }` urut kunci, dari katalog. `GET /admin/access/roles` → `{ "items": [{ "id", "key", "name", "is_system", "is_locked", "parents": [{ "id", "key", "name" }], "permissions": [kunci izin langsung], "inherited_permissions": [kunci izin dari junior, tanpa yang sudah langsung] }] }` urut prioritas peran (Q-072); (b) bentuk lain.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a).
 
-## Q-096 · OPEN · 2026-12-16
+## Q-096 · ANSWERED · 2026-12-16
 - Tugas: F0-28; memengaruhi F0-25, F1-08, F2-xx (cakupan ujian/ruang/sesi)
 - Dokumen: PRD 9 (`GET/POST/DELETE /admin/access/assignments`); PRD 3.8 (Tahap A di F0: "penugasan bercakupan tenant"; cakupan ujian/ruang/sesi di Tahap B, F2); PRD 3.4 dan Q-061 (prasyarat cakupan ruang/sesi, `prerequisite_scope`, di F1-08); BE §9.3; Q-077 (bentuk cakupan). Filter, bentuk body, dan respons tidak didefinisikan; tabel ujian, kelas, dan mapel belum ada.
 - Pertanyaan: Apa bentuk ketiga rute penugasan, dan cakupan apa yang diterima `POST` di F0-28?
 - Dampak bila salah: penugasan merujuk ujian, kelas, atau mapel yang tidak dapat diperiksa keberadaannya, atau frontend dan backend berbeda kontrak.
 - Opsi yang terlihat: (a) `GET /admin/access/assignments?user_id=&role_id=&cursor=&limit=` (opsional; bawaan 50, maksimum 200), hanya penugasan yang belum kedaluwarsa, urut `username` lalu prioritas peran → `{ "items": [{ "id", "user": { "id", "username", "role" }, "role": { "id", "key", "name" }, "scope" (bentuk Q-077), "valid_from", "valid_until", "granted_by": { "id", "username" } | null, "created_at" }], "next_cursor" }`. `POST` body `{ "user_id", "role_id", "scope": { "type": "tenant" }, "valid_from"?, "valid_until"? }` → 201 satu item; di F0-28 hanya `scope.type = tenant`, jenis lain → 422 `validation_failed` (`scope`: `invalid`) sampai tugas yang membuat tabel rujukannya (F1-01, F1-08, F2); `valid_from` bawaan sekarang. `DELETE /admin/access/assignments/:id` → 204. Galat batasan memakai `constraint_violation` F0-13 (Q-061); (b) bentuk lain.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Di F0-28 `POST` hanya menerima `scope.type = tenant`; jenis lain → 422 `validation_failed` (`scope`: `invalid`) sampai tugas pembuat tabel rujukannya.
 
-## Q-097 · OPEN · 2026-12-16
+## Q-097 · ANSWERED · 2026-12-16
 - Tugas: F0-28; memengaruhi F0-25 (tab Batasan)
 - Dokumen: PRD 9 (hanya `GET /admin/access/constraints`); PRD 3.4 ("Batas atas jumlah Admin dapat diatur"; SSD pembuat paket ↔ Pengawas "Ya, bawaan mati"); BE §9.5; use case `SetRoleMaxActive` F0-13 tanpa rute. Bentuk respons tidak didefinisikan, dan tidak ada rute untuk mengubah batasan yang menurut PRD dapat diubah tenant.
 - Pertanyaan: Apa bentuk `GET /admin/access/constraints`, dan apakah F0-28 membuat rute untuk mengubah batas atas kardinalitas?
 - Dampak bila salah: tab Batasan tidak dapat dibangun, atau rute ubah batasan dibuat tanpa ada di PRD 9.
 - Opsi yang terlihat: (a) `{ "sod": [{ "id", "kind": "ssd" | "dsd", "roles": [{ "id", "key", "name" }], "max_count", "enabled", "is_system", "constraint": nama Q-061 }], "cardinality": [{ "role": { "id", "key", "name" }, "min_active", "max_active" | null, "active_count" }] }` tanpa paginasi; F0-28 hanya membuat `GET`; rute ubah batasan (batas atas Admin, SSD opsional) dibuat setelah pemilik produk menambahkannya ke PRD 9; (b) seperti (a), ditambah `PATCH /admin/access/constraints/cardinality/:role_id` body `{ "max_active": int | null }` memakai `SetRoleMaxActive`; pemilik produk menambahkannya ke PRD 9.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Hanya `GET`; rute ubah batasan dibuat setelah pemilik produk menambahkannya ke PRD 9.
 
-## Q-098 · OPEN · 2026-12-16
+## Q-098 · ANSWERED · 2026-12-16
 - Tugas: F0-28; memengaruhi F0-25 (tab Kebijakan), F2-xx (ABAC-05 s.d. 07)
 - Dokumen: PRD 9 (`GET/PATCH /admin/access/policies` "mode off/shadow/enforce, parameter"); PRD 3.8 (parameter template di Tahap C); BE §9.7 (`authz_policies(policy_id, mode, params, version)`, ABAC-01 s.d. 04 terkunci `enforce`); Q-069 (`SetPolicyMode` tanpa rute: terkunci → `forbidden`, tak dikenal → `not_found`); TASKLIST F0-25 ("tab Kebijakan menampilkan mode (ubah mode menyusul Tahap B/C)"). Di F0 semua kebijakan (BASE, ABAC-01 s.d. 04) terkunci dan belum ada kebijakan berparameter.
 - Pertanyaan: Apa bentuk `GET`/`PATCH /admin/access/policies`, dan apakah `PATCH` dibuat sekarang walaupun semua kebijakan F0 terkunci?
 - Dampak bila salah: rute ubah mode yang belum dapat dipakai menjadi beban, atau tugas F2 harus mengubah kontrak yang sudah dipakai frontend.
 - Opsi yang terlihat: (a) `GET` → `{ "items": [{ "id", "mode", "default_mode", "locked", "params": {} }] }` urut ID, termasuk BASE; `PATCH /admin/access/policies/:id` body `{ "mode" }` memakai `SetPolicyMode` (terkunci → 403 `forbidden` dengan `details.policy_id`, tak dikenal → 404 `not_found`) → 200 satu item; `params` dalam body → 422 `validation_failed` (`params`: `invalid`) sampai ada kebijakan berparameter; diuji dengan kebijakan uji tak terkunci seperti di F0-14; (b) F0-28 hanya membuat `GET`; `PATCH` dibuat bersama ABAC-05 s.d. 07 (F2) dan TASKLIST diperbarui.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `GET` dan `PATCH /admin/access/policies/:id` (body `{ "mode" }`, memakai `SetPolicyMode`); `params` dalam body → 422 sampai ada kebijakan berparameter.
