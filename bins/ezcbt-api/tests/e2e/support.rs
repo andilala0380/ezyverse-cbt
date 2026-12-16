@@ -1,5 +1,6 @@
 //! Lingkungan uji: PostgreSQL 18 asli (peran `ezcbt_app` dengan RLS) dan Dragonfly asli lewat
-//! testcontainers, migrasi, seed tenant dev (sintetis), lalu router yang dirakit sama dengan `main`.
+//! testcontainers, migrasi, seed tenant dev (sintetis), lalu aplikasi dari composition root `main`
+//! ([`ezcbt_api::app`]).
 //! Setiap node juga melayani TCP lokal untuk uji WebSocket. Password, kunci JWT, dan pengguna
 //! sintetis.
 
@@ -7,29 +8,18 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use api::access::{self, AccessState};
 use api::auth::jwt::Tokens;
-use api::auth::routes::{AuthState, routes};
-use api::router::router;
-use api::tenancy::TenancyState;
-use api::ws::{self, Hub, HubConfig, WsState};
-use application::realtime::Realtime;
-use application::tenancy::{GetTenantProfile, ResolveTenant};
+use api::routing::RouteInfo;
+use api::ws::{Hub, HubConfig};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
+use ezcbt_api::{App, Deps, app};
 use fred::clients::Client;
-use infrastructure::cedar::{CedarAccessReview, CedarAuthorizer, PolicyLibrary};
-use infrastructure::dragonfly::{
-    self, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter, DragonflyPublisher,
-    DragonflyRevocations, DragonflySessionRegistry, DragonflyWsTickets,
-};
-use infrastructure::login_limiter::LoginLimiter;
+use infrastructure::cedar::PolicyLibrary;
+use infrastructure::dragonfly;
 use infrastructure::password::PasswordHasher;
-use infrastructure::postgres::{
-    LocalPasswordProvider, PgLoginAttempts, PgSessionRoleStore, PgSessionStore, PgTenantDirectory,
-    connect_pool,
-};
+use infrastructure::postgres::{PgPool, connect_pool};
 use serde_json::Value;
 use shared::config::{JwtConfig, PasswordHashConfig, Secret};
 use sqlx::{Connection, PgConnection};
@@ -65,6 +55,8 @@ pub struct Env {
     /// Hub WebSocket dan alamat TCP lokal tiap node.
     pub hubs: Vec<Hub>,
     pub addrs: Vec<SocketAddr>,
+    /// Entri registri rute (sama untuk semua node).
+    pub routes: Vec<RouteInfo>,
     hasher: PasswordHasher,
 }
 
@@ -75,6 +67,13 @@ pub struct Reply {
 }
 
 impl Env {
+    /// Pool `ezcbt_app` (dengan RLS).
+    pub async fn app_pool(&self) -> PgPool {
+        connect_pool(&url(&self.pg_base, "ezcbt_app"), 2, 0)
+            .await
+            .expect("pool app")
+    }
+
     pub async fn superuser(&self) -> PgConnection {
         PgConnection::connect(&url(&self.pg_base, "postgres"))
             .await
@@ -112,15 +111,29 @@ impl Env {
         password: &str,
         status: &str,
     ) -> String {
+        self.add_user_as(tenant, username, password, "siswa", status)
+            .await
+    }
+
+    /// Seperti [`Env::add_user`] dengan `users.role` = `role`.
+    pub async fn add_user_as(
+        &self,
+        tenant: &str,
+        username: &str,
+        password: &str,
+        role: &str,
+        status: &str,
+    ) -> String {
         let hash = self.hasher.hash(password.to_owned()).await.expect("hash");
         sqlx::query_scalar::<_, String>(
             "INSERT INTO users (tenant_id, id, username, password_hash, role, status)
-             VALUES ($1::uuid, gen_random_uuid(), $2, $3, 'siswa', $4)
+             VALUES ($1::uuid, gen_random_uuid(), $2, $3, $4, $5)
              RETURNING id::text",
         )
         .bind(tenant)
         .bind(username)
         .bind(&hash)
+        .bind(role)
         .bind(status)
         .fetch_one(&mut self.superuser().await)
         .await
@@ -210,11 +223,13 @@ pub async fn setup_with(ws: HubConfig) -> Env {
     .await
     .expect("hasher");
     let (mut nodes, mut hubs, mut addrs) = (Vec::new(), Vec::new(), Vec::new());
+    let mut routes = Vec::new();
     for _ in 0..NODES {
-        let (router, hub, addr) = node(&pg_base, &redis_url, &hasher, ws).await;
-        nodes.push(router);
-        hubs.push(hub);
+        let (app, addr) = node(&pg_base, &redis_url, &hasher, ws).await;
+        nodes.push(app.router);
+        hubs.push(app.hub);
         addrs.push(addr);
+        routes = app.routes;
     }
 
     Env {
@@ -226,23 +241,28 @@ pub async fn setup_with(ws: HubConfig) -> Env {
         nodes,
         hubs,
         addrs,
+        routes,
         hasher,
     }
 }
 
-/// Satu node aplikasi, dirakit sama dengan `main`; parameter argon2id kecil agar uji cepat.
+/// Satu node aplikasi, dirakit lewat composition root yang sama dengan `main`; parameter argon2id
+/// kecil agar uji cepat.
 async fn node(
     pg_base: &str,
     redis_url: &str,
     hasher: &PasswordHasher,
     ws: HubConfig,
-) -> (Router, Hub, SocketAddr) {
+) -> (App, SocketAddr) {
     let pool = connect_pool(&url(pg_base, "ezcbt_app"), 4, 0)
         .await
         .expect("pool app");
     let redis = dragonfly::connect(redis_url, Duration::from_millis(500))
         .await
         .expect("klien dragonfly");
+    let (subscriber, messages) = dragonfly::subscriber(redis_url, Duration::from_millis(500))
+        .await
+        .expect("subscriber dragonfly");
     let tokens = Arc::new(
         Tokens::new(&JwtConfig {
             access_secret: Secret::new(ACCESS_SECRET.to_owned()),
@@ -252,67 +272,24 @@ async fn node(
         })
         .expect("kunci uji"),
     );
-    let policies = Arc::new(PolicyLibrary::embedded().expect("kebijakan Cedar"));
-    let authorizer = Arc::new(CedarAuthorizer::new(
-        pool.clone(),
-        DragonflyGrantCache::new(redis.clone()),
-        Arc::clone(&policies),
-    ));
-    let sessions = PgSessionStore::new(pool.clone());
-    let registry = DragonflySessionRegistry::new(redis.clone(), tokens.refresh_ttl());
-    let (subscriber, messages) = dragonfly::subscriber(redis_url, Duration::from_millis(500))
-        .await
-        .expect("subscriber dragonfly");
-    let hub = Hub::new(
-        Realtime::new(
-            DragonflyWsTickets::new(redis.clone()),
-            sessions.clone(),
-            DragonflyRevocations::new(redis.clone()),
-            registry.clone(),
-            PgSessionRoleStore::new(pool.clone()),
-            sessions.clone(),
-        ),
+    let app = app(Deps {
+        pool,
+        dragonfly: redis,
         subscriber,
-        ws,
-    );
-    tokio::spawn(hub.clone().run(messages));
-    let auth = AuthState::new(
-        LocalPasswordProvider::new(pool.clone(), hasher.clone()),
-        LoginLimiter::new(
-            DragonflyLoginCounter::new(redis.clone()),
-            PgLoginAttempts::new(pool.clone()),
-        ),
-        sessions,
-        DragonflyRevocations::new(redis.clone()),
-        registry,
-        DragonflyPublisher::new(redis.clone()),
-        Arc::clone(&tokens),
-        PgSessionRoleStore::new(pool.clone()),
-        Arc::clone(&authorizer),
-    );
-    let review = AccessState::new(
-        CedarAccessReview::new(pool.clone(), policies),
-        authorizer,
-        auth.authenticator(),
-    );
-    let realtime = ws::routes(WsState::new(hub.clone(), auth.authenticator()));
-    let directory = PgTenantDirectory::new(pool);
-    let tenancy = TenancyState::new(
-        ResolveTenant::new(directory.clone(), DragonflyHostCache::new(redis, 300)),
+        messages,
+        policies: Arc::new(PolicyLibrary::embedded().expect("kebijakan Cedar")),
+        hasher: hasher.clone(),
         tokens,
-        Some("konsol.goschool.id"),
-        "goschool.id",
-    );
-    let app = router(
-        tenancy,
-        GetTenantProfile::new(directory),
-        routes(auth).merge(access::routes(review)).merge(realtime),
-    );
+        hub: ws,
+        tenant_host_cache_ttl_secs: 300,
+        console_host: Some("konsol.goschool.id"),
+        primary_domain: "goschool.id",
+    });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("listener");
     let addr = listener.local_addr().expect("alamat");
-    let served = app.clone();
+    let served = app.router.clone();
     tokio::spawn(async move {
         axum::serve(
             listener,
@@ -320,5 +297,5 @@ async fn node(
         )
         .await
     });
-    (app, hub, addr)
+    (app, addr)
 }

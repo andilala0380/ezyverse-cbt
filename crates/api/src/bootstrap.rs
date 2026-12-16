@@ -10,7 +10,15 @@ use shared::error::AppError;
 use utoipa::ToSchema;
 
 use crate::error::ApiError;
+use crate::routing::{RouteTable, get};
 use crate::tenancy::RequestContext;
+
+/// Rute bootstrap.
+pub fn routes<D: TenantDirectory + Clone + 'static>(profile: GetTenantProfile<D>) -> RouteTable {
+    RouteTable::new()
+        .register(get("/api/v1/bootstrap").public().handler(bootstrap::<D>))
+        .with_state(profile)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

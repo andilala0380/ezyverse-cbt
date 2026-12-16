@@ -19,8 +19,7 @@ use axum::extract::{FromRef, State};
 use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Extension, Json};
 use domain::identity::SessionId;
 use domain::tenant::TenantId;
 use serde::{Deserialize, Serialize};
@@ -36,6 +35,7 @@ use super::jwt::{Issued, Tokens, now};
 use super::session::{self, SessionAccess};
 use crate::error::ApiError;
 use crate::json::JsonBody;
+use crate::routing::{RouteTable, get, post, put};
 use crate::tenancy::RequestContext;
 
 /// Extractor state handler autentikasi.
@@ -121,7 +121,7 @@ impl<I, L, S, R, G, P, Z, A> FromRef<AuthState<I, L, S, R, G, P, Z, A>> for Auth
 }
 
 /// Rute `/api/v1/auth/*`.
-pub fn routes<I, L, S, R, G, P, Z, A>(auth: AuthState<I, L, S, R, G, P, Z, A>) -> Router
+pub fn routes<I, L, S, R, G, P, Z, A>(auth: AuthState<I, L, S, R, G, P, Z, A>) -> RouteTable
 where
     I: IdentityProvider + Clone + 'static,
     L: LoginRateLimiter + Clone + 'static,
@@ -132,26 +132,36 @@ where
     Z: SessionRoleStore + Clone + 'static,
     A: Authorizer + 'static,
 {
-    Router::new()
-        // Publik (F0-15: `.public()`).
-        .route("/api/v1/auth/login", post(login::<I, L, S, R, G, P, Z, A>))
-        .route(
-            "/api/v1/auth/refresh",
-            post(refresh::<I, L, S, R, G, P, Z, A>),
+    RouteTable::new()
+        .register(
+            post("/api/v1/auth/login")
+                .public()
+                .handler(login::<I, L, S, R, G, P, Z, A>),
         )
-        // Hanya butuh `Principal`, tanpa izin (F0-15).
-        .route(
-            "/api/v1/auth/logout",
-            post(logout::<I, L, S, R, G, P, Z, A>),
+        .register(
+            post("/api/v1/auth/refresh")
+                .public()
+                .handler(refresh::<I, L, S, R, G, P, Z, A>),
         )
-        .route(
-            "/api/v1/auth/session/roles",
-            get(session::get_roles::<I, L, S, R, G, P, Z, A>)
-                .put(session::put_roles::<I, L, S, R, G, P, Z, A>),
+        .register(
+            post("/api/v1/auth/logout")
+                .authenticated()
+                .handler(logout::<I, L, S, R, G, P, Z, A>),
         )
-        .route(
-            "/api/v1/auth/me",
-            get(session::me::<I, L, S, R, G, P, Z, A>),
+        .register(
+            get("/api/v1/auth/session/roles")
+                .authenticated()
+                .handler(session::get_roles::<I, L, S, R, G, P, Z, A>),
+        )
+        .register(
+            put("/api/v1/auth/session/roles")
+                .authenticated()
+                .handler(session::put_roles::<I, L, S, R, G, P, Z, A>),
+        )
+        .register(
+            get("/api/v1/auth/me")
+                .authenticated()
+                .handler(session::me::<I, L, S, R, G, P, Z, A>),
         )
         .with_state(auth)
 }

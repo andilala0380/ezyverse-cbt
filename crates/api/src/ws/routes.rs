@@ -1,12 +1,11 @@
 //! `POST /api/v1/ws/ticket` dan `GET /ws?ticket=` (BE §11.1; PRD 7.1, 9; Q-085, Q-087).
 
 use application::realtime::ConnCtx;
+use axum::Json;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{FromRef, FromRequestParts, Query, State};
 use axum::http::request::Parts;
 use axum::response::Response;
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use shared::error::AppError;
 use utoipa::ToSchema;
@@ -16,6 +15,7 @@ use super::hub::Hub;
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::routes::tenant_of;
 use crate::error::ApiError;
+use crate::routing::{RouteTable, get, post};
 use crate::tenancy::RequestContext;
 
 /// Batas baca tungstenite. Frame di atas `FRAME_LIMIT` (4 KiB) tetap dibaca utuh agar koneksi
@@ -110,11 +110,15 @@ async fn connect(
 }
 
 /// Rute realtime. Query string `/ws` tidak dicatat: `observe_http` hanya mencatat pola rute.
-pub fn routes(state: WsState) -> Router {
-    Router::new()
-        // Hanya butuh `Principal`, tanpa izin (F0-15).
-        .route("/api/v1/ws/ticket", post(issue_ticket))
-        // Tiket menggantikan access token (PRD 7.1).
-        .route("/ws", get(connect))
+pub fn routes(state: WsState) -> RouteTable {
+    RouteTable::new()
+        .register(
+            post("/api/v1/ws/ticket")
+                .authenticated()
+                .handler(issue_ticket),
+        )
+        // Tanpa access token: tiket sekali pakai menggantikannya (PRD 7.1) dan diperiksa extractor
+        // `Connection` sebelum upgrade.
+        .register(get("/ws").public().handler(connect))
         .with_state(state)
 }

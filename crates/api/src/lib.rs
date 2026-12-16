@@ -9,5 +9,6 @@ pub mod observability;
 pub mod openapi;
 pub mod query;
 pub mod router;
+pub mod routing;
 pub mod tenancy;
 pub mod ws;
