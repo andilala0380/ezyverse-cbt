@@ -5,6 +5,8 @@
 //! - `ezcbt-migrator seed-system-roles`: seed peran sistem ke setiap tenant lewat `DATABASE_URL`
 //!   (role `ezcbt_app`, Q-057). Idempoten.
 //! - `ezcbt-migrator dev-deks`: mengganti DEK tiruan seed dev (Q-027), hanya di development.
+//! - `ezcbt-migrator dev-password-hash`: mencetak hash argon2id `DEV_USER_PASSWORD` untuk akun
+//!   E2E `dev/e2e/users.sql` (F0-24), hanya di development.
 //! - `ezcbt-migrator cedar-schema`: mencetak skema Cedar dari katalog izin (`cargo xtask
 //!   gen-cedar-schema`). Tanpa konfigurasi.
 //! - `ezcbt-migrator check-policies <dir>`: memeriksa berkas `policies/` (`cargo xtask
@@ -16,13 +18,14 @@ use anyhow::{Context, bail};
 use infrastructure::cedar::{PolicyLibrary, library, schema};
 use infrastructure::crypto::KeyRing;
 use infrastructure::postgres::connect_pool;
-use shared::config::{KekConfig, MigratorConfig};
+use shared::config::{KekConfig, MigratorConfig, PasswordHashConfig};
 use sqlx::PgPool;
 
 enum Command {
     Migrate,
     SeedSystemRoles,
     DevDeks,
+    DevPasswordHash,
 }
 
 #[tokio::main]
@@ -31,6 +34,7 @@ async fn main() -> anyhow::Result<()> {
         None => Command::Migrate,
         Some("seed-system-roles") => Command::SeedSystemRoles,
         Some("dev-deks") => Command::DevDeks,
+        Some("dev-password-hash") => Command::DevPasswordHash,
         Some("cedar-schema") => {
             print!("{}", schema::schema_text());
             return Ok(());
@@ -45,7 +49,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(other) => {
             bail!(
-                "perintah tidak dikenal: {other} (pilihan: seed-system-roles, dev-deks, cedar-schema, check-policies)"
+                "perintah tidak dikenal: {other} (pilihan: seed-system-roles, dev-deks, dev-password-hash, cedar-schema, check-policies)"
             )
         }
     };
@@ -54,6 +58,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Migrate => migrate(&connect(&config).await?).await,
         Command::SeedSystemRoles => seed_system_roles(&config).await,
         Command::DevDeks => dev_deks(&connect(&config).await?, &config).await,
+        Command::DevPasswordHash => dev_password_hash(&config).await,
     }
 }
 
@@ -110,5 +115,17 @@ async fn dev_deks(pool: &PgPool, config: &MigratorConfig) -> anyhow::Result<()> 
         "dev-deks selesai: {replaced} DEK tiruan diganti (KEK versi {})",
         ring.current_version()
     );
+    Ok(())
+}
+
+/// Hash dicetak ke stdout untuk diteruskan ke psql oleh `dev/e2e-users.sh`; password tidak dicetak.
+async fn dev_password_hash(config: &MigratorConfig) -> anyhow::Result<()> {
+    let hash = migrator::dev_users::dev_password_hash(
+        config.env,
+        std::env::var("DEV_USER_PASSWORD").ok(),
+        &PasswordHashConfig::from_env()?,
+    )
+    .await?;
+    println!("{hash}");
     Ok(())
 }

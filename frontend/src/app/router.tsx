@@ -10,6 +10,7 @@ import { HomeRedirect } from "@/app/guards/HomeRedirect";
 import { Loading } from "@/app/guards/Loading";
 import { RequireArea } from "@/app/guards/RequireArea";
 import { RequireAuth } from "@/app/guards/RequireAuth";
+import { SessionScope } from "@/app/guards/SessionScope";
 
 const LoginPage = lazy(() => import("@/areas/public/LoginPage"));
 const SignupPage = lazy(() => import("@/areas/public/SignupPage"));
@@ -38,14 +39,22 @@ export function appRoutes(bootstrap: Bootstrap) {
       {
         element: <RequireAuth />,
         children: [
-          { index: true, element: <HomeRedirect /> },
           {
-            element: <RequireArea area="exam" />,
-            children: [{ path: "/exam/*", element: lazyPage(<ExamArea title={tenantName} />) }],
-          },
-          {
-            element: <RequireArea area="admin" />,
-            children: [{ path: "/admin/*", element: lazyPage(<AdminArea title={tenantName} />) }],
+            // `me`, realtime, dan sesi yang diakhiri server (FE §8, §9); rute auth hanya di host tenant.
+            element: <SessionScope />,
+            children: [
+              { index: true, element: <HomeRedirect /> },
+              {
+                element: <RequireArea area="exam" />,
+                children: [{ path: "/exam/*", element: lazyPage(<ExamArea title={tenantName} />) }],
+              },
+              {
+                element: <RequireArea area="admin" />,
+                children: [
+                  { path: "/admin/*", element: lazyPage(<AdminArea title={tenantName} />) },
+                ],
+              },
+            ],
           },
         ],
       },

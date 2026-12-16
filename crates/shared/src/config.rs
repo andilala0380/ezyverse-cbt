@@ -123,6 +123,18 @@ pub struct PasswordHashConfig {
 }
 
 impl PasswordHashConfig {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_vars(std::env::vars())
+    }
+
+    pub fn from_vars(
+        vars: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self, ConfigError> {
+        let mut r = Reader::new(vars);
+        let config = Self::read(&mut r);
+        r.finish(config)
+    }
+
     fn read(r: &mut Reader) -> Self {
         let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         Self {

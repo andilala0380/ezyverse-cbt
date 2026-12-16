@@ -47,6 +47,8 @@ ensure EZCBT_KEK_CURRENT_VERSION 1
 ensure JWT_ACCESS_SECRET "$(rand_hex 32)"
 ensure JWT_REFRESH_SECRET "$(rand_hex 32)"
 ensure MEDIA_URL_SECRET "$(rand_hex 32)"
+# Password akun sintetis E2E frontend (dev/e2e-users.sh, F0-24).
+ensure DEV_USER_PASSWORD "$(rand_hex 16)"
 
 docker compose up -d --wait
 bash db-init.sh

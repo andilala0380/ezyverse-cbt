@@ -7,21 +7,57 @@ import type { components } from "@/shared/types/api";
 export type SessionUser = components["schemas"]["UserResponse"];
 export type TokenResponse = components["schemas"]["TokenResponse"];
 
+/** Alasan sesi diakhiri dari server lewat WebSocket (FE §8, PRD 7.3). */
+export type EndedReason = "force_logout" | "kick";
+
 type SessionState = {
   accessToken: string | null;
   user: SessionUser | null;
+  /** Klaim `sid` access token (BE §8.3), untuk mencocokkan `force_logout.data.session_id`. */
+  sessionId: string | null;
   /** Kunci izin efektif dari `GET /auth/me` (FE §9, Q-043); `null` = belum dimuat. */
   permissions: ReadonlySet<string> | null;
+  /** Sesi diakhiri server; dialog penjelasan tampil sebelum ke `/login`. */
+  ended: EndedReason | null;
   setTokens: (tokens: TokenResponse) => void;
   setPermissions: (keys: Iterable<string>) => void;
+  end: (reason: EndedReason) => void;
   clear: () => void;
 };
+
+/**
+ * Klaim `sid` dari payload JWT. Tanda tangan tidak diperiksa: nilai ini hanya dipakai untuk
+ * mengenali event milik sesi sendiri, bukan untuk keputusan keamanan.
+ */
+export function sessionIdOf(token: string): string | null {
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  try {
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const claims: unknown = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
+    if (typeof claims !== "object" || claims === null) return null;
+    const sid = (claims as Record<string, unknown>).sid;
+    return typeof sid === "string" ? sid : null;
+  } catch {
+    return null;
+  }
+}
 
 export const useSession = create<SessionState>()((set) => ({
   accessToken: null,
   user: null,
+  sessionId: null,
   permissions: null,
-  setTokens: (tokens) => set({ accessToken: tokens.access_token, user: tokens.user }),
+  ended: null,
+  setTokens: (tokens) =>
+    set({
+      accessToken: tokens.access_token,
+      user: tokens.user,
+      sessionId: sessionIdOf(tokens.access_token),
+      ended: null,
+    }),
   setPermissions: (keys) => set({ permissions: new Set(keys) }),
-  clear: () => set({ accessToken: null, user: null, permissions: null }),
+  end: (reason) => set({ ended: reason }),
+  clear: () =>
+    set({ accessToken: null, user: null, sessionId: null, permissions: null, ended: null }),
 }));

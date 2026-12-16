@@ -5,8 +5,10 @@ import i18next from "i18next";
 import ICU from "i18next-icu";
 import { initReactI18next } from "react-i18next";
 
+import enAuth from "./en/auth.json";
 import enCommon from "./en/common.json";
 import enErrors from "./en/errors.json";
+import idAuth from "./id/auth.json";
 import idCommon from "./id/common.json";
 import idErrors from "./id/errors.json";
 
@@ -25,13 +27,13 @@ void i18n
   .use(initReactI18next)
   .init({
     resources: {
-      id: { common: idCommon, errors: idErrors },
-      en: { common: enCommon, errors: enErrors },
+      id: { auth: idAuth, common: idCommon, errors: idErrors },
+      en: { auth: enAuth, common: enCommon, errors: enErrors },
     },
     lng: "id",
     fallbackLng: "id",
     supportedLngs: LANGUAGES,
-    ns: ["common", "errors"],
+    ns: ["auth", "common", "errors"],
     defaultNS: "common",
     nsSeparator: ".",
     keySeparator: ".",

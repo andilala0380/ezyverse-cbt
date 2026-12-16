@@ -80,14 +80,15 @@ describe("backoffDelay", () => {
 });
 
 describe("WsClient", () => {
-  it("tiket baru tiap koneksi dan ping tiap 15 detik", async () => {
+  it("tiket baru tiap koneksi, ping saat tersambung, lalu tiap 15 detik", async () => {
     const { client, last } = setup();
     client.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(last().url).toBe("wss://sekolah.test/ws?ticket=t1");
     last().open();
+    expect(last().sent).toEqual([{ kind: "ping" }]);
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
-    expect(last().sent).toEqual([{ kind: "ping" }, { kind: "ping" }]);
+    expect(last().sent).toEqual([{ kind: "ping" }, { kind: "ping" }, { kind: "ping" }]);
     client.stop();
   });
 

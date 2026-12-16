@@ -3,10 +3,12 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
-import { api } from "@/shared/lib/api-client";
+import { api, errorMessage } from "@/shared/lib/api-client";
 import { cn } from "@/shared/lib/cn";
+import { useLoadedMe, useSetSessionRoles } from "@/shared/lib/me";
 import { useSession } from "@/shared/lib/session";
 import { useTheme } from "@/shared/lib/theme";
+import { ActAsSwitcher } from "@/shared/ui/act-as-switcher";
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
@@ -42,6 +44,27 @@ function ThemeToggleButton() {
   );
 }
 
+/** *Bertindak sebagai* (FE §9) dari `me` yang dimuat `SessionScope`; kosong di host platform. */
+function RoleSwitcher() {
+  const me = useLoadedMe();
+  const setRoles = useSetSessionRoles();
+  if (!me) return null;
+  return (
+    <ActAsSwitcher
+      roles={me.roles}
+      switchRequired={me.role_switch_required}
+      pending={setRoles.isPending}
+      error={setRoles.error ? errorMessage(setRoles.error) : null}
+      onApply={(roleIds) =>
+        setRoles.mutateAsync(roleIds).then(
+          () => true,
+          () => false,
+        )
+      }
+    />
+  );
+}
+
 function UserMenu() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -57,12 +80,11 @@ function UserMenu() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={t("common.user_menu.open")}
-        className="flex items-center gap-2 text-gray-700 dark:text-gray-400"
-      >
+      {/* Nama aksesibel memuat teks yang terlihat (WCAG 2.5.3), lalu tujuan tombol. */}
+      <DropdownMenuTrigger className="flex items-center gap-2 text-gray-700 dark:text-gray-400">
         <UserCircleIcon className="size-6" aria-hidden="true" />
         <span className="text-sm font-medium">{user?.username}</span>
+        <span className="sr-only">{t("common.user_menu.open")}</span>
         <ChevronDownIcon className="size-5 text-gray-500 dark:text-gray-400" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={12} className="w-60">
@@ -99,6 +121,7 @@ export function AppHeader() {
           )}
         </Button>
         <div className="flex items-center gap-3">
+          <RoleSwitcher />
           <ThemeToggleButton />
           <UserMenu />
         </div>

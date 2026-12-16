@@ -58,7 +58,16 @@ export function featureBoundaries(features = listFeatures()) {
 }
 
 export default tseslint.config(
-  { ignores: ["dist", "dev-dist", "coverage", "src/shared/types/api.d.ts"] },
+  {
+    ignores: [
+      "dist",
+      "dev-dist",
+      "coverage",
+      "test-results",
+      "playwright-report",
+      "src/shared/types/api.d.ts",
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {
@@ -105,6 +114,10 @@ export default tseslint.config(
               "align",
               "variant",
               "size",
+              // Token HTML untuk browser dan pengelola password, bukan teks yang dibaca pengguna.
+              "name",
+              "autoComplete",
+              "autoCapitalize",
             ],
           },
         },

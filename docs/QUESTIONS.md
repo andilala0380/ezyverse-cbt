@@ -811,3 +811,19 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: klien menganggap `reconnect_hint` sebagai lompatan `seq` lalu mengambil snapshot, atau tidak menyambung ulang ke node lain.
 - Opsi yang terlihat: (a) `{ "type": "reconnect_hint", "tenant_id", "topic": null, "seq": null, "at", "data": {} }`, tidak memengaruhi `seq` klien; koneksi yang tersisa setelah 60 detik ditutup kode 1001; PRD 7.3 diperbarui pemilik produk; (b) `topic` = `user:{uid}` dan `seq` diambil dari `INCR` kanal user; (c) bentuk lain.
 - Jawaban: (a). `reconnect_hint` = `{ "type": "reconnect_hint", "tenant_id", "topic": null, "seq": null, "at", "data": {} }`; sisa koneksi setelah 60 detik ditutup 1001; PRD 7.3 diperbarui pemilik produk.
+
+## Q-091 · ANSWERED · 2026-12-16
+- Tugas: F0-24
+- Dokumen: TASKLIST F0-24 (kriteria "E2E alur 1 (FE §19) lulus", bergantung F0-23, F0-11, F0-16); FE §19 alur 1 ("Login siswa → konflik perangkat → ajukan reset → disetujui pengawas → masuk"); Q-041 dan TASKLIST F2-11 (`request_reset`/`auto_retry`, `device_change_requests`, `login_reset_pending`/`login_reset_unavailable`/`device_request_rejected`, rute persetujuan pengawas dipindah ke F2-11, bergantung F0-15 dan F1-10); PRD PRC-09 (panel persetujuan pengawas); FE §8 (penanganan `force_logout`/`kick` mengirim antrean jawaban tertunda, yang baru ada di aplikasi ujian F1-13).
+- Pertanyaan: Bagaimana F0-24 diselesaikan, padahal backend reset login, persetujuan pengawas, dan antrean jawaban yang dibutuhkan E2E alur 1 baru dibangun di F2-11, PRC-09, dan F1-13?
+- Dampak bila salah: F0-24 dinyatakan selesai tanpa bukti alur reset login yang sebenarnya berjalan, sehingga siswa yang berganti perangkat saat ujian bisa terkunci; atau F0-24 tertahan sampai F2 dan halaman login tidak tersedia untuk tugas F1.
+- Opsi yang terlihat: (a) F0-24 membangun halaman login, `ResetLoginModal`, `ApprovalWaitingModal` (semua kode FE §8, diuji uji komponen dengan API tiruan), penanganan `force_logout` (tanpa pengiriman antrean jawaban; `kick` memakai jalur yang sama saat event itu ada), dan `ActAsSwitcher`; Playwright + `@axe-core/playwright` dipasang dengan E2E yang didukung backend sekarang (login berhasil, `account_in_use` → `ResetLoginModal`, `force_logout` → kembali ke `/login`, ganti peran); E2E alur 1 penuh menjadi kriteria F2-11 (atau tugas UI persetujuan pengawas setelahnya), dan pengiriman antrean saat `force_logout` menjadi bagian F1-13; (b) F0-24 ditunda (dependensi ditambah F2-11 dan panel PRC-09); (c) E2E alur 1 dijalankan sekarang dengan backend tiruan (intersepsi rute Playwright).
+- Jawaban: (a). F0-24 membangun halaman login, `ResetLoginModal`, `ApprovalWaitingModal` (semua kode FE §8, uji komponen dengan API tiruan), penanganan `force_logout` tanpa pengiriman antrean jawaban, dan `ActAsSwitcher`; Playwright + `@axe-core/playwright` dipasang dengan E2E yang didukung backend sekarang; E2E alur 1 penuh menjadi kriteria F2-11 (atau tugas UI persetujuan pengawas setelahnya); pengiriman antrean saat `force_logout` menjadi bagian F1-13.
+
+## Q-092 · ANSWERED · 2026-12-16
+- Tugas: F0-24, F2-11
+- Dokumen: PRD 9 (`device_request_rejected` 403 "Permintaan ditolak; alasan di `details`"); PRD AUTH-06 ("penolakan menutup modal dengan alasannya"); FE §8 (`device_request_rejected` → modal tertutup, alasan ditampilkan). Nama field alasan di `details` tidak ditetapkan.
+- Pertanyaan: Di field `details` mana alasan penolakan permintaan perangkat atau reset login dikirim?
+- Dampak bila salah: frontend dan backend berbeda kontrak, sehingga siswa yang ditolak tidak melihat alasan dari pengawas.
+- Opsi yang terlihat: (a) `details.reason` (string, boleh kosong), diisi F2-11 dari alasan yang dimasukkan pengawas; frontend menampilkannya bila tidak kosong, selain itu hanya pesan galat; (b) nama atau bentuk lain.
+- Jawaban: (a). Alasan di `details.reason` (string, boleh kosong); F0-24 menampilkannya bila tidak kosong, F2-11 mengisinya.
