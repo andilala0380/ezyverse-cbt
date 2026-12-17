@@ -47,6 +47,8 @@ pub enum AddParentOutcome {
     Cycle,
     /// Salah satu peran tidak ada di tenant.
     RoleNotFound,
+    /// Salah satu peran adalah peran Support (Q-101): tidak ikut hierarki peran tenant.
+    PlatformRole,
 }
 
 /// Masa berlaku penugasan; `valid_until` selalu setelah `valid_from` (BE §9.3).
@@ -103,6 +105,8 @@ pub enum AssignOutcome {
     },
     /// Melebihi `role_cardinality.max_active`.
     MaxActive,
+    /// Peran Support tidak dapat ditugaskan ke pengguna tenant (PRD 3.4, Q-101).
+    PlatformRole,
 }
 
 /// Hasil [`RbacStore::revoke_role`].
@@ -141,6 +145,8 @@ pub enum SetPermissionsOutcome {
     LockedChanged {
         permission: String,
     },
+    /// Izin peran Support tidak dapat diubah (Q-101); tidak ada yang ditulis.
+    PlatformRole,
 }
 
 pub trait RbacStore: Send + Sync {

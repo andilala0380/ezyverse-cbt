@@ -8,7 +8,9 @@ use axum::http::{Request, StatusCode};
 use fred::interfaces::KeysInterface as _;
 use serde_json::{Value, json};
 
-use crate::support::{A, ACCESS_TTL_SECS, Env, HOST_A, HOST_B, REFRESH_TTL_SECS, Reply, setup};
+use crate::support::{
+    A, ACCESS_TTL_SECS, CONSOLE_HOST, Env, HOST_A, HOST_B, REFRESH_TTL_SECS, Reply, setup,
+};
 
 /// Tenant B pada seed dev.
 const B: &str = "0193a000-0000-7000-8000-00000000b001";
@@ -229,11 +231,13 @@ async fn semua_kode_galat_login() {
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
     assert_eq!(reply.code(), "invalid_credentials");
 
-    // Login hanya di host tenant.
-    for host in ["konsol.goschool.id", "goschool.id"] {
-        let reply = env.login(host, "siswa-a", PASSWORD).await;
-        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{host}");
-    }
+    // Login hanya di host tenant dan host konsol; di host konsol akun tenant tidak dikenal
+    // (pengguna platform, Q-099).
+    let reply = env.login("goschool.id", "siswa-a", PASSWORD).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    let reply = env.login(CONSOLE_HOST, "siswa-a", PASSWORD).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(reply.code(), "invalid_credentials");
 
     assert_eq!(
         env.scalar("SELECT count(*)::text FROM sessions").await,

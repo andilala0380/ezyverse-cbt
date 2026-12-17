@@ -7,7 +7,7 @@ use axum::extract::{FromRef, FromRequestParts, Query, State};
 use axum::http::request::Parts;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use shared::error::AppError;
+use shared::error::{AppError, DenyReason};
 use utoipa::ToSchema;
 
 use super::conn;
@@ -56,13 +56,21 @@ pub struct TicketResponse {
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Tiket WebSocket sekali pakai.", body = TicketResponse),
-        (status = "default", description = "Galat (BE §7.1): `token_expired`, `tenant_mismatch`, `session_revoked`.", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `token_expired`, `tenant_mismatch`, `session_revoked`, `forbidden` (sesi impersonasi).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn issue_ticket(
     State(state): State<WsState>,
     principal: Principal,
 ) -> Result<Json<TicketResponse>, ApiError> {
+    // Sesi impersonasi tidak membuka WebSocket (Q-105).
+    if principal.impersonation.is_some() {
+        return Err(AppError::Forbidden {
+            reason: DenyReason::Forbidden,
+            details: serde_json::Value::Null,
+        }
+        .into());
+    }
     let ticket = state
         .hub
         .access()

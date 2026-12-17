@@ -161,8 +161,8 @@ pub struct KekConfig {
 pub struct PlatformConfig {
     pub base_domains: Vec<String>,
     pub primary_domain: String,
-    /// Opsional sampai F0-18 (Q-026).
-    pub console_host: Option<String>,
+    /// `PLATFORM_CONSOLE_HOST`, wajib sejak F0-18 (Q-002, Q-026).
+    pub console_host: String,
 }
 
 /// Kunci kuota AI platform (PRD 4.5); semuanya opsional.
@@ -205,6 +205,14 @@ pub struct MigratorConfig {
     pub database_url: Secret<String>,
     /// `DATABASE_URL`: role `ezcbt_app`, hanya untuk `seed-system-roles` (Q-057).
     pub app_database_url: Option<Secret<String>>,
+}
+
+/// Konfigurasi `ezcbt-migrator platform-user` (Q-103): koneksi `ezcbt_platform` dan parameter hash.
+#[derive(Debug, Clone)]
+pub struct PlatformUserConfig {
+    /// `DATABASE_PLATFORM_URL`: role `ezcbt_platform`.
+    pub database_url: Secret<String>,
+    pub password_hash: PasswordHashConfig,
 }
 
 /// Konfigurasi `ezcbt-worker`. Hanya variabel yang dipakai job saat ini.
@@ -302,6 +310,24 @@ impl MigratorConfig {
             env,
             database_url,
             app_database_url,
+        })
+    }
+}
+
+impl PlatformUserConfig {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_vars(std::env::vars())
+    }
+
+    pub fn from_vars(
+        vars: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self, ConfigError> {
+        let mut r = Reader::new(vars);
+        let database_url = r.secret("DATABASE_PLATFORM_URL");
+        let password_hash = PasswordHashConfig::read(&mut r);
+        r.finish(Self {
+            database_url,
+            password_hash,
         })
     }
 }
@@ -476,7 +502,7 @@ impl PlatformConfig {
             primary_domain: r
                 .optional("PLATFORM_PRIMARY_DOMAIN")
                 .unwrap_or_else(|| "goschool.id".to_owned()),
-            console_host: r.optional("PLATFORM_CONSOLE_HOST"),
+            console_host: r.required("PLATFORM_CONSOLE_HOST"),
         }
     }
 }
@@ -609,6 +635,7 @@ mod tests {
             ("EZCBT_KEK_CURRENT", KEK_A),
             ("EZCBT_KEK_CURRENT_VERSION", "1"),
             ("MEDIA_URL_SECRET", "rahasia-media-0123456789abcdefghij"),
+            ("PLATFORM_CONSOLE_HOST", "admin.goschool.id"),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
@@ -647,13 +674,14 @@ mod tests {
             "EZCBT_KEK_CURRENT_VERSION",
             "EZCBT_KEK_CURRENT",
             "MEDIA_URL_SECRET",
+            "PLATFORM_CONSOLE_HOST",
         ] {
             assert!(
                 text.contains(&format!("{name} wajib diisi")),
                 "{name} tidak disebut:\n{text}"
             );
         }
-        assert_eq!(err.problems.len(), 14, "{text}");
+        assert_eq!(err.problems.len(), 15, "{text}");
     }
 
     #[test]
@@ -674,7 +702,7 @@ mod tests {
         );
         assert_eq!(c.platform.base_domains, ["goschool.id", "ezyverse.id"]);
         assert_eq!(c.platform.primary_domain, "goschool.id");
-        assert_eq!(c.platform.console_host, None);
+        assert_eq!(c.platform.console_host, "admin.goschool.id");
         assert_eq!(c.ws_outbound_queue, 256);
         assert_eq!(c.tenant_host_cache_ttl_secs, 300);
         assert_eq!(c.dragonfly_command_timeout_ms, 500);
@@ -707,7 +735,7 @@ mod tests {
         let c = ApiConfig::from_vars(vars).expect("valid");
         assert_eq!(c.database.max_connections, 20);
         assert_eq!(c.platform.base_domains, ["goschool.id", "contoh.id"]);
-        assert_eq!(c.platform.console_host.as_deref(), Some("konsol.contoh.id"));
+        assert_eq!(c.platform.console_host, "konsol.contoh.id");
         assert_eq!(c.common.metrics_listen_addr.to_string(), "10.0.0.5:9464");
         assert_eq!(c.listen_addr.to_string(), "0.0.0.0:9000");
         assert_eq!(c.dragonfly_command_timeout_ms, 250);
@@ -909,6 +937,19 @@ mod tests {
             let err = WorkerConfig::from_vars(with(vars(), name, "0")).expect_err("nol ditolak");
             assert!(err.to_string().contains(name), "{name}: {err}");
         }
+    }
+
+    #[test]
+    fn platform_user_butuh_url_platform() {
+        let err = PlatformUserConfig::from_vars([]).expect_err("harus gagal");
+        assert_eq!(err.problems, ["DATABASE_PLATFORM_URL wajib diisi"]);
+        let c = PlatformUserConfig::from_vars([(
+            "DATABASE_PLATFORM_URL".to_owned(),
+            "postgres://p@db/ezcbt".to_owned(),
+        )])
+        .expect("valid");
+        assert_eq!(c.database_url.expose(), "postgres://p@db/ezcbt");
+        assert_eq!(c.password_hash.memory_kib, 19_456);
     }
 
     #[test]

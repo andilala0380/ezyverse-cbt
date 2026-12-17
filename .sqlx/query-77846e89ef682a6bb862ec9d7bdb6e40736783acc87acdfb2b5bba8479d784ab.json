@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO platform_users (id, username, password_hash, role)\n               VALUES ($1, $2, $3, $4)\n               ON CONFLICT (username) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "77846e89ef682a6bb862ec9d7bdb6e40736783acc87acdfb2b5bba8479d784ab"
+}

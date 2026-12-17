@@ -1,5 +1,8 @@
 File `*.sql` di folder ini dijalankan `make dev-seed` berurutan nama ke database dev `ezcbt`.
-Hanya data sintetis. Seed 2 tenant ditambahkan di F0-05 (Q-016).
+Hanya data sintetis. Seed 2 tenant ditambahkan di F0-05 (Q-016). Setelah file SQL, `make dev-seed`
+menambah pengguna platform sintetis (Q-103) lewat `ezcbt-migrator platform-user add`: `platform-super1`
+dan `platform-super2` (Super Admin) serta `platform-support` (Support), dengan password
+`DEV_USER_PASSWORD` di `dev/.env`. Mereka masuk lewat host `PLATFORM_CONSOLE_HOST` (`admin.goschool.id`).
 
 ## Akun E2E frontend (F0-24)
 

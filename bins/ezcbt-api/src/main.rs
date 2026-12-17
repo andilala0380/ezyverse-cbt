@@ -11,6 +11,7 @@ use api::auth::jwt::Tokens;
 use api::ws::HubConfig;
 use ezcbt_api::{App, Deps, app};
 use infrastructure::cedar::PolicyLibrary;
+use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly;
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
@@ -83,6 +84,14 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
     )
     .await
     .context("gagal terhubung ke PostgreSQL sebagai ezcbt_app")?;
+    // Konsol platform jarang dipakai: tanpa koneksi diam.
+    let platform_pool = connect_pool(
+        config.database.platform_url.expose(),
+        config.database.max_connections,
+        0,
+    )
+    .await
+    .context("gagal terhubung ke PostgreSQL sebagai ezcbt_platform")?;
     let command_timeout = Duration::from_millis(config.dragonfly_command_timeout_ms);
     let dragonfly = dragonfly::connect(config.dragonfly_url.expose(), command_timeout)
         .await
@@ -96,8 +105,15 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         .await
         .context("PASSWORD_HASH_* tidak valid")?;
     let tokens = Arc::new(Tokens::new(&config.jwt).context("JWT_*_SECRET tidak valid")?);
+    let base_domain = config
+        .platform
+        .base_domains
+        .first()
+        .context("PLATFORM_BASE_DOMAINS kosong")?;
     let App { router, hub, .. } = app(Deps {
         pool,
+        platform_pool,
+        keys: KeyRing::from_config(&config.kek),
         dragonfly,
         subscriber,
         messages,
@@ -106,8 +122,9 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         tokens,
         hub: HubConfig::new(config.ws_outbound_queue),
         tenant_host_cache_ttl_secs: config.tenant_host_cache_ttl_secs,
-        console_host: config.platform.console_host.as_deref(),
+        console_host: &config.platform.console_host,
         primary_domain: &config.platform.primary_domain,
+        base_domain,
     });
 
     let listener = TcpListener::bind(config.listen_addr)

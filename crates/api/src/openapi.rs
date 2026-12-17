@@ -90,6 +90,11 @@ impl Modify for BearerAuth {
         crate::access_manage::policies,
         crate::access_manage::set_policy_mode,
         crate::ws::routes::issue_ticket,
+        crate::platform::list_plans,
+        crate::platform::list_tenants,
+        crate::platform::create_tenant,
+        crate::platform::update_tenant,
+        crate::platform::impersonate,
     ),
     components(schemas(ErrorEnvelope)),
     modifiers(&BearerAuth)

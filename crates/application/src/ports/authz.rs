@@ -25,7 +25,8 @@ pub struct Principal {
     pub tenant: TenantId,
     pub user: UserId,
     pub session: SessionId,
-    /// Sesi impersonasi staf platform (ABAC-04); selalu `false` sampai F0-18.
+    /// Sesi impersonasi staf platform (ABAC-04, PLT-04): `user` adalah ID pengguna platform dan
+    /// `session` ID sesi impersonasi; izinnya hanya dari peran Support (Q-101).
     pub impersonating: bool,
     pub client_ip: IpAddr,
 }
@@ -337,6 +338,13 @@ pub trait SessionRoleStore: Send + Sync {
         tenant: TenantId,
         user: UserId,
     ) -> impl Future<Output = Result<Option<Account>, AuthzPortError>> + Send;
+
+    /// Peran Support tenant (Q-101), satu-satunya peran aktif sesi impersonasi; `None` bila
+    /// belum di-seed.
+    fn support_role(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Option<SessionRole>, AuthzPortError>> + Send;
 }
 
 /// Data untuk job `assignment_expiry` (BE §12, Q-047).

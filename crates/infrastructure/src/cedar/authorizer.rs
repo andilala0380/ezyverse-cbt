@@ -21,7 +21,7 @@ use super::decision::{DecisionInput, Environment, Evaluation, evaluate};
 use super::{ComposedPolicies, GrantCache, PolicyLibrary};
 use crate::postgres::authz::{
     DecisionRecord, DivergenceRecord, TenantAuthzState, insert_decision, insert_divergence,
-    load_modes, load_permissions, tenant_state,
+    load_modes, load_permissions, load_support_permissions, tenant_state,
 };
 use crate::postgres::{PgTenantUnitOfWork, TenantTx};
 
@@ -71,9 +71,12 @@ impl<C: GrantCache> CedarAuthorizer<C> {
         {
             return Ok(cached);
         }
-        let permissions = load_permissions(tx, who.user, who.session, state)
-            .await
-            .map_err(internal)?;
+        let permissions = if who.impersonating {
+            load_support_permissions(tx, state).await
+        } else {
+            load_permissions(tx, who.user, who.session, state).await
+        }
+        .map_err(internal)?;
         self.cache.put(who.tenant, who.session, &permissions).await;
         Ok(permissions)
     }

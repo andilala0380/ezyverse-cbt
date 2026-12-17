@@ -19,7 +19,9 @@ use application::ports::rbac::{
     SeedOutcome, SetMaxOutcome, SetPermissionsOutcome,
 };
 use domain::audit::{Actor, AuditAction};
-use domain::authz::catalog::{SystemRoleDef, locked_change};
+use domain::authz::catalog::{
+    SUPPORT_ROLE_KEY, SUPPORT_ROLE_NAME, SystemRoleDef, locked_change, support_permissions,
+};
 use domain::authz::constraints::{
     CardinalityRule, SYSTEM_CARDINALITY, SYSTEM_SSD_MAX_COUNT, SodKind, SodRule, ssd_violation,
     system_ssd_pairs,
@@ -112,11 +114,43 @@ async fn role_id_by_key(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Uuid>
     .await
 }
 
+/// Peran sistem yang di-seed: peran akun (`users.role`) dan peran Support (Q-101).
+struct SeedRole<'a> {
+    key: &'a str,
+    name: &'a str,
+    is_locked: bool,
+    permissions: Vec<&'static str>,
+    juniors: Vec<&'static str>,
+}
+
+impl SeedRole<'_> {
+    fn account(def: &SystemRoleDef) -> SeedRole<'static> {
+        SeedRole {
+            key: def.key(),
+            name: def.name,
+            is_locked: def.is_locked(),
+            permissions: def.permissions.to_vec(),
+            juniors: def.inherits.iter().map(|role| role.as_str()).collect(),
+        }
+    }
+
+    /// Peran Support: terkunci (tidak dapat diwarisi peran kustom) dan tanpa junior.
+    fn support() -> SeedRole<'static> {
+        SeedRole {
+            key: SUPPORT_ROLE_KEY,
+            name: SUPPORT_ROLE_NAME,
+            is_locked: true,
+            permissions: support_permissions(),
+            juniors: Vec::new(),
+        }
+    }
+}
+
 /// Membuat peran sistem `def` bila belum ada, bersama izin bawaan, baris closure diri sendiri, sisi
 /// ke juniornya, dan entri audit. `false` bila peran sudah ada (tidak diubah, Q-055).
 async fn create_system_role(
     tx: &mut TenantTx<'_>,
-    def: &SystemRoleDef,
+    def: &SeedRole<'_>,
     actor: Actor,
 ) -> Result<bool, sqlx::Error> {
     let tenant = tx.tenant_id().as_uuid();
@@ -127,9 +161,9 @@ async fn create_system_role(
          RETURNING id",
         tenant,
         Uuid::now_v7(),
-        def.key(),
+        def.key,
         def.name,
-        def.is_locked()
+        def.is_locked
     )
     .fetch_optional(tx.conn())
     .await?;
@@ -154,8 +188,8 @@ async fn create_system_role(
     )
     .execute(tx.conn())
     .await?;
-    for junior in def.inherits {
-        let junior_id = role_id_by_key(tx, junior.as_str())
+    for junior in &def.juniors {
+        let junior_id = role_id_by_key(tx, junior)
             .await?
             .ok_or(sqlx::Error::RowNotFound)?;
         insert_edge(tx, id, junior_id).await?;
@@ -163,12 +197,61 @@ async fn create_system_role(
     let mut entry = AuditEntry::new(actor, AuditAction::AccessManage, None);
     entry.resource_type = Some("role".to_owned());
     entry.resource_id = Some(id.to_string());
-    entry.details.insert("key".to_owned(), json!(def.key()));
+    entry.details.insert("key".to_owned(), json!(def.key));
     entry
         .details
         .insert("permissions".to_owned(), json!(def.permissions));
     insert_audit_entry(tx, &entry).await?;
     Ok(true)
+}
+
+/// Seed peran sistem `roles` dan peran Support, penugasan peran akun, dan batasan sistem di `tx`
+/// (lihat [`RbacStore::seed_system_roles`]). Dipakai juga provisioning tenant (F0-18).
+pub(super) async fn seed_in(
+    tx: &mut TenantTx<'_>,
+    roles: &[SystemRoleDef],
+    actor: Actor,
+) -> Result<SeedOutcome, SeedError> {
+    lock_tenant_rbac(tx).await?;
+    let mut outcome = SeedOutcome::default();
+    let seeds = roles
+        .iter()
+        .map(SeedRole::account)
+        .chain(std::iter::once(SeedRole::support()));
+    for def in seeds {
+        if create_system_role(tx, &def, actor).await? {
+            outcome.roles_created += 1;
+        }
+    }
+    outcome.assignments_created = usize::try_from(assign_account_roles(tx, actor).await?)?;
+    outcome.constraints_created = usize::try_from(seed_system_constraints(tx, actor).await?)?;
+    if outcome != SeedOutcome::default() {
+        bump_epoch(tx).await?;
+    }
+    Ok(outcome)
+}
+
+/// Galat [`seed_in`].
+#[derive(Debug, thiserror::Error)]
+pub(super) enum SeedError {
+    #[error(transparent)]
+    Sql(#[from] sqlx::Error),
+    #[error("jumlah baris seed di luar jangkauan")]
+    Count(#[from] std::num::TryFromIntError),
+}
+
+/// `true` bila salah satu `roles` adalah peran Support (Q-101).
+async fn has_platform_role(tx: &mut TenantTx<'_>, roles: &[Uuid]) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM roles
+                           WHERE tenant_id = $1 AND id = ANY($2) AND is_system AND key = $3)
+           AS "exists!""#,
+        tx.tenant_id().as_uuid(),
+        roles,
+        SUPPORT_ROLE_KEY
+    )
+    .fetch_one(tx.conn())
+    .await
 }
 
 /// Penugasan bercakupan `tenant` untuk pengguna yang belum punya penugasan peran `users.role`-nya
@@ -196,7 +279,7 @@ async fn assign_account_roles(tx: &mut TenantTx<'_>, actor: Actor) -> Result<i64
            SELECT count(*) AS "count!" FROM created"#,
         tx.tenant_id().as_uuid(),
         actor.kind(),
-        actor.id().map(|id| id.as_uuid()),
+        actor.id(),
         AuditAction::AccessManage.as_str()
     )
     .fetch_one(tx.conn())
@@ -211,29 +294,9 @@ impl RbacStore for PgRbacStore {
         actor: Actor,
     ) -> Result<SeedOutcome, RbacPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(RbacPortError::new)?;
-        lock_tenant_rbac(&mut tx)
+        let outcome = seed_in(&mut tx, roles, actor)
             .await
             .map_err(RbacPortError::new)?;
-        let mut outcome = SeedOutcome::default();
-        for def in roles {
-            if create_system_role(&mut tx, def, actor)
-                .await
-                .map_err(RbacPortError::new)?
-            {
-                outcome.roles_created += 1;
-            }
-        }
-        let assigned = assign_account_roles(&mut tx, actor)
-            .await
-            .map_err(RbacPortError::new)?;
-        outcome.assignments_created = usize::try_from(assigned).map_err(RbacPortError::new)?;
-        let constraints = seed_system_constraints(&mut tx, actor)
-            .await
-            .map_err(RbacPortError::new)?;
-        outcome.constraints_created = usize::try_from(constraints).map_err(RbacPortError::new)?;
-        if outcome != SeedOutcome::default() {
-            bump_epoch(&mut tx).await.map_err(RbacPortError::new)?;
-        }
         tx.commit().await.map_err(RbacPortError::new)?;
         Ok(outcome)
     }
@@ -345,6 +408,9 @@ async fn add_parent_in(
     if found != expected {
         return Ok(AddParentOutcome::RoleNotFound);
     }
+    if has_platform_role(tx, &[senior, junior]).await? {
+        return Ok(AddParentOutcome::PlatformRole);
+    }
     // Siklus bila junior sudah mewarisi senior (termasuk junior = senior lewat baris depth 0).
     let cycle = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM role_closure
@@ -405,7 +471,7 @@ async fn seed_system_constraints(tx: &mut TenantTx<'_>, actor: Actor) -> Result<
         &staff,
         max_count,
         actor.kind(),
-        actor.id().map(|id| id.as_uuid()),
+        actor.id(),
         AuditAction::AccessManage.as_str()
     )
     .fetch_one(tx.conn())
@@ -432,7 +498,7 @@ async fn seed_system_constraints(tx: &mut TenantTx<'_>, actor: Actor) -> Result<
             to_i32(rule.min_active)?,
             rule.max_active.map(|m| to_i32(m.get())).transpose()?,
             actor.kind(),
-            actor.id().map(|id| id.as_uuid()),
+            actor.id(),
             AuditAction::AccessManage.as_str()
         )
         .fetch_one(tx.conn())
@@ -547,6 +613,9 @@ async fn assign_in(
     .await?;
     if !role_exists {
         return Ok(AssignOutcome::RoleNotFound);
+    }
+    if has_platform_role(tx, &[role]).await? {
+        return Ok(AssignOutcome::PlatformRole);
     }
     // Prasyarat PRD 3.4: cakupan ruang/sesi hanya untuk akun staf aktif.
     if a.scope.requires_active_staff()
@@ -714,6 +783,9 @@ async fn set_permissions_in(
     .await?;
     if !role_exists {
         return Ok(SetPermissionsOutcome::RoleNotFound);
+    }
+    if has_platform_role(tx, &[role]).await? {
+        return Ok(SetPermissionsOutcome::PlatformRole);
     }
     let held = sqlx::query_scalar!(
         "SELECT permission_key FROM role_permissions WHERE tenant_id = $1 AND role_id = $2",

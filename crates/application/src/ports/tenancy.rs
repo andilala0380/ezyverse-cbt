@@ -55,4 +55,7 @@ pub trait TenantHostCache: Send + Sync {
     fn get(&self, host: &str) -> impl Future<Output = Option<TenantCtx>> + Send;
 
     fn put(&self, host: &str, ctx: &TenantCtx) -> impl Future<Output = ()> + Send;
+
+    /// Menghapus `host:{host}` setelah tenant berubah (Q-104).
+    fn evict(&self, host: &str) -> impl Future<Output = ()> + Send;
 }

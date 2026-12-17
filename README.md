@@ -76,7 +76,8 @@ lama: jalankan `make dev-up` lagi.
 
 ### Login
 
-`POST /api/v1/auth/login`, `/refresh`, dan `/logout` hanya ada di host tenant:
+`POST /api/v1/auth/login`, `/refresh`, dan `/logout` ada di host tenant dan di host konsol platform
+(lihat [Konsol platform](#konsol-platform)). Di host tenant:
 
 ```bash
 curl -i -H 'Host: sekolah-a.goschool.id' -H 'Content-Type: application/json' \
@@ -89,7 +90,8 @@ cookie `ezcbt_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`).
 hanya mengirim cookie itu lewat HTTPS. `POST /refresh` menukar cookie dengan token baru;
 cookie lama yang dipakai lagi mencabut sesinya. `POST /logout` memakai header
 `Authorization: Bearer <access_token>`. Lima login gagal dalam 15 menit mengunci username itu selama
-15 menit (`account_locked`). Seed dev belum berisi pengguna; akun dibuat lewat provisioning (F0-18).
+15 menit (`account_locked`). Seed dev belum berisi pengguna tenant; akun admin sekolah dibuat lewat
+provisioning konsol platform.
 Hash password memakai argon2id dengan parameter `PASSWORD_HASH_*` (Q-030); hash bcrypt v1.6 diganti
 argon2id saat login berhasil.
 
@@ -100,6 +102,24 @@ sesi lain dan mengirim `force_logout` ke kanal `t:{tid}:user:{uid}`. Selama pera
 menghitung ulang TTL kunci itu menjadi umur refresh token. Saat Dragonfly tidak tersedia, login siswa
 ditolak (`internal_error`, Q-040); login staf tetap berjalan. Dragonfly dev berjalan dengan
 `--proactor_threads=4 --maxmemory=2gb` (ADR-0007).
+
+### Konsol platform
+
+Host `PLATFORM_CONSOLE_HOST` (dev: `admin.goschool.id`, Q-002) melayani pengguna platform (Q-099):
+login lewat `POST /api/v1/auth/login` yang sama, dengan akun dari `make dev-seed`
+(`platform-super1`, `platform-super2`, `platform-support`, password `DEV_USER_PASSWORD`). Rute
+`/api/v1/platform/*` hanya dilayani di host itu (Q-100): Super Admin mengelola paket, daftar, provisioning, dan
+perubahan tenant; Support (juga Super Admin) memulai impersonasi read-only selama 60 menit dengan alasan wajib
+(Q-101). Provisioning menjawab password admin sekolah satu kali saja (Q-102). Pengguna platform dikelola
+lewat `ezcbt-migrator platform-user add|set-role|deactivate` dengan `DATABASE_PLATFORM_URL` (Q-103):
+
+```bash
+set -a; . dev/.env; set +a
+printf '%s' '<password>' | cargo run -q -p ezcbt-migrator -- platform-user add ops1 super_admin_platform
+cargo run -q -p ezcbt-migrator -- platform-user deactivate ops1
+```
+
+Minimal 2 Super Admin aktif harus tersisa (`cardinality_min_active`).
 
 ### Menjalankan worker
 

@@ -319,6 +319,10 @@ mod tests {
         async fn account(&self, _: TenantId, _: UserId) -> Result<Option<Account>, AuthzPortError> {
             unreachable!()
         }
+
+        async fn support_role(&self, _: TenantId) -> Result<Option<SessionRole>, AuthzPortError> {
+            unreachable!()
+        }
     }
 
     impl SessionDevices for &Fake {

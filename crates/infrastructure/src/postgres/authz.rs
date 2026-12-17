@@ -8,6 +8,7 @@ use application::ports::audit::AuditEntry;
 use application::ports::authz::{
     AuthzEpochs, AuthzPortError, EffectivePermissions, Grant, PolicyModeStore, SetModeOutcome,
 };
+use domain::authz::catalog::SUPPORT_ROLE_KEY;
 use domain::authz::constraints::{AssignmentScope, ScopeRefs};
 use domain::authz::policy::PolicyMode;
 use domain::authz::{RoleId, ScopeType};
@@ -169,6 +170,51 @@ pub async fn load_permissions(
         roles: activation.activation.active.into_iter().collect(),
         grants,
         valid_until,
+    })
+}
+
+/// Izin efektif sesi impersonasi (PRD 3.4 DSD, Q-101): hanya peran Support (beserta junior-nya,
+/// bila ada), bercakupan tenant, tanpa penugasan dan tanpa baris `sessions`.
+pub async fn load_support_permissions(
+    tx: &mut TenantTx<'_>,
+    state: &TenantAuthzState,
+) -> Result<EffectivePermissions, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT DISTINCT r.id AS "role_id!", rp.permission_key AS "permission!"
+             FROM roles r
+             JOIN role_closure c ON c.tenant_id = r.tenant_id AND c.ancestor_id = r.id
+             JOIN role_permissions rp ON rp.tenant_id = r.tenant_id
+                                     AND rp.role_id = c.descendant_id
+            WHERE r.tenant_id = $1 AND r.key = $2 AND r.is_system
+            ORDER BY 2"#,
+        tx.tenant_id().as_uuid(),
+        SUPPORT_ROLE_KEY
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let mut roles = Vec::new();
+    let grants = rows
+        .into_iter()
+        .map(|row| {
+            let role = RoleId::from_uuid(row.role_id);
+            if !roles.contains(&role) {
+                roles.push(role);
+            }
+            Grant {
+                permission: row.permission,
+                role,
+                scope: AssignmentScope::Tenant,
+                via_admin_branch: false,
+                via_curriculum_branch: false,
+            }
+        })
+        .collect();
+    Ok(EffectivePermissions {
+        epoch: state.epoch,
+        session_epoch: state.session_epoch,
+        roles,
+        grants,
+        valid_until: None,
     })
 }
 

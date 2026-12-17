@@ -14,6 +14,7 @@ use application::tenancy::Bearer;
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
 use domain::identity::{SessionId, UserId};
+use domain::platform::{ImpersonationId, PlatformSessionId, PlatformUserId};
 use domain::tenant::TenantId;
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
@@ -40,6 +41,14 @@ struct Claims {
     exp: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     jti: Option<String>,
+    /// ID sesi impersonasi (BE §8.3, Q-101); hanya di access token impersonasi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imp: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ImpersonationClaim {
+    imp: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +68,8 @@ pub enum TokenFault {
     Expired,
     /// Tanda tangan, `iss`, `aud`, `typ`, atau bentuk klaim tidak sah.
     Invalid,
+    /// Access token impersonasi yang sudah lewat `ends_at`: sesi impersonasi berakhir (Q-101).
+    ImpersonationEnded,
 }
 
 /// Isi token yang sah.
@@ -70,6 +81,19 @@ pub struct TokenClaims {
     pub session: SessionId,
     /// Detik Unix.
     pub expires_at: u64,
+    /// Ada pada token impersonasi; `user` = pengguna platform, `session` = sesi impersonasi.
+    pub impersonation: Option<ImpersonationId>,
+}
+
+/// Isi satu token yang akan ditandatangani.
+struct Grant {
+    kind: Kind,
+    tenant: Option<TenantId>,
+    sub: Uuid,
+    sid: Uuid,
+    imp: Option<ImpersonationId>,
+    /// Detik Unix kedaluwarsa; `None` = sekarang + umur jenis token.
+    expires_at: Option<u64>,
 }
 
 /// Token yang baru diterbitkan.
@@ -132,7 +156,65 @@ impl Tokens {
         user: UserId,
         session: SessionId,
     ) -> Result<Issued, jsonwebtoken::errors::Error> {
-        self.issue(Kind::Access, tenant, user, session)
+        self.issue(Grant {
+            kind: Kind::Access,
+            tenant: Some(tenant),
+            sub: user.as_uuid(),
+            sid: session.as_uuid(),
+            imp: None,
+            expires_at: None,
+        })
+    }
+
+    /// Access token pengguna platform: tanpa `tid` (Q-099).
+    pub fn platform_access(
+        &self,
+        user: PlatformUserId,
+        session: PlatformSessionId,
+    ) -> Result<Issued, jsonwebtoken::errors::Error> {
+        self.issue(Grant {
+            kind: Kind::Access,
+            tenant: None,
+            sub: user.as_uuid(),
+            sid: session.as_uuid(),
+            imp: None,
+            expires_at: None,
+        })
+    }
+
+    /// Refresh token pengguna platform: tanpa `tid` (Q-099).
+    pub fn platform_refresh(
+        &self,
+        user: PlatformUserId,
+        session: PlatformSessionId,
+    ) -> Result<Issued, jsonwebtoken::errors::Error> {
+        self.issue(Grant {
+            kind: Kind::Refresh,
+            tenant: None,
+            sub: user.as_uuid(),
+            sid: session.as_uuid(),
+            imp: None,
+            expires_at: None,
+        })
+    }
+
+    /// Access token impersonasi (Q-101): `sub` pengguna platform, `tid`, `sid` dan `imp` = ID
+    /// sesi impersonasi, kedaluwarsa tepat `ends_at` (detik Unix). Tanpa refresh token.
+    pub fn impersonation(
+        &self,
+        tenant: TenantId,
+        user: PlatformUserId,
+        impersonation: ImpersonationId,
+        ends_at: u64,
+    ) -> Result<Issued, jsonwebtoken::errors::Error> {
+        self.issue(Grant {
+            kind: Kind::Access,
+            tenant: Some(tenant),
+            sub: user.as_uuid(),
+            sid: impersonation.as_uuid(),
+            imp: Some(impersonation),
+            expires_at: Some(ends_at),
+        })
     }
 
     /// Refresh token baru dengan `jti` acak.
@@ -142,7 +224,14 @@ impl Tokens {
         user: UserId,
         session: SessionId,
     ) -> Result<Issued, jsonwebtoken::errors::Error> {
-        self.issue(Kind::Refresh, tenant, user, session)
+        self.issue(Grant {
+            kind: Kind::Refresh,
+            tenant: Some(tenant),
+            sub: user.as_uuid(),
+            sid: session.as_uuid(),
+            imp: None,
+            expires_at: None,
+        })
     }
 
     /// HMAC-SHA256 refresh token dengan `JWT_REFRESH_SECRET`, untuk `sessions.refresh_token_hash`.
@@ -172,14 +261,8 @@ impl Tokens {
         }
     }
 
-    fn issue(
-        &self,
-        kind: Kind,
-        tenant: TenantId,
-        user: UserId,
-        session: SessionId,
-    ) -> Result<Issued, jsonwebtoken::errors::Error> {
-        let (typ, key, ttl, jti) = match kind {
+    fn issue(&self, grant: Grant) -> Result<Issued, jsonwebtoken::errors::Error> {
+        let (typ, key, ttl, jti) = match grant.kind {
             Kind::Access => (ACCESS, &self.access_enc, self.access_ttl, None),
             Kind::Refresh => (
                 REFRESH,
@@ -189,26 +272,31 @@ impl Tokens {
             ),
         };
         let now = now();
+        let exp = grant.expires_at.unwrap_or_else(|| now.saturating_add(ttl));
         let claims = Claims {
             iss: ISSUER.to_owned(),
             aud: AUDIENCE.to_owned(),
-            sub: user.to_string(),
-            tid: Some(tenant.to_string()),
-            sid: session.to_string(),
+            sub: grant.sub.to_string(),
+            tid: grant.tenant.map(|tenant| tenant.to_string()),
+            sid: grant.sid.to_string(),
             typ: typ.to_owned(),
             iat: now,
-            exp: now.saturating_add(ttl),
+            exp,
             jti,
+            imp: grant.imp.map(|imp| imp.to_string()),
         };
         Ok(Issued {
             token: encode(&Header::new(Algorithm::HS256), &claims, key)?,
-            expires_in: ttl,
+            expires_in: exp.saturating_sub(now),
         })
     }
 
     fn read(&self, token: &str, key: &DecodingKey, typ: &str) -> Result<TokenClaims, TokenFault> {
         let claims = decode::<Claims>(token, key, &self.strict)
             .map_err(|err| match err.kind() {
+                ErrorKind::ExpiredSignature if self.impersonating(token, key) => {
+                    TokenFault::ImpersonationEnded
+                }
                 ErrorKind::ExpiredSignature => TokenFault::Expired,
                 _ => TokenFault::Invalid,
             })?
@@ -227,7 +315,19 @@ impl Tokens {
             user: UserId::from_uuid(uuid(&claims.sub)?),
             session: SessionId::from_uuid(uuid(&claims.sid)?),
             expires_at: claims.exp,
+            impersonation: claims
+                .imp
+                .as_deref()
+                .map(uuid)
+                .transpose()?
+                .map(ImpersonationId::from_uuid),
         })
+    }
+
+    /// Token kedaluwarsa yang tanda tangannya sah dan membawa `imp`.
+    fn impersonating(&self, token: &str, key: &DecodingKey) -> bool {
+        decode::<ImpersonationClaim>(token, key, &self.binding)
+            .is_ok_and(|data| data.claims.imp.is_some())
     }
 }
 
@@ -385,5 +485,57 @@ pub(crate) mod tests {
             tokens.read_access("bukan.jwt.sama-sekali"),
             Err(TokenFault::Invalid)
         );
+    }
+
+    #[test]
+    fn token_platform_tanpa_tid() {
+        let tokens = tokens();
+        let user = PlatformUserId::from_uuid(Uuid::from_u128(0x301));
+        let session = PlatformSessionId::from_uuid(Uuid::from_u128(0x401));
+        let access = tokens.platform_access(user, session).expect("access");
+        let claims = tokens.read_access(&access.token).expect("sah");
+        assert_eq!(claims.tenant, None);
+        assert_eq!(claims.impersonation, None);
+        assert_eq!(claims.session.as_uuid(), session.as_uuid());
+        assert_eq!(tokens.tenant_binding(&access.token), Some(Bearer::NoTenant));
+        let refresh = tokens.platform_refresh(user, session).expect("refresh");
+        assert_eq!(
+            tokens.read_refresh(&refresh.token).map(|c| c.tenant),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn token_impersonasi_berakhir_tepat_ends_at() {
+        let tokens = tokens();
+        let (tenant, _, _) = ids();
+        let user = PlatformUserId::from_uuid(Uuid::from_u128(0x301));
+        let imp = ImpersonationId::from_uuid(Uuid::from_u128(0x501));
+        let ends_at = now() + 3_600;
+        let issued = tokens
+            .impersonation(tenant, user, imp, ends_at)
+            .expect("impersonasi");
+        assert!(issued.expires_in <= 3_600);
+        let claims = tokens.read_access(&issued.token).expect("sah");
+        assert_eq!(claims.tenant, Some(tenant));
+        assert_eq!(claims.impersonation, Some(imp));
+        assert_eq!(claims.session.as_uuid(), imp.as_uuid());
+        assert_eq!(claims.expires_at, ends_at);
+
+        // Lewat `ends_at`: sesi impersonasi berakhir, bukan token kedaluwarsa biasa.
+        let ended = token(
+            SECRET,
+            json!({ "tid": A, "imp": imp.to_string(), "exp": 1 }),
+        );
+        assert_eq!(
+            tokens.read_access(&ended),
+            Err(TokenFault::ImpersonationEnded)
+        );
+        // Tanda tangan lain tidak pernah dianggap impersonasi.
+        let forged = token(
+            b"rahasia-lain-0123456789abcdef-xyz",
+            json!({ "tid": A, "imp": imp.to_string(), "exp": 1 }),
+        );
+        assert_eq!(tokens.read_access(&forged), Err(TokenFault::Invalid));
     }
 }

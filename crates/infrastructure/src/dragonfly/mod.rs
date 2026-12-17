@@ -149,6 +149,14 @@ impl TenantHostCache for DragonflyHostCache {
             tracing::warn!(%error, "cache host Dragonfly gagal ditulis");
         }
     }
+
+    async fn evict(&self, host: &str) {
+        let result: Result<i64, DragonflyError> =
+            self.client.with_options(&fail_fast()).del(key(host)).await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "cache host Dragonfly gagal dihapus; berakhir saat TTL habis");
+        }
+    }
 }
 
 /// Penghitung kegagalan login `t:{tid}:rl:login:{username}` (BE §8.5, Q-038).

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action, resource_type,\n                                   resource_id, details, ip, impersonation_session_id)\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::inet, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "febc2845a708bf6dd8510ce04e960bab16a1397696d6fc8d44cf85ad51b0aa0d"
+}

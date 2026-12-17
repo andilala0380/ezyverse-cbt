@@ -27,17 +27,18 @@ pub(crate) async fn insert_audit_entry(
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action, resource_type,
-                                   resource_id, details, ip)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::inet)"#,
+                                   resource_id, details, ip, impersonation_session_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::inet, $10)"#,
         tx.tenant_id().as_uuid(),
         Uuid::now_v7(),
         entry.actor.kind(),
-        entry.actor.id().map(|id| id.as_uuid()),
+        entry.actor.id(),
         entry.action.as_str(),
         entry.resource_type,
         entry.resource_id,
         serde_json::Value::Object(entry.details.clone()),
-        ip_text(entry.ip)
+        ip_text(entry.ip),
+        entry.impersonation.map(|id| id.as_uuid())
     )
     .execute(tx.conn())
     .await
@@ -105,26 +106,36 @@ impl PgPlatformAuditLog {
     }
 }
 
+/// Menulis satu entri `platform_audit_logs` lewat `conn` (pool atau transaksi `ezcbt_platform`).
+pub(crate) async fn insert_platform_audit_entry(
+    conn: &mut sqlx::PgConnection,
+    entry: &PlatformAuditEntry,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"INSERT INTO platform_audit_logs (id, actor_platform_user_id, tenant_id,
+                                            impersonation_session_id, action, resource_type,
+                                            resource_id, details, ip)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::inet)"#,
+        Uuid::now_v7(),
+        entry.actor_platform_user_id,
+        entry.tenant_id.map(|id| id.as_uuid()),
+        entry.impersonation_session_id,
+        entry.action.as_str(),
+        entry.resource_type,
+        entry.resource_id,
+        serde_json::Value::Object(entry.details.clone()),
+        ip_text(entry.ip)
+    )
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
 impl PlatformAuditLog for PgPlatformAuditLog {
     async fn record(&self, entry: &PlatformAuditEntry) -> Result<(), AuditLogError> {
-        sqlx::query!(
-            r#"INSERT INTO platform_audit_logs (id, actor_platform_user_id, tenant_id,
-                                                impersonation_session_id, action, resource_type,
-                                                resource_id, details, ip)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::inet)"#,
-            Uuid::now_v7(),
-            entry.actor_platform_user_id,
-            entry.tenant_id.map(|id| id.as_uuid()),
-            entry.impersonation_session_id,
-            entry.action.as_str(),
-            entry.resource_type,
-            entry.resource_id,
-            serde_json::Value::Object(entry.details.clone()),
-            ip_text(entry.ip)
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(AuditLogError::new)?;
-        Ok(())
+        let mut conn = self.pool.acquire().await.map_err(AuditLogError::new)?;
+        insert_platform_audit_entry(&mut conn, entry)
+            .await
+            .map_err(AuditLogError::new)
     }
 }

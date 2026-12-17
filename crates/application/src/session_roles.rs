@@ -6,6 +6,7 @@ use std::net::IpAddr;
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::RoleId;
+use domain::authz::catalog::SUPPORT_ROLE_KEY;
 use domain::authz::constraints::{AssignmentScope, ConstraintCode};
 use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
@@ -17,6 +18,22 @@ use crate::ports::authz::{Authorizer, Principal, SessionRoleStore, SessionRoles,
 use crate::ports::identity::Account;
 use crate::ports::realtime::{AuthzAudience, Event, EventPublisher};
 use crate::rbac::violation;
+
+/// Peran sesi impersonasi: peran Support saja, aktif (Q-101). Peran yang belum di-seed adalah galat
+/// provisioning.
+async fn support_roles<S: SessionRoleStore>(
+    store: &S,
+    tenant: TenantId,
+) -> Result<SessionRoles, AppError> {
+    let role = store
+        .support_role(tenant)
+        .await?
+        .ok_or_else(|| AppError::internal("peran support belum di-seed"))?;
+    Ok(SessionRoles {
+        roles: vec![role],
+        role_switch_required: false,
+    })
+}
 
 fn field(code: &str) -> AppError {
     AppError::validation(vec![FieldError {
@@ -34,6 +51,14 @@ pub struct GetSessionRoles<S> {
 impl<S: SessionRoleStore> GetSessionRoles<S> {
     pub fn new(store: S) -> Self {
         Self { store }
+    }
+
+    /// `GET /auth/session/roles`: saat impersonasi hanya peran Support yang aktif (Q-105).
+    pub async fn current(&self, who: &Principal) -> Result<SessionRoles, AppError> {
+        if who.impersonating {
+            return support_roles(&self.store, who.tenant).await;
+        }
+        self.execute(who.tenant, who.user, who.session).await
     }
 
     /// Dipakai juga oleh login dan refresh untuk `role_switch_required`.
@@ -69,6 +94,10 @@ impl<S: SessionRoleStore, P: EventPublisher> SetSessionRoles<S, P> {
         role_ids: &[RoleId],
         ip: Option<IpAddr>,
     ) -> Result<SessionRoles, AppError> {
+        // Sesi impersonasi hanya boleh mengaktifkan peran Support (PRD 3.4 DSD, Q-105).
+        if who.impersonating {
+            return Err(violation(ConstraintCode::DsdImpersonation, None));
+        }
         if role_ids.is_empty() {
             return Err(field("required"));
         }
@@ -107,13 +136,34 @@ pub struct PermissionScopes {
     pub scopes: Vec<AssignmentScope>,
 }
 
-/// Isi `GET /auth/me` (FE §9, Q-077).
+/// Pengguna di `GET /auth/me`: akun tenant, atau pengguna platform saat impersonasi (Q-105).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Profile {
+    pub id: uuid::Uuid,
+    pub username: String,
+    /// Kode `users.role`, atau `support` saat impersonasi.
+    pub role: &'static str,
+}
+
+impl From<Account> for Profile {
+    fn from(account: Account) -> Self {
+        Self {
+            id: account.id.as_uuid(),
+            username: account.username,
+            role: account.role.as_str(),
+        }
+    }
+}
+
+/// Isi `GET /auth/me` (FE §9, Q-077, Q-105).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Me {
-    pub account: Account,
+    pub user: Profile,
     pub roles: SessionRoles,
     /// Hanya dari peran aktif, urut kunci; cakupan sama tidak diulang.
     pub permissions: Vec<PermissionScopes>,
+    /// Akhir sesi impersonasi, untuk banner (PLT-04); `None` di luar impersonasi.
+    pub impersonation_ends_at: Option<time::OffsetDateTime>,
 }
 
 /// `GET /auth/me`: profil, peran sesi, dan izin efektif peran aktif (Q-076, Q-077).
@@ -138,6 +188,33 @@ impl<S: SessionRoleStore, A: Authorizer> CurrentUser<S, A> {
             .store
             .resolve(who.tenant, who.user, who.session)
             .await?;
+        self.assemble(who, account.into(), roles, None).await
+    }
+
+    /// `GET /auth/me` saat impersonasi (Q-105): pengguna platform `username` dengan `role` =
+    /// `support`, peran Support aktif, izin peran itu, dan akhir sesi untuk banner.
+    pub async fn impersonated(
+        &self,
+        who: &Principal,
+        username: String,
+        ends_at: time::OffsetDateTime,
+    ) -> Result<Me, AppError> {
+        let roles = support_roles(&self.store, who.tenant).await?;
+        let user = Profile {
+            id: who.user.as_uuid(),
+            username,
+            role: SUPPORT_ROLE_KEY,
+        };
+        self.assemble(who, user, roles, Some(ends_at)).await
+    }
+
+    async fn assemble(
+        &self,
+        who: &Principal,
+        user: Profile,
+        roles: SessionRoles,
+        impersonation_ends_at: Option<time::OffsetDateTime>,
+    ) -> Result<Me, AppError> {
         let effective = self.authorizer.effective_permissions(who).await?;
         let mut merged: BTreeMap<String, Vec<AssignmentScope>> = BTreeMap::new();
         for grant in effective.grants {
@@ -147,8 +224,9 @@ impl<S: SessionRoleStore, A: Authorizer> CurrentUser<S, A> {
             }
         }
         Ok(Me {
-            account,
+            user,
             roles,
+            impersonation_ends_at,
             permissions: merged
                 .into_iter()
                 .map(|(key, scopes)| PermissionScopes { key, scopes })
@@ -257,6 +335,15 @@ mod tests {
                 username: "guru-1".to_owned(),
                 role: UserRole::Guru,
                 status: UserStatus::Active,
+            }))
+        }
+
+        async fn support_role(&self, _: TenantId) -> Result<Option<SessionRole>, AuthzPortError> {
+            Ok(Some(SessionRole {
+                id: role(99),
+                key: SUPPORT_ROLE_KEY.to_owned(),
+                name: "Support".to_owned(),
+                active: true,
             }))
         }
     }
@@ -391,7 +478,9 @@ mod tests {
             .execute(&principal())
             .await
             .unwrap();
-        assert_eq!(me.account.username, "guru-1");
+        assert_eq!(me.user.username, "guru-1");
+        assert_eq!(me.user.role, "guru");
+        assert_eq!(me.impersonation_ends_at, None);
         assert_eq!(me.roles, roles());
         assert_eq!(
             me.permissions,
@@ -409,5 +498,50 @@ mod tests {
                 },
             ]
         );
+    }
+
+    fn impersonating() -> Principal {
+        Principal {
+            impersonating: true,
+            ..principal()
+        }
+    }
+
+    #[tokio::test]
+    async fn impersonasi_hanya_peran_support_dan_tidak_dapat_diganti() {
+        let fake = Fake::new(SetRolesOutcome::InvalidRole);
+        let current = GetSessionRoles::new(&fake)
+            .current(&impersonating())
+            .await
+            .unwrap();
+        assert_eq!(current.roles.len(), 1);
+        assert_eq!(current.roles[0].key, SUPPORT_ROLE_KEY);
+        assert!(current.roles[0].active);
+
+        let err = SetSessionRoles::new(&fake, &fake)
+            .execute(&impersonating(), &[role(99)], Some(IP))
+            .await
+            .unwrap_err();
+        let (code, details) = details(err);
+        assert_eq!(code, ErrorCode::ConstraintViolation);
+        assert_eq!(details["constraint"], "dsd_impersonation");
+        assert!(fake.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn me_impersonasi_memuat_pengguna_platform_dan_akhir_sesi() {
+        let fake = Fake::new(SetRolesOutcome::InvalidRole);
+        let ends_at = time::OffsetDateTime::UNIX_EPOCH;
+        let authorizer = Effective(vec![grant("exams:view", AssignmentScope::Tenant)]);
+        let me = CurrentUser::new(&fake, authorizer)
+            .impersonated(&impersonating(), "support-1".to_owned(), ends_at)
+            .await
+            .unwrap();
+        assert_eq!(me.user.username, "support-1");
+        assert_eq!(me.user.role, SUPPORT_ROLE_KEY);
+        assert_eq!(me.user.id, impersonating().user.as_uuid());
+        assert_eq!(me.roles.roles[0].key, SUPPORT_ROLE_KEY);
+        assert_eq!(me.impersonation_ends_at, Some(ends_at));
+        assert_eq!(me.permissions.len(), 1);
     }
 }

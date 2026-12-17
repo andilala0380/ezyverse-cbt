@@ -47,6 +47,8 @@ ensure EZCBT_KEK_CURRENT_VERSION 1
 ensure JWT_ACCESS_SECRET "$(rand_hex 32)"
 ensure JWT_REFRESH_SECRET "$(rand_hex 32)"
 ensure MEDIA_URL_SECRET "$(rand_hex 32)"
+# Host konsol platform (Q-002), wajib sejak F0-18.
+ensure PLATFORM_CONSOLE_HOST admin.goschool.id
 # Password akun sintetis E2E frontend (dev/e2e-users.sh, F0-24).
 ensure DEV_USER_PASSWORD "$(rand_hex 16)"
 

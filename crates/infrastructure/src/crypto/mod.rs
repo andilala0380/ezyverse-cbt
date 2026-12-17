@@ -13,6 +13,8 @@ use std::fmt;
 
 use aes_gcm::Aes256Gcm;
 use aes_gcm::aead::{Aead, Generate, Key, KeyInit, Nonce, Payload};
+use application::ports::platform::{PlatformPortError, TenantKeys, WrappedDek as PortDek};
+use domain::tenant::TenantId;
 use shared::config::KekConfig;
 use uuid::Uuid;
 
@@ -139,6 +141,18 @@ impl KeyRing {
             .ok()
             .and_then(|v| self.keys.get(&v))
             .ok_or(CryptoError::UnknownKekVersion(version))
+    }
+}
+
+impl TenantKeys for KeyRing {
+    fn new_dek(&self, tenant: TenantId) -> Result<PortDek, PlatformPortError> {
+        let (_, wrapped) = self
+            .generate_dek(tenant.as_uuid())
+            .map_err(PlatformPortError::new)?;
+        Ok(PortDek {
+            bytes: wrapped.bytes,
+            kek_version: wrapped.kek_version,
+        })
     }
 }
 

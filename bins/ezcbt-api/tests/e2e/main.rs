@@ -7,6 +7,7 @@ mod auth;
 #[path = "../../../../tests/authz/routes.rs"]
 mod authz;
 mod bootstrap;
+mod platform;
 mod realtime;
 mod session_registry;
 mod session_roles;

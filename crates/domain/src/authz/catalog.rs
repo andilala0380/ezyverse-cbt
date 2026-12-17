@@ -261,6 +261,23 @@ pub const SYSTEM_ROLES: &[SystemRoleDef] = &[
     SISWA,
 ];
 
+/// Kunci peran sistem Support (Q-101): satu-satunya peran yang aktif dalam sesi impersonasi
+/// (PRD 3.4, DSD). Tidak dapat ditugaskan ke pengguna tenant, izinnya tidak dapat diubah, dan tidak
+/// ikut hierarki peran (SSD peran platform ↔ peran tenant).
+pub const SUPPORT_ROLE_KEY: &str = "support";
+
+/// `roles.name` peran Support.
+pub const SUPPORT_ROLE_NAME: &str = "Support";
+
+/// Izin peran Support: semua izin baca katalog (Q-066, Q-101), urut katalog.
+pub fn support_permissions() -> Vec<&'static str> {
+    PERMISSIONS
+        .iter()
+        .map(|def| def.key)
+        .filter(|key| super::policy::is_read(key))
+        .collect()
+}
+
 /// Definisi peran sistem `role`.
 pub const fn system_role(role: UserRole) -> &'static SystemRoleDef {
     match role {
@@ -547,6 +564,27 @@ mod tests {
             .map(|def| def.key())
             .collect();
         assert_eq!(locked, ["operator", "admin_sekolah"]);
+    }
+
+    #[test]
+    fn peran_support_hanya_izin_baca_tanpa_izin_terkunci() {
+        let keys = support_permissions();
+        assert!(keys.contains(&"exams:view"));
+        assert!(keys.contains(&"exams:monitor"));
+        assert!(keys.contains(&"access:review"));
+        for key in &keys {
+            assert!(super::super::policy::is_read(key), "{key}");
+            assert!(
+                permission(key).is_some_and(|def| def.sensitivity != Locked),
+                "{key}"
+            );
+        }
+        let reads = PERMISSIONS
+            .iter()
+            .filter(|def| super::super::policy::is_read(def.key))
+            .count();
+        assert_eq!(keys.len(), reads);
+        assert!(SYSTEM_ROLES.iter().all(|def| def.key() != SUPPORT_ROLE_KEY));
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub mod error;
 pub mod json;
 pub mod observability;
 pub mod openapi;
+pub mod platform;
 pub mod query;
 pub mod router;
 pub mod routing;

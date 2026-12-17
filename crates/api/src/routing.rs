@@ -6,6 +6,11 @@
 //! - [`Undeclared::authenticated`]: wajib access token sah dan sesi aktif, tanpa izin (Q-078).
 //! - [`Undeclared::perm`]: seperti `authenticated`, ditambah pemeriksaan RBAC kasar lewat
 //!   [`RouteGuard`] (Q-079). Pemeriksaan atribut dan kebijakan ABAC tetap di use case.
+//! - [`Undeclared::platform`]: hanya di host konsol, sesi pengguna platform aktif, dan peran
+//!   platform yang mencakup peran rute (Q-100). Penolakan dicatat di `platform_audit_logs`.
+//!
+//! Rute `.authenticated()` di host konsol mengautentikasi pengguna platform bila [`Gate`] punya
+//! [`PlatformConsole`]; handler yang hanya menerima [`Principal`] tenant tetap menjawab 404.
 //!
 //! `cargo xtask check-routes` memastikan tidak ada `Router::route` di luar modul ini.
 
@@ -21,11 +26,14 @@ use axum::http::request::Parts;
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, MethodRouter, on};
-use shared::error::AppError;
+use domain::platform::PlatformRole;
+use shared::error::{AppError, DenyReason};
 
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
 use crate::error::ApiError;
+use crate::platform::PlatformConsole;
+use crate::tenancy::RequestContext;
 
 /// Metode HTTP sebuah rute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +73,8 @@ pub enum Access {
     Public,
     Authenticated,
     Permission(Action),
+    /// Rute konsol platform (Q-100).
+    Platform(PlatformRole),
 }
 
 /// Satu entri registri; dipakai suite `tests/authz` untuk memastikan setiap rute diuji.
@@ -106,6 +116,11 @@ impl Undeclared {
     /// Access token sah, sesi aktif, dan grant `action` pada cakupan apa pun (Q-079).
     pub fn perm(self, action: Action) -> Declared {
         self.declare(Access::Permission(action))
+    }
+
+    /// Host konsol, sesi pengguna platform aktif, dan peran yang mencakup `role` (Q-100).
+    pub fn platform(self, role: PlatformRole) -> Declared {
+        self.declare(Access::Platform(role))
     }
 }
 
@@ -198,6 +213,10 @@ impl<S: Clone + Send + Sync + 'static> RouteTable<S> {
             Access::Permission(action) => route
                 .method
                 .route_layer(from_fn_with_state(action, require_permission)),
+            Access::Platform(role) => route.method.route_layer(from_fn_with_state(
+                (role, route.info.path),
+                require_platform,
+            )),
         };
         self.router = self.router.route(route.info.path, method);
         self.routes.push(route.info);
@@ -247,6 +266,7 @@ impl<G: RouteGuard> PermitRoute for G {
 pub struct Gate {
     authenticator: Authenticator,
     guard: Arc<dyn PermitRoute>,
+    platform: Option<PlatformConsole>,
 }
 
 impl Gate {
@@ -254,17 +274,38 @@ impl Gate {
         Self {
             authenticator,
             guard: Arc::new(guard),
+            platform: None,
         }
     }
+
+    /// Autentikasi pengguna platform di host konsol (F0-18). Tanpanya rute konsol menjawab 404.
+    #[must_use]
+    pub fn with_platform(mut self, console: PlatformConsole) -> Self {
+        self.platform = Some(console);
+        self
+    }
+}
+
+fn gate(parts: &Parts) -> Result<Gate, ApiError> {
+    parts
+        .extensions
+        .get::<Gate>()
+        .cloned()
+        .ok_or_else(|| AppError::internal("Gate rute tidak terpasang").into())
+}
+
+/// Konsol platform bila request datang di host konsol dan [`Gate`] memilikinya.
+fn console_for(parts: &Parts, gate: &Gate) -> Option<PlatformConsole> {
+    let platform_host = matches!(
+        parts.extensions.get::<RequestContext>(),
+        Some(RequestContext::Platform)
+    );
+    gate.platform.clone().filter(|_| platform_host)
 }
 
 /// Mengautentikasi request dan menyimpan [`Principal`] di extension untuk extractor handler.
 async fn authenticate(parts: &mut Parts) -> Result<(Gate, Principal), ApiError> {
-    let gate = parts
-        .extensions
-        .get::<Gate>()
-        .cloned()
-        .ok_or_else(|| AppError::internal("Gate rute tidak terpasang"))?;
+    let gate = gate(parts)?;
     let principal = gate.authenticator.principal(parts).await?;
     parts.extensions.insert(principal);
     Ok((gate, principal))
@@ -279,10 +320,53 @@ async fn permit(parts: &mut Parts, action: Action) -> Result<(), ApiError> {
         .map_err(ApiError::from)
 }
 
+/// Sesi tenant, atau sesi pengguna platform di host konsol (Q-105).
+async fn authenticate_session(parts: &mut Parts) -> Result<(), ApiError> {
+    if let Some(console) = console_for(parts, &gate(parts)?) {
+        let who = console.principal(parts).await?;
+        parts.extensions.insert(who);
+        return Ok(());
+    }
+    authenticate(parts).await.map(|_| ())
+}
+
 async fn require_session(request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    match authenticate(&mut parts).await {
-        Ok(_) => next.run(Request::from_parts(parts, body)).await,
+    match authenticate_session(&mut parts).await {
+        Ok(()) => next.run(Request::from_parts(parts, body)).await,
+        Err(error) => error.into_response(),
+    }
+}
+
+/// Rute konsol (Q-100): di luar host konsol 404 seperti host yang tidak dikenal.
+async fn permit_platform(
+    parts: &mut Parts,
+    role: PlatformRole,
+    path: &'static str,
+) -> Result<(), ApiError> {
+    let console = console_for(parts, &gate(parts)?).ok_or(AppError::not_found("host"))?;
+    let who = console.principal(parts).await?;
+    if !who.role.covers(role) {
+        let Ok(Client(client)) = Client::from_request_parts(parts, &()).await;
+        console.denied(&who, path, role, client.ip).await;
+        return Err(AppError::Forbidden {
+            reason: DenyReason::Forbidden,
+            details: serde_json::Value::Null,
+        }
+        .into());
+    }
+    parts.extensions.insert(who);
+    Ok(())
+}
+
+async fn require_platform(
+    State((role, path)): State<(PlatformRole, &'static str)>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let (mut parts, body) = request.into_parts();
+    match permit_platform(&mut parts, role, path).await {
+        Ok(()) => next.run(Request::from_parts(parts, body)).await,
         Err(error) => error.into_response(),
     }
 }
