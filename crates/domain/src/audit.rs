@@ -1,6 +1,7 @@
 //! Audit log dan riwayat login (PRD AUD-02, AUD-03; Q-050..Q-054).
 
 use crate::identity::UserId;
+use crate::platform::PlatformUserId;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AuditError {
@@ -18,6 +19,17 @@ text_enum!(AuditError;
         AccessManage => "access:manage",
         // Ganti peran aktif sesi (BE §9.4, F0-16).
         AuthSwitchRoles => "auth:switch_roles",
+        // Login konsol platform yang gagal (Q-099); hanya di `platform_audit_logs`.
+        AuthLoginFailed => "auth:login_failed",
+        // Konsol platform (F0-18): tenant, impersonasi (PLT-04), pengguna platform (Q-103), dan
+        // penolakan rute platform (Q-100).
+        PlatformTenantCreate => "platform:tenant_create",
+        PlatformTenantUpdate => "platform:tenant_update",
+        PlatformImpersonate => "platform:impersonate",
+        PlatformUserAdd => "platform:user_add",
+        PlatformUserSetRole => "platform:user_set_role",
+        PlatformUserDeactivate => "platform:user_deactivate",
+        PlatformForbidden => "platform:forbidden",
     }
 );
 
@@ -33,11 +45,12 @@ text_enum!(AuditError;
     }
 );
 
-/// Pelaku aksi tenant (`audit_logs.actor_kind`, `actor_id`). Pengguna platform (impersonasi)
-/// ditambahkan F0-18.
+/// Pelaku aksi tenant (`audit_logs.actor_kind`, `actor_id`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
     User(UserId),
+    /// Pengguna platform yang sedang impersonasi (PLT-04, F0-18).
+    PlatformUser(PlatformUserId),
     /// Job atau proses tanpa pengguna.
     System,
 }
@@ -46,13 +59,15 @@ impl Actor {
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::User(_) => "user",
+            Self::PlatformUser(_) => "platform_user",
             Self::System => "system",
         }
     }
 
-    pub const fn id(&self) -> Option<UserId> {
+    pub const fn id(&self) -> Option<uuid::Uuid> {
         match self {
-            Self::User(id) => Some(*id),
+            Self::User(id) => Some(id.as_uuid()),
+            Self::PlatformUser(id) => Some(id.as_uuid()),
             Self::System => None,
         }
     }

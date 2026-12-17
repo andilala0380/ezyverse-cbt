@@ -294,6 +294,7 @@ mod tests {
                 "authz_decision_logs",
                 "authz_divergences",
                 "authz_policies",
+                "impersonation_sessions",
                 "job_schedules",
                 "jobs",
                 "login_attempts",
@@ -323,6 +324,7 @@ mod tests {
             "jobs",
             "job_schedules",
             "platform_audit_logs",
+            "impersonation_sessions",
         ] {
             assert!(platform.contains(table), "{table}");
         }

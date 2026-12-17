@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, slug, npsn, name, status, timezone, education_level, plan_id,\n                    organization_id, authz_epoch\n             FROM tenants WHERE id = $1",
+  "query": "INSERT INTO tenants (id, slug, npsn, name, timezone, education_level, plan_id,\n                                   organization_id, dek_wrapped, dek_kek_version)\n               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n               RETURNING id, slug, npsn, name, status, timezone, education_level, plan_id,\n                         organization_id, authz_epoch, created_at,\n                         $11::text AS \"default_host?\"",
   "describe": {
     "columns": [
       {
@@ -112,11 +112,38 @@
             "name": "authz_epoch"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tenants",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "default_host?",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Int4",
+        "Text"
       ]
     },
     "nullable": [
@@ -129,8 +156,10 @@
       false,
       false,
       true,
-      false
+      false,
+      false,
+      null
     ]
   },
-  "hash": "76a03491f978d0bc65bb0a6baa7e16490d0d6f4d7c6ededed17ec99658b65c9f"
+  "hash": "4018eff2a690379851ec2e0792d03a38b2daadf466de2d61e97ee9cab009e29e"
 }

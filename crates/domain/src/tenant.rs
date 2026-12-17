@@ -73,6 +73,21 @@ text_enum!(TenantError;
     }
 );
 
+impl TenantStatus {
+    /// Transisi status yang sah (PRD 4.4, Q-104): `trial → active | suspended | terminated`,
+    /// `active → suspended | terminated`, `suspended → active | terminated`; `terminated` final.
+    /// Status yang sama bukan transisi.
+    pub const fn can_transition_to(self, next: Self) -> bool {
+        use TenantStatus::{Active, Suspended, Terminated, Trial};
+        matches!(
+            (self, next),
+            (Trial, Active | Suspended | Terminated)
+                | (Active, Suspended | Terminated)
+                | (Suspended, Active | Terminated)
+        )
+    }
+}
+
 text_enum!(TenantError;
     /// Jenjang sekolah (PRD 4.6).
     EducationLevel, "education_level", {
@@ -142,6 +157,30 @@ mod tests {
                 Err(TenantError::InvalidSlug),
                 "{bad:?}"
             );
+        }
+    }
+
+    #[test]
+    fn transisi_status_tenant() {
+        use TenantStatus::{Active, Suspended, Terminated, Trial};
+        let all = [Trial, Active, Suspended, Terminated];
+        let allowed = [
+            (Trial, Active),
+            (Trial, Suspended),
+            (Trial, Terminated),
+            (Active, Suspended),
+            (Active, Terminated),
+            (Suspended, Active),
+            (Suspended, Terminated),
+        ];
+        for from in all {
+            for to in all {
+                assert_eq!(
+                    from.can_transition_to(to),
+                    allowed.contains(&(from, to)),
+                    "{from:?} → {to:?}"
+                );
+            }
         }
     }
 

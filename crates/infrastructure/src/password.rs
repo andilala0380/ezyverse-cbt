@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use application::ports::platform::{Passwords, PlatformPortError};
 use argon2::{Algorithm, Argon2, Params, PasswordHasher as _, PasswordVerifier as _, Version};
 use shared::config::PasswordHashConfig;
 use tokio::sync::Semaphore;
@@ -114,6 +115,36 @@ impl PasswordHasher {
             .await
             .map_err(|_| PasswordError::Closed)?;
         Ok(tokio::task::spawn_blocking(work).await?)
+    }
+}
+
+/// Huruf password acak: tanpa karakter yang mudah tertukar (`0`/`O`, `1`/`l`/`I`).
+const GENERATED_ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/// Panjang password acak: ±115 bit dari 56 huruf.
+const GENERATED_LEN: usize = 20;
+
+impl Passwords for PasswordHasher {
+    /// Password admin pertama tenant baru (Q-102), dari sumber acak sistem operasi.
+    fn generate(&self) -> String {
+        let alphabet_len = GENERATED_ALPHABET.len();
+        // Penolakan nilai di atas kelipatan terbesar agar setiap huruf sama peluangnya.
+        let limit = 256 - 256 % alphabet_len;
+        let mut out = String::with_capacity(GENERATED_LEN);
+        while out.len() < GENERATED_LEN {
+            let byte = usize::from(rand::random::<u8>());
+            if byte < limit
+                && let Some(&letter) = GENERATED_ALPHABET.get(byte % alphabet_len)
+            {
+                out.push(char::from(letter));
+            }
+        }
+        out
+    }
+
+    async fn hash(&self, password: String) -> Result<String, PlatformPortError> {
+        PasswordHasher::hash(self, password)
+            .await
+            .map_err(PlatformPortError::new)
     }
 }
 

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH next AS (\n                   SELECT id,\n                          CASE WHEN last_failed_login_at IS NULL\n                                 OR last_failed_login_at <= now() - make_interval(secs => $2)\n                                 OR locked_until <= now()\n                               THEN 1\n                               ELSE least(failed_login_count + 1, 32767)\n                          END AS count\n                     FROM platform_users WHERE id = $1 FOR UPDATE)\n               UPDATE platform_users p\n                  SET failed_login_count = next.count::smallint,\n                      last_failed_login_at = now(),\n                      locked_until = CASE WHEN next.count >= $3\n                                          THEN now() + make_interval(secs => $4)\n                                     END,\n                      updated_at = now()\n                 FROM next WHERE p.id = next.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Int4",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "99de5684797a0a46f97bcf98f0b7a4f1f7ade0d20247c33eab0c7ffe7ea6c4fd"
+}

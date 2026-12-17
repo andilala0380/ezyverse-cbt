@@ -176,6 +176,10 @@ mod tests {
         async fn put(&self, host: &str, ctx: &TenantCtx) {
             self.log(&format!("cache put {host} v{}", ctx.settings_version));
         }
+
+        async fn evict(&self, host: &str) {
+            self.log(&format!("cache evict {host}"));
+        }
     }
 
     fn ctx(tenant: TenantId, status: TenantStatus) -> TenantCtx {

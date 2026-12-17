@@ -256,6 +256,12 @@ async fn platform_audit_log_hanya_untuk_ezcbt_platform() {
     let db = postgres().await;
     let audit = PgPlatformAuditLog::new(db.pool("ezcbt_platform").await);
     let actor = Uuid::now_v7();
+    // Pelaku harus pengguna platform yang ada (migrasi 0011).
+    db.exec(&format!(
+        "INSERT INTO platform_users (id, username, password_hash, role)
+         VALUES ('{actor}', 'ops-audit', 'hash-sintetis', 'super_admin_platform')"
+    ))
+    .await;
     audit
         .record(&PlatformAuditEntry {
             actor_platform_user_id: Some(actor),

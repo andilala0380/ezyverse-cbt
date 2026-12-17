@@ -10,6 +10,7 @@ use std::future::Future;
 use std::net::IpAddr;
 
 use domain::audit::{Actor, AuditAction};
+use domain::platform::ImpersonationId;
 use domain::tenant::TenantId;
 use uuid::Uuid;
 
@@ -34,6 +35,8 @@ pub struct AuditEntry {
     /// Objek JSON, misalnya jumlah siswa dan kelas untuk dekripsi (BE §8.6).
     pub details: serde_json::Map<String, serde_json::Value>,
     pub ip: Option<IpAddr>,
+    /// Sesi impersonasi tempat aksi terjadi (PLT-04, F0-18).
+    pub impersonation: Option<ImpersonationId>,
 }
 
 impl AuditEntry {
@@ -46,6 +49,7 @@ impl AuditEntry {
             resource_id: None,
             details: serde_json::Map::new(),
             ip,
+            impersonation: None,
         }
     }
 }

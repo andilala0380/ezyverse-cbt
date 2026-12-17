@@ -149,12 +149,13 @@ async fn seed_peran_sistem_untuk_semua_tenant_lewat_ezcbt_app() {
     let first = seed_system_roles_all(&app).await.expect("seed");
     assert_eq!(first.len(), 2);
     for (_, outcome) in &first {
-        assert_eq!(outcome.roles_created, SYSTEM_ROLES.len());
+        // Peran sistem akun ditambah peran `support` impersonasi (Q-101).
+        assert_eq!(outcome.roles_created, SYSTEM_ROLES.len() + 1);
     }
     let again = seed_system_roles_all(&app).await.expect("seed ulang");
     assert!(again.iter().all(|(_, o)| o.roles_created == 0));
     let roles = db
         .scalar("SELECT count(*) FROM roles WHERE is_system")
         .await;
-    assert_eq!(roles, 14);
+    assert_eq!(roles, 16);
 }

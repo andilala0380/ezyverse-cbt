@@ -41,6 +41,12 @@ pub(crate) fn violation(code: ConstraintCode, extra: Option<(&str, Value)>) -> A
     }
 }
 
+/// Peran Support milik platform: tidak dapat ditugaskan, diubah izinnya, atau masuk hierarki peran
+/// tenant (PRD 3.4 SSD peran platform ↔ peran tenant, Q-101).
+fn platform_role<T>() -> Result<T, AppError> {
+    Err(violation(ConstraintCode::SsdPlatformTenant, None))
+}
+
 fn staff_audit(actor: UserId, ip: Option<IpAddr>, resource_type: &str, id: String) -> AuditEntry {
     let mut audit = AuditEntry::new(Actor::User(actor), AuditAction::AccessManage, ip);
     audit.resource_type = Some(resource_type.to_owned());
@@ -113,6 +119,7 @@ impl<S: RbacStore, P: EventPublisher> AddRoleParent<S, P> {
             AddParentOutcome::AlreadyExists => Ok(()),
             AddParentOutcome::Cycle => Err(cycle()),
             AddParentOutcome::RoleNotFound => Err(AppError::not_found("role")),
+            AddParentOutcome::PlatformRole => platform_role(),
         }
     }
 }
@@ -182,6 +189,7 @@ impl<S: RbacStore, P: EventPublisher> AssignRole<S, P> {
                 Some(("constraint_id", json!(constraint_id.to_string()))),
             )),
             AssignOutcome::MaxActive => Err(violation(ConstraintCode::CardinalityMaxActive, None)),
+            AssignOutcome::PlatformRole => platform_role(),
         }
     }
 }
@@ -275,6 +283,7 @@ impl<S: RbacStore, P: EventPublisher> SetRolePermissions<S, P> {
                 reason: DenyReason::Forbidden,
                 details: json!({ "permission": permission }),
             }),
+            SetPermissionsOutcome::PlatformRole => platform_role(),
         }
     }
 }

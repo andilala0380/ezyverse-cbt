@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT r.id AS \"role_id!\", rp.permission_key AS \"permission!\"\n             FROM roles r\n             JOIN role_closure c ON c.tenant_id = r.tenant_id AND c.ancestor_id = r.id\n             JOIN role_permissions rp ON rp.tenant_id = r.tenant_id\n                                     AND rp.role_id = c.descendant_id\n            WHERE r.tenant_id = $1 AND r.key = $2 AND r.is_system\n            ORDER BY 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "permission!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "role_permissions",
+            "name": "permission_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8e0d554d2be5a0b89f63472e1d598d04fc8b937c38499410777e672bed704566"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE platform_sessions SET revoked_at = now()\n                WHERE platform_user_id = $1 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f359cef671b18b427fce6e7f817ab43f3a2e53d37ab3c2d5753af8b503996f76"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO platform_sessions (id, platform_user_id, refresh_token_hash, expires_at)\n               VALUES ($1, $2, $3, now() + make_interval(secs => $4))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "44add973cf14ba2cb9587209b864ccd72726d6b8d41d1f3ff10fdffa4bc84dbd"
+}

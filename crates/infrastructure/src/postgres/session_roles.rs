@@ -10,6 +10,7 @@ use application::ports::authz::{
 use application::ports::identity::Account;
 use domain::authz::RoleId;
 use domain::authz::activation::{Activation, HeldRole, by_priority, resolve};
+use domain::authz::catalog::SUPPORT_ROLE_KEY;
 use domain::authz::constraints::{SodKind, SodRule, dsd_violations};
 use domain::identity::{SessionId, UserId, UserRole, UserStatus};
 use domain::tenant::TenantId;
@@ -226,6 +227,25 @@ impl SessionRoleStore for PgSessionRoleStore {
             })
         })
         .transpose()
+    }
+
+    async fn support_role(&self, tenant: TenantId) -> Result<Option<SessionRole>, AuthzPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let row = sqlx::query!(
+            "SELECT id, key, name FROM roles WHERE tenant_id = $1 AND key = $2 AND is_system",
+            tenant.as_uuid(),
+            SUPPORT_ROLE_KEY
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(row.map(|row| SessionRole {
+            id: RoleId::from_uuid(row.id),
+            key: row.key,
+            name: row.name,
+            active: true,
+        }))
     }
 }
 

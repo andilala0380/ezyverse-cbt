@@ -198,7 +198,7 @@ async fn seed_idempoten_dan_izin_efektif_lewat_closure_sesuai_katalog() {
     assert_eq!(
         first,
         SeedOutcome {
-            roles_created: 7,
+            roles_created: 8,
             assignments_created: 3,
             constraints_created: 7,
         }
@@ -235,7 +235,7 @@ async fn seed_idempoten_dan_izin_efektif_lewat_closure_sesuai_katalog() {
     .fetch_all(&mut su)
     .await
     .expect("terkunci");
-    assert_eq!(locked, ["admin_sekolah", "operator"]);
+    assert_eq!(locked, ["admin_sekolah", "operator", "support"]);
     // Jalur terpendek Admin Sekolah → Guru: Admin → Operator → Koordinator → Guru.
     let depth = db
         .count(
@@ -272,8 +272,9 @@ async fn seed_idempoten_dan_izin_efektif_lewat_closure_sesuai_katalog() {
                                       'role_cardinality')",
         )
         .await;
-    // 7 peran, 3 penugasan, 6 SSD Siswa ↔ staf, 1 kardinalitas Admin Sekolah.
-    assert_eq!(audited, 7 + 3 + 6 + 1);
+    // 7 peran akun + peran support (Q-101), 3 penugasan, 6 SSD Siswa ↔ staf, 1 kardinalitas Admin
+    // Sekolah.
+    assert_eq!(audited, 8 + 3 + 6 + 1);
 }
 
 #[tokio::test]
@@ -989,7 +990,9 @@ async fn katalog_peran_urut_prioritas_dengan_induk_dan_izin_warisan() {
             "proktor",
             "guru",
             "pengawas",
-            "siswa"
+            "siswa",
+            // Peran impersonasi platform (Q-101): tanpa junior, seri menurut key.
+            "support"
         ]
     );
     let operator = &roles[1];
