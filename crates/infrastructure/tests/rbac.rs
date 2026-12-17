@@ -950,13 +950,22 @@ async fn penggantian_izin_bersamaan_diserialkan() {
             store.set_role_permissions(A, pengawas, &one, &entry),
             store.set_role_permissions(A, pengawas, &two, &entry),
         );
+        // Keduanya berhasil tanpa bentrok kunci. Mulai putaran kedua peran sudah memegang salah
+        // satu daftar, jadi yang kebetulan berjalan lebih dulu boleh `Unchanged`; yang berjalan
+        // kemudian selalu mengubah.
+        let outcomes = [first, second];
         assert!(
-            matches!(first, Ok(SetPermissionsOutcome::Updated { .. })),
-            "{first:?}"
+            outcomes.iter().all(|outcome| matches!(
+                outcome,
+                Ok(SetPermissionsOutcome::Updated { .. } | SetPermissionsOutcome::Unchanged)
+            )),
+            "{outcomes:?}"
         );
         assert!(
-            matches!(second, Ok(SetPermissionsOutcome::Updated { .. })),
-            "{second:?}"
+            outcomes
+                .iter()
+                .any(|outcome| matches!(outcome, Ok(SetPermissionsOutcome::Updated { .. }))),
+            "{outcomes:?}"
         );
         let direct = db.direct("pengawas").await;
         assert!(
