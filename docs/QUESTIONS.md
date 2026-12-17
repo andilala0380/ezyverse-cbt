@@ -875,3 +875,51 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: rute ubah mode yang belum dapat dipakai menjadi beban, atau tugas F2 harus mengubah kontrak yang sudah dipakai frontend.
 - Opsi yang terlihat: (a) `GET` → `{ "items": [{ "id", "mode", "default_mode", "locked", "params": {} }] }` urut ID, termasuk BASE; `PATCH /admin/access/policies/:id` body `{ "mode" }` memakai `SetPolicyMode` (terkunci → 403 `forbidden` dengan `details.policy_id`, tak dikenal → 404 `not_found`) → 200 satu item; `params` dalam body → 422 `validation_failed` (`params`: `invalid`) sampai ada kebijakan berparameter; diuji dengan kebijakan uji tak terkunci seperti di F0-14; (b) F0-28 hanya membuat `GET`; `PATCH` dibuat bersama ABAC-05 s.d. 07 (F2) dan TASKLIST diperbarui.
 - Jawaban: (a). `GET` dan `PATCH /admin/access/policies/:id` (body `{ "mode" }`, memakai `SetPolicyMode`); `params` dalam body → 422 sampai ada kebijakan berparameter.
+
+## Q-099 · OPEN · 2026-12-17
+- Tugas: F0-18; memengaruhi F0-25
+- Dokumen: BE §8.1 (alur login dimulai `TenantResolver → tenant`), §8.3 (`tid` tidak ada untuk pengguna platform), §5.2 langkah 2; PRD 9 (tidak ada rute login platform); tabel `sessions` bertenant (FK ke `users`, RLS)
+- Pertanyaan: Bagaimana Super Admin dan Support Platform login di host konsol (`admin.goschool.id`)?
+- Dampak bila salah: rute `/platform` tidak dapat diotorisasi, atau sesi pengguna platform tercampur dengan tabel tenant.
+- Opsi yang terlihat: (a) rute yang sama (`POST /api/v1/auth/login`, `/auth/refresh`, `/auth/logout`) bercabang menurut konteks host: di host konsol memverifikasi `platform_users` (argon2id, kunci 15 menit setelah 5 kali salah seperti AUTH-02), sesi disimpan di tabel platform baru `platform_sessions` (kolom seperti `sessions` tanpa `tenant_id` dan perangkat), token tanpa `tid` dan tanpa klaim baru (peran dibaca dari `platform_users` per request), login dicatat di `platform_audit_logs`; MFA wajib menyusul AUTH-12 (P1); (b) rute terpisah `/api/v1/platform/auth/*` dengan perilaku yang sama.
+- Jawaban: (diisi pemilik produk)
+
+## Q-100 · OPEN · 2026-12-17
+- Tugas: F0-18; memengaruhi F0-25
+- Dokumen: PRD 9 (kolom peran rute platform: "Super Admin", "Super Admin / Support"); PRD 3.2; BE §9 (katalog izin dan skema Cedar hanya untuk tenant, Q-006); registri rute `.perm(...)` dan matriks `tests/authz` (setiap rute wajib punya kasus izin)
+- Pertanyaan: Bagaimana rute `/api/v1/platform/*` diotorisasi?
+- Dampak bila salah: Support dapat membuat atau menangguhkan tenant, atau rute platform lolos tanpa pemeriksaan matriks.
+- Opsi yang terlihat: (a) pemeriksaan peran platform tetap di kode, tanpa katalog izin tenant dan tanpa Cedar: registri rute mendapat penanda peran platform (`SuperAdmin` untuk `GET/POST /platform/tenants` dan `PATCH /platform/tenants/:id`; `Support` untuk `POST /platform/tenants/:id/impersonate`, Super Admin mewarisi Support); rute platform hanya dilayani di host konsol; penolakan 403 `forbidden` dicatat di `platform_audit_logs`; matriks uji diperluas dengan kasus peran platform; (b) izin `platform:*` ditambahkan ke katalog dan skema Cedar dengan entitas pengguna platform.
+- Jawaban: (diisi pemilik produk)
+
+## Q-101 · OPEN · 2026-12-17
+- Tugas: F0-18; memengaruhi F0-25, F0-28 (peran sistem)
+- Dokumen: PRD 3.2 (Support: "Lihat data tenant lewat impersonasi"), PRD 3.4 (DSD: sesi impersonasi hanya mengaktifkan peran Support), PLT-04; BE §5.5 (`ezcbt_app`, konteks tenant, peran aktif Support), §8.3 (`imp`), §9.2 (peran platform tidak ada di `roles` tenant), §9.6 ABAC-04 (`principal.impersonating`)
+- Pertanyaan: Izin apa yang dimiliki peran Support di dalam tenant, dan bagaimana token impersonasi diterbitkan dan dikenali?
+- Dampak bila salah: staf platform dapat mengubah data sekolah saat impersonasi, atau impersonasi tidak dapat membaca apa pun.
+- Opsi yang terlihat: (a) provisioning (dan `ezcbt-migrator seed-system-roles` untuk tenant lama) men-seed peran sistem terkunci `support` per tenant berisi semua izin baca (`*:view`, `exams:monitor`, `access:review`); peran itu tidak dapat ditugaskan ke pengguna tenant (`AssignRole` menolak dengan `constraint_violation`, `ssd_platform_tenant`) dan izinnya tidak dapat diubah lewat API Kontrol Akses; `POST /platform/tenants/:id/impersonate` dengan body `{ "reason" }` (wajib) membuat baris `impersonation_sessions` yang berakhir tepat 60 menit kemudian (tidak dapat diperpanjang) dan mengembalikan access token tenant (`sub` = ID pengguna platform, `tid`, `imp`; tanpa refresh token dan tanpa baris `sessions`); extractor `Principal` mengenali `imp`, menolak sesi yang sudah berakhir (401 `session_revoked`), lalu memasang `impersonating = true` dan peran aktif `support` saja (DSD `dsd_impersonation`); rute untuk mengakhiri lebih awal tidak dibuat di F0-18; (b) Support juga mendapat izin tulis tertentu (sebutkan).
+- Jawaban: (diisi pemilik produk)
+
+## Q-102 · OPEN · 2026-12-17
+- Tugas: F0-18; memengaruhi F0-25, PLT-02
+- Dokumen: PRD 4.4 (wizard: profil, logo, kepala sekolah, zona waktu, jenjang, tahun ajaran, admin pertama), PLT-01; PRD 9 (`POST /platform/tenants`); TASKLIST F0-18 ("provisioning manual (seed peran, batasan, pengaturan, admin pertama)"); BE §5.5 (`ezcbt_platform` tidak dapat menulis tabel tenant)
+- Pertanyaan: Apa isi `POST /platform/tenants`, dan bagaimana password admin pertama diserahkan?
+- Dampak bila salah: password admin pertama bocor, atau tenant tertinggal setengah jadi dan tidak dapat login.
+- Opsi yang terlihat: (a) body: `slug`, `npsn`, `name`, `timezone`, `education_level`, `plan_id`, `admin_username`; logo, kepala sekolah, dan tahun ajaran diisi Admin Sekolah lewat pengaturan (tugas pengaturan); server membuat password acak admin pertama dan mengembalikannya sekali di respons 201 (hanya hash yang disimpan, tidak pernah di-log); urutan: tenant + subdomain bawaan + DEK (role `ezcbt_platform`), lalu `tenant_settings` bawaan, peran sistem, batasan sistem, akun admin dan penugasan `admin_sekolah` dalam satu transaksi tenant (`ezcbt_app`); bila langkah tenant gagal, baris tenant dan subdomain dihapus kembali dan respons 500; (b) Super Admin mengisi password admin pertama di body.
+- Jawaban: (diisi pemilik produk)
+
+## Q-103 · OPEN · 2026-12-17
+- Tugas: F0-18
+- Dokumen: PRD 3.4 (kardinalitas "minimal 2 Super Admin Platform"), PRD 3.2; PRD 9 (tidak ada rute pengelolaan pengguna platform); TASKLIST F0-18 (penerimaan, Q-059); Q-057 (perintah migrator untuk seed)
+- Pertanyaan: Lewat apa pengguna platform dibuat, diubah perannya, dan dinonaktifkan, dan kapan aturan minimal 2 Super Admin ditegakkan?
+- Dampak bila salah: tidak ada Super Admin pertama untuk masuk ke konsol, atau Super Admin terakhir dapat dinonaktifkan sehingga platform kehilangan pengelola.
+- Opsi yang terlihat: (a) subperintah `ezcbt-migrator platform-user add | set-role | deactivate` dengan `DATABASE_URL` role `ezcbt_platform` (password dibaca dari stdin, tidak dari argumen), dicatat di `platform_audit_logs` dengan pelaku sistem; aturan minimal 2 Super Admin aktif ditegakkan saat menonaktifkan atau menurunkan Super Admin (ditolak `cardinality_min_active`), bukan saat pembuatan awal; rute pengelolaan di konsol menyusul; `make dev-seed` membuat dua Super Admin dan satu Support sintetis; (b) rute API `/platform/users` (`GET`, `POST`, `PATCH`) dibuat di F0-18.
+- Jawaban: (diisi pemilik produk)
+
+## Q-104 · OPEN · 2026-12-17
+- Tugas: F0-18; memengaruhi F0-25
+- Dokumen: PRD PLT-01, 4.4 (trial → aktif → ditangguhkan → diakhiri); PRD 9 (`PATCH /platform/tenants/:id`); BE §5.2 langkah 4 dan 7 (cache `host:{host}`, 410 untuk `terminated`), §7.2 (`invalid_transition` hanya bersumber mesin status peserta)
+- Pertanyaan: Kolom apa yang dapat diubah lewat `PATCH /platform/tenants/:id`, transisi status mana yang sah, dan apa kode galat untuk transisi tidak sah?
+- Dampak bila salah: tenant yang sudah diakhiri dapat dihidupkan kembali, atau tenant yang ditangguhkan tetap dilayani penuh karena cache host basi.
+- Opsi yang terlihat: (a) `name`, `timezone`, `education_level`, `plan_id`, `status` (`slug` dan `npsn` tetap); transisi sah: `trial → active | suspended | terminated`, `active → suspended | terminated`, `suspended → active | terminated`; `terminated` final; transisi lain 409 `invalid_transition` (sumber kode di BE §7.2 diperluas lewat PR dokumen terpisah); setiap perubahan menghapus kunci cache `host:*` milik tenant itu dan tercatat di `platform_audit_logs`; (b) `PATCH` hanya mengubah `status`.
+- Jawaban: (diisi pemilik produk)
