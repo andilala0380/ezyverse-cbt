@@ -81,7 +81,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | F0-21 | Observability dasar: tracing + OTLP, metrik BE §16, redaksi log | F0-01 | BE §16 | Tes redaksi: field sensitif tidak pernah muncul di keluaran log | DONE | agen-claude-code |
 | F0-22 | Audit log tenant (`audit_logs`) dan platform (`platform_audit_logs`, Q-021); pencatatan login (`login_logs`) | F0-10 | PRD AUD-02, AUD-03 | Port `AuditLog` tersedia dan diuji; login staf tercatat di `audit_logs`; setiap login berhasil dan gagal untuk akun yang ada tercatat di `login_logs` (Q-050, Q-054). Aksi sensitif lain dicatat oleh tugas pembuatnya | DONE | agen-claude-code |
 | F0-27 | Tindak lanjut Q-042: refresh memperpanjang TTL kunci `session` bila `sid`-nya sama; `claim` memakai perangkat di kunci `presence` bila kunci `session` tidak ada | F0-11 | BE §8.3, §8.4; PRD AUTH-03; Q-042; ADR-0008 | Kunci `session` hilang (kedaluwarsa atau data Dragonfly hilang) dan `presence` berisi perangkat lain → login dari perangkat lain ditolak `account_in_use`; refresh memperpanjang TTL kunci `session` milik sesi itu | DONE | agen-claude-code |
-| F0-28 | API Kontrol Akses (Q-058): `/admin/access/permissions`, `/admin/access/roles` (+ `permissions`, `parents`), `/admin/access/assignments`, `/admin/access/constraints`, `/admin/access/policies` | F0-13, F0-14, F0-15, F0-16 | PRD 3.2–3.4, 3.8, 9; BE §9.2–9.5, §9.7 | Setiap rute punya tes izin positif dan negatif; perubahan tercatat di `audit_logs` dengan pelaku; izin terkunci tidak dapat diubah tenant (Q-055) | WAITING | – |
+| F0-28 | API Kontrol Akses (Q-058): `/admin/access/permissions`, `/admin/access/roles` (+ `permissions`, `parents`), `/admin/access/assignments`, `/admin/access/constraints`, `/admin/access/policies` | F0-13, F0-14, F0-15, F0-16 | PRD 3.2–3.4, 3.8, 9; BE §9.2–9.5, §9.7 | Setiap rute punya tes izin positif dan negatif; perubahan tercatat di `audit_logs` dengan pelaku; izin terkunci tidak dapat diubah tenant (Q-055) | REVIEW | agen-claude-code |
 
 ### 3.2 Frontend
 
@@ -182,7 +182,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 | Pengumuman pemeliharaan | PLT-09 | P1 |
 | Faktur otomatis, payment gateway; tabel `subscriptions` (Q-021) | PLT-10 | P1/P2 |
 | MFA TOTP | AUTH-12 | P1 |
-| ABAC Tahap C: template kebijakan per tenant, ABAC-08/09, peran kustom, Auditor (dengan DSD Auditor ↔ Operator/Admin Sekolah, Q-059) | PRD 3.8 | P1 |
+| ABAC Tahap C: template kebijakan per tenant, ABAC-08/09, peran kustom (termasuk `POST`/`PATCH /admin/access/roles` dan `PUT /admin/access/roles/:id/parents`, Q-093), Auditor (dengan DSD Auditor ↔ Operator/Admin Sekolah, Q-059) | PRD 3.8 | P1 |
 | ABAC Tahap D: persetujuan empat mata, kampanye tinjauan | PRD 3.8 | P2 |
 | Salin ujian ke tahun ajaran baru | EXM-12 | P1 |
 | File konfigurasi SEB | STU-16 | P1 |

@@ -4,18 +4,22 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
+use application::ports::access::{AccessCatalog, AssignmentFilter, AssignmentKey};
 use application::ports::audit::AuditEntry;
 use application::ports::rbac::{
     AddParentOutcome, AssignOutcome, AssignmentValidity, NewAssignment, RbacStore, RevokeOutcome,
-    SeedOutcome, SetMaxOutcome,
+    SeedOutcome, SetMaxOutcome, SetPermissionsOutcome,
 };
 use domain::audit::{Actor, AuditAction};
 use domain::authz::catalog::{PERMISSIONS, SYSTEM_ROLES, effective_permissions};
-use domain::authz::constraints::AssignmentScope;
+use domain::authz::constraints::{AssignmentScope, ConstraintCode, SodKind};
+use domain::authz::policy::PolicyMode;
 use domain::authz::{RoleAssignmentId, RoleId};
 use domain::identity::UserId;
 use domain::tenant::TenantId;
+use infrastructure::cedar::{CedarAccessCatalog, PolicyLibrary};
 use infrastructure::postgres::{PgRbacStore, connect_pool};
 use sqlx::{Connection, PgConnection};
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -59,6 +63,37 @@ impl Db {
                 .await
                 .expect("pool"),
         )
+    }
+
+    async fn catalog(&self) -> CedarAccessCatalog {
+        CedarAccessCatalog::new(
+            connect_pool(&self.url("ezcbt_app"), 4, 0)
+                .await
+                .expect("pool"),
+            Arc::new(PolicyLibrary::embedded().expect("kebijakan")),
+        )
+    }
+
+    async fn epoch(&self) -> i64 {
+        sqlx::query_scalar("SELECT authz_epoch::bigint FROM tenants WHERE id = $1")
+            .bind(A.as_uuid())
+            .fetch_one(&mut self.su().await)
+            .await
+            .expect("epoch")
+    }
+
+    /// Izin langsung peran `key`, urut.
+    async fn direct(&self, key: &str) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT rp.permission_key FROM role_permissions rp
+               JOIN roles r ON r.tenant_id = rp.tenant_id AND r.id = rp.role_id
+              WHERE rp.tenant_id = $1 AND r.key = $2 ORDER BY 1",
+        )
+        .bind(A.as_uuid())
+        .bind(key)
+        .fetch_all(&mut self.su().await)
+        .await
+        .expect("izin langsung")
     }
 
     async fn role(&self, key: &str) -> RoleId {
@@ -793,4 +828,340 @@ async fn seed_batasan_sistem_idempoten() {
         )
         .await;
     assert_eq!(admin_min, 1);
+}
+
+fn keys(keys: &[&'static str]) -> BTreeSet<&'static str> {
+    keys.iter().copied().collect()
+}
+
+#[tokio::test]
+async fn izin_langsung_diganti_dan_izin_terkunci_tidak_berubah() {
+    let (db, store, admin) = seeded().await;
+    let guru = db.role("guru").await;
+    let entry = |role: RoleId| audit_on(admin, "role", role.to_string());
+    let before = db.epoch().await;
+
+    let updated = store
+        .set_role_permissions(
+            A,
+            guru,
+            &keys(&["exams:view", "results:view", "audit:view"]),
+            &entry(guru),
+        )
+        .await
+        .expect("ganti");
+    let SetPermissionsOutcome::Updated { added, removed } = updated else {
+        panic!("{updated:?}");
+    };
+    assert_eq!(added, ["audit:view"]);
+    assert!(
+        removed.contains(&"questions:view".to_owned()),
+        "{removed:?}"
+    );
+    assert_eq!(
+        db.direct("guru").await,
+        ["audit:view", "exams:view", "results:view"]
+    );
+    assert_eq!(db.epoch().await, before + 1);
+    let details: serde_json::Value = sqlx::query_scalar(
+        "SELECT details FROM audit_logs
+          WHERE tenant_id = $1 AND resource_type = 'role' AND actor_kind = 'user'",
+    )
+    .bind(A.as_uuid())
+    .fetch_one(&mut db.su().await)
+    .await
+    .expect("audit");
+    assert_eq!(details["added"], serde_json::json!(["audit:view"]));
+    assert_eq!(details["removed"], serde_json::json!(removed));
+
+    // Daftar yang sama: tidak ada yang ditulis.
+    let same = store
+        .set_role_permissions(
+            A,
+            guru,
+            &keys(&["exams:view", "results:view", "audit:view"]),
+            &entry(guru),
+        )
+        .await;
+    assert_eq!(same.ok(), Some(SetPermissionsOutcome::Unchanged));
+    assert_eq!(db.epoch().await, before + 1);
+
+    // Izin terkunci tidak dapat dicabut atau ditambahkan; tidak ada yang tertulis.
+    let operator = db.role("operator").await;
+    let held = db.direct("operator").await;
+    let mut without: BTreeSet<&'static str> = held
+        .iter()
+        .filter_map(|key| domain::authz::catalog::permission(key).map(|def| def.key))
+        .collect();
+    without.remove("credentials:decrypt");
+    let revoked = store
+        .set_role_permissions(A, operator, &without, &entry(operator))
+        .await;
+    assert_eq!(
+        revoked.ok(),
+        Some(SetPermissionsOutcome::LockedChanged {
+            permission: "credentials:decrypt".to_owned()
+        })
+    );
+    assert_eq!(db.direct("operator").await, held);
+    let added_locked = store
+        .set_role_permissions(
+            A,
+            guru,
+            &keys(&["exams:view", "settings:security"]),
+            &entry(guru),
+        )
+        .await;
+    assert_eq!(
+        added_locked.ok(),
+        Some(SetPermissionsOutcome::LockedChanged {
+            permission: "settings:security".to_owned()
+        })
+    );
+    assert_eq!(
+        db.direct("guru").await,
+        ["audit:view", "exams:view", "results:view"]
+    );
+
+    let unknown = RoleId::from_uuid(Uuid::now_v7());
+    let missing = store
+        .set_role_permissions(A, unknown, &keys(&["exams:view"]), &entry(unknown))
+        .await;
+    assert_eq!(missing.ok(), Some(SetPermissionsOutcome::RoleNotFound));
+    assert_eq!(db.epoch().await, before + 1);
+    let audited = db
+        .count(
+            "SELECT count(*) FROM audit_logs
+              WHERE tenant_id = $1 AND actor_kind = 'user' AND resource_type = 'role'",
+        )
+        .await;
+    assert_eq!(audited, 1);
+}
+
+#[tokio::test]
+async fn penggantian_izin_bersamaan_diserialkan() {
+    let (db, store, admin) = seeded().await;
+    let pengawas = db.role("pengawas").await;
+    let entry = audit_on(admin, "role", pengawas.to_string());
+    for _ in 0..3 {
+        let one = keys(&["exams:view", "master:view"]);
+        let two = keys(&["exams:view", "violations:view"]);
+        let (first, second) = tokio::join!(
+            store.set_role_permissions(A, pengawas, &one, &entry),
+            store.set_role_permissions(A, pengawas, &two, &entry),
+        );
+        // Keduanya berhasil tanpa bentrok kunci. Mulai putaran kedua peran sudah memegang salah
+        // satu daftar, jadi yang kebetulan berjalan lebih dulu boleh `Unchanged`; yang berjalan
+        // kemudian selalu mengubah.
+        let outcomes = [first, second];
+        assert!(
+            outcomes.iter().all(|outcome| matches!(
+                outcome,
+                Ok(SetPermissionsOutcome::Updated { .. } | SetPermissionsOutcome::Unchanged)
+            )),
+            "{outcomes:?}"
+        );
+        assert!(
+            outcomes
+                .iter()
+                .any(|outcome| matches!(outcome, Ok(SetPermissionsOutcome::Updated { .. }))),
+            "{outcomes:?}"
+        );
+        let direct = db.direct("pengawas").await;
+        assert!(
+            direct == ["exams:view", "master:view"] || direct == ["exams:view", "violations:view"],
+            "{direct:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn katalog_peran_urut_prioritas_dengan_induk_dan_izin_warisan() {
+    let (db, _store, _) = seeded().await;
+    let roles = db.catalog().await.roles(A).await.expect("peran");
+    let order: Vec<&str> = roles.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "admin_sekolah",
+            "operator",
+            "koordinator_kurikulum",
+            "proktor",
+            "guru",
+            "pengawas",
+            "siswa"
+        ]
+    );
+    let operator = &roles[1];
+    let parents: Vec<&str> = operator.parents.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(parents, ["koordinator_kurikulum", "proktor"]);
+    assert_eq!(operator.permissions, db.direct("operator").await);
+    assert!(
+        operator
+            .inherited_permissions
+            .contains(&"exams:monitor".to_owned())
+    );
+    assert!(
+        operator
+            .inherited_permissions
+            .contains(&"results:recalculate".to_owned())
+    );
+    assert!(
+        operator
+            .inherited_permissions
+            .iter()
+            .all(|key| !operator.permissions.contains(key))
+    );
+    let mut sorted = operator.inherited_permissions.clone();
+    sorted.sort();
+    assert_eq!(operator.inherited_permissions, sorted);
+    let siswa = &roles[6];
+    assert!(siswa.parents.is_empty() && siswa.inherited_permissions.is_empty());
+    assert!(roles.iter().all(|r| r.is_system));
+}
+
+#[tokio::test]
+async fn katalog_penugasan_tanpa_yang_kedaluwarsa_berhalaman() {
+    let (db, store, admin) = seeded().await;
+    let budi = add_user(&db, "budi", "guru").await;
+    let ani = add_user(&db, "ani", "guru").await;
+    store
+        .seed_system_roles(A, SYSTEM_ROLES, Actor::System)
+        .await
+        .expect("seed ulang");
+    let pengawas = db.role("pengawas").await;
+    let mut granted = assignment(budi, pengawas, AssignmentScope::Tenant);
+    granted.granted_by = Some(UserId::from_uuid(admin));
+    assert_eq!(
+        assign(&store, admin, granted).await,
+        AssignOutcome::Assigned
+    );
+    let expired = RoleAssignmentId::from_uuid(Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO user_role_assignments (tenant_id, id, user_id, role_id, scope_type,
+                                            valid_from, valid_until)
+         VALUES ($1, $2, $3, $4, 'tenant', now() - interval '2 days', now() - interval '1 day')",
+    )
+    .bind(A.as_uuid())
+    .bind(expired.as_uuid())
+    .bind(ani)
+    .bind(pengawas.as_uuid())
+    .execute(&mut db.su().await)
+    .await
+    .expect("penugasan kedaluwarsa");
+
+    let catalog = db.catalog().await;
+    let all = catalog
+        .assignments(A, AssignmentFilter::default(), None, 100)
+        .await
+        .expect("penugasan");
+    let listed: Vec<(&str, &str)> = all
+        .iter()
+        .map(|a| (a.user.username.as_str(), a.role.key.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("admin-1", "admin_sekolah"),
+            ("ani", "guru"),
+            ("budi", "guru"),
+            ("budi", "pengawas")
+        ]
+    );
+    assert_eq!(
+        all[3].granted_by.as_ref().map(|g| g.username.as_str()),
+        Some("admin-1")
+    );
+    assert!(all[0].granted_by.is_none());
+    assert_eq!(all[0].role_juniors, 5);
+
+    // Halaman satu-satu menghasilkan urutan yang sama.
+    let mut paged = Vec::new();
+    let mut after: Option<AssignmentKey> = None;
+    loop {
+        let page = catalog
+            .assignments(A, AssignmentFilter::default(), after.as_ref(), 1)
+            .await
+            .expect("halaman");
+        let Some(row) = page.into_iter().next() else {
+            break;
+        };
+        after = Some(AssignmentKey::of(&row));
+        paged.push(row.id);
+    }
+    assert_eq!(paged, all.iter().map(|a| a.id).collect::<Vec<_>>());
+
+    let filter = AssignmentFilter {
+        user: Some(UserId::from_uuid(budi)),
+        role: Some(pengawas),
+    };
+    let filtered = catalog
+        .assignments(A, filter, None, 100)
+        .await
+        .expect("filter");
+    assert_eq!(filtered.len(), 1);
+    let ani_only = AssignmentFilter {
+        user: Some(UserId::from_uuid(ani)),
+        role: Some(pengawas),
+    };
+    assert!(
+        catalog
+            .assignments(A, ani_only, None, 100)
+            .await
+            .expect("filter")
+            .is_empty()
+    );
+    let old = catalog.assignment(A, expired).await.expect("satu");
+    assert_eq!(old.map(|a| a.id), Some(expired));
+    let none = catalog
+        .assignment(A, RoleAssignmentId::from_uuid(Uuid::now_v7()))
+        .await
+        .expect("satu");
+    assert!(none.is_none());
+}
+
+#[tokio::test]
+async fn katalog_batasan_dan_kebijakan() {
+    let (db, _store, _) = seeded().await;
+    let catalog = db.catalog().await;
+    let constraints = catalog.constraints(A).await.expect("batasan");
+    assert_eq!(constraints.sod.len(), 6);
+    for sod in &constraints.sod {
+        assert_eq!(sod.kind, SodKind::Ssd);
+        assert_eq!(sod.constraint, ConstraintCode::SsdStudentStaff);
+        assert!(sod.is_system && sod.enabled);
+        assert_eq!(sod.max_count, 1);
+        assert!(sod.roles.iter().any(|r| r.key == "siswa"), "{sod:?}");
+    }
+    assert_eq!(constraints.cardinality.len(), 1);
+    let admin = &constraints.cardinality[0];
+    assert_eq!(
+        (
+            admin.role.key.as_str(),
+            admin.min_active,
+            admin.max_active,
+            admin.active_count
+        ),
+        ("admin_sekolah", 1, None, 1)
+    );
+
+    // Baris terkunci tetap enforce; params dari authz_policies.
+    sqlx::query(
+        "INSERT INTO authz_policies (tenant_id, policy_id, mode, params)
+         VALUES ($1, 'ABAC-02', 'off', '{\"batas\": 3}')",
+    )
+    .bind(A.as_uuid())
+    .execute(&mut db.su().await)
+    .await
+    .expect("kebijakan");
+    let policies = catalog.policies(A).await.expect("kebijakan");
+    let ids: Vec<&str> = policies.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["ABAC-02", "ABAC-03", "ABAC-04", "BASE"]);
+    assert!(
+        policies
+            .iter()
+            .all(|p| p.locked && p.mode == PolicyMode::Enforce)
+    );
+    assert_eq!(policies[0].params.get("batas"), Some(&serde_json::json!(3)));
+    assert!(policies[3].params.is_empty());
 }

@@ -243,6 +243,15 @@ pub fn system_ssd_pairs() -> impl Iterator<Item = (UserRole, UserRole)> {
         .map(|staff| (UserRole::Siswa, staff))
 }
 
+/// Nama batasan (Q-061) sebuah baris `sod_constraints`. Di F0 satu-satunya baris adalah SSD sistem
+/// Siswa ↔ staf (Q-060); tugas yang menambah jenis lain (F0-18, F1-08, P1) menambah pemetaannya.
+pub fn sod_constraint_code(kind: SodKind, is_system: bool) -> Option<ConstraintCode> {
+    match (kind, is_system) {
+        (SodKind::Ssd, true) => Some(ConstraintCode::SsdStudentStaff),
+        _ => None,
+    }
+}
+
 /// `max_count` SSD sistem.
 pub const SYSTEM_SSD_MAX_COUNT: u32 = 1;
 

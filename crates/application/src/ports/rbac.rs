@@ -1,6 +1,7 @@
 //! Peran, hierarki, izin peran, penugasan, dan batasan (BE §9.2, §9.3, §9.5). Implementasi di
 //! `infrastructure`.
 
+use std::collections::BTreeSet;
 use std::error::Error as StdError;
 use std::future::Future;
 use std::num::NonZeroU32;
@@ -124,6 +125,24 @@ pub enum SetMaxOutcome {
     BelowMinimum,
 }
 
+/// Hasil [`RbacStore::set_role_permissions`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetPermissionsOutcome {
+    /// Izin berubah; kunci yang ditambahkan dan dicabut, masing-masing urut.
+    Updated {
+        added: Vec<String>,
+        removed: Vec<String>,
+    },
+    /// Daftar sama dengan izin langsung saat ini; tidak ada yang ditulis.
+    Unchanged,
+    RoleNotFound,
+    /// Izin terkunci `permission` akan dicabut atau ditambahkan (Q-055, Q-094); tidak ada yang
+    /// ditulis.
+    LockedChanged {
+        permission: String,
+    },
+}
+
 pub trait RbacStore: Send + Sync {
     /// Seed peran sistem dalam satu transaksi tenant, idempoten (Q-055..Q-057):
     ///
@@ -173,6 +192,18 @@ pub trait RbacStore: Send + Sync {
         assignment: RoleAssignmentId,
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<RevokeOutcome, RbacPortError>> + Send;
+
+    /// Mengganti izin langsung peran `role` dengan `permissions` (kunci katalog) dalam satu
+    /// transaksi yang diserialkan per tenant. Perubahan pada izin terkunci ditolak
+    /// ([`domain::authz::catalog::locked_change`]). Bila ada perubahan: `authz_epoch` dinaikkan dan
+    /// `audit` ditulis dengan `details.added` dan `details.removed` dari adapter.
+    fn set_role_permissions(
+        &self,
+        tenant: TenantId,
+        role: RoleId,
+        permissions: &BTreeSet<&'static str>,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<SetPermissionsOutcome, RbacPortError>> + Send;
 
     /// Mengubah `role_cardinality.max_active` sebuah peran (`None` = tanpa batas atas).
     fn set_role_max_active(

@@ -1,0 +1,247 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH a AS (\n               SELECT a.id, a.user_id, u.username, u.role AS user_role, a.role_id,\n                      r.key AS role_key, r.name AS role_name,\n                      (SELECT count(*) FROM role_closure c\n                        WHERE c.tenant_id = r.tenant_id AND c.ancestor_id = r.id\n                          AND c.depth > 0)::int AS juniors,\n                      a.scope_type, a.exam_id, a.session_slot_id, a.room_id, a.class_id,\n                      a.subject_id, a.valid_from, a.valid_until, g.id AS granted_id,\n                      g.username AS granted_username, a.created_at\n                 FROM user_role_assignments a\n                 JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.user_id\n                 JOIN roles r ON r.tenant_id = a.tenant_id AND r.id = a.role_id\n                 LEFT JOIN users g ON g.tenant_id = a.tenant_id AND g.id = a.granted_by\n                WHERE a.tenant_id = $1\n                  AND CASE WHEN $2::uuid IS NULL\n                           THEN a.valid_until IS NULL OR a.valid_until > now()\n                           ELSE a.id = $2 END\n                  AND ($3::uuid IS NULL OR a.user_id = $3)\n                  AND ($4::uuid IS NULL OR a.role_id = $4)\n           )\n           SELECT id AS \"id!\", user_id AS \"user_id!\", username AS \"username!\",\n                  user_role AS \"user_role!\", role_id AS \"role_id!\", role_key AS \"role_key!\",\n                  role_name AS \"role_name!\", juniors AS \"juniors!\",\n                  scope_type AS \"scope_type!\", exam_id, session_slot_id, room_id, class_id,\n                  subject_id, valid_from AS \"valid_from!\", valid_until,\n                  granted_id AS \"granted_id?\", granted_username AS \"granted_username?\",\n                  created_at AS \"created_at!\"\n             FROM a\n            WHERE $5::text IS NULL\n               OR (username, -juniors, role_key, id) > ($5::text, -$6::int, $7::text, $8::uuid)\n            ORDER BY username, juniors DESC, role_key, id\n            LIMIT $9",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "username!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "user_role!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "role_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "role_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "role_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "role_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "juniors!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "scope_type!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "scope_type"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "exam_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "exam_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "session_slot_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "session_slot_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "room_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "room_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "class_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "class_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "subject_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "subject_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "valid_from!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "valid_from"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "valid_until",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "valid_until"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "granted_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "granted_username?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6ea50c88dfaa93acce08b28ea6573a7c65dd87f7b3547df2e239dda3f7c10636"
+}
