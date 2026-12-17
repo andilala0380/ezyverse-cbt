@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT policy_id, params FROM authz_policies WHERE tenant_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "policy_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "authz_policies",
+            "name": "policy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "params",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "authz_policies",
+            "name": "params"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3b1a4076ae24e055821afa531f1d616a8ecd6ea9a06ee82fb4f05afa1bd00920"
+}

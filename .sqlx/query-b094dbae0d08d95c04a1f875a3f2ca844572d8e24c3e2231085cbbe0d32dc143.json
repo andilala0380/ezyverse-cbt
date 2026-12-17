@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, kind, role_ids, max_count, enabled, is_system\n           FROM sod_constraints WHERE tenant_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sod_constraints",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sod_constraints",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "role_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "sod_constraints",
+            "name": "role_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "max_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sod_constraints",
+            "name": "max_count"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "sod_constraints",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_system",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "sod_constraints",
+            "name": "is_system"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b094dbae0d08d95c04a1f875a3f2ca844572d8e24c3e2231085cbbe0d32dc143"
+}

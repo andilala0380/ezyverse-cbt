@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::str::FromStr;
 
+use application::ports::access::PolicyState;
 use application::ports::review::RestrictingPolicy;
 use cedar_policy::{
     ActionConstraint, Effect, EntityUid, Policy, PolicyId, PolicySet, Schema, ValidationMode,
@@ -12,6 +13,8 @@ use cedar_policy::{
 };
 use domain::authz::catalog::PermissionDef;
 use domain::authz::policy::{ActionGroup, BASE_POLICY, PolicyMode, is_locked};
+
+use serde_json::{Map, Value};
 
 use super::CedarError;
 
@@ -218,6 +221,36 @@ impl PolicyLibrary {
         found.sort_by(|a, b| a.id.cmp(&b.id));
         found
     }
+
+    /// Semua kebijakan yang dimuat beserta mode tenant seperti [`Self::compose`], urut ID
+    /// (Q-098). BASE selalu `enforce` dan terkunci. `params` per ID dari `authz_policies`;
+    /// objek kosong bila tidak ada.
+    pub fn states(
+        &self,
+        overrides: &HashMap<String, PolicyMode>,
+        params: &mut BTreeMap<String, Map<String, Value>>,
+    ) -> Vec<PolicyState> {
+        let mut states: Vec<PolicyState> = self
+            .managed
+            .iter()
+            .map(|managed| PolicyState {
+                id: managed.id.clone(),
+                mode: managed.mode(overrides),
+                default_mode: managed.default,
+                locked: is_locked(&managed.id),
+                params: params.remove(&managed.id).unwrap_or_default(),
+            })
+            .collect();
+        states.push(PolicyState {
+            id: BASE_POLICY.to_owned(),
+            mode: PolicyMode::Enforce,
+            default_mode: PolicyMode::Enforce,
+            locked: true,
+            params: params.remove(BASE_POLICY).unwrap_or_default(),
+        });
+        states.sort_by(|a, b| a.id.cmp(&b.id));
+        states
+    }
 }
 
 /// Memeriksa berkas di direktori `policies/` (untuk `cargo xtask check-cedar`):
@@ -348,6 +381,48 @@ mod tests {
         }
         assert!(!library.knows("BASE"));
         assert!(!library.knows("ABAC-01"));
+    }
+
+    #[test]
+    fn status_kebijakan_urut_id_termasuk_base_terkunci() {
+        let mut policies = texts();
+        policies.push(
+            "@id(\"UJI-01\") forbid (principal, action == Action::\"master:manage\", resource) when { principal.impersonating };",
+        );
+        let defaults = format!("{DEFAULTS_FILE}\"UJI-01\" = \"off\"\n");
+        let library = PolicyLibrary::from_sources(SCHEMA_FILE, &policies, &defaults).unwrap();
+        let overrides = HashMap::from([
+            ("UJI-01".to_owned(), PolicyMode::Shadow),
+            ("ABAC-03".to_owned(), PolicyMode::Off),
+        ]);
+        let mut params = BTreeMap::from([(
+            "UJI-01".to_owned(),
+            Map::from_iter([("batas".to_owned(), Value::from(3))]),
+        )]);
+        let states = library.states(&overrides, &mut params);
+        let summary: Vec<(&str, PolicyMode, PolicyMode, bool, usize)> = states
+            .iter()
+            .map(|s| {
+                (
+                    s.id.as_str(),
+                    s.mode,
+                    s.default_mode,
+                    s.locked,
+                    s.params.len(),
+                )
+            })
+            .collect();
+        use PolicyMode::{Enforce, Off, Shadow};
+        assert_eq!(
+            summary,
+            vec![
+                ("ABAC-02", Enforce, Enforce, true, 0),
+                ("ABAC-03", Enforce, Enforce, true, 0),
+                ("ABAC-04", Enforce, Enforce, true, 0),
+                ("BASE", Enforce, Enforce, true, 0),
+                ("UJI-01", Shadow, Off, false, 1),
+            ]
+        );
     }
 
     #[test]

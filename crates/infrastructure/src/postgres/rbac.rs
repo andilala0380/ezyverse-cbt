@@ -16,10 +16,10 @@ use std::num::NonZeroU32;
 use application::ports::audit::AuditEntry;
 use application::ports::rbac::{
     AddParentOutcome, AssignOutcome, NewAssignment, RbacPortError, RbacStore, RevokeOutcome,
-    SeedOutcome, SetMaxOutcome,
+    SeedOutcome, SetMaxOutcome, SetPermissionsOutcome,
 };
 use domain::audit::{Actor, AuditAction};
-use domain::authz::catalog::SystemRoleDef;
+use domain::authz::catalog::{SystemRoleDef, locked_change};
 use domain::authz::constraints::{
     CardinalityRule, SYSTEM_CARDINALITY, SYSTEM_SSD_MAX_COUNT, SodKind, SodRule, ssd_violation,
     system_ssd_pairs,
@@ -296,6 +296,21 @@ impl RbacStore for PgRbacStore {
         finish(tx, outcome == SetMaxOutcome::Updated).await?;
         Ok(outcome)
     }
+
+    async fn set_role_permissions(
+        &self,
+        tenant: TenantId,
+        role: RoleId,
+        permissions: &BTreeSet<&'static str>,
+        audit: &AuditEntry,
+    ) -> Result<SetPermissionsOutcome, RbacPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(RbacPortError::new)?;
+        let outcome = set_permissions_in(&mut tx, role.as_uuid(), permissions, audit)
+            .await
+            .map_err(RbacPortError::new)?;
+        finish(tx, matches!(outcome, SetPermissionsOutcome::Updated { .. })).await?;
+        Ok(outcome)
+    }
 }
 
 /// Bila `success`: naikkan `authz_epoch` lalu commit; selain itu rollback (tidak ada perubahan yang
@@ -462,7 +477,7 @@ async fn load_cardinality(
 /// Jumlah pemegang aktif peran `role` (Q-062): pengguna berbeda berstatus `active` dengan
 /// penugasan bercakupan `tenant` yang berlaku sekarang. `permanent_only` (untuk `min_active`)
 /// hanya menghitung penugasan tanpa `valid_until`.
-async fn count_active(
+pub(super) async fn count_active(
     tx: &mut TenantTx<'_>,
     role: Uuid,
     permanent_only: bool,
@@ -680,4 +695,74 @@ async fn set_max_in(
     .await?;
     insert_audit_entry(tx, audit).await?;
     Ok(SetMaxOutcome::Updated)
+}
+
+async fn set_permissions_in(
+    tx: &mut TenantTx<'_>,
+    role: Uuid,
+    desired: &BTreeSet<&'static str>,
+    audit: &AuditEntry,
+) -> Result<SetPermissionsOutcome, sqlx::Error> {
+    lock_tenant_rbac(tx).await?;
+    let tenant = tx.tenant_id().as_uuid();
+    let role_exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM roles WHERE tenant_id = $1 AND id = $2) AS "exists!""#,
+        tenant,
+        role
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if !role_exists {
+        return Ok(SetPermissionsOutcome::RoleNotFound);
+    }
+    let held = sqlx::query_scalar!(
+        "SELECT permission_key FROM role_permissions WHERE tenant_id = $1 AND role_id = $2",
+        tenant,
+        role
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let current: BTreeSet<&str> = held.iter().map(String::as_str).collect();
+    let desired: BTreeSet<&str> = desired.iter().copied().collect();
+    if let Some(permission) = locked_change(&current, &desired) {
+        return Ok(SetPermissionsOutcome::LockedChanged {
+            permission: permission.to_owned(),
+        });
+    }
+    let added: Vec<String> = desired
+        .difference(&current)
+        .map(|k| (*k).to_owned())
+        .collect();
+    let removed: Vec<String> = current
+        .difference(&desired)
+        .map(|k| (*k).to_owned())
+        .collect();
+    if added.is_empty() && removed.is_empty() {
+        return Ok(SetPermissionsOutcome::Unchanged);
+    }
+    sqlx::query!(
+        "DELETE FROM role_permissions
+          WHERE tenant_id = $1 AND role_id = $2 AND permission_key = ANY($3)",
+        tenant,
+        role,
+        &removed
+    )
+    .execute(tx.conn())
+    .await?;
+    sqlx::query!(
+        "INSERT INTO role_permissions (tenant_id, role_id, permission_key)
+         SELECT $1, $2, key FROM unnest($3::text[]) AS key",
+        tenant,
+        role,
+        &added
+    )
+    .execute(tx.conn())
+    .await?;
+    let mut entry = audit.clone();
+    entry.details.extend([
+        ("added".to_owned(), json!(added)),
+        ("removed".to_owned(), json!(removed)),
+    ]);
+    insert_audit_entry(tx, &entry).await?;
+    Ok(SetPermissionsOutcome::Updated { added, removed })
 }

@@ -1,5 +1,6 @@
 //! Adapter Cedar untuk port `Authorizer` (BE §9.6–9.8; PRD 3.5, 3.6; ADR-0009).
 
+pub mod access;
 mod authorizer;
 pub mod decision;
 pub mod library;
@@ -12,6 +13,7 @@ use application::ports::authz::EffectivePermissions;
 use domain::identity::SessionId;
 use domain::tenant::TenantId;
 
+pub use access::CedarAccessCatalog;
 pub use authorizer::CedarAuthorizer;
 pub use library::{ComposedPolicies, PolicyLibrary};
 pub use review::CedarAccessReview;
