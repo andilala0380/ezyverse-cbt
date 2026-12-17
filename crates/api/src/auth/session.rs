@@ -9,15 +9,18 @@ use axum::Json;
 use axum::extract::State;
 use domain::authz::RoleId;
 use domain::authz::constraints::AssignmentScope;
+use domain::platform::PlatformUserId;
 use serde::{Deserialize, Serialize};
 use shared::error::{AppError, FieldError};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::client::Client;
-use super::routes::{AuthExtract, Principal, UserResponse};
+use super::routes::{AnySession, AuthExtract, Principal, UserResponse};
 use crate::error::ApiError;
 use crate::json::JsonBody;
+use crate::platform::{ImpersonationResponse, PlatformConsole};
 
 /// Use case peran sesi dan profil, dipegang [`AuthState`](super::routes::AuthState).
 pub struct SessionAccess<Z, A, P> {
@@ -92,6 +95,9 @@ pub struct MeResponse {
     pub roles: Vec<SessionRoleResponse>,
     pub role_switch_required: bool,
     pub permissions: Vec<PermissionResponse>,
+    /// Hanya saat impersonasi: akhir sesi untuk banner (PLT-04, Q-105).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub impersonation: Option<ImpersonationResponse>,
 }
 
 fn role(role: SessionRole) -> SessionRoleResponse {
@@ -131,10 +137,11 @@ impl From<Me> for MeResponse {
     fn from(me: Me) -> Self {
         Self {
             user: UserResponse {
-                id: me.account.id.to_string(),
-                username: me.account.username,
-                role: me.account.role.as_str(),
+                id: me.user.id.to_string(),
+                username: me.user.username,
+                role: me.user.role,
             },
+            impersonation: me.impersonation_ends_at.map(ImpersonationResponse::at),
             roles: me.roles.roles.into_iter().map(role).collect(),
             role_switch_required: me.roles.role_switch_required,
             permissions: me
@@ -170,11 +177,7 @@ where
     G: SessionRegistry,
     Z: SessionRoleStore,
 {
-    let roles = auth
-        .access
-        .roles
-        .execute(principal.tenant, principal.user, principal.session)
-        .await?;
+    let roles = auth.access.roles.current(&principal.actor(None)).await?;
     Ok(Json(roles.into()))
 }
 
@@ -187,7 +190,7 @@ where
     request_body = SetSessionRolesRequest,
     responses(
         (status = 200, description = "Peran sesi setelah diganti.", body = SessionRolesResponse),
-        (status = "default", description = "Galat (BE §7.1): `validation_failed` (`role_ids`: `required` atau `invalid`), `constraint_violation` (`dsd`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `validation_failed` (`role_ids`: `required` atau `invalid`), `constraint_violation` (`dsd`, atau `dsd_impersonation` saat impersonasi).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn put_roles<I, L, S, R, G, P, Z, A>(
@@ -222,7 +225,9 @@ where
     Ok(Json(roles.into()))
 }
 
-/// Profil, peran sesi, dan izin efektif peran aktif (FE §9, Q-077).
+/// Profil, peran sesi, dan izin efektif peran aktif (FE §9, Q-077). Di host konsol: pengguna
+/// platform tanpa peran dan izin tenant; saat impersonasi: pengguna platform dengan peran Support
+/// (Q-105).
 #[utoipa::path(
     get,
     path = "/api/v1/auth/me",
@@ -235,7 +240,7 @@ where
 )]
 pub async fn me<I, L, S, R, G, P, Z, A>(
     State(auth): AuthExtract<I, L, S, R, G, P, Z, A>,
-    principal: Principal,
+    session: AnySession,
     Client(client): Client,
 ) -> Result<Json<MeResponse>, ApiError>
 where
@@ -245,6 +250,27 @@ where
     Z: SessionRoleStore,
     A: Authorizer,
 {
-    let me = auth.access.me.execute(&principal.actor(client.ip)).await?;
+    let principal = match session {
+        AnySession::Platform(who) => return Ok(Json(PlatformConsole::me(&who))),
+        AnySession::Tenant(principal) => principal,
+    };
+    let actor = principal.actor(client.ip);
+    let me = match principal.impersonation {
+        None => auth.access.me.execute(&actor).await?,
+        Some(_) => {
+            let console = auth.platform()?;
+            let user = console
+                .user(PlatformUserId::from_uuid(principal.user.as_uuid()))
+                .await?;
+            let ends_at = i64::try_from(principal.expires_at)
+                .ok()
+                .and_then(|secs| OffsetDateTime::from_unix_timestamp(secs).ok())
+                .ok_or_else(|| AppError::internal("akhir impersonasi tidak valid"))?;
+            auth.access
+                .me
+                .impersonated(&actor, user.username, ends_at)
+                .await?
+        }
+    };
     Ok(Json(me.into()))
 }

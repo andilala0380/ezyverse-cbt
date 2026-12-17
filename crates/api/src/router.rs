@@ -98,6 +98,8 @@ mod tests {
         }
 
         async fn put(&self, _: &str, _: &TenantCtx) {}
+
+        async fn evict(&self, _: &str) {}
     }
 
     impl ActiveSessions for Fake {

@@ -235,7 +235,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout: mencabut sesi dan menghapus cookie refresh (BE §8.3). */
+        /**
+         * Logout: mencabut sesi dan menghapus cookie refresh (BE §8.3). Di host konsol mencabut
+         *     `platform_sessions`; saat impersonasi tidak berefek (token dibuang klien, Q-105).
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -250,7 +253,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Profil, peran sesi, dan izin efektif peran aktif (FE §9, Q-077). */
+        /**
+         * Profil, peran sesi, dan izin efektif peran aktif (FE §9, Q-077). Di host konsol: pengguna
+         *     platform tanpa peran dan izin tenant; saat impersonasi: pengguna platform dengan peran Support
+         *     (Q-105).
+         */
         get: operations["me"];
         put?: never;
         post?: never;
@@ -306,6 +313,75 @@ export interface paths {
         get: operations["bootstrap"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paket yang tersedia (Q-106). */
+        get: operations["list_plans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar tenant, terbaru dulu (PRD 9). */
+        get: operations["list_tenants"];
+        put?: never;
+        /** Membuat tenant baru beserta admin pertamanya (PLT-01, Q-102). */
+        post: operations["create_tenant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/tenants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mengubah tenant (Q-104). Setiap perubahan diaudit dan membersihkan cache host tenant. */
+        patch: operations["update_tenant"];
+        trace?: never;
+    };
+    "/api/v1/platform/tenants/{id}/impersonate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Memulai impersonasi berizin (PLT-04, Q-101): alasan wajib, berakhir tepat 60 menit kemudian. */
+        post: operations["impersonate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -393,6 +469,27 @@ export interface components {
             cardinality: components["schemas"]["CardinalityResponse"][];
             sod: components["schemas"]["SodResponse"][];
         };
+        /** @description Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong. */
+        CreateTenantRequest: {
+            /** @default  */
+            admin_username?: string;
+            /** @default  */
+            education_level?: string;
+            /** @default  */
+            name?: string;
+            /** @default  */
+            npsn?: string;
+            /** @default  */
+            plan_id?: string;
+            /** @default  */
+            slug?: string;
+            /** @default  */
+            timezone?: string;
+        };
+        CreateTenantResponse: {
+            admin: components["schemas"]["FirstAdminResponse"];
+            tenant: components["schemas"]["TenantResponse"];
+        };
         /** @description Satu divergensi enforce ↔ shadow (Q-083). */
         DivergenceResponse: {
             action: string;
@@ -427,6 +524,11 @@ export interface components {
             /** @description Pesan sesuai `Accept-Language` (`id` | `en`). */
             message: string;
         };
+        /** @description Admin pertama tenant baru. `password` hanya dikembalikan sekali di sini (Q-102). */
+        FirstAdminResponse: {
+            password: string;
+            username: string;
+        };
         GrantorResponse: {
             id: string;
             username: string;
@@ -446,6 +548,33 @@ export interface components {
         };
         /** @enum {string} */
         HostKind: "tenant" | "platform" | "signup";
+        /** @description Body `POST /platform/tenants/{id}/impersonate` (PLT-04, Q-101). */
+        ImpersonateRequest: {
+            /**
+             * @description Wajib.
+             * @default
+             */
+            reason?: string;
+        };
+        /** @description Access token tenant untuk sesi impersonasi (Q-101); tanpa refresh token. */
+        ImpersonateResponse: {
+            access_token: string;
+            /** @description RFC 3339; tepat 60 menit setelah mulai. */
+            ends_at: string;
+            /**
+             * Format: int64
+             * @description Detik sampai sesi berakhir.
+             */
+            expires_in: number;
+            tenant: components["schemas"]["TenantResponse"];
+            /** @description Selalu `Bearer`. */
+            token_type: string;
+        };
+        /** @description Akhir impersonasi untuk banner (PLT-04, Q-105). */
+        ImpersonationResponse: {
+            /** @description RFC 3339. */
+            ends_at: string;
+        };
         /** @description Body `POST /auth/login` (PRD 9, Q-036). Field yang tidak dikirim dianggap kosong. */
         LoginRequest: {
             /**
@@ -487,6 +616,7 @@ export interface components {
         };
         /** @description Respons `GET /auth/me` (FE §9, Q-077). */
         MeResponse: {
+            impersonation?: components["schemas"]["ImpersonationResponse"] | null;
             permissions: components["schemas"]["PermissionResponse"][];
             role_switch_required: boolean;
             roles: components["schemas"]["SessionRoleResponse"][];
@@ -526,6 +656,23 @@ export interface components {
         /** @description Respons `GET /admin/access/permissions` (Q-095). */
         PermissionsResponse: {
             items: components["schemas"]["PermissionItem"][];
+        };
+        /** @description Paket (PRD 4.5, Q-106). `null` pada batas berarti "sesuai kontrak". */
+        PlanResponse: {
+            /** Format: int32 */
+            ai_platform_quota_monthly?: number | null;
+            code: string;
+            /** Format: int32 */
+            concurrent_participant_pct?: number | null;
+            custom_domain_allowed: boolean;
+            dedicated_db_allowed: boolean;
+            id: string;
+            name: string;
+            /** Format: int64 */
+            storage_bytes?: number | null;
+        };
+        PlansResponse: {
+            items: components["schemas"]["PlanResponse"][];
         };
         /** @description Respons `GET /admin/access/policies` (Q-098). */
         PoliciesResponse: {
@@ -682,6 +829,30 @@ export interface components {
             /** @description `Asia/Jakarta` | `Asia/Makassar` | `Asia/Jayapura`. */
             timezone: string;
         };
+        /** @description Satu tenant (PRD 4). */
+        TenantResponse: {
+            /** @description RFC 3339. */
+            created_at: string;
+            /** @description Subdomain bawaan (PRD 4.3). */
+            default_host?: string | null;
+            /** @description `sd`, `smp`, `sma`, atau `smk`. */
+            education_level: string;
+            id: string;
+            name: string;
+            npsn: string;
+            organization_id?: string | null;
+            plan_id: string;
+            slug: string;
+            /** @description `trial`, `active`, `suspended`, atau `terminated`. */
+            status: string;
+            /** @description `Asia/Jakarta`, `Asia/Makassar`, atau `Asia/Jayapura`. */
+            timezone: string;
+        };
+        TenantsResponse: {
+            items: components["schemas"]["TenantResponse"][];
+            /** @description `None` bila tidak ada halaman berikutnya. */
+            next_cursor?: string | null;
+        };
         /** @description Respons `POST /ws/ticket` (Q-087). */
         TicketResponse: {
             /** @description 64 karakter hex, sekali pakai, berlaku 30 detik di host tenant penerbitnya. */
@@ -703,6 +874,19 @@ export interface components {
             /** @description Selalu `Bearer`. */
             token_type: string;
             user: components["schemas"]["UserResponse"];
+        };
+        /** @description Body `PATCH /platform/tenants/{id}` (Q-104). Field yang tidak dikirim tidak diubah. */
+        UpdateTenantRequest: {
+            /** @default null */
+            education_level?: string | null;
+            /** @default null */
+            name?: string | null;
+            /** @default null */
+            plan_id?: string | null;
+            /** @default null */
+            status?: string | null;
+            /** @default null */
+            timezone?: string | null;
         };
         /** @description Respons `GET /admin/access/review/users/{id}` (Q-081). */
         UserAccessResponse: {
@@ -1319,7 +1503,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionRolesResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `validation_failed` (`role_ids`: `required` atau `invalid`), `constraint_violation` (`dsd`). */
+            /** @description Galat (BE §7.1): `validation_failed` (`role_ids`: `required` atau `invalid`), `constraint_violation` (`dsd`, atau `dsd_impersonation` saat impersonasi). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1359,6 +1543,176 @@ export interface operations {
             };
         };
     };
+    list_plans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paket, urut kode. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlansResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` selain Super Admin Platform. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_tenants: {
+        parameters: {
+            query?: {
+                /** @description Saring menurut status. */
+                status?: string;
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1–200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Satu halaman tenant. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden`, `validation_failed` (`status`, `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_tenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTenantRequest"];
+            };
+        };
+        responses: {
+            /** @description Tenant dibuat; password admin hanya ditampilkan sekali. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateTenantResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden`, `validation_failed` (`required`, `invalid`, `taken` untuk `slug` atau `npsn`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_tenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID tenant. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTenantRequest"];
+            };
+        };
+        responses: {
+            /** @description Tenant setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden`, `not_found`, `validation_failed`, `invalid_transition`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    impersonate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID tenant. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImpersonateRequest"];
+            };
+        };
+        responses: {
+            /** @description Access token tenant untuk sesi impersonasi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImpersonateResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden`, `not_found`, `validation_failed` (`reason`: `required`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     issue_ticket: {
         parameters: {
             query?: never;
@@ -1377,7 +1731,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `token_expired`, `tenant_mismatch`, `session_revoked`. */
+            /** @description Galat (BE §7.1): `token_expired`, `tenant_mismatch`, `session_revoked`, `forbidden` (sesi impersonasi). */
             default: {
                 headers: {
                     [name: string]: unknown;

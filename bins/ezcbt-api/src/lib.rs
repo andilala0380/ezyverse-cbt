@@ -9,17 +9,20 @@ use api::access_manage::{self, ManageState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
+use api::platform::{self, PlatformConsole, PlatformState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
+use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use axum::Router;
 use infrastructure::cedar::{
     CedarAccessCatalog, CedarAccessReview, CedarAuthorizer, PolicyLibrary,
 };
+use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly::{
     DragonflyClient, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter,
     DragonflyMessages, DragonflyPublisher, DragonflyRevocations, DragonflySessionRegistry,
@@ -28,14 +31,19 @@ use infrastructure::dragonfly::{
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgLoginAttempts, PgPolicyModeStore, PgPool, PgRbacStore,
-    PgSessionRoleStore, PgSessionStore, PgTenantDirectory,
+    LocalPasswordProvider, PgAuditLog, PgLoginAttempts, PgPlatformAuditLog, PgPlatformIdentity,
+    PgPlatformUsers, PgPolicyModeStore, PgPool, PgRbacStore, PgSessionRoleStore, PgSessionStore,
+    PgTenantDirectory, PgTenantProvisioner, PgTenantRegistry,
 };
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
 pub struct Deps<'a> {
     /// Terhubung sebagai `ezcbt_app`.
     pub pool: PgPool,
+    /// Terhubung sebagai `ezcbt_platform` (BE §5.5): registri tenant dan pengguna platform.
+    pub platform_pool: PgPool,
+    /// KEK untuk DEK tenant baru (BE §8.6).
+    pub keys: KeyRing,
     pub dragonfly: DragonflyClient,
     pub subscriber: DragonflySubscriber,
     pub messages: DragonflyMessages,
@@ -45,8 +53,10 @@ pub struct Deps<'a> {
     pub tokens: Arc<Tokens>,
     pub hub: HubConfig,
     pub tenant_host_cache_ttl_secs: u64,
-    pub console_host: Option<&'a str>,
+    pub console_host: &'a str,
     pub primary_domain: &'a str,
+    /// Domain induk subdomain bawaan tenant baru (`PLATFORM_BASE_DOMAINS` pertama, PRD 4.3).
+    pub base_domain: &'a str,
 }
 
 /// Aplikasi yang siap dilayani.
@@ -62,6 +72,8 @@ pub struct App {
 pub fn app(deps: Deps<'_>) -> App {
     let Deps {
         pool,
+        platform_pool,
+        keys,
         dragonfly,
         subscriber,
         messages,
@@ -72,6 +84,7 @@ pub fn app(deps: Deps<'_>) -> App {
         tenant_host_cache_ttl_secs,
         console_host,
         primary_domain,
+        base_domain,
     } = deps;
 
     let sessions = PgSessionStore::new(pool.clone());
@@ -93,6 +106,35 @@ pub fn app(deps: Deps<'_>) -> App {
         DragonflyGrantCache::new(dragonfly.clone()),
         Arc::clone(&policies),
     ));
+    // Konsol platform (F0-18): pengguna platform di rute `/auth/*` dan middleware registri.
+    let platform_users = PgPlatformUsers::new(platform_pool.clone());
+    let platform_audit = PgPlatformAuditLog::new(platform_pool.clone());
+    let console = PlatformConsole::new(
+        PlatformAuth::new(
+            PgPlatformIdentity::new(platform_pool.clone(), hasher.clone()),
+            platform_users.clone(),
+            platform_audit.clone(),
+        ),
+        Arc::clone(&tokens),
+    );
+    let platform_state = PlatformState::new(
+        PlatformTenants::new(
+            PgTenantRegistry::new(platform_pool.clone()),
+            PgTenantProvisioner::new(pool.clone()),
+            keys,
+            hasher.clone(),
+            DragonflyHostCache::new(dragonfly.clone(), tenant_host_cache_ttl_secs),
+            platform_audit,
+            base_domain,
+        ),
+        Impersonate::new(
+            PgTenantRegistry::new(platform_pool),
+            platform_users,
+            PgAuditLog::new(pool.clone()),
+        ),
+        Arc::clone(&tokens),
+    );
+
     let auth = AuthState::new(
         LocalPasswordProvider::new(pool.clone(), hasher),
         LoginLimiter::new(
@@ -106,8 +148,9 @@ pub fn app(deps: Deps<'_>) -> App {
         Arc::clone(&tokens),
         PgSessionRoleStore::new(pool.clone()),
         Arc::clone(&authorizer),
-    );
-    let gate = Gate::new(auth.authenticator(), Arc::clone(&authorizer));
+    )
+    .with_platform(console.clone());
+    let gate = Gate::new(auth.authenticator(), Arc::clone(&authorizer)).with_platform(console);
     let manage = ManageState::new(
         ManageAccess::new(
             CedarAccessCatalog::new(pool.clone(), Arc::clone(&policies)),
@@ -130,14 +173,15 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(routes::routes(auth))
         .merge(access::routes(review))
         .merge(access_manage::routes(manage))
-        .merge(realtime_routes);
+        .merge(realtime_routes)
+        .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();
 
     let cache = DragonflyHostCache::new(dragonfly, tenant_host_cache_ttl_secs);
     let tenancy = TenancyState::new(
         ResolveTenant::new(directory, cache),
         tokens,
-        console_host,
+        Some(console_host),
         primary_domain,
     );
     App {

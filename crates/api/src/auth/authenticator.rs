@@ -15,6 +15,7 @@ use application::ports::identity::{RevocationCache, SessionRegistry, SessionStor
 use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use domain::identity::{SessionId, UserId};
+use domain::platform::ImpersonationId;
 use domain::tenant::TenantId;
 use shared::error::{AppError, UnauthorizedCode};
 
@@ -82,19 +83,29 @@ impl Authenticator {
             .ok_or_else(|| AppError::internal("resolve_tenant tidak terpasang"))?;
         let tenant = tenant_of(ctx)?;
         // Tanpa token, token tidak sah, atau kedaluwarsa: klien menjalankan refresh (FE §7.1).
+        // Impersonasi yang sudah berakhir tidak dapat di-refresh (Q-101).
         let claims = bearer_token(&parts.headers)
             .ok_or(TokenFault::Invalid)
             .and_then(|token| self.tokens.read_access(token))
-            .map_err(|_| unauthorized(UnauthorizedCode::TokenExpired))?;
+            .map_err(|fault| match fault {
+                TokenFault::ImpersonationEnded => unauthorized(UnauthorizedCode::SessionRevoked),
+                TokenFault::Expired | TokenFault::Invalid => {
+                    unauthorized(UnauthorizedCode::TokenExpired)
+                }
+            })?;
         if claims.tenant != Some(tenant) {
             return Err(unauthorized(UnauthorizedCode::TenantMismatch));
         }
-        self.sessions.ensure_active(tenant, claims.session).await?;
+        // Sesi impersonasi tidak punya baris `sessions`; berakhirnya dijaga `exp` token.
+        if claims.impersonation.is_none() {
+            self.sessions.ensure_active(tenant, claims.session).await?;
+        }
         Ok(Principal {
             tenant,
             user: claims.user,
             session: claims.session,
             expires_at: claims.expires_at,
+            impersonation: claims.impersonation,
         })
     }
 }
@@ -105,8 +116,11 @@ pub struct Principal {
     pub tenant: TenantId,
     pub user: UserId,
     pub session: SessionId,
-    /// Detik Unix kedaluwarsa access token.
+    /// Detik Unix kedaluwarsa access token; saat impersonasi sama dengan akhir sesinya.
     pub expires_at: u64,
+    /// Sesi impersonasi (PLT-04, Q-101): `user` adalah pengguna platform dan `session` sama
+    /// dengan ID ini.
+    pub impersonation: Option<ImpersonationId>,
 }
 
 impl Principal {
@@ -117,7 +131,7 @@ impl Principal {
             tenant: self.tenant,
             user: self.user,
             session: self.session,
-            impersonating: false,
+            impersonating: self.impersonation.is_some(),
             client_ip: ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
         }
     }

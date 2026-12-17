@@ -122,7 +122,9 @@ async fn katalog_izin_dan_peran() {
             "proktor",
             "guru",
             "pengawas",
-            "siswa"
+            "siswa",
+            // Peran impersonasi platform (Q-101): tanpa junior, seri menurut key.
+            "support"
         ]
     );
     let top = &roles[0];

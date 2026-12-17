@@ -4,6 +4,7 @@
 //! Setiap node juga melayani TCP lokal untuk uji WebSocket. Password, kunci JWT, dan pengguna
 //! sintetis.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,11 +19,12 @@ use ezcbt_api::{App, Deps, app};
 use fred::clients::Client;
 use infrastructure::cedar::PolicyLibrary;
 use infrastructure::cedar::library::{DEFAULTS_FILE, POLICY_FILES, SCHEMA_FILE};
+use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{PgPool, connect_pool};
 use serde_json::Value;
-use shared::config::{JwtConfig, PasswordHashConfig, Secret};
+use shared::config::{JwtConfig, KekConfig, PasswordHashConfig, Secret};
 use sqlx::{Connection, PgConnection};
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
@@ -116,8 +118,8 @@ impl Env {
         }
     }
 
-    /// Pengguna sintetis dengan hash argon2id dari `password`. `ezcbt_app` tidak boleh INSERT ke
-    /// `users`, jadi lewat superuser. Mengembalikan ID pengguna.
+    /// Pengguna sintetis dengan hash argon2id dari `password`, lewat superuser agar tidak terikat
+    /// RLS. Mengembalikan ID pengguna.
     pub async fn add_user(
         &self,
         tenant: &str,
@@ -153,7 +155,27 @@ impl Env {
         .await
         .expect("tambah pengguna")
     }
+
+    /// Pengguna platform sintetis (`super_admin_platform` atau `support_platform`). Mengembalikan
+    /// ID-nya.
+    pub async fn add_platform_user(&self, username: &str, password: &str, role: &str) -> String {
+        let hash = self.hasher.hash(password.to_owned()).await.expect("hash");
+        sqlx::query_scalar::<_, String>(
+            "INSERT INTO platform_users (id, username, password_hash, role)
+             VALUES (gen_random_uuid(), $1, $2, $3)
+             RETURNING id::text",
+        )
+        .bind(username)
+        .bind(&hash)
+        .bind(role)
+        .fetch_one(&mut self.superuser().await)
+        .await
+        .expect("tambah pengguna platform")
+    }
 }
+
+/// Host konsol platform di lingkungan uji.
+pub const CONSOLE_HOST: &str = "konsol.goschool.id";
 
 fn url(base: &str, user: &str) -> String {
     format!("postgres://{user}:uji-{user}@{base}/ezcbt")
@@ -202,7 +224,8 @@ pub async fn setup_with(ws: HubConfig) -> Env {
         .expect("bootstrap");
     sqlx::raw_sql(
         "ALTER ROLE ezcbt_migrator PASSWORD 'uji-ezcbt_migrator';
-         ALTER ROLE ezcbt_app PASSWORD 'uji-ezcbt_app';",
+         ALTER ROLE ezcbt_app PASSWORD 'uji-ezcbt_app';
+         ALTER ROLE ezcbt_platform PASSWORD 'uji-ezcbt_platform';",
     )
     .execute(&mut su)
     .await
@@ -271,6 +294,9 @@ async fn node(
     let pool = connect_pool(&url(pg_base, "ezcbt_app"), 4, 0)
         .await
         .expect("pool app");
+    let platform_pool = connect_pool(&url(pg_base, "ezcbt_platform"), 2, 0)
+        .await
+        .expect("pool platform");
     let redis = dragonfly::connect(redis_url, Duration::from_millis(500))
         .await
         .expect("klien dragonfly");
@@ -288,6 +314,12 @@ async fn node(
     );
     let app = app(Deps {
         pool,
+        platform_pool,
+        keys: KeyRing::from_config(&KekConfig {
+            current_version: 1,
+            current: Secret::new([7; 32]),
+            previous: BTreeMap::new(),
+        }),
         dragonfly: redis,
         subscriber,
         messages,
@@ -296,8 +328,9 @@ async fn node(
         tokens,
         hub: ws,
         tenant_host_cache_ttl_secs: 300,
-        console_host: Some("konsol.goschool.id"),
+        console_host: CONSOLE_HOST,
         primary_domain: "goschool.id",
+        base_domain: "goschool.id",
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

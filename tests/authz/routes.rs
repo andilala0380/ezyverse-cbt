@@ -6,6 +6,8 @@
 //! - `perm(x)`: tanpa token 401; matriks semua peran sistem PRD 3.2 (dengan pewarisan) × rute:
 //!   pemegang `x` 2xx, selain itu 403 `forbidden` dengan `details.permission` dan satu baris
 //!   `authz_decision_logs`.
+//! - `platform(r)` (Q-100): hanya di host konsol (host tenant 404); tanpa token 401; peran platform
+//!   yang mencakup `r` 2xx, selain itu 403 `forbidden` dan satu baris `platform_audit_logs`.
 //!
 //! Sumber suite ada di `tests/authz/` (BE §18) dan dikompilasi sebagai modul binary uji `ezcbt-api`
 //! (`bins/ezcbt-api/tests/e2e/main.rs`), sehingga memakai aplikasi dari composition root yang sama
@@ -22,12 +24,13 @@ use axum::http::{Request, StatusCode};
 use domain::audit::Actor;
 use domain::authz::catalog::{PERMISSIONS, SYSTEM_ROLES};
 use domain::identity::UserRole;
+use domain::platform::PlatformRole;
 use domain::tenant::TenantId;
 use infrastructure::postgres::PgRbacStore;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::support::{A, Env, HOST_A, TEST_POLICY, setup};
+use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup};
 use crate::ws_client::{Upgrade, connect};
 
 pub(crate) const PASSWORD: &str = "kata-sandi-uji-authz";
@@ -40,6 +43,7 @@ enum Expect {
     Public,
     Authenticated,
     Perm(&'static str),
+    Platform(PlatformRole),
 }
 
 /// Satu kasus per entri registri (metode, pola path, deklarasi).
@@ -127,6 +131,31 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/access/policies/{id}",
         Expect::Perm("access:manage"),
     ),
+    (
+        Verb::Get,
+        "/api/v1/platform/plans",
+        Expect::Platform(PlatformRole::SuperAdmin),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/platform/tenants",
+        Expect::Platform(PlatformRole::SuperAdmin),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/platform/tenants",
+        Expect::Platform(PlatformRole::SuperAdmin),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/platform/tenants/{id}",
+        Expect::Platform(PlatformRole::SuperAdmin),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/platform/tenants/{id}/impersonate",
+        Expect::Platform(PlatformRole::Support),
+    ),
 ];
 
 fn expected(route: &RouteInfo) -> Expect {
@@ -148,6 +177,7 @@ fn declared(access: Access) -> Expect {
         Access::Public => Expect::Public,
         Access::Authenticated => Expect::Authenticated,
         Access::Permission(action) => Expect::Perm(action.key),
+        Access::Platform(role) => Expect::Platform(role),
     }
 }
 
@@ -521,7 +551,7 @@ async fn rute_publik_dan_terautentikasi() {
                     allowed.body
                 );
             }
-            Expect::Perm(_) => {}
+            Expect::Perm(_) | Expect::Platform(_) => {}
         }
     }
 }
@@ -583,5 +613,154 @@ async fn rute_berizin_matriks_peran_sistem() {
         .await
         .expect("log keputusan");
         assert_eq!(logged, refused, "log penolakan {}", role.as_str());
+    }
+}
+
+/// Request rute platform di `host`, dibentuk agar berhasil bila akses diberikan.
+fn platform_request(
+    route: &RouteInfo,
+    host: &str,
+    access: Option<&str>,
+    plan: &str,
+) -> Request<Body> {
+    let mut builder = Request::builder()
+        .method(route.verb.as_str())
+        .header(HOST, host);
+    if let Some(access) = access {
+        builder = builder.header(AUTHORIZATION, format!("Bearer {access}"));
+    }
+    let tenant = format!("/api/v1/platform/tenants/{A}");
+    match (route.verb, route.path) {
+        (Verb::Post, "/api/v1/platform/tenants") => {
+            let unique = Uuid::new_v4().simple().to_string();
+            json_body(
+                builder.uri(route.path),
+                &json!({
+                    "slug": format!("authz-{}", &unique[..12]),
+                    "npsn": unique[..8].to_uppercase(),
+                    "name": "Sekolah Uji Authz",
+                    "timezone": "Asia/Jakarta",
+                    "education_level": "sma",
+                    "plan_id": plan,
+                    "admin_username": "admin",
+                }),
+            )
+        }
+        // Tanpa perubahan: mengembalikan tenant apa adanya.
+        (Verb::Patch, "/api/v1/platform/tenants/{id}") => {
+            json_body(builder.uri(tenant), &json!({}))
+        }
+        (Verb::Post, "/api/v1/platform/tenants/{id}/impersonate") => json_body(
+            builder.uri(format!("{tenant}/impersonate")),
+            &json!({ "reason": "uji suite otorisasi" }),
+        ),
+        _ => empty(builder.uri(route.path)),
+    }
+}
+
+/// Access token pengguna platform lewat `POST /auth/login` di host konsol (Q-099).
+async fn platform_login(env: &Env, username: &str) -> String {
+    let reply = env
+        .send(json_body(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/login")
+                .header(HOST, CONSOLE_HOST),
+            &json!({ "username": username, "password": PASSWORD, "device_id": "perangkat-authz" }),
+        ))
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "login {username}: {}",
+        reply.body
+    );
+    reply.body["access_token"]
+        .as_str()
+        .expect("access_token")
+        .to_owned()
+}
+
+#[tokio::test]
+async fn rute_platform_menurut_peran_platform() {
+    let env = setup().await;
+    // Katalog izin untuk seed peran sistem tenant yang dibuat kasus provisioning.
+    seed(&env).await;
+    let routes: Vec<_> = env
+        .routes
+        .iter()
+        .filter_map(|route| match expected(route) {
+            Expect::Platform(role) => Some((*route, role)),
+            _ => None,
+        })
+        .collect();
+    assert!(!routes.is_empty());
+    let plan: String = sqlx::query_scalar("SELECT id::text FROM plans WHERE code = 'pro'")
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("paket");
+    let mut users = Vec::new();
+    for role in [PlatformRole::SuperAdmin, PlatformRole::Support] {
+        let username = format!("authz-{}", role.as_str());
+        let id = env
+            .add_platform_user(&username, PASSWORD, role.as_str())
+            .await;
+        users.push((role, id, platform_login(&env, &username).await));
+    }
+
+    for (route, _) in &routes {
+        let name = format!("{} {}", route.verb.as_str(), route.path);
+        let denied = env
+            .send(platform_request(route, CONSOLE_HOST, None, &plan))
+            .await;
+        assert_eq!(
+            denied.status,
+            StatusCode::UNAUTHORIZED,
+            "{name} tanpa token"
+        );
+        // Rute platform tidak dilayani di host tenant (token platform di sana sudah ditolak
+        // resolusi host sebagai `tenant_mismatch`, BE §5.2).
+        let tenant_host = env.send(platform_request(route, HOST_A, None, &plan)).await;
+        assert_eq!(
+            tenant_host.status,
+            StatusCode::NOT_FOUND,
+            "{name} di host tenant"
+        );
+    }
+
+    for (role, id, access) in &users {
+        let mut refused = 0_i64;
+        for (route, required) in &routes {
+            let name = format!(
+                "{} {} sebagai {}",
+                route.verb.as_str(),
+                route.path,
+                role.as_str()
+            );
+            let outcome = env
+                .send(platform_request(route, CONSOLE_HOST, Some(access), &plan))
+                .await;
+            if role.covers(*required) {
+                assert!(
+                    outcome.status.is_success(),
+                    "{name}: {} {}",
+                    outcome.status,
+                    outcome.body
+                );
+            } else {
+                refused += 1;
+                assert_eq!(outcome.status, StatusCode::FORBIDDEN, "{name}");
+                assert_eq!(outcome.body["code"], "forbidden", "{name}");
+            }
+        }
+        let logged: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM platform_audit_logs
+              WHERE actor_platform_user_id = $1::uuid AND action = 'platform:forbidden'",
+        )
+        .bind(id)
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("audit penolakan");
+        assert_eq!(logged, refused, "audit penolakan {}", role.as_str());
     }
 }

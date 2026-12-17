@@ -15,8 +15,9 @@ use application::ports::identity::{
     SessionStore,
 };
 use application::ports::realtime::EventPublisher;
-use axum::extract::{FromRef, State};
+use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::header::SET_COOKIE;
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
@@ -35,6 +36,7 @@ use super::jwt::{Issued, Tokens, now};
 use super::session::{self, SessionAccess};
 use crate::error::ApiError;
 use crate::json::JsonBody;
+use crate::platform::{PlatformConsole, PlatformPrincipal};
 use crate::routing::{RouteTable, get, post, put};
 use crate::tenancy::RequestContext;
 
@@ -49,6 +51,8 @@ pub struct AuthState<I, L, S, R, G, P, Z, A> {
     authenticator: Authenticator,
     /// Peran sesi dan `/auth/me` (F0-16).
     pub(crate) access: Arc<SessionAccess<Z, A, P>>,
+    /// Pengguna platform di host konsol (F0-18); `None` = host konsol dijawab 404.
+    platform: Option<PlatformConsole>,
 }
 
 impl<I: Clone, L: Clone, S: Clone, R: Clone, G: Clone, P: Clone, Z, A> Clone
@@ -61,7 +65,47 @@ impl<I: Clone, L: Clone, S: Clone, R: Clone, G: Clone, P: Clone, Z, A> Clone
             tokens: Arc::clone(&self.tokens),
             authenticator: self.authenticator.clone(),
             access: Arc::clone(&self.access),
+            platform: self.platform.clone(),
         }
+    }
+}
+
+impl<I, L, S, R, G, P, Z, A> AuthState<I, L, S, R, G, P, Z, A> {
+    /// Login, refresh, logout, dan `/auth/me` pengguna platform di host konsol (Q-099, Q-105).
+    #[must_use]
+    pub fn with_platform(mut self, console: PlatformConsole) -> Self {
+        self.platform = Some(console);
+        self
+    }
+
+    pub(crate) fn platform(&self) -> Result<&PlatformConsole, ApiError> {
+        self.platform
+            .as_ref()
+            .ok_or_else(|| AppError::not_found("host").into())
+    }
+}
+
+/// Sesi pemanggil rute `.authenticated()` yang juga dilayani di host konsol (`/auth/logout`,
+/// `/auth/me`, Q-105): pengguna platform di host konsol, selain itu [`Principal`] tenant.
+pub enum AnySession {
+    Tenant(Principal),
+    Platform(PlatformPrincipal),
+}
+
+impl<St> FromRequestParts<St> for AnySession
+where
+    St: Send + Sync,
+    Authenticator: FromRef<St>,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &St) -> Result<Self, Self::Rejection> {
+        if let Some(who) = parts.extensions.get::<PlatformPrincipal>() {
+            return Ok(Self::Platform(who.clone()));
+        }
+        Principal::from_request_parts(parts, state)
+            .await
+            .map(Self::Tenant)
     }
 }
 
@@ -105,6 +149,7 @@ where
             sessions: Sessions::new(sessions, revocations, registry),
             tokens,
             access: Arc::new(access),
+            platform: None,
         }
     }
 
@@ -276,6 +321,9 @@ where
     P: EventPublisher,
     Z: SessionRoleStore,
 {
+    if ctx == RequestContext::Platform {
+        return auth.platform()?.login(body, client.ip).await;
+    }
     let tenant = tenant_of(ctx)?;
     let session = SessionId::from_uuid(Uuid::now_v7());
     let tokens = &auth.tokens;
@@ -341,6 +389,9 @@ where
     G: SessionRegistry,
     Z: SessionRoleStore,
 {
+    if ctx == RequestContext::Platform {
+        return auth.platform()?.refresh(&headers).await;
+    }
     let tenant = tenant_of(ctx)?;
     let presented =
         cookie::read(&headers).ok_or_else(|| unauthorized(UnauthorizedCode::TokenExpired))?;
@@ -385,7 +436,8 @@ where
     )
 }
 
-/// Logout: mencabut sesi dan menghapus cookie refresh (BE §8.3).
+/// Logout: mencabut sesi dan menghapus cookie refresh (BE §8.3). Di host konsol mencabut
+/// `platform_sessions`; saat impersonasi tidak berefek (token dibuang klien, Q-105).
 #[utoipa::path(
     post,
     path = "/api/v1/auth/logout",
@@ -398,13 +450,20 @@ where
 )]
 pub async fn logout<I, L, S, R, G, P, Z, A>(
     State(auth): AuthExtract<I, L, S, R, G, P, Z, A>,
-    principal: Principal,
+    session: AnySession,
 ) -> Result<Response, ApiError>
 where
     S: SessionStore,
     R: RevocationCache,
     G: SessionRegistry,
 {
+    let principal = match session {
+        AnySession::Platform(who) => return auth.platform()?.logout(&who).await,
+        AnySession::Tenant(principal) => principal,
+    };
+    if principal.impersonation.is_some() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let remaining = Duration::from_secs(principal.expires_at.saturating_sub(now()));
     auth.sessions
         .logout(
