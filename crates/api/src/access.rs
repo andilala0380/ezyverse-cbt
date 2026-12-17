@@ -93,7 +93,7 @@ where
         .with_state(state)
 }
 
-fn invalid(field: &str) -> ApiError {
+pub(crate) fn invalid(field: &str) -> ApiError {
     AppError::validation(vec![FieldError {
         field: field.to_owned(),
         code: "invalid".to_owned(),
@@ -101,11 +101,11 @@ fn invalid(field: &str) -> ApiError {
     .into()
 }
 
-fn timestamp(at: OffsetDateTime) -> String {
+pub(crate) fn timestamp(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).unwrap_or_default()
 }
 
-fn parse_limit(limit: Option<&str>) -> Result<Option<u32>, ApiError> {
+pub(crate) fn parse_limit(limit: Option<&str>) -> Result<Option<u32>, ApiError> {
     limit
         .map(|text| text.parse::<u32>().map_err(|_| invalid("limit")))
         .transpose()
@@ -129,7 +129,7 @@ pub struct RoleResponse {
     pub name: String,
 }
 
-fn role(role: RoleRef) -> RoleResponse {
+pub(crate) fn role(role: RoleRef) -> RoleResponse {
     RoleResponse {
         id: role.id.to_string(),
         key: role.key,

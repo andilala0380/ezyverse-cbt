@@ -1,6 +1,7 @@
 //! Axum: router, extractor, handler, DTO HTTP, gateway WS (BE §2.1, §6.4).
 
 pub mod access;
+pub mod access_manage;
 pub mod auth;
 pub mod bootstrap;
 pub mod error;

@@ -6,6 +6,198 @@
     "version": "v1"
   },
   "paths": {
+    "/api/v1/admin/access/assignments": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Penugasan yang belum kedaluwarsa (Q-096).",
+        "operationId": "assignments",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Penugasan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage`, `validation_failed` (`user_id`, `role_id`, `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Menugaskan peran bercakupan `tenant` (Q-096).",
+        "operationId": "assign",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Penugasan dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedAssignmentResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user`, `role`), `constraint_violation` (Q-061), `validation_failed` (`user_id`, `role_id`, `scope`, `valid_from`, `valid_until`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/assignments/{id}": {
+      "delete": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Mencabut penugasan.",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID penugasan.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Penugasan dicabut."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user_role_assignment`), `constraint_violation` (`cardinality_min_active`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/constraints": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Batasan SoD dan kardinalitas tenant (Q-097).",
+        "operationId": "constraints",
+        "responses": {
+          "200": {
+            "description": "Batasan tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConstraintsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/access/divergences": {
       "get": {
         "tags": [
@@ -70,6 +262,135 @@
           },
           "default": {
             "description": "Galat (BE §7.1): `forbidden` tanpa `access:review`, `validation_failed` (`from`, `to`, `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/permissions": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Katalog izin, urut kunci (Q-095).",
+        "operationId": "permissions",
+        "responses": {
+          "200": {
+            "description": "Katalog izin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/policies": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Mode semua kebijakan, urut ID, termasuk BASE (Q-098).",
+        "operationId": "policies",
+        "responses": {
+          "200": {
+            "description": "Kebijakan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoliciesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/policies/{id}": {
+      "patch": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Mengubah mode satu kebijakan (Q-098). Kebijakan terkunci ditolak.",
+        "operationId": "set_policy_mode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID kebijakan (`@id`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPolicyModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Kebijakan setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyItem"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage` atau untuk kebijakan terkunci (`details.policy_id`), `not_found` (`policy`), `validation_failed` (`mode`, `params`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -182,6 +503,99 @@
           },
           "default": {
             "description": "Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`user`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/roles": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Peran tenant, urut prioritas (Q-095).",
+        "operationId": "roles",
+        "responses": {
+          "200": {
+            "description": "Peran tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/access/roles/{id}/permissions": {
+      "put": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Mengganti izin langsung peran (Q-094). Izin terkunci tidak dapat dicabut atau ditambahkan.",
+        "operationId": "set_role_permissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID peran.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPermissionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Peran setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleDetailResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `access:manage` atau bila izin terkunci berubah (`details.permission`), `not_found` (`role`), `validation_failed` (`permission_keys`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -531,6 +945,47 @@
   },
   "components": {
     "schemas": {
+      "AssignRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/access/assignments` (Q-096).",
+        "properties": {
+          "role_id": {
+            "type": "string",
+            "default": ""
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScopeRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "user_id": {
+            "type": "string",
+            "default": ""
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339; bawaan sekarang.",
+            "default": null
+          },
+          "valid_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339; `null` = tanpa batas.",
+            "default": null
+          }
+        }
+      },
       "AssignmentResponse": {
         "type": "object",
         "description": "Satu penugasan yang sedang berlaku (Q-081).",
@@ -568,6 +1023,27 @@
           }
         }
       },
+      "AssignmentsResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/assignments` (Q-096).",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAssignmentResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BootstrapResponse": {
         "type": "object",
         "required": [
@@ -592,6 +1068,62 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "CardinalityResponse": {
+        "type": "object",
+        "description": "Kardinalitas satu peran (Q-097).",
+        "required": [
+          "role",
+          "min_active",
+          "active_count"
+        ],
+        "properties": {
+          "active_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pemegang aktif menurut Q-062.",
+            "minimum": 0
+          },
+          "max_active": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`null` = tanpa batas atas.",
+            "minimum": 0
+          },
+          "min_active": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleResponse"
+          }
+        }
+      },
+      "ConstraintsResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/constraints` (Q-097).",
+        "required": [
+          "sod",
+          "cardinality"
+        ],
+        "properties": {
+          "cardinality": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardinalityResponse"
+            }
+          },
+          "sod": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SodResponse"
+            }
           }
         }
       },
@@ -738,6 +1270,21 @@
           }
         }
       },
+      "GrantorResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "username"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "HolderResponse": {
         "type": "object",
         "description": "Satu penugasan yang memberi izin (Q-080).",
@@ -830,6 +1377,56 @@
           }
         }
       },
+      "ManagedAssignmentResponse": {
+        "type": "object",
+        "description": "Satu penugasan (Q-096).",
+        "required": [
+          "id",
+          "user",
+          "role",
+          "scope",
+          "valid_from",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "granted_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GrantorResponse",
+                "description": "`null` = sistem."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleResponse"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeResponse"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          },
+          "valid_from": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "valid_until": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "MeResponse": {
         "type": "object",
         "description": "Respons `GET /auth/me` (FE §9, Q-077).",
@@ -857,6 +1454,31 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "PermissionItem": {
+        "type": "object",
+        "description": "Satu izin katalog (Q-095).",
+        "required": [
+          "key",
+          "sensitivity",
+          "scopes"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Jenis cakupan yang dapat dipakai izin ini."
+          },
+          "sensitivity": {
+            "type": "string",
+            "description": "`normal`, `sensitive`, atau `locked`."
           }
         }
       },
@@ -950,6 +1572,66 @@
           }
         }
       },
+      "PermissionsResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/permissions` (Q-095).",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionItem"
+            }
+          }
+        }
+      },
+      "PoliciesResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/policies` (Q-098).",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyItem"
+            }
+          }
+        }
+      },
+      "PolicyItem": {
+        "type": "object",
+        "description": "Mode satu kebijakan (Q-098).",
+        "required": [
+          "id",
+          "mode",
+          "default_mode",
+          "locked",
+          "params"
+        ],
+        "properties": {
+          "default_mode": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "BASE dan ABAC-01 s.d. 04: mode tidak dapat diubah."
+          },
+          "mode": {
+            "type": "string",
+            "description": "`off`, `shadow`, atau `enforce`."
+          },
+          "params": {
+            "type": "object"
+          }
+        }
+      },
       "PolicyResponse": {
         "type": "object",
         "description": "Kebijakan `forbid` yang dapat membatasi izin, dengan modenya di tenant.",
@@ -992,6 +1674,58 @@
           }
         }
       },
+      "RoleDetailResponse": {
+        "type": "object",
+        "description": "Satu peran tenant (Q-095).",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "is_system",
+          "is_locked",
+          "parents",
+          "permissions",
+          "inherited_permissions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "inherited_permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Izin dari junior yang tidak dimiliki langsung."
+          },
+          "is_locked": {
+            "type": "boolean"
+          },
+          "is_system": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleResponse"
+            },
+            "description": "Peran yang diwarisi langsung."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Izin langsung."
+          }
+        }
+      },
       "RoleResponse": {
         "type": "object",
         "required": [
@@ -1008,6 +1742,31 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "RolesResponse": {
+        "type": "object",
+        "description": "Respons `GET /admin/access/roles` (Q-095).",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleDetailResponse"
+            }
+          }
+        }
+      },
+      "ScopeRequest": {
+        "type": "object",
+        "description": "Cakupan penugasan baru. Di F0 hanya `{\"type\": \"tenant\"}` (Q-096).",
+        "properties": {
+          "type": {
+            "type": "string",
+            "default": ""
           }
         }
       },
@@ -1098,6 +1857,43 @@
           }
         }
       },
+      "SetPermissionsRequest": {
+        "type": "object",
+        "description": "Body `PUT /admin/access/roles/{id}/permissions` (Q-094).",
+        "properties": {
+          "permission_keys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Daftar lengkap izin langsung peran.",
+            "default": null
+          }
+        }
+      },
+      "SetPolicyModeRequest": {
+        "type": "object",
+        "description": "Body `PATCH /admin/access/policies/{id}` (Q-098). `params` belum dapat diubah.",
+        "properties": {
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`off`, `shadow`, atau `enforce`.",
+            "default": null
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      },
       "SetSessionRolesRequest": {
         "type": "object",
         "description": "Body `PUT /auth/session/roles` (Q-071): peran yang diaktifkan; peran lain dinonaktifkan.",
@@ -1175,6 +1971,49 @@
           "reason": {
             "type": "string",
             "description": "`allowed`, `no_grant`, atau `policy_forbid`."
+          }
+        }
+      },
+      "SodResponse": {
+        "type": "object",
+        "description": "Satu batasan SoD (Q-097).",
+        "required": [
+          "id",
+          "kind",
+          "roles",
+          "max_count",
+          "enabled",
+          "is_system",
+          "constraint"
+        ],
+        "properties": {
+          "constraint": {
+            "type": "string",
+            "description": "Nama batasan Q-061."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_system": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`ssd` atau `dsd`."
+          },
+          "max_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleResponse"
+            }
           }
         }
       },

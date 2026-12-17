@@ -1,5 +1,6 @@
 //! Uji ujung ke ujung `ezcbt-api`: satu binary uji dengan lingkungan bersama (`support`).
 
+mod access_manage;
 mod access_review;
 mod auth;
 // Suite otorisasi registri rute (BE §18): sumbernya di `tests/authz/`.

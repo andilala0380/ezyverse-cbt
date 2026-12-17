@@ -27,12 +27,12 @@ use infrastructure::postgres::PgRbacStore;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::support::{A, Env, HOST_A, setup};
+use crate::support::{A, Env, HOST_A, TEST_POLICY, setup};
 use crate::ws_client::{Upgrade, connect};
 
-const PASSWORD: &str = "kata-sandi-uji-authz";
+pub(crate) const PASSWORD: &str = "kata-sandi-uji-authz";
 /// Pengguna untuk kasus rute publik (login, refresh, `/ws`).
-const PUBLIC_USER: &str = "authz-publik";
+pub(crate) const PUBLIC_USER: &str = "authz-publik";
 
 /// Deklarasi yang diharapkan sebuah rute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +82,51 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/access/divergences",
         Expect::Perm("access:review"),
     ),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/permissions",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/roles",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/access/roles/{id}/permissions",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/assignments",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/access/assignments",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/access/assignments/{id}",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/constraints",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/access/policies",
+        Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/access/policies/{id}",
+        Expect::Perm("access:manage"),
+    ),
 ];
 
 fn expected(route: &RouteInfo) -> Expect {
@@ -107,9 +152,9 @@ fn declared(access: Access) -> Expect {
 }
 
 /// Pengguna yang sudah masuk.
-struct Login {
-    user: String,
-    access: String,
+pub(crate) struct Login {
+    pub(crate) user: String,
+    pub(crate) access: String,
     refresh: String,
 }
 
@@ -147,7 +192,7 @@ fn empty(builder: axum::http::request::Builder) -> Request<Body> {
     builder.body(Body::empty()).expect("request")
 }
 
-async fn login(env: &Env, user: &str, username: &str) -> Login {
+pub(crate) async fn login(env: &Env, user: &str, username: &str) -> Login {
     let reply = env
         .send(json_body(
             request(Verb::Post, "/api/v1/auth/login", None),
@@ -275,6 +320,62 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        (Verb::Put, "/api/v1/admin/access/roles/{id}/permissions") => {
+            // Izin langsung peran pengawas saat ini: selalu sah dan tidak mengubah apa pun.
+            let (role, keys) = role_permissions(env, "pengawas").await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/access/roles/{role}/permissions"),
+                    access,
+                ),
+                &json!({ "permission_keys": keys }),
+            ))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/access/assignments") => {
+            let (role, _) = role_permissions(env, "pengawas").await;
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({
+                    "user_id": public_user(env).await,
+                    "role_id": role,
+                    "scope": { "type": "tenant" },
+                }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/access/assignments/{id}") => {
+            let (role, _) = role_permissions(env, "pengawas").await;
+            let id: String = sqlx::query_scalar(
+                "INSERT INTO user_role_assignments (tenant_id, id, user_id, role_id, scope_type)
+                 VALUES ($1::uuid, gen_random_uuid(), $2::uuid, $3::uuid, 'tenant')
+                 RETURNING id::text",
+            )
+            .bind(A)
+            .bind(public_user(env).await)
+            .bind(&role)
+            .fetch_one(&mut env.superuser().await)
+            .await
+            .expect("penugasan");
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/access/assignments/{id}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/access/policies/{id}") => {
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/access/policies/{TEST_POLICY}"),
+                    access,
+                ),
+                &json!({ "mode": "shadow" }),
+            ))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -284,9 +385,40 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
     }
 }
 
+/// ID dan izin langsung peran `key` tenant A.
+pub(crate) async fn role_permissions(env: &Env, key: &str) -> (String, Vec<String>) {
+    let mut su = env.superuser().await;
+    let id: String =
+        sqlx::query_scalar("SELECT id::text FROM roles WHERE tenant_id = $1::uuid AND key = $2")
+            .bind(A)
+            .bind(key)
+            .fetch_one(&mut su)
+            .await
+            .expect("peran");
+    let keys = sqlx::query_scalar(
+        "SELECT permission_key FROM role_permissions
+          WHERE tenant_id = $1::uuid AND role_id = $2::uuid ORDER BY 1",
+    )
+    .bind(A)
+    .bind(&id)
+    .fetch_all(&mut su)
+    .await
+    .expect("izin peran");
+    (id, keys)
+}
+
+async fn public_user(env: &Env) -> String {
+    sqlx::query_scalar("SELECT id::text FROM users WHERE tenant_id = $1::uuid AND username = $2")
+        .bind(A)
+        .bind(PUBLIC_USER)
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("pengguna publik")
+}
+
 /// Katalog izin dan peran sistem tenant A (seperti `ezcbt-migrator`), lalu satu pengguna per peran
 /// sistem ditambah pengguna untuk kasus publik. Mengembalikan peran, ID, dan nama pengguna.
-async fn seed(env: &Env) -> Vec<(UserRole, String, String)> {
+pub(crate) async fn seed(env: &Env) -> Vec<(UserRole, String, String)> {
     let mut su = env.superuser().await;
     for def in PERMISSIONS {
         let scopes: Vec<&str> = def.scopes.iter().map(|scope| scope.as_str()).collect();

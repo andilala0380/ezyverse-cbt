@@ -17,6 +17,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use ezcbt_api::{App, Deps, app};
 use fred::clients::Client;
 use infrastructure::cedar::PolicyLibrary;
+use infrastructure::cedar::library::{DEFAULTS_FILE, POLICY_FILES, SCHEMA_FILE};
 use infrastructure::dragonfly;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{PgPool, connect_pool};
@@ -42,6 +43,19 @@ pub const ACCESS_TTL_SECS: u64 = 43_200;
 pub const REFRESH_TTL_SECS: u64 = 604_800;
 /// Node aplikasi per lingkungan uji (F0-11: login serentak di 3 node).
 pub const NODES: usize = 3;
+/// Kebijakan uji yang tidak terkunci (bawaan `off`), agar perubahan mode dapat diuji positif.
+/// Hanya membatasi impersonasi, jadi tidak mengubah keputusan uji lain.
+pub const TEST_POLICY: &str = "UJI-01";
+
+/// Kebijakan tertanam ditambah [`TEST_POLICY`].
+fn policies() -> PolicyLibrary {
+    let mut texts: Vec<&str> = POLICY_FILES.iter().map(|(_, text)| *text).collect();
+    texts.push(
+        "@id(\"UJI-01\") forbid (principal, action == Action::\"master:manage\", resource) when { principal.impersonating };",
+    );
+    let defaults = format!("{DEFAULTS_FILE}\"UJI-01\" = \"off\"\n");
+    PolicyLibrary::from_sources(SCHEMA_FILE, &texts, &defaults).expect("kebijakan Cedar")
+}
 
 pub struct Env {
     _postgres: ContainerAsync<GenericImage>,
@@ -277,7 +291,7 @@ async fn node(
         dragonfly: redis,
         subscriber,
         messages,
-        policies: Arc::new(PolicyLibrary::embedded().expect("kebijakan Cedar")),
+        policies: Arc::new(policies()),
         hasher: hasher.clone(),
         tokens,
         hub: ws,

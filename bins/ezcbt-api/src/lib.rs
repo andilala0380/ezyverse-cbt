@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use api::access::{self, AccessState};
+use api::access_manage::{self, ManageState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
@@ -12,10 +13,13 @@ use api::router::router;
 use api::routing::{Gate, RouteInfo};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
+use application::access::ManageAccess;
 use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use axum::Router;
-use infrastructure::cedar::{CedarAccessReview, CedarAuthorizer, PolicyLibrary};
+use infrastructure::cedar::{
+    CedarAccessCatalog, CedarAccessReview, CedarAuthorizer, PolicyLibrary,
+};
 use infrastructure::dragonfly::{
     DragonflyClient, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter,
     DragonflyMessages, DragonflyPublisher, DragonflyRevocations, DragonflySessionRegistry,
@@ -24,8 +28,8 @@ use infrastructure::dragonfly::{
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgLoginAttempts, PgPool, PgSessionRoleStore, PgSessionStore,
-    PgTenantDirectory,
+    LocalPasswordProvider, PgLoginAttempts, PgPolicyModeStore, PgPool, PgRbacStore,
+    PgSessionRoleStore, PgSessionStore, PgTenantDirectory,
 };
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
@@ -104,6 +108,16 @@ pub fn app(deps: Deps<'_>) -> App {
         Arc::clone(&authorizer),
     );
     let gate = Gate::new(auth.authenticator(), Arc::clone(&authorizer));
+    let manage = ManageState::new(
+        ManageAccess::new(
+            CedarAccessCatalog::new(pool.clone(), Arc::clone(&policies)),
+            PgRbacStore::new(pool.clone()),
+            PgPolicyModeStore::new(pool.clone(), Arc::clone(&policies)),
+            DragonflyPublisher::new(dragonfly.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -115,6 +129,7 @@ pub fn app(deps: Deps<'_>) -> App {
     let table = bootstrap::routes(GetTenantProfile::new(directory.clone()))
         .merge(routes::routes(auth))
         .merge(access::routes(review))
+        .merge(access_manage::routes(manage))
         .merge(realtime_routes);
     let route_list = table.routes().to_vec();
 
