@@ -11,13 +11,13 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) hanya durasi peserta, (b) durasi peserta dan batas jendela sesi.
 - Jawaban: (diisi pemilik produk)
 
-## Q-002 · OPEN · 2026-11-30
+## Q-002 · ANSWERED · 2026-12-17
 - Tugas: F0-18, F0-25
 - Dokumen: TASKLIST.md §1; ARCHITECTURE-BACKEND.md §4 (`PLATFORM_CONSOLE_HOST`); ARCHITECTURE-FRONTEND.md §4
 - Pertanyaan: Host konsol platform (`PLATFORM_CONSOLE_HOST`), misalnya `admin.goschool.id`?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
-- Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Opsi yang terlihat: (a) `admin.goschool.id`; (b) host lain.
+- Jawaban: (a). `PLATFORM_CONSOLE_HOST` = `admin.goschool.id`.
 
 ## Q-003 · OPEN · 2026-11-30
 - Tugas: F4-02
