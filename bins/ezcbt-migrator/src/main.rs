@@ -7,18 +7,22 @@
 //! - `ezcbt-migrator dev-deks`: mengganti DEK tiruan seed dev (Q-027), hanya di development.
 //! - `ezcbt-migrator dev-password-hash`: mencetak hash argon2id `DEV_USER_PASSWORD` untuk akun
 //!   E2E `dev/e2e/users.sql` (F0-24), hanya di development.
+//! - `ezcbt-migrator platform-user add|set-role|deactivate`: mengelola pengguna platform lewat
+//!   `DATABASE_PLATFORM_URL` (Q-103); password `add` dari stdin.
 //! - `ezcbt-migrator cedar-schema`: mencetak skema Cedar dari katalog izin (`cargo xtask
 //!   gen-cedar-schema`). Tanpa konfigurasi.
 //! - `ezcbt-migrator check-policies <dir>`: memeriksa berkas `policies/` (`cargo xtask
 //!   check-cedar`). Tanpa konfigurasi.
 
+use std::io::Read as _;
 use std::path::Path;
 
 use anyhow::{Context, bail};
 use infrastructure::cedar::{PolicyLibrary, library, schema};
 use infrastructure::crypto::KeyRing;
+use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::connect_pool;
-use shared::config::{KekConfig, MigratorConfig, PasswordHashConfig};
+use shared::config::{KekConfig, MigratorConfig, PasswordHashConfig, PlatformUserConfig};
 use sqlx::PgPool;
 
 enum Command {
@@ -39,6 +43,10 @@ async fn main() -> anyhow::Result<()> {
             print!("{}", schema::schema_text());
             return Ok(());
         }
+        Some("platform-user") => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            return platform_user(migrator::platform_users::parse(&args)?).await;
+        }
         Some("check-policies") => {
             let dir = std::env::args()
                 .nth(2)
@@ -49,7 +57,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(other) => {
             bail!(
-                "perintah tidak dikenal: {other} (pilihan: seed-system-roles, dev-deks, dev-password-hash, cedar-schema, check-policies)"
+                "perintah tidak dikenal: {other} (pilihan: seed-system-roles, dev-deks, dev-password-hash, platform-user, cedar-schema, check-policies)"
             )
         }
     };
@@ -127,5 +135,25 @@ async fn dev_password_hash(config: &MigratorConfig) -> anyhow::Result<()> {
     )
     .await?;
     println!("{hash}");
+    Ok(())
+}
+
+async fn platform_user(command: migrator::platform_users::Command) -> anyhow::Result<()> {
+    let config = PlatformUserConfig::from_env()?;
+    let pool = connect_pool(config.database_url.expose(), 1, 0)
+        .await
+        .context("gagal terhubung ke PostgreSQL sebagai ezcbt_platform")?;
+    let hasher = PasswordHasher::new(&config.password_hash)
+        .await
+        .context("PASSWORD_HASH_* tidak valid")?;
+    let summary = migrator::platform_users::run(pool, hasher, command, || {
+        let mut input = String::new();
+        std::io::stdin()
+            .read_to_string(&mut input)
+            .map_err(|error| migrator::platform_users::PlatformUserError::Internal(error.into()))?;
+        migrator::platform_users::password_from_stdin(&input)
+    })
+    .await?;
+    println!("{summary}");
     Ok(())
 }

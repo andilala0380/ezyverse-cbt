@@ -3,6 +3,7 @@
 pub mod catalog;
 pub mod dev_deks;
 pub mod dev_users;
+pub mod platform_users;
 
 use sqlx::PgPool;
 use sqlx::migrate::{MigrateError, Migrator};
