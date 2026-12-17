@@ -924,18 +924,18 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) `name`, `timezone`, `education_level`, `plan_id`, `status` (`slug` dan `npsn` tetap); transisi sah: `trial → active | suspended | terminated`, `active → suspended | terminated`, `suspended → active | terminated`; `terminated` final; transisi lain 409 `invalid_transition` (sumber kode di BE §7.2 diperluas lewat PR dokumen terpisah); setiap perubahan menghapus kunci cache `host:*` milik tenant itu dan tercatat di `platform_audit_logs`; (b) `PATCH` hanya mengubah `status`.
 - Jawaban: (a). `PATCH` mengubah `name`, `timezone`, `education_level`, `plan_id`, `status`; transisi sah `trial → active | suspended | terminated`, `active → suspended | terminated`, `suspended → active | terminated`, `terminated` final; selain itu 409 `invalid_transition`; cache `host:*` tenant dihapus dan perubahan dicatat di `platform_audit_logs`.
 
-## Q-105 · OPEN · 2026-12-17
+## Q-105 · ANSWERED · 2026-12-17
 - Tugas: F0-18; memengaruhi F0-25 (banner impersonasi, profil konsol)
 - Dokumen: PRD 9 (`GET /auth/me`, `POST /auth/logout`, `POST /ws/ticket`: "Login"); PLT-04 (banner di layar); BE §9.4 (`/auth/session/roles`); Q-099, Q-101 (token pengguna platform tanpa `tid`; token impersonasi tanpa baris `sessions`, pengguna tidak ada di `users`)
 - Pertanyaan: Bagaimana rute terautentikasi (`/auth/me`, `/auth/session/roles`, `/auth/logout`, `/ws/ticket`) menjawab token pengguna platform dan token impersonasi?
 - Dampak bila salah: konsol dan banner impersonasi (F0-25) tidak punya sumber data, atau rute ini menjawab 500 karena pengguna tidak ada di `users`.
 - Opsi yang terlihat: (a) di host konsol: `/auth/me` mengembalikan `user` (`role` = `super_admin_platform` atau `support_platform`) dengan `roles` dan `permissions` kosong, `/auth/logout` mencabut `platform_sessions`, `/auth/session/roles` dan `/ws/ticket` 404 seperti rute tenant lain; saat impersonasi: `/auth/me` mengembalikan `user` pengguna platform dengan `role` = `support`, peran `support` aktif, izin peran itu, dan kolom baru `impersonation: { "ends_at" }` untuk banner; `GET /auth/session/roles` mengembalikan peran `support`; `PUT` ditolak 409 `constraint_violation` (`dsd_impersonation`); `/auth/logout` 204 tanpa efek (token dibuang klien); `/ws/ticket` 403 `forbidden`; (b) F0-18 menolak semua rute itu untuk kedua jenis token dengan 403 `forbidden`, dan F0-25 menentukan kebutuhannya.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). Di host konsol `/auth/me` mengembalikan pengguna platform (`role` = peran platform, `roles` dan `permissions` kosong), `/auth/logout` mencabut `platform_sessions`, `/auth/session/roles` dan `/ws/ticket` 404; saat impersonasi `/auth/me` mengembalikan pengguna platform dengan `role` = `support`, peran `support` aktif, izinnya, dan `impersonation: { "ends_at" }`; `PUT /auth/session/roles` 409 `constraint_violation` (`dsd_impersonation`); `/auth/logout` 204 tanpa efek; `/ws/ticket` 403 `forbidden`.
 
-## Q-106 · OPEN · 2026-12-17
+## Q-106 · ANSWERED · 2026-12-17
 - Tugas: F0-18; memengaruhi F0-25 (form buat tenant)
 - Dokumen: PRD 9 (rute platform tidak memuat daftar paket); Q-102 (body `POST /platform/tenants` memuat `plan_id`); tabel `plans` (F0-05, port `TenantRegistry::list_plans` sudah ada)
 - Pertanyaan: Dari mana konsol mendapat daftar paket untuk mengisi `plan_id`?
 - Dampak bila salah: form buat tenant di F0-25 tidak dapat memilih paket, atau ID paket ditanam di frontend.
 - Opsi yang terlihat: (a) rute baru `GET /api/v1/platform/plans` (Super Admin) mengembalikan `id`, `code`, `name`, dan batas paket; (b) body `POST /platform/tenants` memakai `plan` berisi kode paket (`starter`, `pro`, `enterprise`) sebagai ganti `plan_id`, tanpa rute baru.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a). `GET /api/v1/platform/plans` (Super Admin) mengembalikan `id`, `code`, `name`, dan batas paket.
