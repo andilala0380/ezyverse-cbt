@@ -14,7 +14,7 @@ use crate::ports::review::{
     RestrictingPolicy, Simulation, UserAccess,
 };
 
-fn invalid(fields: &[&str]) -> AppError {
+pub(crate) fn invalid(fields: &[&str]) -> AppError {
     AppError::validation(
         fields
             .iter()
@@ -27,7 +27,7 @@ fn invalid(fields: &[&str]) -> AppError {
 }
 
 /// `limit` dan kunci cursor yang sah, atau `validation_failed` untuk keduanya sekaligus.
-fn paging<K: serde::de::DeserializeOwned>(
+pub(crate) fn paging<K: serde::de::DeserializeOwned>(
     cursor: Option<&str>,
     limit: Option<u32>,
 ) -> Result<(Option<K>, u32), AppError> {

@@ -51,9 +51,10 @@ pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 /// Izin yang dirujuk deklarasi rute `.perm(…)` (BE §9.9). Setiap izin didefinisikan sekali di sini
 /// dan dipakai juga di [`PERMISSIONS`], sehingga kunci tidak tersalin dan tidak dicari saat runtime.
 pub mod perm {
-    use super::{Normal, PermissionDef, TENANT, TenantRes, p};
+    use super::{Locked, Normal, PermissionDef, TENANT, TenantRes, p};
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
+    pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, TenantRes);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -105,7 +106,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("settings:update", Sensitive, TENANT, TenantRes),
     p("settings:security", Locked, TENANT, TenantRes),
     *perm::ACCESS_REVIEW,
-    p("access:manage", Locked, TENANT, TenantRes),
+    *perm::ACCESS_MANAGE,
     p("audit:view", Normal, TENANT, TenantRes),
     // Siswa.
     p("exams:take", Normal, TENANT, ExamRes),
@@ -116,6 +117,18 @@ pub const PERMISSIONS: &[PermissionDef] = &[
 /// Izin katalog dengan kunci `key`.
 pub fn permission(key: &str) -> Option<&'static PermissionDef> {
     PERMISSIONS.iter().find(|def| def.key == key)
+}
+
+/// Izin terkunci pertama (urut kunci) yang berbeda antara izin langsung `current` dan `desired`
+/// sebuah peran. Tenant tidak dapat mencabut maupun menambahkan izin terkunci (Q-055, Q-094).
+pub fn locked_change<'a>(
+    current: &BTreeSet<&'a str>,
+    desired: &BTreeSet<&'a str>,
+) -> Option<&'a str> {
+    current
+        .symmetric_difference(desired)
+        .copied()
+        .find(|key| permission(key).is_some_and(|def| def.sensitivity == Locked))
 }
 
 /// Peran sistem (PRD 3.2), di-seed per tenant. Kode peran sama dengan `users.role`.
@@ -375,6 +388,36 @@ mod tests {
     #[test]
     fn konstanta_perm_sama_dengan_entri_katalog() {
         assert_eq!(permission("access:review"), Some(perm::ACCESS_REVIEW));
+        assert_eq!(permission("access:manage"), Some(perm::ACCESS_MANAGE));
+    }
+
+    #[test]
+    fn izin_terkunci_tidak_dapat_dicabut_atau_ditambahkan() {
+        let set = |keys: &[&'static str]| keys.iter().copied().collect::<BTreeSet<_>>();
+        let admin = set(&["access:manage", "settings:security", "users:manage"]);
+        // Izin normal dan sensitif boleh berubah selama izin terkunci tetap.
+        assert_eq!(
+            locked_change(
+                &admin,
+                &set(&["access:manage", "settings:security", "audit:view"])
+            ),
+            None
+        );
+        // Dicabut.
+        assert_eq!(
+            locked_change(&admin, &set(&["settings:security", "users:manage"])),
+            Some("access:manage")
+        );
+        // Ditambahkan ke peran yang belum memilikinya.
+        assert_eq!(
+            locked_change(
+                &set(&["exams:view"]),
+                &set(&["exams:view", "credentials:decrypt"])
+            ),
+            Some("credentials:decrypt")
+        );
+        // Pertama menurut urutan kunci.
+        assert_eq!(locked_change(&admin, &set(&[])), Some("access:manage"));
     }
 
     #[test]

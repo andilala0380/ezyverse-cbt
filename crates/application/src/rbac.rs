@@ -1,6 +1,7 @@
 //! Seed peran sistem, hierarki peran, penugasan, dan batasan (BE §9.2, §9.3, §9.5; PRD 3.2, 3.4;
-//! Q-055..Q-062). Rute API Kontrol Akses menyusul di F0-28.
+//! Q-055..Q-062). Rute API Kontrol Akses ada di F0-28 ([`crate::access`]).
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::num::NonZeroU32;
 
@@ -11,13 +12,13 @@ use domain::authz::{RoleAssignmentId, RoleId};
 use domain::identity::UserId;
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
-use shared::error::{AppError, ConflictCode};
+use shared::error::{AppError, ConflictCode, DenyReason};
 use uuid::Uuid;
 
 use crate::ports::audit::AuditEntry;
 use crate::ports::rbac::{
     AddParentOutcome, AssignOutcome, AssignmentValidity, NewAssignment, RbacPortError, RbacStore,
-    RevokeOutcome, SeedOutcome, SetMaxOutcome,
+    RevokeOutcome, SeedOutcome, SetMaxOutcome, SetPermissionsOutcome,
 };
 use crate::ports::realtime::{EventPublisher, publish_authz_changed};
 
@@ -232,6 +233,52 @@ impl<S: RbacStore, P: EventPublisher> RevokeRole<S, P> {
     }
 }
 
+/// Permintaan [`SetRolePermissions`]: daftar lengkap izin langsung peran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetRolePermissionsCmd {
+    pub tenant: TenantId,
+    pub actor: UserId,
+    pub role: RoleId,
+    pub permissions: BTreeSet<&'static str>,
+    pub ip: Option<IpAddr>,
+}
+
+/// Mengganti izin langsung sebuah peran (Q-055, Q-094). Izin terkunci tidak dapat dicabut atau
+/// ditambahkan (`forbidden`, `details.permission`). Perubahan menaikkan `authz_epoch`, diaudit
+/// dengan izin yang ditambahkan dan dicabut, lalu `authz_changed` di-publish; daftar yang sama
+/// tidak menulis apa pun.
+#[derive(Clone)]
+pub struct SetRolePermissions<S, P> {
+    store: S,
+    publisher: P,
+}
+
+impl<S: RbacStore, P: EventPublisher> SetRolePermissions<S, P> {
+    pub fn new(store: S, publisher: P) -> Self {
+        Self { store, publisher }
+    }
+
+    pub async fn execute(&self, cmd: SetRolePermissionsCmd) -> Result<(), AppError> {
+        let audit = staff_audit(cmd.actor, cmd.ip, "role", cmd.role.to_string());
+        match self
+            .store
+            .set_role_permissions(cmd.tenant, cmd.role, &cmd.permissions, &audit)
+            .await?
+        {
+            SetPermissionsOutcome::Updated { .. } => {
+                publish_authz_changed(&self.publisher, cmd.tenant).await;
+                Ok(())
+            }
+            SetPermissionsOutcome::Unchanged => Ok(()),
+            SetPermissionsOutcome::RoleNotFound => Err(AppError::not_found("role")),
+            SetPermissionsOutcome::LockedChanged { permission } => Err(AppError::Forbidden {
+                reason: DenyReason::Forbidden,
+                details: json!({ "permission": permission }),
+            }),
+        }
+    }
+}
+
 /// Permintaan [`SetRoleMaxActive`]. `max_active = None` menghapus batas atas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetRoleMaxActiveCmd {
@@ -307,6 +354,7 @@ mod tests {
         assign: Option<AssignOutcome>,
         revoke: Option<RevokeOutcome>,
         set_max: Option<SetMaxOutcome>,
+        set_permissions: Option<SetPermissionsOutcome>,
         audits: Mutex<Vec<AuditEntry>>,
         parent_calls: Mutex<Vec<(RoleId, RoleId)>>,
         assignments: Mutex<Vec<NewAssignment>>,
@@ -402,6 +450,17 @@ mod tests {
         ) -> Result<SetMaxOutcome, RbacPortError> {
             push(&self.audits, audit.clone())?;
             configured(self.set_max)
+        }
+
+        async fn set_role_permissions(
+            &self,
+            _tenant: TenantId,
+            _role: RoleId,
+            _permissions: &BTreeSet<&'static str>,
+            audit: &AuditEntry,
+        ) -> Result<SetPermissionsOutcome, RbacPortError> {
+            push(&self.audits, audit.clone())?;
+            configured(self.set_permissions.clone())
         }
     }
 
@@ -632,6 +691,56 @@ mod tests {
         assert_eq!(err, constraint("cardinality_min_active"));
         let (err, _) = set_max(SetMaxOutcome::Updated).await;
         assert_eq!(err, None);
+    }
+
+    #[tokio::test]
+    async fn izin_peran_dipetakan_dan_hanya_perubahan_yang_dipublish() {
+        let run = |outcome| async move {
+            let fake = FakeStore {
+                set_permissions: Some(outcome),
+                ..FakeStore::default()
+            };
+            let cmd = SetRolePermissionsCmd {
+                tenant: TENANT,
+                actor: ADMIN,
+                role: role(10),
+                permissions: BTreeSet::from(["exams:view"]),
+                ip: None,
+            };
+            let result = SetRolePermissions::new(&fake, &fake.events)
+                .execute(cmd)
+                .await;
+            (error(result), taken(&fake.audits), taken(&fake.events.0))
+        };
+        let (err, audits, events) = run(SetPermissionsOutcome::Updated {
+            added: vec!["exams:view".to_owned()],
+            removed: Vec::new(),
+        })
+        .await;
+        assert_eq!(err, None);
+        assert_eq!(audits[0].actor, Actor::User(ADMIN));
+        assert_eq!(audits[0].resource_type.as_deref(), Some("role"));
+        assert_eq!(events, authz_changed());
+
+        let (err, _, events) = run(SetPermissionsOutcome::Unchanged).await;
+        assert_eq!(err, None);
+        assert!(events.is_empty());
+
+        let (err, _, events) = run(SetPermissionsOutcome::LockedChanged {
+            permission: "access:manage".to_owned(),
+        })
+        .await;
+        assert_eq!(
+            err,
+            Some((
+                ErrorCode::Forbidden,
+                json!({ "permission": "access:manage" })
+            ))
+        );
+        assert!(events.is_empty());
+
+        let (err, _, _) = run(SetPermissionsOutcome::RoleNotFound).await;
+        assert_eq!(err.map(|(code, _)| code), Some(ErrorCode::NotFound));
     }
 
     #[test]
