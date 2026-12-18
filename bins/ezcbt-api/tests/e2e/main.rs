@@ -15,5 +15,6 @@ mod realtime;
 mod session_registry;
 mod session_roles;
 mod session_slots_rooms;
+mod students;
 mod support;
 mod ws_client;
