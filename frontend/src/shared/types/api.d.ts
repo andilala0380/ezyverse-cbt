@@ -281,6 +281,78 @@ export interface paths {
         patch: operations["update_class"];
         trace?: never;
     };
+    "/api/v1/admin/exam-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jenis ujian tenant. */
+        get: operations["list_exam_types"];
+        put?: never;
+        /** Membuat jenis ujian; kode dikapitalkan sebelum disimpan dan diperiksa keunikannya (Q-112). */
+        post: operations["create_exam_type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exam-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus jenis ujian (soft delete, BE §10.5). */
+        delete: operations["delete_exam_type"];
+        options?: never;
+        head?: never;
+        /** Mengubah kode atau nama jenis ujian. */
+        patch: operations["update_exam_type"];
+        trace?: never;
+    };
+    "/api/v1/admin/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mata pelajaran tenant. */
+        get: operations["list_subjects"];
+        put?: never;
+        /** Membuat mata pelajaran; kode dikapitalkan sebelum disimpan dan diperiksa keunikannya (Q-112). */
+        post: operations["create_subject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subjects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus mata pelajaran (soft delete, BE §10.5). */
+        delete: operations["delete_subject"];
+        options?: never;
+        head?: never;
+        /** Mengubah kode atau nama mata pelajaran. */
+        patch: operations["update_subject"];
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -589,6 +661,21 @@ export interface components {
             /** @description Belum dihapus, urut `grade_level` lalu `class_code`. */
             items: components["schemas"]["ClassResponse"][];
         };
+        /** @description Satu mata pelajaran atau jenis ujian. */
+        CodedItemResponse: {
+            /** @description Kapital, `A–Z` dan `0–9`, misalnya `BING` atau `PSAT`. */
+            code: string;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            name: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CodedItemsResponse: {
+            /** @description Belum dihapus, urut `code`. */
+            items: components["schemas"]["CodedItemResponse"][];
+        };
         /** @description Respons `GET /admin/access/constraints` (Q-097). */
         ConstraintsResponse: {
             cardinality: components["schemas"]["CardinalityResponse"][];
@@ -636,6 +723,21 @@ export interface components {
              * @default null
              */
             major?: string | null;
+        };
+        /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
+        CreateCodedItemRequest: {
+            /**
+             * @description Dipangkas lalu dikapitalkan; hanya `A–Z` dan `0–9`, 1–10 karakter, unik per tenant.
+             * @default
+             * @example bing
+             */
+            code?: string;
+            /**
+             * @description Wajib, 1–100 karakter setelah dipangkas.
+             * @default
+             * @example Bahasa Inggris
+             */
+            name?: string;
         };
         /** @description Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong. */
         CreateTenantRequest: {
@@ -1077,6 +1179,16 @@ export interface components {
              * @default null
              */
             major?: string | null;
+        };
+        /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah. */
+        UpdateCodedItemRequest: {
+            /**
+             * @description Kode paket soal yang sudah terbentuk tidak ikut berubah.
+             * @default null
+             */
+            code?: string | null;
+            /** @default null */
+            name?: string | null;
         };
         /** @description Body `PATCH /platform/tenants/{id}` (Q-104). Field yang tidak dikirim tidak diubah. */
         UpdateTenantRequest: {
@@ -1783,6 +1895,262 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`class`), `validation_failed` (`required`, `invalid`, `taken` untuk `class_code`; `invalid` untuk `major`, `grade_level`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_exam_types: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Jenis ujian. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedItemsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_exam_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCodedItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Jenis ujian dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_exam_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID jenis ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Jenis ujian dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`exam_type`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_exam_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID jenis ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCodedItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Jenis ujian setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`exam_type`), `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_subjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mata pelajaran. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedItemsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_subject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCodedItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Mata pelajaran dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_subject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID mata pelajaran. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mata pelajaran dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`subject`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_subject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID mata pelajaran. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCodedItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Mata pelajaran setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`subject`), `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`). */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -1,6 +1,7 @@
 //! Data master (PRD 6.3, 9: `master:*`). F1-01.1: `/api/v1/admin/academic-years` (MST-07, Q-110).
 //! Rute dideklarasikan `.perm(master:view)` untuk baca dan `.perm(master:manage)` untuk ubah
 //! (BE §9.9); use case tetap memutuskan lewat `Authorizer`. F1-01.2: kelas di [`classes`].
+//! F1-01.3: mata pelajaran dan jenis ujian di [`coded`].
 
 use std::sync::Arc;
 
@@ -24,6 +25,7 @@ use crate::json::JsonBody;
 use crate::routing::{RouteTable, delete, get, patch, post};
 
 pub mod classes;
+pub mod coded;
 
 /// Dependensi rute data master.
 pub struct MasterState<S, A> {

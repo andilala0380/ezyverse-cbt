@@ -1008,6 +1008,356 @@
         ]
       }
     },
+    "/api/v1/admin/exam-types": {
+      "get": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Jenis ujian tenant.",
+        "operationId": "list_exam_types",
+        "responses": {
+          "200": {
+            "description": "Jenis ujian.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedItemsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuat jenis ujian; kode dikapitalkan sebelum disimpan dan diperiksa keunikannya (Q-112).",
+        "operationId": "create_exam_type",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCodedItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Jenis ujian dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exam-types/{id}": {
+      "delete": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Menghapus jenis ujian (soft delete, BE §10.5).",
+        "operationId": "delete_exam_type",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID jenis ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Jenis ujian dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`exam_type`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengubah kode atau nama jenis ujian.",
+        "operationId": "update_exam_type",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID jenis ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCodedItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Jenis ujian setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`exam_type`), `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/subjects": {
+      "get": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mata pelajaran tenant.",
+        "operationId": "list_subjects",
+        "responses": {
+          "200": {
+            "description": "Mata pelajaran.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedItemsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuat mata pelajaran; kode dikapitalkan sebelum disimpan dan diperiksa keunikannya (Q-112).",
+        "operationId": "create_subject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCodedItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Mata pelajaran dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/subjects/{id}": {
+      "delete": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Menghapus mata pelajaran (soft delete, BE §10.5).",
+        "operationId": "delete_subject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID mata pelajaran.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Mata pelajaran dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`subject`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengubah kode atau nama mata pelajaran.",
+        "operationId": "update_subject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID mata pelajaran.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCodedItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Mata pelajaran setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`subject`), `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -1837,6 +2187,52 @@
           }
         }
       },
+      "CodedItemResponse": {
+        "type": "object",
+        "description": "Satu mata pelajaran atau jenis ujian.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Kapital, `A–Z` dan `0–9`, misalnya `BING` atau `PSAT`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CodedItemsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodedItemResponse"
+            },
+            "description": "Belum dihapus, urut `code`."
+          }
+        }
+      },
       "ConstraintsResponse": {
         "type": "object",
         "description": "Respons `GET /admin/access/constraints` (Q-097).",
@@ -1910,6 +2306,24 @@
             ],
             "description": "Opsional, paling banyak 64 karakter setelah dipangkas.",
             "default": null
+          }
+        }
+      },
+      "CreateCodedItemRequest": {
+        "type": "object",
+        "description": "Body `POST`. Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Dipangkas lalu dikapitalkan; hanya `A–Z` dan `0–9`, 1–10 karakter, unik per tenant.",
+            "default": "",
+            "example": "bing"
+          },
+          "name": {
+            "type": "string",
+            "description": "Wajib, 1–100 karakter setelah dipangkas.",
+            "default": "",
+            "example": "Bahasa Inggris"
           }
         }
       },
@@ -3224,6 +3638,27 @@
               "null"
             ],
             "description": "String kosong mengosongkan jurusan.",
+            "default": null
+          }
+        }
+      },
+      "UpdateCodedItemRequest": {
+        "type": "object",
+        "description": "Body `PATCH`. Field yang tidak dikirim tidak diubah.",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kode paket soal yang sudah terbentuk tidak ikut berubah.",
+            "default": null
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
             "default": null
           }
         }

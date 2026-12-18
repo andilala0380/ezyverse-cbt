@@ -10,6 +10,7 @@ use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
 use api::master::classes::ClassState;
+use api::master::coded::CodedState;
 use api::master::{self, MasterState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::router::router;
@@ -19,6 +20,7 @@ use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
 use application::master::ManageAcademicYears;
 use application::master::classes::ManageClasses;
+use application::master::coded::ManageCoded;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -35,10 +37,10 @@ use infrastructure::dragonfly::{
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgClasses, PgLoginAttempts,
+    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgClasses, PgExamTypes, PgLoginAttempts,
     PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool,
-    PgRbacStore, PgSessionRoleStore, PgSessionStore, PgTenantDirectory, PgTenantProvisioner,
-    PgTenantRegistry,
+    PgRbacStore, PgSessionRoleStore, PgSessionStore, PgSubjects, PgTenantDirectory,
+    PgTenantProvisioner, PgTenantRegistry,
 };
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
@@ -174,6 +176,14 @@ pub fn app(deps: Deps<'_>) -> App {
         ManageClasses::new(PgClasses::new(pool.clone()), Arc::clone(&authorizer)),
         auth.authenticator(),
     );
+    let subjects = CodedState::new(
+        ManageCoded::new(PgSubjects::new(pool.clone()), Arc::clone(&authorizer)),
+        auth.authenticator(),
+    );
+    let exam_types = CodedState::new(
+        ManageCoded::new(PgExamTypes::new(pool.clone()), Arc::clone(&authorizer)),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -188,6 +198,8 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(access_manage::routes(manage))
         .merge(master::routes(master_data))
         .merge(master::classes::routes(classes))
+        .merge(master::coded::subject_routes(subjects))
+        .merge(master::coded::exam_type_routes(exam_types))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();
