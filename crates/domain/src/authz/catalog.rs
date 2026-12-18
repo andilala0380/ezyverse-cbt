@@ -55,6 +55,8 @@ pub mod perm {
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
     pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, TenantRes);
+    pub const MASTER_VIEW: &PermissionDef = &p("master:view", Normal, TENANT, TenantRes);
+    pub const MASTER_MANAGE: &PermissionDef = &p("master:manage", Normal, TENANT, TenantRes);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -406,6 +408,8 @@ mod tests {
     fn konstanta_perm_sama_dengan_entri_katalog() {
         assert_eq!(permission("access:review"), Some(perm::ACCESS_REVIEW));
         assert_eq!(permission("access:manage"), Some(perm::ACCESS_MANAGE));
+        assert_eq!(permission("master:view"), Some(perm::MASTER_VIEW));
+        assert_eq!(permission("master:manage"), Some(perm::MASTER_MANAGE));
     }
 
     #[test]
