@@ -1,5 +1,7 @@
 // `SearchableSelect` (FE §16, PRD MST-05): combobox yang dapat dicari. Nilai yang tidak ada di
 // daftar tetap tampil apa adanya. Opsi `allowCustom` menyusul bersama form yang membutuhkannya.
+import { useTranslation } from "react-i18next";
+
 import {
   Combobox,
   ComboboxContent,
@@ -34,6 +36,7 @@ export function SearchableSelect({
   label?: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const selected =
     value === null ? null : (options.find((o) => o.value === value) ?? { value, label: value });
   return (
@@ -50,6 +53,7 @@ export function SearchableSelect({
         placeholder={placeholder}
         aria-invalid={invalid}
         aria-label={label}
+        triggerLabel={t("common.select.show_options")}
         disabled={disabled}
         className={className}
       />

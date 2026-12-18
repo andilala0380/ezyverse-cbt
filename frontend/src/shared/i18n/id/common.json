@@ -43,6 +43,9 @@
   "pwa": {
     "update_available": "Versi baru tersedia."
   },
+  "select": {
+    "show_options": "Tampilkan pilihan"
+  },
   "sidebar": {
     "description": "Menu navigasi aplikasi.",
     "title": "Navigasi",

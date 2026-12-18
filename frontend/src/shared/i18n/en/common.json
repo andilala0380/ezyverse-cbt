@@ -43,6 +43,9 @@
   "pwa": {
     "update_available": "A new version is available."
   },
+  "select": {
+    "show_options": "Show options"
+  },
   "sidebar": {
     "description": "Application navigation menu.",
     "title": "Navigation",

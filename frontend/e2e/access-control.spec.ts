@@ -19,7 +19,10 @@ test("admin sekolah meninjau siapa bisa master:view lalu akses e2e-staf", async 
   const permission = page.getByRole("combobox", { name: "Izin" });
   await permission.fill("master:view");
   await page.getByRole("option", { name: "master:view", exact: true }).click();
-  const holder = page.getByRole("button", { name: `Lihat akses ${STAF}` });
+  // e2e-staf memegang izin ini lewat E2E Peran A dan lewat peran sistem Guru: satu baris per jalur.
+  const holder = page
+    .getByRole("row", { name: /E2E Peran A/ })
+    .getByRole("button", { name: `Lihat akses ${STAF}` });
   await expect(holder).toBeVisible();
   await expectAccessible(page);
 
