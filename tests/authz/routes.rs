@@ -764,3 +764,113 @@ async fn rute_platform_menurut_peran_platform() {
         assert_eq!(logged, refused, "audit penolakan {}", role.as_str());
     }
 }
+
+/// Laporan cakupan rute (F0-26, TASKLIST G0), dibandingkan dengan berkas yang di-commit.
+const COVERAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/authz/COVERAGE.md");
+const PLATFORM_ROLES: [PlatformRole; 2] = [PlatformRole::SuperAdmin, PlatformRole::Support];
+
+/// Tabel Markdown dari [`CASES`]: deklarasi setiap rute beserta kasus positif dan negatif yang
+/// dijalankan suite ini. [`CASES`] sama dengan registri (tes kelengkapan di atas).
+fn coverage_report() -> String {
+    use std::fmt::Write as _;
+
+    let count = |wanted: fn(&Expect) -> bool| CASES.iter().filter(|(_, _, e)| wanted(e)).count();
+    let mut out = String::from(
+        "# Laporan cakupan rute\n\n\
+         Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri \
+         rute dan kasus suite otorisasi;\njangan disunting tangan. Perbarui dengan \
+         `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.\n\n",
+    );
+    let _ = writeln!(
+        out,
+        "Jumlah rute: {} (publik {}, terautentikasi {}, berizin {}, platform {}). Setiap rute \
+         punya kasus positif dan negatif.\n",
+        CASES.len(),
+        count(|e| matches!(e, Expect::Public)),
+        count(|e| matches!(e, Expect::Authenticated)),
+        count(|e| matches!(e, Expect::Perm(_))),
+        count(|e| matches!(e, Expect::Platform(_))),
+    );
+    out.push_str("| Metode | Path | Akses | Positif (2xx) | Negatif |\n");
+    out.push_str("| --- | --- | --- | --- | --- |\n");
+    for (verb, path, expect) in CASES {
+        let (access, positive, negative) = match *expect {
+            Expect::Public => (
+                "publik".to_owned(),
+                "tanpa token".to_owned(),
+                "– (rute publik)".to_owned(),
+            ),
+            Expect::Authenticated => (
+                "terautentikasi".to_owned(),
+                "token sah".to_owned(),
+                "tanpa token: 401 `token_expired`".to_owned(),
+            ),
+            Expect::Perm(key) => {
+                let (held, other): (Vec<_>, Vec<_>) = SYSTEM_ROLES
+                    .iter()
+                    .partition(|def| grants(def.role).contains(key));
+                let names = |defs: &[&domain::authz::catalog::SystemRoleDef]| {
+                    defs.iter()
+                        .map(|def| format!("`{}`", def.key()))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                (
+                    format!("izin `{key}`"),
+                    names(&held),
+                    format!(
+                        "tanpa token: 401; {}: 403 `forbidden` + `authz_decision_logs`",
+                        names(&other)
+                    ),
+                )
+            }
+            Expect::Platform(required) => {
+                let (held, other): (Vec<_>, Vec<_>) = PLATFORM_ROLES
+                    .iter()
+                    .partition(|role| role.covers(required));
+                let names = |roles: &[&PlatformRole]| {
+                    roles
+                        .iter()
+                        .map(|role| format!("`{}`", role.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let refused = if other.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; {}: 403 `forbidden` + `platform_audit_logs`",
+                        names(&other)
+                    )
+                };
+                (
+                    format!("platform `{}`", required.as_str()),
+                    names(&held),
+                    format!("tanpa token: 401; host tenant: 404{refused}"),
+                )
+            }
+        };
+        let _ = writeln!(
+            out,
+            "| {} | `{path}` | {access} | {positive} | {negative} |",
+            verb.as_str()
+        );
+    }
+    out
+}
+
+#[test]
+fn laporan_cakupan_rute_mutakhir() {
+    let report = coverage_report();
+    if std::env::var_os("UPDATE_AUTHZ_COVERAGE").is_some() {
+        std::fs::write(COVERAGE, &report).expect("tulis laporan cakupan");
+        return;
+    }
+    let committed = std::fs::read_to_string(COVERAGE)
+        .expect("tests/authz/COVERAGE.md")
+        .replace("\r\n", "\n");
+    assert!(
+        committed == report,
+        "tests/authz/COVERAGE.md usang; jalankan ulang dengan UPDATE_AUTHZ_COVERAGE=1"
+    );
+}

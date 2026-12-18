@@ -17,3 +17,13 @@ cargo test -p ezcbt-api --test e2e authz
 ```
 
 Rute tanpa deklarasi akses ditolak `cargo xtask check-routes` di CI.
+
+## Laporan cakupan rute
+
+[`COVERAGE.md`](COVERAGE.md) mencantumkan setiap rute registri beserta kasus positif dan negatifnya
+(F0-26). Berkas itu dihasilkan dari `CASES` dan katalog peran; tes `laporan_cakupan_rute_mutakhir`
+gagal bila isinya usang. Setelah menambah atau mengubah rute, perbarui dengan:
+
+```sh
+UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan
+```
