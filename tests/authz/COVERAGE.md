@@ -1,0 +1,36 @@
+# Laporan cakupan rute
+
+Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
+jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
+
+Jumlah rute: 27 (publik 4, terautentikasi 5, berizin 13, platform 5). Setiap rute punya kasus positif dan negatif.
+
+| Metode | Path | Akses | Positif (2xx) | Negatif |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/bootstrap` | publik | tanpa token | – (rute publik) |
+| POST | `/api/v1/auth/login` | publik | tanpa token | – (rute publik) |
+| POST | `/api/v1/auth/refresh` | publik | tanpa token | – (rute publik) |
+| POST | `/api/v1/auth/logout` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
+| GET | `/api/v1/auth/session/roles` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
+| PUT | `/api/v1/auth/session/roles` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
+| GET | `/api/v1/auth/me` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
+| POST | `/api/v1/ws/ticket` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
+| GET | `/ws` | publik | tanpa token | – (rute publik) |
+| GET | `/api/v1/admin/access/review/permissions/{key}` | izin `access:review` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/access/review/users/{id}` | izin `access:review` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| POST | `/api/v1/admin/access/simulate` | izin `access:review` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/access/divergences` | izin `access:review` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/access/permissions` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/access/roles` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| PUT | `/api/v1/admin/access/roles/{id}/permissions` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/access/assignments` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| POST | `/api/v1/admin/access/assignments` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| DELETE | `/api/v1/admin/access/assignments/{id}` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/access/constraints` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/access/policies` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| PATCH | `/api/v1/admin/access/policies/{id}` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/platform/plans` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |
+| GET | `/api/v1/platform/tenants` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |
+| POST | `/api/v1/platform/tenants` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |
+| PATCH | `/api/v1/platform/tenants/{id}` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |
+| POST | `/api/v1/platform/tenants/{id}/impersonate` | platform `support_platform` | `super_admin_platform`, `support_platform` | tanpa token: 401; host tenant: 404 |
