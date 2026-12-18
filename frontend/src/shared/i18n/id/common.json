@@ -1,5 +1,6 @@
 {
   "actions": {
+    "cancel": "Batal",
     "close": "Tutup",
     "reload": "Muat ulang",
     "retry": "Coba lagi"
@@ -7,13 +8,26 @@
   "app": {
     "name": "Ezyverse CBT"
   },
+  "discard": {
+    "confirm": "Buang",
+    "description": "Perubahan yang belum disimpan akan hilang.",
+    "title": "Buang perubahan?"
+  },
+  "format": {
+    "date": "{value, date, medium}"
+  },
   "header": {
     "theme_dark": "Ganti ke tema gelap",
     "theme_light": "Ganti ke tema terang"
   },
+  "impersonation": {
+    "banner": "Mode impersonasi Support: sesi berakhir pukul {endsAt, time, short} ({minutes, plural, one {# menit} other {# menit}} lagi). Semua tindakan tercatat di audit."
+  },
   "nav": {
+    "access_control": "Kontrol Akses",
     "dashboard": "Dasbor",
-    "menu": "Menu"
+    "menu": "Menu",
+    "tenants": "Tenant"
   },
   "pages": {
     "admin_home": "Beranda staf sekolah",
@@ -37,12 +51,24 @@
   "status": {
     "loading": "Memuat…"
   },
+  "table": {
+    "all": "Semua",
+    "next": "Berikutnya",
+    "prev": "Sebelumnya",
+    "rows": "Baris per halaman"
+  },
   "toast": {
     "close": "Tutup notifikasi"
   },
   "user_menu": {
+    "end_impersonation": "Akhiri sesi impersonasi",
     "logout": "Keluar",
     "open": "Menu pengguna",
     "version": "Versi {version}"
+  },
+  "validation": {
+    "invalid": "Isian tidak valid.",
+    "required": "Wajib diisi.",
+    "taken": "Sudah dipakai."
   }
 }

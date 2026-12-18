@@ -1,5 +1,6 @@
 {
   "actions": {
+    "cancel": "Cancel",
     "close": "Close",
     "reload": "Reload",
     "retry": "Try again"
@@ -7,13 +8,26 @@
   "app": {
     "name": "Ezyverse CBT"
   },
+  "discard": {
+    "confirm": "Discard",
+    "description": "Unsaved changes will be lost.",
+    "title": "Discard changes?"
+  },
+  "format": {
+    "date": "{value, date, medium}"
+  },
   "header": {
     "theme_dark": "Switch to dark theme",
     "theme_light": "Switch to light theme"
   },
+  "impersonation": {
+    "banner": "Support impersonation mode: the session ends at {endsAt, time, short} ({minutes, plural, one {# minute} other {# minutes}} left). All actions are audited."
+  },
   "nav": {
+    "access_control": "Access Control",
     "dashboard": "Dashboard",
-    "menu": "Menu"
+    "menu": "Menu",
+    "tenants": "Tenants"
   },
   "pages": {
     "admin_home": "School staff home",
@@ -37,12 +51,24 @@
   "status": {
     "loading": "Loading…"
   },
+  "table": {
+    "all": "All",
+    "next": "Next",
+    "prev": "Previous",
+    "rows": "Rows per page"
+  },
   "toast": {
     "close": "Close notification"
   },
   "user_menu": {
+    "end_impersonation": "End impersonation session",
     "logout": "Sign out",
     "open": "User menu",
     "version": "Version {version}"
+  },
+  "validation": {
+    "invalid": "This value is not valid.",
+    "required": "This field is required.",
+    "taken": "Already in use."
   }
 }
