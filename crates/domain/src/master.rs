@@ -1,7 +1,8 @@
 //! Data master tenant (PRD 6.3, 8). F1-01.1: tahun ajaran (MST-07, Q-110). F1-01.2: kelas
-//! (MST-04, Q-111).
+//! (MST-04, Q-111). F1-01.3: mata pelajaran dan jenis ujian berkode (MST-09, Q-112).
 
 use time::{Date, Month};
+use uuid::Uuid;
 
 id_type!(
     /// ID tahun ajaran.
@@ -11,6 +12,16 @@ id_type!(
 id_type!(
     /// ID kelas.
     ClassId
+);
+
+id_type!(
+    /// ID mata pelajaran.
+    SubjectId
+);
+
+id_type!(
+    /// ID jenis ujian.
+    ExamTypeId
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -25,6 +36,10 @@ pub enum MasterError {
     InvalidClassCode,
     #[error("jurusan paling banyak 64 karakter")]
     InvalidClassMajor,
+    #[error("kode hanya A–Z dan 0–9, 1–10 karakter")]
+    InvalidMasterCode,
+    #[error("nama wajib dan paling banyak 100 karakter")]
+    InvalidMasterName,
 }
 
 /// Nama tahun ajaran, misalnya `2026/2027` (Q-110).
@@ -139,6 +154,111 @@ impl ClassMajor {
             Err(MasterError::InvalidClassMajor)
         } else {
             Ok(Some(Self(major.to_owned())))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Data master yang hanya berisi kode dan nama (MST-09, Q-112): mata pelajaran dan jenis ujian.
+/// Keduanya diperlakukan sama; tipe ini membedakan ID dan nama entitas di galat `not_found`.
+pub trait CodedEntity:
+    std::fmt::Debug + Clone + Copy + PartialEq + Eq + Send + Sync + 'static
+{
+    type Id: std::fmt::Debug
+        + std::fmt::Display
+        + Clone
+        + Copy
+        + PartialEq
+        + Eq
+        + Send
+        + Sync
+        + 'static;
+
+    /// Nama entitas di galat `not_found` (BE §7.2).
+    const ENTITY: &'static str;
+
+    fn id_from_uuid(id: Uuid) -> Self::Id;
+
+    fn id_as_uuid(id: Self::Id) -> Uuid;
+}
+
+/// Mata pelajaran, misalnya `BING` (MST-09).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject {}
+
+impl CodedEntity for Subject {
+    type Id = SubjectId;
+    const ENTITY: &'static str = "subject";
+
+    fn id_from_uuid(id: Uuid) -> SubjectId {
+        SubjectId::from_uuid(id)
+    }
+
+    fn id_as_uuid(id: SubjectId) -> Uuid {
+        id.as_uuid()
+    }
+}
+
+/// Jenis ujian, misalnya `PSAT` (MST-09).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExamType {}
+
+impl CodedEntity for ExamType {
+    type Id = ExamTypeId;
+    const ENTITY: &'static str = "exam_type";
+
+    fn id_from_uuid(id: Uuid) -> ExamTypeId {
+        ExamTypeId::from_uuid(id)
+    }
+
+    fn id_as_uuid(id: ExamTypeId) -> Uuid {
+        id.as_uuid()
+    }
+}
+
+/// Kode mata pelajaran atau jenis ujian, bagian kode paket `MAPEL-TINGKAT-JENIS-NNN` (QB-01,
+/// Q-112): dipangkas lalu dikapitalkan, hanya `A–Z` dan `0–9` (tanpa `-`, pemisah kode paket),
+/// 1–10 karakter.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MasterCode(String);
+
+impl MasterCode {
+    pub const MAX_LEN: usize = 10;
+
+    pub fn parse(input: &str) -> Result<Self, MasterError> {
+        let code = input.trim().to_ascii_uppercase();
+        let valid = !code.is_empty()
+            && code.len() <= Self::MAX_LEN
+            && code
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+        valid
+            .then_some(Self(code))
+            .ok_or(MasterError::InvalidMasterCode)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Nama mata pelajaran atau jenis ujian: wajib, dipangkas, 1–100 karakter, tidak harus unik
+/// (Q-112).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MasterName(String);
+
+impl MasterName {
+    pub const MAX_CHARS: usize = 100;
+
+    pub fn parse(input: &str) -> Result<Self, MasterError> {
+        let name = input.trim();
+        if name.is_empty() || name.chars().count() > Self::MAX_CHARS {
+            Err(MasterError::InvalidMasterName)
+        } else {
+            Ok(Self(name.to_owned()))
         }
     }
 
@@ -287,6 +407,70 @@ mod tests {
         assert_eq!(
             ClassMajor::parse(&format!("{longest}x")),
             Err(MasterError::InvalidClassMajor)
+        );
+    }
+
+    #[test]
+    fn kode_master_kapital_tanpa_pemisah() {
+        for (input, code) in [
+            ("BING", "BING"),
+            (" psat ", "PSAT"),
+            ("ipa7", "IPA7"),
+            ("ABCDEFGHIJ", "ABCDEFGHIJ"),
+        ] {
+            assert_eq!(
+                MasterCode::parse(input).map(|c| c.0),
+                Ok(code.to_owned()),
+                "{input:?}"
+            );
+        }
+        for bad in [
+            "",
+            "   ",
+            "B-ING",
+            "B ING",
+            "B_ING",
+            "BING.",
+            "ABCDEFGHIJK",
+            "BAHASAé",
+            "ＢＩＮＧ",
+        ] {
+            assert_eq!(
+                MasterCode::parse(bad),
+                Err(MasterError::InvalidMasterCode),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nama_master_wajib_dipangkas() {
+        assert_eq!(
+            MasterName::parse("  Bahasa Inggris ").map(|n| n.0),
+            Ok("Bahasa Inggris".to_owned())
+        );
+        let longest = "é".repeat(MasterName::MAX_CHARS);
+        assert_eq!(
+            MasterName::parse(&longest).map(|n| n.0),
+            Ok(longest.clone())
+        );
+        for bad in [String::new(), "  ".to_owned(), format!("{longest}x")] {
+            assert_eq!(
+                MasterName::parse(&bad),
+                Err(MasterError::InvalidMasterName),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn entitas_berkode_membedakan_id() {
+        let id = Uuid::from_u128(5);
+        assert_eq!(Subject::id_as_uuid(Subject::id_from_uuid(id)), id);
+        assert_eq!(ExamType::id_as_uuid(ExamType::id_from_uuid(id)), id);
+        assert_eq!(
+            (Subject::ENTITY, ExamType::ENTITY),
+            ("subject", "exam_type")
         );
     }
 

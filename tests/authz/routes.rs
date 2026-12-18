@@ -174,6 +174,46 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/subjects",
+        Expect::Perm("master:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/subjects",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/subjects/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/subjects/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/exam-types",
+        Expect::Perm("master:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/exam-types",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/exam-types/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/exam-types/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/platform/plans",
         Expect::Platform(PlatformRole::SuperAdmin),
     ),
@@ -503,6 +543,54 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Post, "/api/v1/admin/subjects") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "code": next_master_code(), "name": "Uji Otorisasi" }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/subjects/{id}") => {
+            let id = insert_coded(env, "subjects").await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/subjects/{id}"), access),
+                &json!({ "name": "Uji Otorisasi Diubah" }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/subjects/{id}") => {
+            let id = insert_coded(env, "subjects").await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/subjects/{id}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/exam-types") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "code": next_master_code(), "name": "Uji Otorisasi" }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/exam-types/{id}") => {
+            let id = insert_coded(env, "exam_types").await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/exam-types/{id}"), access),
+                &json!({ "name": "Uji Otorisasi Diubah" }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/exam-types/{id}") => {
+            let id = insert_coded(env, "exam_types").await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exam-types/{id}"),
+                access,
+            )))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -551,6 +639,28 @@ async fn insert_class(env: &Env) -> String {
     .fetch_one(&mut env.superuser().await)
     .await
     .expect("kelas")
+}
+
+/// Kode mapel atau jenis ujian yang belum dipakai di lingkungan uji (`AZ1`, `AZ2`, …).
+fn next_master_code() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    format!("AZ{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Baris baru di `table` (`subjects` atau `exam_types`) tenant A, ditulis langsung sebagai
+/// superuser. `table` hanya berasal dari kasus di atas, bukan dari masukan.
+async fn insert_coded(env: &Env, table: &str) -> String {
+    let sql = format!(
+        "INSERT INTO {table} (tenant_id, id, code, name)
+         VALUES ($1::uuid, gen_random_uuid(), $2, 'Uji Otorisasi')
+         RETURNING id::text"
+    );
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(A)
+        .bind(next_master_code())
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("data master berkode")
 }
 
 /// ID dan izin langsung peran `key` tenant A.

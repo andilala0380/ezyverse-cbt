@@ -9,6 +9,7 @@ mod auth;
 mod authz;
 mod bootstrap;
 mod classes;
+mod coded_master;
 mod platform;
 mod realtime;
 mod session_registry;
