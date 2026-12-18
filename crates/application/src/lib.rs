@@ -4,6 +4,7 @@ pub mod access;
 pub mod authz;
 pub mod identity;
 pub mod master;
+pub mod media;
 pub mod platform;
 pub mod ports;
 pub mod rbac;
