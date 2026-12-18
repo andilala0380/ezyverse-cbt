@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             ($2::text IS NOT NULL AND EXISTS (\n                SELECT 1 FROM users\n                 WHERE tenant_id = $1 AND lower(username) = lower($2)\n                   AND id IS DISTINCT FROM $3)) AS \"username_taken!\",\n             ($4::text IS NOT NULL AND EXISTS (\n                SELECT 1 FROM students\n                 WHERE tenant_id = $1 AND nisn = $4 AND deleted_at IS NULL\n                   AND id IS DISTINCT FROM $5)) AS \"nisn_taken!\",\n             ($6::uuid IS NOT NULL AND NOT EXISTS (\n                SELECT 1 FROM classes WHERE tenant_id = $1 AND id = $6 AND deleted_at IS NULL))\n               AS \"unknown_class!\",\n             ($7::uuid IS NOT NULL AND NOT EXISTS (\n                SELECT 1 FROM exam_session_slots\n                 WHERE tenant_id = $1 AND id = $7 AND deleted_at IS NULL))\n               AS \"unknown_session_slot!\",\n             ($8::uuid IS NOT NULL AND NOT EXISTS (\n                SELECT 1 FROM rooms WHERE tenant_id = $1 AND id = $8 AND deleted_at IS NULL))\n               AS \"unknown_room!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "username_taken!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "nisn_taken!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "unknown_class!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "unknown_session_slot!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "unknown_room!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "286aaa8c5b8644a8fc447bb90b9d6b7a3aaacc2800fad7e21c8ddd449ae7dd76"
+}

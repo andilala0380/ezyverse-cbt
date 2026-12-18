@@ -389,6 +389,42 @@ export interface paths {
         patch: operations["update_session_slot"];
         trace?: never;
     };
+    "/api/v1/admin/students": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Siswa tenant, satu halaman. */
+        get: operations["list_students"];
+        put?: never;
+        /** Membuat siswa beserta akun login peran `siswa` (Q-114). */
+        post: operations["create_student"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/students/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus siswa (soft delete); akunnya dinonaktifkan dan sesinya dicabut (Q-114). */
+        delete: operations["delete_student"];
+        options?: never;
+        head?: never;
+        /** Mengubah data siswa atau status akunnya. */
+        patch: operations["update_student"];
+        trace?: never;
+    };
     "/api/v1/admin/subjects": {
         parameters: {
             query?: never;
@@ -827,6 +863,54 @@ export interface components {
              */
             name?: string;
         };
+        /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
+        CreateStudentRequest: {
+            /**
+             * @description Wajib; kelas yang belum dihapus.
+             * @default
+             */
+            class_id?: string;
+            /**
+             * @description Wajib, 1–100 karakter setelah dipangkas.
+             * @default
+             * @example Ani Lestari
+             */
+            name?: string;
+            /**
+             * @description Opsional, tepat 10 digit, unik per tenant di antara siswa yang belum dihapus.
+             * @default null
+             * @example 0012345678
+             */
+            nisn?: string | null;
+            /**
+             * @description Password Kartu Login, 6–64 karakter; kosong atau tidak dikirim = dibuat server (8 karakter).
+             * @default null
+             */
+            password?: string | null;
+            /**
+             * @description Opsional; harus sama persis dengan salah satu agama di pengaturan tenant.
+             * @default null
+             * @example Islam
+             */
+            religion?: string | null;
+            /**
+             * @description Opsional; ruang ujian yang belum dihapus.
+             * @default null
+             */
+            room_id?: string | null;
+            /**
+             * @description Opsional; sesi ujian yang belum dihapus.
+             * @default null
+             */
+            session_slot_id?: string | null;
+            /**
+             * @description Wajib, 3–50 karakter `A–Z a–z 0–9 . _ -` setelah dipangkas; unik per tenant di antara semua
+             *     akun tanpa membedakan huruf besar/kecil.
+             * @default
+             * @example ani.lestari
+             */
+            username?: string;
+        };
         /** @description Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong. */
         CreateTenantRequest: {
             /** @default  */
@@ -1194,6 +1278,32 @@ export interface components {
             max_count: number;
             roles: components["schemas"]["RoleResponse"][];
         };
+        /** @description Satu siswa. Password Kartu Login tidak pernah dikembalikan (Q-114). */
+        StudentResponse: {
+            class_id: string;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            name: string;
+            /** @description 10 digit, atau `null`. */
+            nisn?: string | null;
+            religion?: string | null;
+            room_id?: string | null;
+            session_slot_id?: string | null;
+            /** @description Status akun: `active`, `inactive`, atau `blocked_violation`. */
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description ID akun login siswa. */
+            user_id: string;
+            username: string;
+        };
+        StudentsResponse: {
+            /** @description Belum dihapus, urut tingkat dan kode kelas lalu nama. */
+            items: components["schemas"]["StudentResponse"][];
+            /** @description Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis. */
+            next_cursor?: string | null;
+        };
         TenantBootstrap: {
             /** @description `#rrggbb`; `null` = aksen bawaan. */
             accent_color?: string | null;
@@ -1306,6 +1416,28 @@ export interface components {
             capacity?: number | null;
             /** @default null */
             name?: string | null;
+        };
+        /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah; `null` mengosongkan field opsional. */
+        UpdateStudentRequest: {
+            /** @default null */
+            class_id?: string | null;
+            /**
+             * @description `false` menonaktifkan akun dan mencabut sesinya; `true` mengaktifkan akun yang `inactive`.
+             * @default null
+             */
+            is_active?: boolean | null;
+            /** @default null */
+            name?: string | null;
+            /** @default null */
+            nisn?: string | null;
+            /** @default null */
+            religion?: string | null;
+            /** @default null */
+            room_id?: string | null;
+            /** @default null */
+            session_slot_id?: string | null;
+            /** @default null */
+            username?: string | null;
         };
         /** @description Body `PATCH /platform/tenants/{id}` (Q-104). Field yang tidak dikirim tidak diubah. */
         UpdateTenantRequest: {
@@ -2396,6 +2528,144 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`session_slot`), `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_students: {
+        parameters: {
+            query?: {
+                /** @description Mencari di nama, username, atau NISN (tanpa membedakan huruf besar/kecil), maks. 100 karakter. */
+                q?: string;
+                class_id?: string;
+                session_slot_id?: string;
+                room_id?: string;
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 100, bawaan 25. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Satu halaman siswa. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_student: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStudentRequest"];
+            };
+        };
+        responses: {
+            /** @description Siswa dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `invalid`, `taken` untuk `nisn`; `required`, `invalid` untuk `name` dan `class_id`; `invalid` untuk `religion`, `session_slot_id`, `room_id`, `password`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_student: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID siswa. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Siswa dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_student: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID siswa. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStudentRequest"];
+            };
+        };
+        responses: {
+            /** @description Siswa setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`), `validation_failed` (kode sama dengan `POST`). */
             default: {
                 headers: {
                     [name: string]: unknown;

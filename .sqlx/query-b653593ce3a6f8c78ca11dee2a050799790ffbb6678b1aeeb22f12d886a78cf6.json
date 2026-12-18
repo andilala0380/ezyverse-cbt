@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_role_assignments (tenant_id, id, user_id, role_id, scope_type,\n                                                granted_by)\n             SELECT $1, $2, $3, r.id, 'tenant', $4\n               FROM roles r\n              WHERE r.tenant_id = $1 AND r.key = $5 AND r.is_system\n             RETURNING role_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "role_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b653593ce3a6f8c78ca11dee2a050799790ffbb6678b1aeeb22f12d886a78cf6"
+}

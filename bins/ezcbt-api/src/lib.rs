@@ -12,6 +12,7 @@ use api::bootstrap;
 use api::master::classes::ClassState;
 use api::master::coded::CodedState;
 use api::master::slots::SlotState;
+use api::master::students::StudentState;
 use api::master::{self, MasterState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::router::router;
@@ -19,10 +20,12 @@ use api::routing::{Gate, RouteInfo};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
+use application::identity::{EndStudentSessions, RevocationNotice};
 use application::master::ManageAcademicYears;
 use application::master::classes::ManageClasses;
 use application::master::coded::ManageCoded;
 use application::master::slots::ManageSlots;
+use application::master::students::ManageStudents;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -39,10 +42,10 @@ use infrastructure::dragonfly::{
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgClasses, PgExamTypes, PgLoginAttempts,
-    PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool,
-    PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgSubjects,
-    PgTenantDirectory, PgTenantProvisioner, PgTenantRegistry,
+    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses, PgExamTypes,
+    PgLoginAttempts, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore,
+    PgPool, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStudents,
+    PgSubjects, PgTenantDirectory, PgTenantProvisioner, PgTenantRegistry,
 };
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
@@ -106,6 +109,17 @@ pub fn app(deps: Deps<'_>) -> App {
         PgSessionRoleStore::new(pool.clone()),
         sessions.clone(),
     );
+    // Siswa yang dinonaktifkan atau dihapus kehilangan sesinya (Q-114).
+    let student_sessions = EndStudentSessions::new(
+        sessions.clone(),
+        registry.clone(),
+        RevocationNotice::new(
+            DragonflyRevocations::new(dragonfly.clone()),
+            DragonflyPublisher::new(dragonfly.clone()),
+            tokens.access_ttl(),
+        ),
+    );
+    let card_credentials = PgCardCredentials::new(pool.clone(), keys.clone(), hasher.clone());
     let hub = Hub::new(realtime, subscriber, hub);
     tokio::spawn(hub.clone().run(messages));
 
@@ -194,6 +208,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ManageSlots::new(PgRooms::new(pool.clone()), Arc::clone(&authorizer)),
         auth.authenticator(),
     );
+    let students = StudentState::new(
+        ManageStudents::new(
+            PgStudents::new(pool.clone()),
+            card_credentials,
+            student_sessions,
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -212,6 +235,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::coded::exam_type_routes(exam_types))
         .merge(master::slots::session_slot_routes(session_slots))
         .merge(master::slots::room_routes(rooms))
+        .merge(master::students::routes(students))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();

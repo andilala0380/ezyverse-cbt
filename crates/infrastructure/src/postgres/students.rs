@@ -246,7 +246,10 @@ impl PgStudents {
         audit.resource_type = Some("user_role_assignment".to_owned());
         audit.resource_id = Some(assignment.to_string());
         audit.details.extend([
-            ("user_id".to_owned(), json!(new.user_id.as_uuid().to_string())),
+            (
+                "user_id".to_owned(),
+                json!(new.user_id.as_uuid().to_string()),
+            ),
             ("role_id".to_owned(), json!(role.to_string())),
             ("scope_type".to_owned(), json!("tenant")),
         ]);

@@ -1533,6 +1533,234 @@
         ]
       }
     },
+    "/api/v1/admin/students": {
+      "get": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Siswa tenant, satu halaman.",
+        "operationId": "list_students",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Mencari di nama, username, atau NISN (tanpa membedakan huruf besar/kecil), maks. 100 karakter.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "class_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_slot_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "room_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 100, bawaan 25.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Satu halaman siswa.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuat siswa beserta akun login peran `siswa` (Q-114).",
+        "operationId": "create_student",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStudentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Siswa dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `invalid`, `taken` untuk `nisn`; `required`, `invalid` untuk `name` dan `class_id`; `invalid` untuk `religion`, `session_slot_id`, `room_id`, `password`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/students/{id}": {
+      "delete": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Menghapus siswa (soft delete); akunnya dinonaktifkan dan sesinya dicabut (Q-114).",
+        "operationId": "delete_student",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID siswa.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Siswa dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengubah data siswa atau status akunnya.",
+        "operationId": "update_student",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID siswa.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStudentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Siswa setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`), `validation_failed` (kode sama dengan `POST`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/subjects": {
       "get": {
         "tags": [
@@ -2699,6 +2927,71 @@
           }
         }
       },
+      "CreateStudentRequest": {
+        "type": "object",
+        "description": "Body `POST`. Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "class_id": {
+            "type": "string",
+            "description": "Wajib; kelas yang belum dihapus.",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "description": "Wajib, 1–100 karakter setelah dipangkas.",
+            "default": "",
+            "example": "Ani Lestari"
+          },
+          "nisn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opsional, tepat 10 digit, unik per tenant di antara siswa yang belum dihapus.",
+            "default": null,
+            "example": "0012345678"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Password Kartu Login, 6–64 karakter; kosong atau tidak dikirim = dibuat server (8 karakter).",
+            "default": null
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opsional; harus sama persis dengan salah satu agama di pengaturan tenant.",
+            "default": null,
+            "example": "Islam"
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opsional; ruang ujian yang belum dihapus.",
+            "default": null
+          },
+          "session_slot_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opsional; sesi ujian yang belum dihapus.",
+            "default": null
+          },
+          "username": {
+            "type": "string",
+            "description": "Wajib, 3–50 karakter `A–Z a–z 0–9 . _ -` setelah dipangkas; unik per tenant di antara semua\nakun tanpa membedakan huruf besar/kecil.",
+            "default": "",
+            "example": "ani.lestari"
+          }
+        }
+      },
       "CreateTenantRequest": {
         "type": "object",
         "description": "Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong.",
@@ -3835,6 +4128,97 @@
           }
         }
       },
+      "StudentResponse": {
+        "type": "object",
+        "description": "Satu siswa. Password Kartu Login tidak pernah dikembalikan (Q-114).",
+        "required": [
+          "id",
+          "user_id",
+          "username",
+          "name",
+          "class_id",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "class_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nisn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "10 digit, atau `null`."
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_slot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "Status akun: `active`, `inactive`, atau `blocked_violation`."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "type": "string",
+            "description": "ID akun login siswa."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "StudentsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentResponse"
+            },
+            "description": "Belum dihapus, urut tingkat dan kode kelas lalu nama."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis."
+          }
+        }
+      },
       "TenantBootstrap": {
         "type": "object",
         "required": [
@@ -4099,6 +4483,69 @@
             "default": null
           },
           "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "UpdateStudentRequest": {
+        "type": "object",
+        "description": "Body `PATCH`. Field yang tidak dikirim tidak diubah; `null` mengosongkan field opsional.",
+        "properties": {
+          "class_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "is_active": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`false` menonaktifkan akun dan mencabut sesinya; `true` mengaktifkan akun yang `inactive`.",
+            "default": null
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "nisn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "session_slot_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "username": {
             "type": [
               "string",
               "null"
