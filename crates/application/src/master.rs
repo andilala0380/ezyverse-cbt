@@ -1,6 +1,7 @@
 //! Data master tenant (PRD 6.3, 9: `/admin/*`, `master:*`). F1-01.1: tahun ajaran (MST-07, Q-110).
 //! F1-01.2: kelas ([`classes`], MST-04, Q-111). F1-01.3: mata pelajaran dan jenis ujian
 //! ([`coded`], MST-09, Q-112). F1-01.4: sesi dan ruang ujian ([`slots`], MST-06, Q-113).
+//! F1-02.1: siswa ([`students`], MST-01, AUTH-10, Q-114).
 //!
 //! Izin dicek lewat [`Authorizer`] atas sumber daya tenant (ABAC-04 ikut berlaku) sebelum masukan
 //! diperiksa. Galat masukan dikumpulkan per field sebagai `validation_failed` (`required`,
@@ -21,6 +22,7 @@ use crate::ports::master::{
 pub mod classes;
 pub mod coded;
 pub mod slots;
+pub mod students;
 
 impl From<MasterPortError> for AppError {
     fn from(err: MasterPortError) -> Self {

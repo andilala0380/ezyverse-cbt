@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT religions FROM tenant_settings WHERE tenant_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "religions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "tenant_settings",
+            "name": "religions"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b9e419a0ddd9a43f09340c638040f65720704031dc6f79e9d4be334c5a72188f"
+}

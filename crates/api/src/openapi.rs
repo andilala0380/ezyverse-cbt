@@ -113,6 +113,10 @@ impl Modify for BearerAuth {
         crate::master::slots::create_room,
         crate::master::slots::update_room,
         crate::master::slots::delete_room,
+        crate::master::students::list_students,
+        crate::master::students::create_student,
+        crate::master::students::update_student,
+        crate::master::students::delete_student,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -169,6 +173,8 @@ mod tests {
             "/api/v1/admin/session-slots/{id}",
             "/api/v1/admin/rooms",
             "/api/v1/admin/rooms/{id}",
+            "/api/v1/admin/students",
+            "/api/v1/admin/students/{id}",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

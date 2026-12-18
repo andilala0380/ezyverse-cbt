@@ -339,6 +339,18 @@ where
     }
 }
 
+impl<S, G, R, P> crate::ports::students::StudentSessions for EndStudentSessions<S, G, R, P>
+where
+    S: SessionStore,
+    G: SessionRegistry,
+    R: RevocationCache,
+    P: EventPublisher,
+{
+    async fn end(&self, tenant: TenantId, user: UserId) -> Result<(), AppError> {
+        self.execute(tenant, user).await
+    }
+}
+
 /// ID sesi dan hash refresh token yang diterbitkan lapisan `api` untuk akun yang lolos login.
 #[derive(Debug, Clone)]
 pub struct NewSessionSecrets {

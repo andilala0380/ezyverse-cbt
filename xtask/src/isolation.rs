@@ -313,6 +313,7 @@ mod tests {
                 "session_active_roles",
                 "sessions",
                 "sod_constraints",
+                "students",
                 "subjects",
                 "tenant_domains",
                 "tenant_settings",

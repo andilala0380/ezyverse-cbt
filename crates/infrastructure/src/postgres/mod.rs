@@ -13,6 +13,7 @@ pub mod platform_users;
 pub mod provision;
 pub mod rbac;
 pub mod session_roles;
+pub mod students;
 pub mod tenancy;
 pub mod tenant_tx;
 
@@ -31,6 +32,7 @@ pub use provision::PgTenantProvisioner;
 pub use rbac::PgRbacStore;
 pub use session_roles::PgSessionRoleStore;
 pub use sqlx::PgPool;
+pub use students::{PgCardCredentials, PgStudents};
 pub use tenancy::PgTenantDirectory;
 pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
 

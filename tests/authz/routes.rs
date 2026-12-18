@@ -254,6 +254,26 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/students",
+        Expect::Perm("master:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/students",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/students/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/students/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/platform/plans",
         Expect::Platform(PlatformRole::SuperAdmin),
     ),
@@ -679,6 +699,31 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Post, "/api/v1/admin/students") => {
+            let class_id = insert_class(env).await;
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "username": next_student_username(), "name": "Uji Otorisasi", "class_id": class_id }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/students/{id}") => {
+            let id = insert_student(env).await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/students/{id}"), access),
+                &json!({ "name": "Uji Otorisasi Diubah" }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/students/{id}") => {
+            let id = insert_student(env).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/students/{id}"),
+                access,
+            )))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -771,6 +816,36 @@ async fn insert_slot(env: &Env, table: &str) -> String {
         .fetch_one(&mut env.superuser().await)
         .await
         .expect("sesi atau ruang")
+}
+
+/// Username siswa yang belum dipakai di lingkungan uji (`uji-siswa-1`, …).
+fn next_student_username() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    format!("uji-siswa-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Siswa baru tenant A beserta akunnya, ditulis langsung sebagai superuser. Hash dan ciphertext
+/// sintetis.
+async fn insert_student(env: &Env) -> String {
+    let class_id = insert_class(env).await;
+    sqlx::query_scalar(
+        "WITH account AS (
+             INSERT INTO users (tenant_id, id, username, password_hash, role)
+             VALUES ($1::uuid, gen_random_uuid(), $2, '$argon2id$sintetis', 'siswa')
+             RETURNING id
+         )
+         INSERT INTO students (tenant_id, id, user_id, name, class_id, card_password_enc)
+         SELECT $1::uuid, gen_random_uuid(), account.id, 'Uji Otorisasi', $3::uuid,
+                decode(repeat('01', 40), 'hex')
+           FROM account
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(next_student_username())
+    .bind(class_id)
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("siswa")
 }
 
 /// ID dan izin langsung peran `key` tenant A.

@@ -30,6 +30,7 @@ use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 use tower::ServiceExt as _;
+use uuid::Uuid;
 
 const BOOTSTRAP_SQL: &str = include_str!("../../../../crates/migrator/sql/bootstrap.sql");
 const SEED_TENANTS: &str = include_str!("../../../../dev/seed/001-tenants.sql");
@@ -181,6 +182,15 @@ fn url(base: &str, user: &str) -> String {
     format!("postgres://{user}:uji-{user}@{base}/ezcbt")
 }
 
+/// KEK uji; dipakai aplikasi dan oleh uji yang membuka ciphertext langsung.
+pub fn keys() -> KeyRing {
+    KeyRing::from_config(&KekConfig {
+        current_version: 1,
+        current: Secret::new([7; 32]),
+        previous: BTreeMap::new(),
+    })
+}
+
 pub async fn setup() -> Env {
     setup_with(HubConfig::new(256)).await
 }
@@ -238,6 +248,22 @@ pub async fn setup_with(ws: HubConfig) -> Env {
         .execute(&mut su)
         .await
         .expect("seed tenant");
+    // DEK seed dev hanya placeholder (versi KEK 0); ganti dengan DEK yang dibungkus KEK uji agar
+    // enkripsi field per tenant (BE §8.6) berjalan seperti di produksi.
+    let tenants: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tenants")
+        .fetch_all(&mut su)
+        .await
+        .expect("daftar tenant");
+    for tenant in tenants {
+        let (_, wrapped) = keys().generate_dek(tenant).expect("DEK uji");
+        sqlx::query("UPDATE tenants SET dek_wrapped = $2, dek_kek_version = $3 WHERE id = $1")
+            .bind(tenant)
+            .bind(wrapped.bytes)
+            .bind(wrapped.kek_version)
+            .execute(&mut su)
+            .await
+            .expect("DEK tenant");
+    }
 
     let redis_url = format!(
         "redis://{}:{}",
@@ -315,11 +341,7 @@ async fn node(
     let app = app(Deps {
         pool,
         platform_pool,
-        keys: KeyRing::from_config(&KekConfig {
-            current_version: 1,
-            current: Secret::new([7; 32]),
-            previous: BTreeMap::new(),
-        }),
+        keys: keys(),
         dragonfly: redis,
         subscriber,
         messages,

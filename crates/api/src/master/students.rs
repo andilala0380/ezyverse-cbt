@@ -1,0 +1,389 @@
+//! F1-02.1: `/api/v1/admin/students` (PRD MST-01, AUTH-10, 9; Q-114). Rute dideklarasikan
+//! `.perm(master:view)` untuk baca dan `.perm(master:manage)` untuk ubah (BE §9.9); use case tetap
+//! memutuskan lewat `Authorizer`. Password Kartu Login tidak pernah ada di respons.
+
+use std::fmt;
+use std::sync::Arc;
+
+use application::master::students::{
+    CreateStudentInput, ListStudentsInput, ManageStudents, UpdateStudentInput,
+};
+use application::ports::authz::Authorizer;
+use application::ports::students::{CardCredentials, Student, StudentSessions, StudentStore};
+use axum::Json;
+use axum::extract::{FromRef, Path, State};
+use axum::http::StatusCode;
+use domain::authz::catalog::perm::{MASTER_MANAGE, MASTER_VIEW};
+use domain::student::StudentId;
+use serde::{Deserialize, Serialize};
+use shared::pagination::Page;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::nullable;
+use crate::access::{parse_limit, timestamp};
+use crate::auth::authenticator::{Authenticator, Principal};
+use crate::auth::client::Client;
+use crate::error::ApiError;
+use crate::json::JsonBody;
+use crate::query::QueryParams;
+use crate::routing::{RouteTable, delete, get, patch, post};
+
+/// Dependensi rute siswa.
+pub struct StudentState<S, C, X, A> {
+    manage: Arc<ManageStudents<S, C, X, A>>,
+    authenticator: Authenticator,
+}
+
+impl<S, C, X, A> Clone for StudentState<S, C, X, A> {
+    fn clone(&self) -> Self {
+        Self {
+            manage: Arc::clone(&self.manage),
+            authenticator: self.authenticator.clone(),
+        }
+    }
+}
+
+impl<S, C, X, A> StudentState<S, C, X, A>
+where
+    S: StudentStore,
+    C: CardCredentials,
+    X: StudentSessions,
+    A: Authorizer,
+{
+    pub fn new(manage: ManageStudents<S, C, X, A>, authenticator: Authenticator) -> Self {
+        Self {
+            manage: Arc::new(manage),
+            authenticator,
+        }
+    }
+}
+
+impl<S, C, X, A> FromRef<StudentState<S, C, X, A>> for Authenticator {
+    fn from_ref(state: &StudentState<S, C, X, A>) -> Self {
+        state.authenticator.clone()
+    }
+}
+
+/// Rute `/api/v1/admin/students`.
+pub fn routes<S, C, X, A>(state: StudentState<S, C, X, A>) -> RouteTable
+where
+    S: StudentStore + 'static,
+    C: CardCredentials + 'static,
+    X: StudentSessions + 'static,
+    A: Authorizer + 'static,
+{
+    RouteTable::new()
+        .register(
+            get("/api/v1/admin/students")
+                .perm(MASTER_VIEW)
+                .handler(list_students::<S, C, X, A>),
+        )
+        .register(
+            post("/api/v1/admin/students")
+                .perm(MASTER_MANAGE)
+                .handler(create_student::<S, C, X, A>),
+        )
+        .register(
+            patch("/api/v1/admin/students/{id}")
+                .perm(MASTER_MANAGE)
+                .handler(update_student::<S, C, X, A>),
+        )
+        .register(
+            delete("/api/v1/admin/students/{id}")
+                .perm(MASTER_MANAGE)
+                .handler(delete_student::<S, C, X, A>),
+        )
+        .with_state(state)
+}
+
+/// ID siswa dari path; teks yang bukan UUID menjadi UUID nol sehingga dijawab `not_found`.
+fn student_id(text: &str) -> StudentId {
+    StudentId::from_uuid(Uuid::parse_str(text).unwrap_or_default())
+}
+
+/// Satu siswa. Password Kartu Login tidak pernah dikembalikan (Q-114).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StudentResponse {
+    pub id: String,
+    /// ID akun login siswa.
+    pub user_id: String,
+    pub username: String,
+    /// 10 digit, atau `null`.
+    pub nisn: Option<String>,
+    pub name: String,
+    pub religion: Option<String>,
+    pub class_id: String,
+    pub session_slot_id: Option<String>,
+    pub room_id: Option<String>,
+    /// Status akun: `active`, `inactive`, atau `blocked_violation`.
+    pub status: &'static str,
+    #[schema(format = DateTime)]
+    pub created_at: String,
+    #[schema(format = DateTime)]
+    pub updated_at: String,
+}
+
+impl From<Student> for StudentResponse {
+    fn from(student: Student) -> Self {
+        Self {
+            id: student.id.to_string(),
+            user_id: student.user_id.to_string(),
+            username: student.username,
+            nisn: student.nisn,
+            name: student.name,
+            religion: student.religion,
+            class_id: student.class_id.to_string(),
+            session_slot_id: student.session_slot_id.map(|id| id.to_string()),
+            room_id: student.room_id.map(|id| id.to_string()),
+            status: student.status.as_str(),
+            created_at: timestamp(student.created_at),
+            updated_at: timestamp(student.updated_at),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StudentsResponse {
+    /// Belum dihapus, urut tingkat dan kode kelas lalu nama.
+    pub items: Vec<StudentResponse>,
+    /// Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis.
+    pub next_cursor: Option<String>,
+}
+
+impl From<Page<Student>> for StudentsResponse {
+    fn from(page: Page<Student>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next_cursor: page.next_cursor,
+        }
+    }
+}
+
+/// Saringan dan paginasi `GET /admin/students` (Q-114).
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[serde(default)]
+#[into_params(parameter_in = Query)]
+pub struct StudentListQuery {
+    /// Mencari di nama, username, atau NISN (tanpa membedakan huruf besar/kecil), maks. 100 karakter.
+    pub q: Option<String>,
+    pub class_id: Option<String>,
+    pub session_slot_id: Option<String>,
+    pub room_id: Option<String>,
+    /// `next_cursor` halaman sebelumnya.
+    pub cursor: Option<String>,
+    /// 1 s.d. 100, bawaan 25.
+    pub limit: Option<String>,
+}
+
+/// Body `POST`. Field yang tidak dikirim dianggap kosong.
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct CreateStudentRequest {
+    /// Wajib, 3–50 karakter `A–Z a–z 0–9 . _ -` setelah dipangkas; unik per tenant di antara semua
+    /// akun tanpa membedakan huruf besar/kecil.
+    #[schema(example = "ani.lestari")]
+    pub username: String,
+    /// Opsional, tepat 10 digit, unik per tenant di antara siswa yang belum dihapus.
+    #[schema(example = "0012345678")]
+    pub nisn: Option<String>,
+    /// Wajib, 1–100 karakter setelah dipangkas.
+    #[schema(example = "Ani Lestari")]
+    pub name: String,
+    /// Opsional; harus sama persis dengan salah satu agama di pengaturan tenant.
+    #[schema(example = "Islam")]
+    pub religion: Option<String>,
+    /// Wajib; kelas yang belum dihapus.
+    pub class_id: String,
+    /// Opsional; sesi ujian yang belum dihapus.
+    pub session_slot_id: Option<String>,
+    /// Opsional; ruang ujian yang belum dihapus.
+    pub room_id: Option<String>,
+    /// Password Kartu Login, 6–64 karakter; kosong atau tidak dikirim = dibuat server (8 karakter).
+    pub password: Option<String>,
+}
+
+impl fmt::Debug for CreateStudentRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CreateStudentRequest")
+            .field("username", &self.username)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Body `PATCH`. Field yang tidak dikirim tidak diubah; `null` mengosongkan field opsional.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct UpdateStudentRequest {
+    pub username: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    #[schema(value_type = Option<String>)]
+    pub nisn: Option<Option<String>>,
+    pub name: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    #[schema(value_type = Option<String>)]
+    pub religion: Option<Option<String>>,
+    pub class_id: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    #[schema(value_type = Option<String>)]
+    pub session_slot_id: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable")]
+    #[schema(value_type = Option<String>)]
+    pub room_id: Option<Option<String>>,
+    /// `false` menonaktifkan akun dan mencabut sesinya; `true` mengaktifkan akun yang `inactive`.
+    pub is_active: Option<bool>,
+}
+
+/// Siswa tenant, satu halaman.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/students",
+    tag = "master",
+    security(("bearer" = [])),
+    params(StudentListQuery),
+    responses(
+        (status = 200, description = "Satu halaman siswa.", body = StudentsResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn list_students<S, C, X, A>(
+    State(state): State<StudentState<S, C, X, A>>,
+    principal: Principal,
+    Client(client): Client,
+    QueryParams(query): QueryParams<StudentListQuery>,
+) -> Result<Json<StudentsResponse>, ApiError>
+where
+    S: StudentStore,
+    C: CardCredentials,
+    X: StudentSessions,
+    A: Authorizer,
+{
+    let input = ListStudentsInput {
+        limit: parse_limit(query.limit.as_deref())?,
+        q: query.q,
+        class_id: query.class_id,
+        session_slot_id: query.session_slot_id,
+        room_id: query.room_id,
+        cursor: query.cursor,
+    };
+    let page = state
+        .manage
+        .list(&principal.actor(client.ip), input)
+        .await?;
+    Ok(Json(page.into()))
+}
+
+/// Membuat siswa beserta akun login peran `siswa` (Q-114).
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/students",
+    tag = "master",
+    security(("bearer" = [])),
+    request_body = CreateStudentRequest,
+    responses(
+        (status = 201, description = "Siswa dibuat.", body = StudentResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `invalid`, `taken` untuk `nisn`; `required`, `invalid` untuk `name` dan `class_id`; `invalid` untuk `religion`, `session_slot_id`, `room_id`, `password`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn create_student<S, C, X, A>(
+    State(state): State<StudentState<S, C, X, A>>,
+    principal: Principal,
+    Client(client): Client,
+    JsonBody(body): JsonBody<CreateStudentRequest>,
+) -> Result<(StatusCode, Json<StudentResponse>), ApiError>
+where
+    S: StudentStore,
+    C: CardCredentials,
+    X: StudentSessions,
+    A: Authorizer,
+{
+    let input = CreateStudentInput {
+        username: body.username,
+        nisn: body.nisn,
+        name: body.name,
+        religion: body.religion,
+        class_id: body.class_id,
+        session_slot_id: body.session_slot_id,
+        room_id: body.room_id,
+        password: body.password,
+    };
+    let student = state
+        .manage
+        .create(&principal.actor(client.ip), input)
+        .await?;
+    Ok((StatusCode::CREATED, Json(student.into())))
+}
+
+/// Mengubah data siswa atau status akunnya.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/admin/students/{id}",
+    tag = "master",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID siswa.")),
+    request_body = UpdateStudentRequest,
+    responses(
+        (status = 200, description = "Siswa setelah diubah.", body = StudentResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`), `validation_failed` (kode sama dengan `POST`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn update_student<S, C, X, A>(
+    State(state): State<StudentState<S, C, X, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<UpdateStudentRequest>,
+) -> Result<Json<StudentResponse>, ApiError>
+where
+    S: StudentStore,
+    C: CardCredentials,
+    X: StudentSessions,
+    A: Authorizer,
+{
+    let input = UpdateStudentInput {
+        username: body.username,
+        nisn: body.nisn,
+        name: body.name,
+        religion: body.religion,
+        class_id: body.class_id,
+        session_slot_id: body.session_slot_id,
+        room_id: body.room_id,
+        is_active: body.is_active,
+    };
+    let student = state
+        .manage
+        .update(&principal.actor(client.ip), student_id(&id), input)
+        .await?;
+    Ok(Json(student.into()))
+}
+
+/// Menghapus siswa (soft delete); akunnya dinonaktifkan dan sesinya dicabut (Q-114).
+#[utoipa::path(
+    delete,
+    path = "/api/v1/admin/students/{id}",
+    tag = "master",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID siswa.")),
+    responses(
+        (status = 204, description = "Siswa dihapus."),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn delete_student<S, C, X, A>(
+    State(state): State<StudentState<S, C, X, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError>
+where
+    S: StudentStore,
+    C: CardCredentials,
+    X: StudentSessions,
+    A: Authorizer,
+{
+    state
+        .manage
+        .delete(&principal.actor(client.ip), student_id(&id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

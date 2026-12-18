@@ -53,4 +53,5 @@ pub mod authz;
 pub mod identity;
 pub mod master;
 pub mod platform;
+pub mod student;
 pub mod tenant;

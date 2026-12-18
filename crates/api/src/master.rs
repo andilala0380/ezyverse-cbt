@@ -2,6 +2,7 @@
 //! Rute dideklarasikan `.perm(master:view)` untuk baca dan `.perm(master:manage)` untuk ubah
 //! (BE §9.9); use case tetap memutuskan lewat `Authorizer`. F1-01.2: kelas di [`classes`].
 //! F1-01.3: mata pelajaran dan jenis ujian di [`coded`]. F1-01.4: sesi dan ruang ujian di [`slots`].
+//! F1-02.1: siswa di [`students`].
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ use crate::routing::{RouteTable, delete, get, patch, post};
 pub mod classes;
 pub mod coded;
 pub mod slots;
+pub mod students;
 
 /// Dependensi rute data master.
 pub struct MasterState<S, A> {
