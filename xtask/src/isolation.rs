@@ -290,6 +290,7 @@ mod tests {
         assert_eq!(
             found,
             set(&[
+                "academic_years",
                 "audit_logs",
                 "authz_decision_logs",
                 "authz_divergences",
