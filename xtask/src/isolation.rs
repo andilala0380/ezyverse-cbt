@@ -303,6 +303,7 @@ mod tests {
                 "jobs",
                 "login_attempts",
                 "login_logs",
+                "media_assets",
                 "platform_audit_logs",
                 "role_cardinality",
                 "role_closure",
