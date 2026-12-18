@@ -1183,6 +1183,51 @@
         ]
       }
     },
+    "/api/v1/admin/media": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "operationId": "upload_media",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Media tersimpan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/rooms": {
       "get": {
         "tags": [
@@ -3452,6 +3497,61 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "MediaResponse": {
+        "type": "object",
+        "description": "Media yang tersimpan. URL unduhannya diterbitkan di DTO yang memuat konten (BE §14).",
+        "required": [
+          "id",
+          "kind",
+          "content_type",
+          "size_bytes",
+          "created_at"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "description": "Ditentukan dari isi berkas, bukan dari nama atau header klien.",
+            "example": "image/png"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`image`, `audio`, atau `video`."
+          },
+          "original_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nama berkas asal (dipangkas, maks. 255 karakter), hanya untuk tampilan; `null` bila tidak ada."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MediaUploadForm": {
+        "type": "object",
+        "description": "Body `multipart/form-data`.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Satu berkas, maks. 100 MB: gambar png, jpg, gif, webp; audio mp3, wav, m4a, ogg, aac, flac;\nvideo mp4, webm, mov. Jenis diperiksa dari isi berkas."
           }
         }
       },
