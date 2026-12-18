@@ -30,7 +30,7 @@ action "data_deletes";
 action "questions:view"
   appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
 action "questions:create" in [Action::"tenant_writes"]
-  appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
+  appliesTo { principal: [User], resource: [Tenant], context: Ctx };
 action "questions:update" in [Action::"owned_content_writes", Action::"tenant_writes"]
   appliesTo { principal: [User], resource: [QuestionPackage], context: Ctx };
 action "questions:delete" in [Action::"owned_content_writes", Action::"tenant_writes", Action::"data_deletes"]

@@ -9,7 +9,7 @@ publish.workspace = true
 shared.workspace = true
 application.workspace = true
 domain.workspace = true
-axum = { workspace = true, features = ["matched-path", "query", "ws"] }
+axum = { workspace = true, features = ["matched-path", "multipart", "query", "ws"] }
 serde.workspace = true
 serde_json.workspace = true
 time = { workspace = true, features = ["parsing"] }

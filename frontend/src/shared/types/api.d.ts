@@ -317,6 +317,22 @@ export interface paths {
         patch: operations["update_exam_type"];
         trace?: never;
     };
+    "/api/v1/admin/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload_media"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/rooms": {
         parameters: {
             query?: never;
@@ -1063,6 +1079,32 @@ export interface components {
             role_switch_required: boolean;
             roles: components["schemas"]["SessionRoleResponse"][];
             user: components["schemas"]["UserResponse"];
+        };
+        /** @description Media yang tersimpan. URL unduhannya diterbitkan di DTO yang memuat konten (BE §14). */
+        MediaResponse: {
+            /**
+             * @description Ditentukan dari isi berkas, bukan dari nama atau header klien.
+             * @example image/png
+             */
+            content_type: string;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            /** @description `image`, `audio`, atau `video`. */
+            kind: string;
+            /** @description Nama berkas asal (dipangkas, maks. 255 karakter), hanya untuk tampilan; `null` bila tidak ada. */
+            original_name?: string | null;
+            /** Format: int64 */
+            size_bytes: number;
+        };
+        /** @description Body `multipart/form-data`. */
+        MediaUploadForm: {
+            /**
+             * Format: binary
+             * @description Satu berkas, maks. 100 MB: gambar png, jpg, gif, webp; audio mp3, wav, m4a, ogg, aac, flac;
+             *     video mp4, webm, mov. Jenis diperiksa dari isi berkas.
+             */
+            file: string;
         };
         /** @description Satu izin katalog (Q-095). */
         PermissionItem: {
@@ -2272,6 +2314,39 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`exam_type`), `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    upload_media: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["MediaUploadForm"];
+            };
+        };
+        responses: {
+            /** @description Media tersimpan. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`). */
             default: {
                 headers: {
                     [name: string]: unknown;

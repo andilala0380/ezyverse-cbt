@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 aes-gcm.workspace = true
 argon2.workspace = true
+aws-sdk-s3.workspace = true
+aws-smithy-http-client.workspace = true
 bcrypt.workspace = true
 cedar-policy.workspace = true
 shared.workspace = true

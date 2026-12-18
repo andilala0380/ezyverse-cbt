@@ -14,6 +14,7 @@ use api::master::coded::CodedState;
 use api::master::slots::SlotState;
 use api::master::students::StudentState;
 use api::master::{self, MasterState};
+use api::media::{self, MediaState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
@@ -26,6 +27,7 @@ use application::master::classes::ManageClasses;
 use application::master::coded::ManageCoded;
 use application::master::slots::ManageSlots;
 use application::master::students::ManageStudents;
+use application::media::UploadMedia;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -43,10 +45,12 @@ use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses, PgExamTypes,
-    PgLoginAttempts, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore,
-    PgPool, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStudents,
-    PgSubjects, PgTenantDirectory, PgTenantProvisioner, PgTenantRegistry,
+    PgLoginAttempts, PgMediaAssets, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers,
+    PgPolicyModeStore, PgPool, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots,
+    PgSessionStore, PgStudents, PgSubjects, PgTenantDirectory, PgTenantProvisioner,
+    PgTenantRegistry,
 };
+use infrastructure::s3::S3Storage;
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
 pub struct Deps<'a> {
@@ -69,6 +73,8 @@ pub struct Deps<'a> {
     pub primary_domain: &'a str,
     /// Domain induk subdomain bawaan tenant baru (`PLATFORM_BASE_DOMAINS` pertama, PRD 4.3).
     pub base_domain: &'a str,
+    /// Object storage media (BE §14; ADR-0003).
+    pub storage: S3Storage,
 }
 
 /// Aplikasi yang siap dilayani.
@@ -97,6 +103,7 @@ pub fn app(deps: Deps<'_>) -> App {
         console_host,
         primary_domain,
         base_domain,
+        storage,
     } = deps;
 
     let sessions = PgSessionStore::new(pool.clone());
@@ -217,6 +224,14 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let media_state = MediaState::new(
+        UploadMedia::new(
+            storage,
+            PgMediaAssets::new(pool.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -236,6 +251,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::slots::session_slot_routes(session_slots))
         .merge(master::slots::room_routes(rooms))
         .merge(master::students::routes(students))
+        .merge(media::routes(media_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();

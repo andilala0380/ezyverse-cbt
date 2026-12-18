@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use application::ports::authz::{self, Action, RouteGuard};
 use axum::Router;
-use axum::extract::{FromRequestParts, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
 use axum::handler::Handler;
 use axum::http::request::Parts;
 use axum::middleware::{Next, from_fn, from_fn_with_state};
@@ -183,6 +183,14 @@ pub fn delete(path: &'static str) -> Undeclared {
 pub struct Route<S> {
     info: RouteInfo,
     method: MethodRouter<S>,
+}
+
+impl<S: Clone + Send + Sync + 'static> Route<S> {
+    /// Batas body request rute ini, menggantikan batas bawaan axum (2 MB).
+    pub fn body_limit(mut self, bytes: usize) -> Self {
+        self.method = self.method.layer(DefaultBodyLimit::max(bytes));
+        self
+    }
 }
 
 /// Registri rute ber-state `S`. Setelah `with_state`, tabel dari kelompok rute lain digabung

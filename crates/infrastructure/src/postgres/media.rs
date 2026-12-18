@@ -1,0 +1,85 @@
+//! `media_assets` (PRD QB-06; BE §14; Q-116) lewat [`TenantTx`].
+
+use application::ports::storage::{MediaAsset, MediaAssetStore, NewMediaAsset, StoragePortError};
+use domain::media::{FORMATS, MediaAssetId};
+use domain::tenant::TenantId;
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::PgTenantUnitOfWork;
+
+#[derive(Clone)]
+pub struct PgMediaAssets {
+    uow: PgTenantUnitOfWork,
+}
+
+impl PgMediaAssets {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            uow: PgTenantUnitOfWork::new(pool),
+        }
+    }
+}
+
+fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> StoragePortError {
+    StoragePortError::new(err)
+}
+
+struct MediaRow {
+    id: Uuid,
+    ext: String,
+    size_bytes: i64,
+    original_name: Option<String>,
+    created_at: OffsetDateTime,
+}
+
+impl TryFrom<MediaRow> for MediaAsset {
+    type Error = StoragePortError;
+
+    fn try_from(row: MediaRow) -> Result<Self, Self::Error> {
+        let format = FORMATS
+            .iter()
+            .copied()
+            .find(|format| format.ext == row.ext)
+            .ok_or_else(|| port(format!("ekstensi media tidak dikenal: {}", row.ext)))?;
+        Ok(Self {
+            id: MediaAssetId::from_uuid(row.id),
+            format,
+            size_bytes: u64::try_from(row.size_bytes).map_err(port)?,
+            original_name: row.original_name,
+            created_at: row.created_at,
+        })
+    }
+}
+
+impl MediaAssetStore for PgMediaAssets {
+    async fn insert(
+        &self,
+        tenant: TenantId,
+        asset: &NewMediaAsset,
+    ) -> Result<MediaAsset, StoragePortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let row = sqlx::query_as!(
+            MediaRow,
+            "INSERT INTO media_assets (tenant_id, id, kind, content_type, ext, size_bytes,
+                                       storage_key, original_name, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING id, ext, size_bytes, original_name, created_at",
+            tenant.as_uuid(),
+            asset.id.as_uuid(),
+            asset.format.kind.as_str(),
+            asset.format.content_type,
+            asset.format.ext,
+            i64::try_from(asset.size_bytes).map_err(port)?,
+            asset.storage_key,
+            asset.original_name.as_deref(),
+            asset.created_by.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        row.try_into()
+    }
+}

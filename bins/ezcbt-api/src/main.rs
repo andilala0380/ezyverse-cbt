@@ -16,6 +16,7 @@ use infrastructure::dragonfly;
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::connect_pool;
+use infrastructure::s3::S3Storage;
 use shared::config::ApiConfig;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -125,6 +126,7 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         console_host: &config.platform.console_host,
         primary_domain: &config.platform.primary_domain,
         base_domain,
+        storage: S3Storage::new(&config.s3),
     });
 
     let listener = TcpListener::bind(config.listen_addr)

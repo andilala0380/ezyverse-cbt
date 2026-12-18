@@ -7,3 +7,4 @@ pub mod login_limiter;
 pub mod observability;
 pub mod password;
 pub mod postgres;
+pub mod s3;

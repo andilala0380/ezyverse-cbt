@@ -23,10 +23,11 @@ use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{PgPool, connect_pool};
+use infrastructure::s3::S3Storage;
 use serde_json::Value;
-use shared::config::{JwtConfig, KekConfig, PasswordHashConfig, Secret};
+use shared::config::{JwtConfig, KekConfig, PasswordHashConfig, S3Config, Secret};
 use sqlx::{Connection, PgConnection};
-use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::core::{CmdWaitFor, ExecCommand, IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 use tower::ServiceExt as _;
@@ -46,6 +47,23 @@ pub const ACCESS_TTL_SECS: u64 = 43_200;
 pub const REFRESH_TTL_SECS: u64 = 604_800;
 /// Node aplikasi per lingkungan uji (F0-11: login serentak di 3 node).
 pub const NODES: usize = 3;
+/// Bucket dan kunci akses Garage uji (sintetis).
+pub const S3_BUCKET: &str = "ezcbt-uji";
+const S3_ACCESS_KEY: &str = "GK00000000000000000000e2e1";
+const S3_SECRET_KEY: &str = "3333333333333333333333333333333333333333333333333333333333333333";
+const GARAGE_TOML: &str = r#"
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "lmdb"
+replication_factor = 1
+consistency_mode = "consistent"
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+"#;
 /// Kebijakan uji yang tidak terkunci (bawaan `off`), agar perubahan mode dapat diuji positif.
 /// Hanya membatasi impersonasi, jadi tidak mengubah keputusan uji lain.
 pub const TEST_POLICY: &str = "UJI-01";
@@ -75,6 +93,10 @@ pub struct Env {
     /// Entri registri rute (sama untuk semua node).
     pub routes: Vec<RouteInfo>,
     hasher: PasswordHasher,
+    /// Garage, hanya dari [`setup_with_storage`].
+    _garage: Option<ContainerAsync<GenericImage>>,
+    /// Object storage yang dipakai node; tanpa Garage alamatnya tidak dapat dihubungi.
+    pub s3: S3Config,
 }
 
 pub struct Reply {
@@ -197,6 +219,95 @@ pub async fn setup() -> Env {
 
 /// Lingkungan dengan pengaturan hub WebSocket tertentu (antrean kecil, batas diam pendek).
 pub async fn setup_with(ws: HubConfig) -> Env {
+    let s3 = S3Config {
+        endpoint: "http://127.0.0.1:9".to_owned(),
+        bucket: S3_BUCKET.to_owned(),
+        access_key: Secret::new(S3_ACCESS_KEY.to_owned()),
+        secret_key: Secret::new(S3_SECRET_KEY.to_owned()),
+        region: "garage".to_owned(),
+    };
+    build(ws, None, s3).await
+}
+
+/// Lingkungan dengan Garage asli sebagai object storage (BE §14; ADR-0003).
+pub async fn setup_with_storage() -> Env {
+    let (garage, s3) = garage().await;
+    build(HubConfig::new(256), Some(garage), s3).await
+}
+
+async fn garage_cli(container: &ContainerAsync<GenericImage>, args: &[&str]) -> String {
+    let mut cmd = vec!["/garage"];
+    cmd.extend_from_slice(args);
+    let mut result = container
+        .exec(ExecCommand::new(cmd).with_cmd_ready_condition(CmdWaitFor::exit_code(0)))
+        .await
+        .unwrap_or_else(|e| panic!("garage {args:?}: {e}"));
+    let stdout = result.stdout_to_vec().await.expect("stdout");
+    String::from_utf8(stdout).expect("utf-8")
+}
+
+/// Garage 1 node seperti `dev/garage-init.sh`, dengan satu bucket dan satu kunci akses.
+async fn garage() -> (ContainerAsync<GenericImage>, S3Config) {
+    let container = GenericImage::new("dxflrs/garage", "v2.3.0")
+        .with_exposed_port(3900.tcp())
+        .with_wait_for(WaitFor::message_on_stderr("S3 API server listening"))
+        .with_copy_to("/etc/garage.toml", GARAGE_TOML.as_bytes().to_vec())
+        .with_env_var("GARAGE_RPC_SECRET", "44".repeat(32))
+        .with_env_var("RUST_LOG", "info")
+        .start()
+        .await
+        .expect("kontainer garage");
+    let node = garage_cli(&container, &["node", "id", "-q"]).await;
+    let node = node.trim().split('@').next().expect("node id").to_owned();
+    garage_cli(
+        &container,
+        &["layout", "assign", "-z", "dc1", "-c", "1G", &node],
+    )
+    .await;
+    garage_cli(&container, &["layout", "apply", "--version", "1"]).await;
+    garage_cli(
+        &container,
+        &[
+            "key",
+            "import",
+            "-n",
+            "uji",
+            "--yes",
+            S3_ACCESS_KEY,
+            S3_SECRET_KEY,
+        ],
+    )
+    .await;
+    garage_cli(&container, &["bucket", "create", S3_BUCKET]).await;
+    garage_cli(
+        &container,
+        &[
+            "bucket",
+            "allow",
+            "--read",
+            "--write",
+            "--owner",
+            S3_BUCKET,
+            "--key",
+            S3_ACCESS_KEY,
+        ],
+    )
+    .await;
+    let s3 = S3Config {
+        endpoint: format!(
+            "http://{}:{}",
+            container.get_host().await.expect("host"),
+            container.get_host_port_ipv4(3900).await.expect("port")
+        ),
+        bucket: S3_BUCKET.to_owned(),
+        access_key: Secret::new(S3_ACCESS_KEY.to_owned()),
+        secret_key: Secret::new(S3_SECRET_KEY.to_owned()),
+        region: "garage".to_owned(),
+    };
+    (container, s3)
+}
+
+async fn build(ws: HubConfig, garage: Option<ContainerAsync<GenericImage>>, s3: S3Config) -> Env {
     let postgres = GenericImage::new("postgres", "18.7")
         .with_exposed_port(5432.tcp())
         .with_wait_for(WaitFor::message_on_stderr(
@@ -288,7 +399,7 @@ pub async fn setup_with(ws: HubConfig) -> Env {
     let (mut nodes, mut hubs, mut addrs) = (Vec::new(), Vec::new(), Vec::new());
     let mut routes = Vec::new();
     for _ in 0..NODES {
-        let (app, addr) = node(&pg_base, &redis_url, &hasher, ws).await;
+        let (app, addr) = node(&pg_base, &redis_url, &hasher, ws, &s3).await;
         nodes.push(app.router);
         hubs.push(app.hub);
         addrs.push(addr);
@@ -306,6 +417,8 @@ pub async fn setup_with(ws: HubConfig) -> Env {
         addrs,
         routes,
         hasher,
+        _garage: garage,
+        s3,
     }
 }
 
@@ -316,6 +429,7 @@ async fn node(
     redis_url: &str,
     hasher: &PasswordHasher,
     ws: HubConfig,
+    s3: &S3Config,
 ) -> (App, SocketAddr) {
     let pool = connect_pool(&url(pg_base, "ezcbt_app"), 4, 0)
         .await
@@ -353,6 +467,7 @@ async fn node(
         console_host: CONSOLE_HOST,
         primary_domain: "goschool.id",
         base_domain: "goschool.id",
+        storage: S3Storage::new(s3),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
