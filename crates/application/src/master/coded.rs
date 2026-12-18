@@ -1,11 +1,11 @@
 //! Mata pelajaran dan jenis ujian (PRD MST-09, 9; Q-112): kode unik per tenant yang dikapitalkan
 //! sebelum disimpan dan diperiksa keunikannya, serta nama wajib. Satu use case untuk kedua entitas
-//! ([`CodedEntity`]). Lihat dengan `master:view`, ubah dengan `master:manage`.
+//! ([`MasterEntity`]). Lihat dengan `master:view`, ubah dengan `master:manage`.
 
 use std::marker::PhantomData;
 
 use domain::authz::catalog::perm;
-use domain::master::{CodedEntity, MasterCode, MasterName};
+use domain::master::{MasterCode, MasterEntity, MasterName};
 use shared::error::AppError;
 use uuid::Uuid;
 
@@ -76,7 +76,7 @@ impl<E, S: Clone, A: Clone> Clone for ManageCoded<E, S, A> {
 
 impl<E, S, A> ManageCoded<E, S, A>
 where
-    E: CodedEntity,
+    E: MasterEntity,
     S: CodedStore<E>,
     A: Authorizer,
 {
@@ -186,7 +186,7 @@ mod tests {
         }
     }
 
-    fn record<E: CodedEntity>(id: E::Id, code: &str, name: &str) -> CodedRecord<E> {
+    fn record<E: MasterEntity>(id: E::Id, code: &str, name: &str) -> CodedRecord<E> {
         CodedRecord {
             id,
             code: code.to_owned(),
@@ -232,7 +232,7 @@ mod tests {
         }
     }
 
-    impl<E: CodedEntity> CodedStore<E> for &Fake {
+    impl<E: MasterEntity> CodedStore<E> for &Fake {
         async fn list(&self, _: TenantId) -> Result<Vec<CodedRecord<E>>, MasterPortError> {
             Ok(vec![record(
                 E::id_from_uuid(Uuid::from_u128(11)),

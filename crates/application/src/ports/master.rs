@@ -5,7 +5,7 @@ use std::future::Future;
 
 use domain::master::{
     AcademicYearId, AcademicYearName, AcademicYearPeriod, ClassCode, ClassId, ClassMajor,
-    CodedEntity, MasterCode, MasterName,
+    MasterCode, MasterEntity, MasterName, SlotCapacity, SlotName,
 };
 use domain::tenant::TenantId;
 use time::{Date, OffsetDateTime};
@@ -195,7 +195,7 @@ pub trait ClassStore: Send + Sync {
 
 /// Satu mata pelajaran atau jenis ujian yang belum dihapus (MST-09, Q-112).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CodedRecord<E: CodedEntity> {
+pub struct CodedRecord<E: MasterEntity> {
     pub id: E::Id,
     /// Sudah dinormalisasi ([`MasterCode`]).
     pub code: String,
@@ -206,7 +206,7 @@ pub struct CodedRecord<E: CodedEntity> {
 
 /// Data baru untuk [`CodedStore::create`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewCodedRecord<E: CodedEntity> {
+pub struct NewCodedRecord<E: MasterEntity> {
     pub id: E::Id,
     pub code: MasterCode,
     pub name: MasterName,
@@ -220,14 +220,14 @@ pub struct CodedPatch {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CreateCodedOutcome<E: CodedEntity> {
+pub enum CreateCodedOutcome<E: MasterEntity> {
     Created(CodedRecord<E>),
     /// Kode sudah dipakai data lain yang belum dihapus.
     CodeTaken,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UpdateCodedOutcome<E: CodedEntity> {
+pub enum UpdateCodedOutcome<E: MasterEntity> {
     Updated(CodedRecord<E>),
     NotFound,
     CodeTaken,
@@ -241,7 +241,7 @@ pub enum DeleteCodedOutcome {
 
 /// Mata pelajaran atau jenis ujian tenant. Keunikan kode dijaga store, sehingga pembuatan
 /// bersamaan dengan kode sama hanya berhasil sekali (Q-112).
-pub trait CodedStore<E: CodedEntity>: Send + Sync {
+pub trait CodedStore<E: MasterEntity>: Send + Sync {
     /// Semua yang belum dihapus, urut kode.
     fn list(
         &self,
@@ -267,4 +267,80 @@ pub trait CodedStore<E: CodedEntity>: Send + Sync {
         tenant: TenantId,
         id: E::Id,
     ) -> impl Future<Output = Result<DeleteCodedOutcome, MasterPortError>> + Send;
+}
+
+/// Satu sesi atau ruang ujian yang belum dihapus (MST-06, Q-113).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotRecord<E: MasterEntity> {
+    pub id: E::Id,
+    pub name: String,
+    pub capacity: Option<SlotCapacity>,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+}
+
+/// Data baru untuk [`SlotStore::create`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSlotRecord<E: MasterEntity> {
+    pub id: E::Id,
+    pub name: SlotName,
+    pub capacity: Option<SlotCapacity>,
+}
+
+/// Perubahan untuk [`SlotStore::update`]; `None` = tidak diubah, `Some(None)` mengosongkan
+/// kapasitas.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SlotPatch {
+    pub name: Option<SlotName>,
+    pub capacity: Option<Option<SlotCapacity>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateSlotOutcome<E: MasterEntity> {
+    Created(SlotRecord<E>),
+    /// Nama sudah dipakai data lain yang belum dihapus, tanpa membedakan huruf besar/kecil.
+    NameTaken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateSlotOutcome<E: MasterEntity> {
+    Updated(SlotRecord<E>),
+    NotFound,
+    NameTaken,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteSlotOutcome {
+    Deleted,
+    NotFound,
+}
+
+/// Sesi atau ruang ujian tenant. Keunikan nama dijaga store, sehingga pembuatan bersamaan dengan
+/// nama sama hanya berhasil sekali (Q-113).
+pub trait SlotStore<E: MasterEntity>: Send + Sync {
+    /// Semua yang belum dihapus, urut alami menurut nama ("Sesi 2" sebelum "Sesi 10").
+    fn list(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<SlotRecord<E>>, MasterPortError>> + Send;
+
+    fn create(
+        &self,
+        tenant: TenantId,
+        record: &NewSlotRecord<E>,
+    ) -> impl Future<Output = Result<CreateSlotOutcome<E>, MasterPortError>> + Send;
+
+    fn update(
+        &self,
+        tenant: TenantId,
+        id: E::Id,
+        patch: &SlotPatch,
+    ) -> impl Future<Output = Result<UpdateSlotOutcome<E>, MasterPortError>> + Send;
+
+    /// Soft delete (BE §10.5).
+    fn delete(
+        &self,
+        tenant: TenantId,
+        id: E::Id,
+    ) -> impl Future<Output = Result<DeleteSlotOutcome, MasterPortError>> + Send;
 }

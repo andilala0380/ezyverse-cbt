@@ -1,5 +1,6 @@
 //! Data master tenant (PRD 6.3, 8). F1-01.1: tahun ajaran (MST-07, Q-110). F1-01.2: kelas
-//! (MST-04, Q-111). F1-01.3: mata pelajaran dan jenis ujian berkode (MST-09, Q-112).
+//! (MST-04, Q-111). F1-01.3: mata pelajaran dan jenis ujian berkode (MST-09, Q-112). F1-01.4: sesi
+//! dan ruang ujian (MST-06, Q-113).
 
 use time::{Date, Month};
 use uuid::Uuid;
@@ -24,6 +25,16 @@ id_type!(
     ExamTypeId
 );
 
+id_type!(
+    /// ID sesi ujian.
+    SessionSlotId
+);
+
+id_type!(
+    /// ID ruang ujian.
+    RoomId
+);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum MasterError {
     #[error("nama tahun ajaran harus YYYY/YYYY dengan tahun kedua = tahun pertama + 1")]
@@ -40,6 +51,10 @@ pub enum MasterError {
     InvalidMasterCode,
     #[error("nama wajib dan paling banyak 100 karakter")]
     InvalidMasterName,
+    #[error("nama sesi atau ruang wajib dan paling banyak 64 karakter")]
+    InvalidSlotName,
+    #[error("kapasitas harus bilangan bulat 1–9999")]
+    InvalidSlotCapacity,
 }
 
 /// Nama tahun ajaran, misalnya `2026/2027` (Q-110).
@@ -162,9 +177,10 @@ impl ClassMajor {
     }
 }
 
-/// Data master yang hanya berisi kode dan nama (MST-09, Q-112): mata pelajaran dan jenis ujian.
-/// Keduanya diperlakukan sama; tipe ini membedakan ID dan nama entitas di galat `not_found`.
-pub trait CodedEntity:
+/// Data master yang berbentuk sama untuk beberapa entitas: kode dan nama (MST-09, Q-112) untuk
+/// mata pelajaran dan jenis ujian, nama dan kapasitas (MST-06, Q-113) untuk sesi dan ruang. Tipe
+/// ini membedakan ID dan nama entitas di galat `not_found`.
+pub trait MasterEntity:
     std::fmt::Debug + Clone + Copy + PartialEq + Eq + Send + Sync + 'static
 {
     type Id: std::fmt::Debug
@@ -189,7 +205,7 @@ pub trait CodedEntity:
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subject {}
 
-impl CodedEntity for Subject {
+impl MasterEntity for Subject {
     type Id = SubjectId;
     const ENTITY: &'static str = "subject";
 
@@ -206,7 +222,7 @@ impl CodedEntity for Subject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExamType {}
 
-impl CodedEntity for ExamType {
+impl MasterEntity for ExamType {
     type Id = ExamTypeId;
     const ENTITY: &'static str = "exam_type";
 
@@ -215,6 +231,40 @@ impl CodedEntity for ExamType {
     }
 
     fn id_as_uuid(id: ExamTypeId) -> Uuid {
+        id.as_uuid()
+    }
+}
+
+/// Sesi ujian, misalnya `Sesi 1` (MST-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionSlot {}
+
+impl MasterEntity for SessionSlot {
+    type Id = SessionSlotId;
+    const ENTITY: &'static str = "session_slot";
+
+    fn id_from_uuid(id: Uuid) -> SessionSlotId {
+        SessionSlotId::from_uuid(id)
+    }
+
+    fn id_as_uuid(id: SessionSlotId) -> Uuid {
+        id.as_uuid()
+    }
+}
+
+/// Ruang ujian, misalnya `Ruang 1` (MST-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Room {}
+
+impl MasterEntity for Room {
+    type Id = RoomId;
+    const ENTITY: &'static str = "room";
+
+    fn id_from_uuid(id: Uuid) -> RoomId {
+        RoomId::from_uuid(id)
+    }
+
+    fn id_as_uuid(id: RoomId) -> Uuid {
         id.as_uuid()
     }
 }
@@ -264,6 +314,48 @@ impl MasterName {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// Nama sesi atau ruang: wajib, dipangkas, 1–64 karakter. Unik per tenant tanpa membedakan huruf
+/// besar/kecil (Q-113); keunikan dijaga penyimpanan.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SlotName(String);
+
+impl SlotName {
+    pub const MAX_CHARS: usize = 64;
+
+    pub fn parse(input: &str) -> Result<Self, MasterError> {
+        let name = input.trim();
+        if name.is_empty() || name.chars().count() > Self::MAX_CHARS {
+            Err(MasterError::InvalidSlotName)
+        } else {
+            Ok(Self(name.to_owned()))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Kapasitas sesi atau ruang: bilangan bulat 1–9999 (Q-113). Di F1-01.4 hanya disimpan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SlotCapacity(u16);
+
+impl SlotCapacity {
+    pub const MAX: u16 = 9999;
+
+    pub fn new(value: i64) -> Result<Self, MasterError> {
+        u16::try_from(value)
+            .ok()
+            .filter(|v| (1..=Self::MAX).contains(v))
+            .map(Self)
+            .ok_or(MasterError::InvalidSlotCapacity)
+    }
+
+    pub fn get(self) -> u16 {
+        self.0
     }
 }
 
@@ -464,14 +556,51 @@ mod tests {
     }
 
     #[test]
-    fn entitas_berkode_membedakan_id() {
+    fn entitas_master_membedakan_id() {
         let id = Uuid::from_u128(5);
         assert_eq!(Subject::id_as_uuid(Subject::id_from_uuid(id)), id);
         assert_eq!(ExamType::id_as_uuid(ExamType::id_from_uuid(id)), id);
+        assert_eq!(SessionSlot::id_as_uuid(SessionSlot::id_from_uuid(id)), id);
+        assert_eq!(Room::id_as_uuid(Room::id_from_uuid(id)), id);
         assert_eq!(
-            (Subject::ENTITY, ExamType::ENTITY),
-            ("subject", "exam_type")
+            (
+                Subject::ENTITY,
+                ExamType::ENTITY,
+                SessionSlot::ENTITY,
+                Room::ENTITY
+            ),
+            ("subject", "exam_type", "session_slot", "room")
         );
+    }
+
+    #[test]
+    fn nama_sesi_ruang_wajib_dipangkas() {
+        assert_eq!(
+            SlotName::parse("  Sesi 1 ").map(|n| n.0),
+            Ok("Sesi 1".to_owned())
+        );
+        let longest = "é".repeat(SlotName::MAX_CHARS);
+        assert_eq!(SlotName::parse(&longest).map(|n| n.0), Ok(longest.clone()));
+        for bad in [String::new(), " \t ".to_owned(), format!("{longest}x")] {
+            assert_eq!(
+                SlotName::parse(&bad),
+                Err(MasterError::InvalidSlotName),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn kapasitas_satu_sampai_9999() {
+        assert_eq!(SlotCapacity::new(1).map(SlotCapacity::get), Ok(1));
+        assert_eq!(SlotCapacity::new(9999).map(SlotCapacity::get), Ok(9999));
+        for bad in [0, -1, 10_000, i64::MAX, i64::MIN] {
+            assert_eq!(
+                SlotCapacity::new(bad),
+                Err(MasterError::InvalidSlotCapacity),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
