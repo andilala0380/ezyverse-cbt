@@ -1,4 +1,5 @@
-//! `academic_years` (PRD MST-07, Q-110) lewat [`TenantTx`]. Kelas di [`classes`].
+//! `academic_years` (PRD MST-07, Q-110) lewat [`TenantTx`]. Kelas di [`classes`]; mata pelajaran dan
+//! jenis ujian di [`coded`].
 //!
 //! Pembuatan, perubahan, dan penghapusan per tenant diserialkan dengan advisory lock transaksi,
 //! sehingga "tahun pertama otomatis aktif" dan aktivasi tidak berpacu. Indeks unik parsial
@@ -17,8 +18,10 @@ use uuid::Uuid;
 use super::{PgTenantUnitOfWork, TenantTx};
 
 pub mod classes;
+pub mod coded;
 
 pub use classes::PgClasses;
+pub use coded::{PgExamTypes, PgSubjects};
 
 struct YearRow {
     id: Uuid,
