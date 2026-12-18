@@ -5,6 +5,7 @@ use std::future::Future;
 
 use domain::master::{
     AcademicYearId, AcademicYearName, AcademicYearPeriod, ClassCode, ClassId, ClassMajor,
+    CodedEntity, MasterCode, MasterName,
 };
 use domain::tenant::TenantId;
 use time::{Date, OffsetDateTime};
@@ -190,4 +191,80 @@ pub trait ClassStore: Send + Sync {
         tenant: TenantId,
         id: ClassId,
     ) -> impl Future<Output = Result<DeleteClassOutcome, MasterPortError>> + Send;
+}
+
+/// Satu mata pelajaran atau jenis ujian yang belum dihapus (MST-09, Q-112).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodedRecord<E: CodedEntity> {
+    pub id: E::Id,
+    /// Sudah dinormalisasi ([`MasterCode`]).
+    pub code: String,
+    pub name: String,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+}
+
+/// Data baru untuk [`CodedStore::create`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewCodedRecord<E: CodedEntity> {
+    pub id: E::Id,
+    pub code: MasterCode,
+    pub name: MasterName,
+}
+
+/// Perubahan untuk [`CodedStore::update`]; `None` = tidak diubah.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CodedPatch {
+    pub code: Option<MasterCode>,
+    pub name: Option<MasterName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateCodedOutcome<E: CodedEntity> {
+    Created(CodedRecord<E>),
+    /// Kode sudah dipakai data lain yang belum dihapus.
+    CodeTaken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateCodedOutcome<E: CodedEntity> {
+    Updated(CodedRecord<E>),
+    NotFound,
+    CodeTaken,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteCodedOutcome {
+    Deleted,
+    NotFound,
+}
+
+/// Mata pelajaran atau jenis ujian tenant. Keunikan kode dijaga store, sehingga pembuatan
+/// bersamaan dengan kode sama hanya berhasil sekali (Q-112).
+pub trait CodedStore<E: CodedEntity>: Send + Sync {
+    /// Semua yang belum dihapus, urut kode.
+    fn list(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<CodedRecord<E>>, MasterPortError>> + Send;
+
+    fn create(
+        &self,
+        tenant: TenantId,
+        record: &NewCodedRecord<E>,
+    ) -> impl Future<Output = Result<CreateCodedOutcome<E>, MasterPortError>> + Send;
+
+    fn update(
+        &self,
+        tenant: TenantId,
+        id: E::Id,
+        patch: &CodedPatch,
+    ) -> impl Future<Output = Result<UpdateCodedOutcome<E>, MasterPortError>> + Send;
+
+    /// Soft delete (BE §10.5).
+    fn delete(
+        &self,
+        tenant: TenantId,
+        id: E::Id,
+    ) -> impl Future<Output = Result<DeleteCodedOutcome, MasterPortError>> + Send;
 }
