@@ -116,6 +116,18 @@ impl EducationLevel {
             Self::Sma | Self::Smk => 10..=12,
         }
     }
+
+    /// Tingkat kelas sah tenant: `tenant_settings.grade_levels` bila diisi, selain itu bawaan
+    /// jenjang (PRD 4.6, MST-04). Urut naik tanpa duplikat.
+    pub fn grade_levels(&self, configured: Option<&[u8]>) -> Vec<u8> {
+        let mut levels = match configured {
+            Some(levels) => levels.to_vec(),
+            None => self.default_grade_levels().collect(),
+        };
+        levels.sort_unstable();
+        levels.dedup();
+        levels
+    }
 }
 
 #[cfg(test)]
@@ -200,5 +212,11 @@ mod tests {
         );
         assert!(EducationLevel::parse("SMA").is_err());
         assert_eq!(EducationLevel::Smp.default_grade_levels(), 7..=9);
+        assert_eq!(EducationLevel::Sd.grade_levels(None), [1, 2, 3, 4, 5, 6]);
+        assert_eq!(EducationLevel::Smk.grade_levels(None), [10, 11, 12]);
+        assert_eq!(
+            EducationLevel::Sma.grade_levels(Some(&[12, 10, 10])),
+            [10, 12]
+        );
     }
 }
