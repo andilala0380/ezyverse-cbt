@@ -148,7 +148,7 @@ fn bearer(headers: &HeaderMap, tokens: &Tokens) -> Bearer {
 }
 
 /// Huruf kecil tanpa port (BE §5.2 langkah 1). `None` bila kosong.
-fn normalize_host(raw: &str) -> Option<String> {
+pub(crate) fn normalize_host(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let host = match raw.rsplit_once(':') {
         Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,

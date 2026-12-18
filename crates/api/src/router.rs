@@ -133,7 +133,7 @@ mod tests {
         router(
             tenancy,
             gate,
-            bootstrap::routes(GetTenantProfile::new(Fake)),
+            bootstrap::routes(GetTenantProfile::new(Fake), "Konsol.Test:443"),
         )
     }
 
@@ -181,6 +181,7 @@ mod tests {
                     "default_language": "id",
                     "accent_color": "#0055aa",
                 },
+                "console_host": "konsol.test",
             })
         );
         assert_eq!(tenant, Some(id(A)), "label metrik tenant");
@@ -193,7 +194,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{host}");
             assert_eq!(
                 body,
-                json!({ "kind": kind, "build_version": version(), "tenant": null })
+                json!({ "kind": kind, "build_version": version(), "tenant": null, "console_host": null })
             );
             assert_eq!(tenant, None);
         }

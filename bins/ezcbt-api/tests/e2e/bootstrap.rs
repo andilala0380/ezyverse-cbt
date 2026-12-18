@@ -59,6 +59,10 @@ async fn bootstrap_per_host_dan_host_tak_dikenal() {
     assert_eq!(body["tenant"]["name"], "SMA Contoh A");
     assert_eq!(body["tenant"]["timezone"], "Asia/Jakarta");
     assert_eq!(body["tenant"]["logo_url"], Value::Null);
+    assert_eq!(
+        body["console_host"], "konsol.goschool.id",
+        "asal serah token (Q-107)"
+    );
 
     let (status, body) = env
         .call(&format!("{}:8080", HOST_B.to_uppercase()), None)
@@ -71,6 +75,7 @@ async fn bootstrap_per_host_dan_host_tak_dikenal() {
         let (status, body) = env.call(host, None).await;
         assert_eq!(status, StatusCode::OK, "{host}");
         assert_eq!(body["tenant"], Value::Null, "{host}");
+        assert_eq!(body["console_host"], Value::Null, "{host}");
     }
 
     let (status, body) = env.call("tidak-ada.goschool.id", None).await;

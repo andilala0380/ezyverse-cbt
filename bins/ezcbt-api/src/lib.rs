@@ -169,7 +169,7 @@ pub fn app(deps: Deps<'_>) -> App {
     let realtime_routes = ws::routes(WsState::new(hub.clone(), auth.authenticator()));
 
     let directory = PgTenantDirectory::new(pool);
-    let table = bootstrap::routes(GetTenantProfile::new(directory.clone()))
+    let table = bootstrap::routes(GetTenantProfile::new(directory.clone()), console_host)
         .merge(routes::routes(auth))
         .merge(access::routes(review))
         .merge(access_manage::routes(manage))

@@ -1314,6 +1314,13 @@
             "type": "string",
             "description": "Versi build backend."
           },
+          "console_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hanya untuk `kind` = `tenant`: host konsol platform (huruf kecil, tanpa port), asal yang\nsah untuk pesan serah token impersonasi (PLT-04, Q-107)."
+          },
           "kind": {
             "$ref": "#/components/schemas/HostKind"
           },
