@@ -15,6 +15,7 @@
 //! menambah kasusnya di [`CASES`]; tes kelengkapan gagal bila ada entri registri tanpa kasus.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU16, Ordering};
 
 use api::routing::{Access, RouteInfo, Verb};
 use application::ports::rbac::RbacStore as _;
@@ -130,6 +131,26 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Verb::Patch,
         "/api/v1/admin/access/policies/{id}",
         Expect::Perm("access:manage"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/academic-years",
+        Expect::Perm("master:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/academic-years",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/academic-years/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/academic-years/{id}",
+        Expect::Perm("master:manage"),
     ),
     (
         Verb::Get,
@@ -406,6 +427,38 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        (Verb::Post, "/api/v1/admin/academic-years") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({
+                    "name": next_year_name(),
+                    "start_date": "2030-07-15",
+                    "end_date": "2031-06-30",
+                }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/academic-years/{id}") => {
+            let id = insert_year(env).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/academic-years/{id}"),
+                    access,
+                ),
+                &json!({ "is_active": true }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/academic-years/{id}") => {
+            let id = insert_year(env).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/academic-years/{id}"),
+                access,
+            )))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -413,6 +466,27 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
         status: reply.status.as_u16(),
         body: reply.body,
     }
+}
+
+/// Nama tahun ajaran yang belum dipakai di lingkungan uji (`3000/3001`, `3001/3002`, …).
+fn next_year_name() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(3000);
+    let first = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{first}/{}", first + 1)
+}
+
+/// Tahun ajaran nonaktif baru di tenant A, ditulis langsung sebagai superuser.
+async fn insert_year(env: &Env) -> String {
+    sqlx::query_scalar(
+        "INSERT INTO academic_years (tenant_id, id, name, start_date, end_date)
+         VALUES ($1::uuid, gen_random_uuid(), $2, '2030-07-15', '2031-06-30')
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(next_year_name())
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("tahun ajaran")
 }
 
 /// ID dan izin langsung peran `key` tenant A.

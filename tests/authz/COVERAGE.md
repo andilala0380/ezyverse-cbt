@@ -3,7 +3,7 @@
 Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
 jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
 
-Jumlah rute: 27 (publik 4, terautentikasi 5, berizin 13, platform 5). Setiap rute punya kasus positif dan negatif.
+Jumlah rute: 31 (publik 4, terautentikasi 5, berizin 17, platform 5). Setiap rute punya kasus positif dan negatif.
 
 | Metode | Path | Akses | Positif (2xx) | Negatif |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,10 @@ Jumlah rute: 27 (publik 4, terautentikasi 5, berizin 13, platform 5). Setiap rut
 | GET | `/api/v1/admin/access/constraints` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/admin/access/policies` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | PATCH | `/api/v1/admin/access/policies/{id}` | izin `access:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/academic-years` | izin `master:view` | `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| POST | `/api/v1/admin/academic-years` | izin `master:manage` | `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| PATCH | `/api/v1/admin/academic-years/{id}` | izin `master:manage` | `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| DELETE | `/api/v1/admin/academic-years/{id}` | izin `master:manage` | `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/platform/plans` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |
 | GET | `/api/v1/platform/tenants` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |
 | POST | `/api/v1/platform/tenants` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |

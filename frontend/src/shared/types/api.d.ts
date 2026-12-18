@@ -4,6 +4,42 @@
  */
 
 export interface paths {
+    "/api/v1/admin/academic-years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tahun ajaran tenant. */
+        get: operations["list_years"];
+        put?: never;
+        /** Membuat tahun ajaran; yang pertama di tenant otomatis aktif (Q-110). */
+        post: operations["create_year"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/academic-years/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus tahun ajaran (soft delete, BE §10.5). Tahun aktif ditolak (Q-110). */
+        delete: operations["delete_year"];
+        options?: never;
+        head?: never;
+        /** Mengubah tahun ajaran; `is_active: true` mengaktifkannya dan menonaktifkan yang lain (Q-110). */
+        patch: operations["update_year"];
+        trace?: never;
+    };
     "/api/v1/admin/access/assignments": {
         parameters: {
             query?: never;
@@ -409,6 +445,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Satu tahun ajaran. */
+        AcademicYearResponse: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date
+             * @example 2027-06-30
+             */
+            end_date: string;
+            id: string;
+            /** @description Tepat satu tahun ajaran aktif per tenant (PRD MST-07). */
+            is_active: boolean;
+            /** @description `YYYY/YYYY`, misalnya `2026/2027`. */
+            name: string;
+            /**
+             * Format: date
+             * @example 2026-07-13
+             */
+            start_date: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AcademicYearsResponse: {
+            /** @description Belum dihapus, nama menurun (terbaru dulu). */
+            items: components["schemas"]["AcademicYearResponse"][];
+        };
         /** @description Body `POST /admin/access/assignments` (Q-096). */
         AssignRequest: {
             /** @default  */
@@ -473,6 +535,27 @@ export interface components {
         ConstraintsResponse: {
             cardinality: components["schemas"]["CardinalityResponse"][];
             sod: components["schemas"]["SodResponse"][];
+        };
+        /** @description Body `POST /admin/academic-years`. Field yang tidak dikirim dianggap kosong. */
+        CreateAcademicYearRequest: {
+            /**
+             * Format: date
+             * @description Setelah `start_date`.
+             * @default
+             * @example 2027-06-30
+             */
+            end_date?: string;
+            /**
+             * @description `YYYY/YYYY`, tahun kedua = tahun pertama + 1.
+             * @default
+             */
+            name?: string;
+            /**
+             * Format: date
+             * @default
+             * @example 2026-07-13
+             */
+            start_date?: string;
         };
         /** @description Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong. */
         CreateTenantRequest: {
@@ -880,6 +963,26 @@ export interface components {
             token_type: string;
             user: components["schemas"]["UserResponse"];
         };
+        /** @description Body `PATCH /admin/academic-years/{id}`. Field yang tidak dikirim tidak diubah. */
+        UpdateAcademicYearRequest: {
+            /**
+             * Format: date
+             * @default null
+             */
+            end_date?: string | null;
+            /**
+             * @description Hanya `true`: mengaktifkan tahun ini dan menonaktifkan yang lain. `false` ditolak.
+             * @default null
+             */
+            is_active?: boolean | null;
+            /** @default null */
+            name?: string | null;
+            /**
+             * Format: date
+             * @default null
+             */
+            start_date?: string | null;
+        };
         /** @description Body `PATCH /platform/tenants/{id}` (Q-104). Field yang tidak dikirim tidak diubah. */
         UpdateTenantRequest: {
             /** @default null */
@@ -913,6 +1016,134 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_years: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tahun ajaran. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicYearsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_year: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAcademicYearRequest"];
+            };
+        };
+        responses: {
+            /** @description Tahun ajaran dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicYearResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `name`, `start_date`, `end_date`; `taken` untuk `name`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_year: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID tahun ajaran. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tahun ajaran dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`academic_year`), `validation_failed` (`invalid` untuk `is_active`: tahun aktif). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_year: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID tahun ajaran. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAcademicYearRequest"];
+            };
+        };
+        responses: {
+            /** @description Tahun ajaran setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcademicYearResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`academic_year`), `validation_failed` (`required`, `invalid` untuk `name`, `start_date`, `end_date`; `taken` untuk `name`; `invalid` untuk `is_active: false`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     assignments: {
         parameters: {
             query?: {
