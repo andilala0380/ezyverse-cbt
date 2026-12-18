@@ -105,6 +105,14 @@ impl Modify for BearerAuth {
         crate::master::coded::create_exam_type,
         crate::master::coded::update_exam_type,
         crate::master::coded::delete_exam_type,
+        crate::master::slots::list_session_slots,
+        crate::master::slots::create_session_slot,
+        crate::master::slots::update_session_slot,
+        crate::master::slots::delete_session_slot,
+        crate::master::slots::list_rooms,
+        crate::master::slots::create_room,
+        crate::master::slots::update_room,
+        crate::master::slots::delete_room,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -157,6 +165,10 @@ mod tests {
             "/api/v1/admin/subjects/{id}",
             "/api/v1/admin/exam-types",
             "/api/v1/admin/exam-types/{id}",
+            "/api/v1/admin/session-slots",
+            "/api/v1/admin/session-slots/{id}",
+            "/api/v1/admin/rooms",
+            "/api/v1/admin/rooms/{id}",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

@@ -11,6 +11,7 @@ use api::auth::routes::{self, AuthState};
 use api::bootstrap;
 use api::master::classes::ClassState;
 use api::master::coded::CodedState;
+use api::master::slots::SlotState;
 use api::master::{self, MasterState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::router::router;
@@ -21,6 +22,7 @@ use application::access::ManageAccess;
 use application::master::ManageAcademicYears;
 use application::master::classes::ManageClasses;
 use application::master::coded::ManageCoded;
+use application::master::slots::ManageSlots;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -39,8 +41,8 @@ use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgClasses, PgExamTypes, PgLoginAttempts,
     PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool,
-    PgRbacStore, PgSessionRoleStore, PgSessionStore, PgSubjects, PgTenantDirectory,
-    PgTenantProvisioner, PgTenantRegistry,
+    PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgSubjects,
+    PgTenantDirectory, PgTenantProvisioner, PgTenantRegistry,
 };
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
@@ -184,6 +186,14 @@ pub fn app(deps: Deps<'_>) -> App {
         ManageCoded::new(PgExamTypes::new(pool.clone()), Arc::clone(&authorizer)),
         auth.authenticator(),
     );
+    let session_slots = SlotState::new(
+        ManageSlots::new(PgSessionSlots::new(pool.clone()), Arc::clone(&authorizer)),
+        auth.authenticator(),
+    );
+    let rooms = SlotState::new(
+        ManageSlots::new(PgRooms::new(pool.clone()), Arc::clone(&authorizer)),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -200,6 +210,8 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::classes::routes(classes))
         .merge(master::coded::subject_routes(subjects))
         .merge(master::coded::exam_type_routes(exam_types))
+        .merge(master::slots::session_slot_routes(session_slots))
+        .merge(master::slots::room_routes(rooms))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();

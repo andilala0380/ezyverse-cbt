@@ -1183,6 +1183,356 @@
         ]
       }
     },
+    "/api/v1/admin/rooms": {
+      "get": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Ruang ujian tenant.",
+        "operationId": "list_rooms",
+        "responses": {
+          "200": {
+            "description": "Ruang ujian.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotItemsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuat ruang ujian; nama unik per tenant tanpa membedakan huruf besar/kecil (Q-113).",
+        "operationId": "create_room",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSlotItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Ruang ujian dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rooms/{id}": {
+      "delete": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Menghapus ruang ujian (soft delete, BE §10.5).",
+        "operationId": "delete_room",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ruang ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ruang ujian dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`room`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengubah nama atau kapasitas ruang ujian.",
+        "operationId": "update_room",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ruang ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSlotItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ruang ujian setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`room`), `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/session-slots": {
+      "get": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Sesi ujian tenant.",
+        "operationId": "list_session_slots",
+        "responses": {
+          "200": {
+            "description": "Sesi ujian.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotItemsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuat sesi ujian; nama unik per tenant tanpa membedakan huruf besar/kecil (Q-113).",
+        "operationId": "create_session_slot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSlotItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Sesi ujian dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/session-slots/{id}": {
+      "delete": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Menghapus sesi ujian (soft delete, BE §10.5).",
+        "operationId": "delete_session_slot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID sesi ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Sesi ujian dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`session_slot`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengubah nama atau kapasitas sesi ujian.",
+        "operationId": "update_session_slot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID sesi ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSlotItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sesi ujian setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotItemResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`session_slot`), `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/subjects": {
       "get": {
         "tags": [
@@ -2327,6 +2677,28 @@
           }
         }
       },
+      "CreateSlotItemRequest": {
+        "type": "object",
+        "description": "Body `POST`. Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Opsional, 1–9999; `null` atau tidak dikirim = tidak ditentukan.",
+            "default": null,
+            "example": 36
+          },
+          "name": {
+            "type": "string",
+            "description": "Wajib, 1–64 karakter setelah dipangkas, unik per tenant tanpa membedakan huruf besar/kecil.",
+            "default": "",
+            "example": "Sesi 1"
+          }
+        }
+      },
       "CreateTenantRequest": {
         "type": "object",
         "description": "Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong.",
@@ -3370,6 +3742,56 @@
           }
         }
       },
+      "SlotItemResponse": {
+        "type": "object",
+        "description": "Satu sesi atau ruang ujian.",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1–9999, atau `null` bila tidak ditentukan.",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SlotItemsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlotItemResponse"
+            },
+            "description": "Belum dihapus, urut alami menurut `name` (\"Sesi 2\" sebelum \"Sesi 10\")."
+          }
+        }
+      },
       "SodResponse": {
         "type": "object",
         "description": "Satu batasan SoD (Q-097).",
@@ -3652,6 +4074,28 @@
               "null"
             ],
             "description": "Kode paket soal yang sudah terbentuk tidak ikut berubah.",
+            "default": null
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "UpdateSlotItemRequest": {
+        "type": "object",
+        "description": "Body `PATCH`. Field yang tidak dikirim tidak diubah.",
+        "properties": {
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` mengosongkan kapasitas.",
             "default": null
           },
           "name": {
