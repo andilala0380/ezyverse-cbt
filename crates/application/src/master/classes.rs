@@ -440,15 +440,16 @@ mod tests {
         assert_eq!(created.class_code, "X-IPA-1");
         assert_eq!(created.major.as_deref(), Some("IPA"));
         assert_eq!(created.grade_level, 10);
-        let stored = fake.created.lock().unwrap();
-        assert_eq!(stored.len(), 1);
-        assert_eq!(stored[0].id, created.id);
-        assert_eq!(
-            stored[0].id.as_uuid().get_version_num(),
-            7,
-            "UUIDv7 (BE §10.2)"
-        );
-        drop(stored);
+        {
+            let stored = fake.created.lock().unwrap();
+            assert_eq!(stored.len(), 1);
+            assert_eq!(stored[0].id, created.id);
+            assert_eq!(
+                stored[0].id.as_uuid().get_version_num(),
+                7,
+                "UUIDv7 (BE §10.2)"
+            );
+        }
 
         let fake = manager();
         ManageClasses::new(&fake, &fake)
