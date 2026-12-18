@@ -24,7 +24,7 @@ pub use audit::{PgAuditLog, PgPlatformAuditLog};
 pub use authz::{PgAuthzEpochs, PgPolicyModeStore};
 pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use jobs::{PgJobQueue, PgPartitionMaintenance};
-pub use master::{PgAcademicYears, PgClasses, PgExamTypes, PgSubjects};
+pub use master::{PgAcademicYears, PgClasses, PgExamTypes, PgRooms, PgSessionSlots, PgSubjects};
 pub use platform::PgTenantRegistry;
 pub use platform_users::{PgPlatformIdentity, PgPlatformUsers};
 pub use provision::PgTenantProvisioner;
