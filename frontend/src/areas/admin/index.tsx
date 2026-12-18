@@ -1,14 +1,28 @@
-// Area `/admin` (staf sekolah) dengan shell TailAdmin (FE §4, §5).
+// Area `/admin` (staf sekolah) dengan shell TailAdmin (FE §4, §5). Halaman berat di-lazy.
+import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Route, Routes } from "react-router";
 
+import { Loading } from "@/app/guards/Loading";
+import { RequirePermission } from "@/app/guards/RequirePermission";
 import { NotFoundPage, UnderConstruction } from "@/areas/public/StatusPages";
 import { AppLayout } from "@/layouts/tailadmin/AppLayout";
 import type { NavItem } from "@/layouts/tailadmin/nav";
-import { LayoutGridIcon } from "@/shared/ui/icons";
+import { LayoutGridIcon, UserCircleIcon } from "@/shared/ui/icons";
+
+const AccessControlPage = lazy(() => import("@/features/access-control/pages/AccessControlPage"));
+
+/** Kontrol Akses (FE §9): kelola dengan `access:manage`, tinjauan juga dengan `access:review`. */
+const ACCESS_PERMS = ["access:manage", "access:review"] as const;
 
 const NAV: NavItem[] = [
   { path: "/admin", labelKey: "common.nav.dashboard", icon: <LayoutGridIcon aria-hidden="true" /> },
+  {
+    path: "/admin/access-control",
+    labelKey: "common.nav.access_control",
+    icon: <UserCircleIcon aria-hidden="true" />,
+    perm: ACCESS_PERMS,
+  },
 ];
 
 export default function AdminArea({ title }: { title: string }) {
@@ -17,6 +31,16 @@ export default function AdminArea({ title }: { title: string }) {
     <Routes>
       <Route element={<AppLayout title={title || t("common.app.name")} items={NAV} />}>
         <Route index element={<UnderConstruction titleKey="common.pages.admin_home" />} />
+        <Route element={<RequirePermission perm={ACCESS_PERMS} />}>
+          <Route
+            path="access-control"
+            element={
+              <Suspense fallback={<Loading />}>
+                <AccessControlPage />
+              </Suspense>
+            }
+          />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

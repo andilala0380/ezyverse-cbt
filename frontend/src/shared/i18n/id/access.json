@@ -1,0 +1,156 @@
+{
+  "assign": {
+    "choose_role": "Pilih peran…",
+    "description": "Berikan peran kepada pengguna untuk seluruh sekolah.",
+    "open": "Tambah penugasan",
+    "scope_tenant": "Cakupan: seluruh sekolah. Penugasan per ujian, kelas, mata pelajaran, atau ruang menyusul bersama data master.",
+    "submit": "Tugaskan",
+    "title": "Penugasan baru",
+    "valid_from_hint": "Kosongkan untuk mulai sekarang.",
+    "valid_until_hint": "Kosongkan untuk tanpa batas waktu."
+  },
+  "assignments": {
+    "actions": "Aksi",
+    "any_role": "Semua peran",
+    "empty": "Tidak ada penugasan.",
+    "remove": "Cabut",
+    "remove_description": "{user} kehilangan peran {role} beserta izinnya.",
+    "remove_label": "Cabut peran {role} dari {user}",
+    "remove_title": "Cabut penugasan?",
+    "system": "Sistem"
+  },
+  "constraints": {
+    "active_count": "Pemegang aktif",
+    "cardinality_title": "Jumlah pemegang peran",
+    "empty": "Tidak ada batasan.",
+    "kind": "Jenis",
+    "kinds": {
+      "dsd": "Dinamis (DSD)",
+      "ssd": "Statis (SSD)"
+    },
+    "max_active": "Maksimal",
+    "max_count": "Maks. bersamaan",
+    "min_active": "Minimal",
+    "name": "Batasan",
+    "off": "Mati",
+    "on": "Aktif",
+    "roles": "Peran",
+    "sod_title": "Pemisahan tugas",
+    "state": "Status",
+    "unlimited": "Tanpa batas"
+  },
+  "fields": {
+    "granted_by": "Diberikan oleh",
+    "permission": "Izin",
+    "role": "Peran",
+    "scope": "Cakupan",
+    "user": "Pengguna",
+    "valid_from": "Berlaku mulai",
+    "valid_until": "Berlaku sampai",
+    "validity": "Masa berlaku"
+  },
+  "permissions": {
+    "empty": "Izin tidak ditemukan.",
+    "placeholder": "Cari izin…",
+    "type_key": "Ketik kunci izin, mis. master:view"
+  },
+  "policies": {
+    "default_mode": "Mode bawaan",
+    "empty": "Tidak ada kebijakan.",
+    "id": "Kebijakan",
+    "locked": "Terkunci",
+    "locked_yes": "Ya",
+    "mode": "Mode",
+    "modes": {
+      "enforce": "Ditegakkan",
+      "off": "Mati",
+      "shadow": "Bayangan"
+    },
+    "note": "Mode kebijakan ditampilkan di sini. Mengubah mode akan tersedia pada tahap berikutnya."
+  },
+  "review": {
+    "assigned_role": "Peran yang ditugaskan",
+    "inherited_from": " (dari {role})",
+    "open_user": "Lihat akses {user}",
+    "path": "Jalur warisan",
+    "pick_permission": "Pilih izin untuk melihat siapa yang memilikinya.",
+    "pick_user": "Pilih pengguna untuk melihat izinnya.",
+    "policies": "Kebijakan:",
+    "policy_mode": "{id}: {mode}",
+    "user_summary": "{user} · peran akun {role} · status {status}",
+    "what_can_empty": "Pengguna ini tidak memiliki penugasan aktif.",
+    "what_can_title": "Y bisa apa",
+    "who_can_caption": "Pengguna yang memiliki izin {permission}",
+    "who_can_empty": "Tidak ada pengguna yang memiliki izin ini.",
+    "who_can_title": "Siapa bisa X"
+  },
+  "roles": {
+    "actions": "Aksi",
+    "edit": "Ubah izin",
+    "edit_description": "Centang izin langsung peran ini. Izin terkunci tidak dapat diubah di sini.",
+    "edit_title": "Izin peran {name}",
+    "empty": "Belum ada peran.",
+    "inherited": "Izin warisan",
+    "locked": "Terkunci",
+    "name": "Peran",
+    "none": "Tidak ada",
+    "parents": "Mewarisi",
+    "permissions": "Izin langsung",
+    "save": "Simpan izin",
+    "system": "Sistem"
+  },
+  "scope": {
+    "class": "Kelas",
+    "exam": "Ujian",
+    "exam_room": "Ruang ujian",
+    "exam_session": "Sesi ujian",
+    "subject": "Mata pelajaran",
+    "tenant": "Seluruh sekolah"
+  },
+  "sensitivity": {
+    "locked": "Terkunci",
+    "normal": "Biasa",
+    "sensitive": "Sensitif"
+  },
+  "simulation": {
+    "decisions": {
+      "allow": "Diizinkan",
+      "deny": "Ditolak"
+    },
+    "incomplete": "Lengkapi pengguna, izin, dan sumber daya.",
+    "intro": "Periksa apakah seorang pengguna boleh melakukan suatu tindakan, tanpa menjalankannya.",
+    "policies": "Kebijakan penentu: {ids}",
+    "rbac_granted": "Menurut peran: izin dimiliki.",
+    "rbac_not_granted": "Menurut peran: izin tidak dimiliki.",
+    "reasons": {
+      "allowed": "Izin dimiliki dan tidak ada kebijakan yang menolak.",
+      "no_grant": "Pengguna tidak memiliki izin ini.",
+      "policy_forbid": "Izin dimiliki, tetapi ditolak kebijakan."
+    },
+    "resource": "Sumber daya",
+    "resource_types": {
+      "tenant": "Sekolah",
+      "user": "Pengguna lain"
+    },
+    "result": "Hasil simulasi",
+    "run": "Jalankan simulasi",
+    "target_user": "Pengguna sasaran"
+  },
+  "tabs": {
+    "assignments": "Penugasan",
+    "constraints": "Batasan",
+    "policies": "Kebijakan",
+    "review": "Tinjauan Akses",
+    "roles": "Peran",
+    "simulation": "Simulasi"
+  },
+  "title": "Kontrol Akses",
+  "users": {
+    "empty": "Pengguna tidak ditemukan.",
+    "placeholder": "Cari username…",
+    "unavailable": "Daftar pengguna butuh izin kelola akses. Pilih pengguna dari hasil Siapa bisa X."
+  },
+  "validity": {
+    "range": "{open, select, yes {Sejak {from, date, medium}, tanpa batas} other {{from, date, medium} – {until, date, medium}}}"
+  }
+}
