@@ -6,6 +6,7 @@ pub mod auth;
 pub mod bootstrap;
 pub mod error;
 pub mod json;
+pub mod master;
 pub mod observability;
 pub mod openapi;
 pub mod platform;

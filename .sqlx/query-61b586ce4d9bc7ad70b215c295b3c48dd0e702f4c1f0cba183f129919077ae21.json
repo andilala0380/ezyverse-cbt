@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE academic_years SET deleted_at = now(), updated_at = now()\n              WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "61b586ce4d9bc7ad70b215c295b3c48dd0e702f4c1f0cba183f129919077ae21"
+}

@@ -89,6 +89,10 @@ impl Modify for BearerAuth {
         crate::access_manage::constraints,
         crate::access_manage::policies,
         crate::access_manage::set_policy_mode,
+        crate::master::list_years,
+        crate::master::create_year,
+        crate::master::update_year,
+        crate::master::delete_year,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -133,6 +137,8 @@ mod tests {
             "/api/v1/admin/access/simulate",
             "/api/v1/admin/access/divergences",
             "/api/v1/ws/ticket",
+            "/api/v1/admin/academic-years",
+            "/api/v1/admin/academic-years/{id}",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

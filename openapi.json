@@ -6,6 +6,181 @@
     "version": "v1"
   },
   "paths": {
+    "/api/v1/admin/academic-years": {
+      "get": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Tahun ajaran tenant.",
+        "operationId": "list_years",
+        "responses": {
+          "200": {
+            "description": "Tahun ajaran.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademicYearsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuat tahun ajaran; yang pertama di tenant otomatis aktif (Q-110).",
+        "operationId": "create_year",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAcademicYearRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Tahun ajaran dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademicYearResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `name`, `start_date`, `end_date`; `taken` untuk `name`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/academic-years/{id}": {
+      "delete": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Menghapus tahun ajaran (soft delete, BE §10.5). Tahun aktif ditolak (Q-110).",
+        "operationId": "delete_year",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID tahun ajaran.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Tahun ajaran dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`academic_year`), `validation_failed` (`invalid` untuk `is_active`: tahun aktif).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengubah tahun ajaran; `is_active: true` mengaktifkannya dan menonaktifkan yang lain (Q-110).",
+        "operationId": "update_year",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID tahun ajaran.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAcademicYearRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Tahun ajaran setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademicYearResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`academic_year`), `validation_failed` (`required`, `invalid` untuk `name`, `start_date`, `end_date`; `taken` untuk `name`; `invalid` untuk `is_active: false`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/access/assignments": {
       "get": {
         "tags": [
@@ -1204,6 +1379,65 @@
   },
   "components": {
     "schemas": {
+      "AcademicYearResponse": {
+        "type": "object",
+        "description": "Satu tahun ajaran.",
+        "required": [
+          "id",
+          "name",
+          "start_date",
+          "end_date",
+          "is_active",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "example": "2027-06-30"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "Tepat satu tahun ajaran aktif per tenant (PRD MST-07)."
+          },
+          "name": {
+            "type": "string",
+            "description": "`YYYY/YYYY`, misalnya `2026/2027`."
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-07-13"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AcademicYearsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademicYearResponse"
+            },
+            "description": "Belum dihapus, nama menurun (terbaru dulu)."
+          }
+        }
+      },
       "AssignRequest": {
         "type": "object",
         "description": "Body `POST /admin/access/assignments` (Q-096).",
@@ -1390,6 +1624,30 @@
             "items": {
               "$ref": "#/components/schemas/SodResponse"
             }
+          }
+        }
+      },
+      "CreateAcademicYearRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/academic-years`. Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Setelah `start_date`.",
+            "default": "",
+            "example": "2027-06-30"
+          },
+          "name": {
+            "type": "string",
+            "description": "`YYYY/YYYY`, tahun kedua = tahun pertama + 1.",
+            "default": ""
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "default": "",
+            "example": "2026-07-13"
           }
         }
       },
@@ -2639,6 +2897,43 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "UpdateAcademicYearRequest": {
+        "type": "object",
+        "description": "Body `PATCH /admin/academic-years/{id}`. Field yang tidak dikirim tidak diubah.",
+        "properties": {
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null
+          },
+          "is_active": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Hanya `true`: mengaktifkan tahun ini dan menonaktifkan yang lain. `false` ditolak.",
+            "default": null
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null
           }
         }
       },

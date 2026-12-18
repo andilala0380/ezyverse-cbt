@@ -1,5 +1,6 @@
 //! Uji ujung ke ujung `ezcbt-api`: satu binary uji dengan lingkungan bersama (`support`).
 
+mod academic_years;
 mod access_manage;
 mod access_review;
 mod auth;

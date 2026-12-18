@@ -126,7 +126,7 @@ Dipecah di F0-26 dari epic di atas. ID `F1-xx.y` merujuk epicnya; epic dianggap 
 
 | ID | Tugas | Bergantung | Rujukan | Kriteria selesai | Status | Pelaksana |
 | --- | --- | --- | --- | --- | --- | --- |
-| F1-01.1 | Tahun ajaran: `academic_years`, tepat satu aktif per tenant; `/admin/academic-years` | F0-26 | PRD MST-07, 8, 9 | Mengaktifkan satu tahun ajaran menonaktifkan yang lain dalam transaksi yang sama; dua aktivasi bersamaan tetap menyisakan tepat satu yang aktif (tes) | READY | – |
+| F1-01.1 | Tahun ajaran: `academic_years`, tepat satu aktif per tenant; `/admin/academic-years` | F0-26 | PRD MST-07, 8, 9 | Mengaktifkan satu tahun ajaran menonaktifkan yang lain dalam transaksi yang sama; dua aktivasi bersamaan tetap menyisakan tepat satu yang aktif (tes) | REVIEW | agen-claude-code |
 | F1-01.2 | Kelas: `classes` (`class_code` unik per tenant, otomatis kapital dan tanda hubung; `major`; `grade_level` sesuai jenjang tenant); `/admin/classes` | F0-26 | PRD MST-04, 8, 9 | Kode dinormalisasi sebelum disimpan dan diperiksa keunikannya; pengelompokan tingkat mengikuti jenjang tenant (PRD MST-04) | READY | – |
 | F1-01.3 | Mata pelajaran dan jenis ujian dengan kode (misalnya `PSAT`): `subjects`, `exam_types`; `/admin/subjects`, `/admin/exam-types` | F0-26 | PRD MST-09, 8, 9 | CRUD dengan soft delete; kode tersedia untuk pola kode paket QB-01 | READY | – |
 | F1-01.4 | Sesi dan ruang ujian sebagai entitas: `exam_session_slots`, `rooms` (nama, kapasitas, urutan alami); `/admin/session-slots`, `/admin/rooms` | F0-26 | PRD MST-06, 8, 9 | Daftar diurutkan alami (Sesi 1, 2, … 10) | READY | – |

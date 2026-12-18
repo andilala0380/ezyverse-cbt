@@ -9,12 +9,14 @@ use api::access_manage::{self, ManageState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
+use api::master::{self, MasterState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
+use application::master::ManageAcademicYears;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -31,9 +33,9 @@ use infrastructure::dragonfly::{
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgAuditLog, PgLoginAttempts, PgPlatformAuditLog, PgPlatformIdentity,
-    PgPlatformUsers, PgPolicyModeStore, PgPool, PgRbacStore, PgSessionRoleStore, PgSessionStore,
-    PgTenantDirectory, PgTenantProvisioner, PgTenantRegistry,
+    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgLoginAttempts, PgPlatformAuditLog,
+    PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgRbacStore,
+    PgSessionRoleStore, PgSessionStore, PgTenantDirectory, PgTenantProvisioner, PgTenantRegistry,
 };
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
@@ -161,6 +163,10 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let master_data = MasterState::new(
+        ManageAcademicYears::new(PgAcademicYears::new(pool.clone()), Arc::clone(&authorizer)),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -173,6 +179,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(routes::routes(auth))
         .merge(access::routes(review))
         .merge(access_manage::routes(manage))
+        .merge(master::routes(master_data))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();
