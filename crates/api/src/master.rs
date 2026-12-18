@@ -1,7 +1,7 @@
 //! Data master (PRD 6.3, 9: `master:*`). F1-01.1: `/api/v1/admin/academic-years` (MST-07, Q-110).
 //! Rute dideklarasikan `.perm(master:view)` untuk baca dan `.perm(master:manage)` untuk ubah
 //! (BE §9.9); use case tetap memutuskan lewat `Authorizer`. F1-01.2: kelas di [`classes`].
-//! F1-01.3: mata pelajaran dan jenis ujian di [`coded`].
+//! F1-01.3: mata pelajaran dan jenis ujian di [`coded`]. F1-01.4: sesi dan ruang ujian di [`slots`].
 
 use std::sync::Arc;
 
@@ -12,8 +12,8 @@ use axum::Json;
 use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
 use domain::authz::catalog::perm::{MASTER_MANAGE, MASTER_VIEW};
-use domain::master::{AcademicYearId, format_date};
-use serde::{Deserialize, Serialize};
+use domain::master::{AcademicYearId, MasterEntity, format_date};
+use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -26,6 +26,7 @@ use crate::routing::{RouteTable, delete, get, patch, post};
 
 pub mod classes;
 pub mod coded;
+pub mod slots;
 
 /// Dependensi rute data master.
 pub struct MasterState<S, A> {
@@ -92,6 +93,21 @@ where
 }
 
 /// ID dari path; yang bukan UUID tidak pernah ada, dan izin tetap dicek lebih dulu.
+/// ID entitas master dari path; yang bukan UUID tidak pernah ada, dan izin tetap dicek lebih dulu.
+fn entity_id<E: MasterEntity>(text: &str) -> E::Id {
+    E::id_from_uuid(Uuid::parse_str(text).unwrap_or_default())
+}
+
+/// Field body `PATCH` yang boleh dikosongkan: tidak dikirim = `None` (lewat `#[serde(default)]`),
+/// `null` = `Some(None)`.
+fn nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 fn year_id(text: &str) -> AcademicYearId {
     AcademicYearId::from_uuid(Uuid::parse_str(text).unwrap_or_default())
 }

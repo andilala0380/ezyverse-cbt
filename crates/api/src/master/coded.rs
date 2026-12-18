@@ -12,11 +12,11 @@ use axum::Json;
 use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
 use domain::authz::catalog::perm::{MASTER_MANAGE, MASTER_VIEW};
-use domain::master::{CodedEntity, ExamType, Subject};
+use domain::master::{ExamType, MasterEntity, Subject};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
+use super::entity_id;
 use crate::access::timestamp;
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
@@ -41,7 +41,7 @@ impl<E, S, A> Clone for CodedState<E, S, A> {
 
 impl<E, S, A> CodedState<E, S, A>
 where
-    E: CodedEntity,
+    E: MasterEntity,
     S: CodedStore<E>,
     A: Authorizer,
 {
@@ -119,11 +119,6 @@ where
         .with_state(state)
 }
 
-/// ID dari path; yang bukan UUID tidak pernah ada, dan izin tetap dicek lebih dulu.
-fn id<E: CodedEntity>(text: &str) -> E::Id {
-    E::id_from_uuid(Uuid::parse_str(text).unwrap_or_default())
-}
-
 /// Satu mata pelajaran atau jenis ujian.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CodedItemResponse {
@@ -137,7 +132,7 @@ pub struct CodedItemResponse {
     pub updated_at: String,
 }
 
-impl<E: CodedEntity> From<CodedRecord<E>> for CodedItemResponse {
+impl<E: MasterEntity> From<CodedRecord<E>> for CodedItemResponse {
     fn from(record: CodedRecord<E>) -> Self {
         Self {
             id: record.id.to_string(),
@@ -181,7 +176,7 @@ async fn list<E, S, A>(
     who: &Actor,
 ) -> Result<Json<CodedItemsResponse>, ApiError>
 where
-    E: CodedEntity,
+    E: MasterEntity,
     S: CodedStore<E>,
     A: Authorizer,
 {
@@ -197,7 +192,7 @@ async fn create<E, S, A>(
     body: CreateCodedItemRequest,
 ) -> Result<(StatusCode, Json<CodedItemResponse>), ApiError>
 where
-    E: CodedEntity,
+    E: MasterEntity,
     S: CodedStore<E>,
     A: Authorizer,
 {
@@ -216,7 +211,7 @@ async fn update<E, S, A>(
     body: UpdateCodedItemRequest,
 ) -> Result<Json<CodedItemResponse>, ApiError>
 where
-    E: CodedEntity,
+    E: MasterEntity,
     S: CodedStore<E>,
     A: Authorizer,
 {
@@ -224,7 +219,10 @@ where
         code: body.code,
         name: body.name,
     };
-    let record = state.manage.update(who, id::<E>(id_text), input).await?;
+    let record = state
+        .manage
+        .update(who, entity_id::<E>(id_text), input)
+        .await?;
     Ok(Json(record.into()))
 }
 
@@ -234,11 +232,11 @@ async fn remove<E, S, A>(
     id_text: &str,
 ) -> Result<StatusCode, ApiError>
 where
-    E: CodedEntity,
+    E: MasterEntity,
     S: CodedStore<E>,
     A: Authorizer,
 {
-    state.manage.delete(who, id::<E>(id_text)).await?;
+    state.manage.delete(who, entity_id::<E>(id_text)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

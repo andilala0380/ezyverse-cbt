@@ -317,6 +317,78 @@ export interface paths {
         patch: operations["update_exam_type"];
         trace?: never;
     };
+    "/api/v1/admin/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ruang ujian tenant. */
+        get: operations["list_rooms"];
+        put?: never;
+        /** Membuat ruang ujian; nama unik per tenant tanpa membedakan huruf besar/kecil (Q-113). */
+        post: operations["create_room"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rooms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus ruang ujian (soft delete, BE §10.5). */
+        delete: operations["delete_room"];
+        options?: never;
+        head?: never;
+        /** Mengubah nama atau kapasitas ruang ujian. */
+        patch: operations["update_room"];
+        trace?: never;
+    };
+    "/api/v1/admin/session-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sesi ujian tenant. */
+        get: operations["list_session_slots"];
+        put?: never;
+        /** Membuat sesi ujian; nama unik per tenant tanpa membedakan huruf besar/kecil (Q-113). */
+        post: operations["create_session_slot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/session-slots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus sesi ujian (soft delete, BE §10.5). */
+        delete: operations["delete_session_slot"];
+        options?: never;
+        head?: never;
+        /** Mengubah nama atau kapasitas sesi ujian. */
+        patch: operations["update_session_slot"];
+        trace?: never;
+    };
     "/api/v1/admin/subjects": {
         parameters: {
             query?: never;
@@ -739,6 +811,22 @@ export interface components {
              */
             name?: string;
         };
+        /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
+        CreateSlotItemRequest: {
+            /**
+             * Format: int64
+             * @description Opsional, 1–9999; `null` atau tidak dikirim = tidak ditentukan.
+             * @default null
+             * @example 36
+             */
+            capacity?: number | null;
+            /**
+             * @description Wajib, 1–64 karakter setelah dipangkas, unik per tenant tanpa membedakan huruf besar/kecil.
+             * @default
+             * @example Sesi 1
+             */
+            name?: string;
+        };
         /** @description Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong. */
         CreateTenantRequest: {
             /** @default  */
@@ -1075,6 +1163,24 @@ export interface components {
             /** @description `allowed`, `no_grant`, atau `policy_forbid`. */
             reason: string;
         };
+        /** @description Satu sesi atau ruang ujian. */
+        SlotItemResponse: {
+            /**
+             * Format: int32
+             * @description 1–9999, atau `null` bila tidak ditentukan.
+             */
+            capacity?: number | null;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            name: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SlotItemsResponse: {
+            /** @description Belum dihapus, urut alami menurut `name` ("Sesi 2" sebelum "Sesi 10"). */
+            items: components["schemas"]["SlotItemResponse"][];
+        };
         /** @description Satu batasan SoD (Q-097). */
         SodResponse: {
             /** @description Nama batasan Q-061. */
@@ -1187,6 +1293,17 @@ export interface components {
              * @default null
              */
             code?: string | null;
+            /** @default null */
+            name?: string | null;
+        };
+        /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah. */
+        UpdateSlotItemRequest: {
+            /**
+             * Format: int64
+             * @description `null` mengosongkan kapasitas.
+             * @default null
+             */
+            capacity?: number | null;
             /** @default null */
             name?: string | null;
         };
@@ -2023,6 +2140,262 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`exam_type`), `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_rooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ruang ujian. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotItemsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSlotItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Ruang ujian dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ruang ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ruang ujian dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`room`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ruang ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSlotItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Ruang ujian setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`room`), `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_session_slots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sesi ujian. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotItemsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_session_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSlotItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Sesi ujian dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_session_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID sesi ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sesi ujian dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`session_slot`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_session_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID sesi ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSlotItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Sesi ujian setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotItemResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`session_slot`), `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`). */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -214,6 +214,46 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/session-slots",
+        Expect::Perm("master:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/session-slots",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/session-slots/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/session-slots/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/rooms",
+        Expect::Perm("master:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/rooms",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/rooms/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/rooms/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/platform/plans",
         Expect::Platform(PlatformRole::SuperAdmin),
     ),
@@ -591,6 +631,54 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Post, "/api/v1/admin/session-slots") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "name": next_slot_name(), "capacity": 30 }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/session-slots/{id}") => {
+            let id = insert_slot(env, "exam_session_slots").await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/session-slots/{id}"), access),
+                &json!({ "capacity": 40 }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/session-slots/{id}") => {
+            let id = insert_slot(env, "exam_session_slots").await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/session-slots/{id}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/rooms") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "name": next_slot_name(), "capacity": 30 }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/rooms/{id}") => {
+            let id = insert_slot(env, "rooms").await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/rooms/{id}"), access),
+                &json!({ "capacity": 40 }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/rooms/{id}") => {
+            let id = insert_slot(env, "rooms").await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/rooms/{id}"),
+                access,
+            )))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -661,6 +749,28 @@ async fn insert_coded(env: &Env, table: &str) -> String {
         .fetch_one(&mut env.superuser().await)
         .await
         .expect("data master berkode")
+}
+
+/// Nama sesi atau ruang yang belum dipakai di lingkungan uji (`Uji Otorisasi 1`, …).
+fn next_slot_name() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    format!("Uji Otorisasi {}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Baris baru di `table` (`exam_session_slots` atau `rooms`) tenant A, ditulis langsung sebagai
+/// superuser. `table` hanya berasal dari kasus di atas, bukan dari masukan.
+async fn insert_slot(env: &Env, table: &str) -> String {
+    let sql = format!(
+        "INSERT INTO {table} (tenant_id, id, name, capacity)
+         VALUES ($1::uuid, gen_random_uuid(), $2, 30)
+         RETURNING id::text"
+    );
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(A)
+        .bind(next_slot_name())
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("sesi atau ruang")
 }
 
 /// ID dan izin langsung peran `key` tenant A.

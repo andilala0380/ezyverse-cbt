@@ -9,7 +9,7 @@ use application::ports::master::{
     CodedPatch, CodedRecord, CodedStore, CreateCodedOutcome, DeleteCodedOutcome, MasterPortError,
     NewCodedRecord, UpdateCodedOutcome,
 };
-use domain::master::{CodedEntity, ExamType, MasterCode, MasterName, Subject};
+use domain::master::{ExamType, MasterCode, MasterEntity, MasterName, Subject};
 use domain::tenant::TenantId;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -26,7 +26,7 @@ struct CodedRow {
     updated_at: OffsetDateTime,
 }
 
-fn record<E: CodedEntity>(row: CodedRow) -> CodedRecord<E> {
+fn record<E: MasterEntity>(row: CodedRow) -> CodedRecord<E> {
     CodedRecord {
         id: E::id_from_uuid(row.id),
         code: row.code,
@@ -109,7 +109,7 @@ macro_rules! coded_store {
             async fn update(
                 &self,
                 tenant: TenantId,
-                id: <$entity as CodedEntity>::Id,
+                id: <$entity as MasterEntity>::Id,
                 patch: &CodedPatch,
             ) -> Result<UpdateCodedOutcome<$entity>, MasterPortError> {
                 let mut tx = self.uow.begin(tenant).await.map_err(port)?;
@@ -137,7 +137,7 @@ macro_rules! coded_store {
             async fn delete(
                 &self,
                 tenant: TenantId,
-                id: <$entity as CodedEntity>::Id,
+                id: <$entity as MasterEntity>::Id,
             ) -> Result<DeleteCodedOutcome, MasterPortError> {
                 let mut tx = self.uow.begin(tenant).await.map_err(port)?;
                 let deleted = sqlx::query!($delete, tenant.as_uuid(), id.as_uuid())

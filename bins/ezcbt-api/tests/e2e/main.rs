@@ -14,5 +14,6 @@ mod platform;
 mod realtime;
 mod session_registry;
 mod session_roles;
+mod session_slots_rooms;
 mod support;
 mod ws_client;
