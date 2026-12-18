@@ -61,6 +61,7 @@ pub struct WrappedDek {
 }
 
 /// KEK aktif dan versi lama, dari [`KekConfig`].
+#[derive(Clone)]
 pub struct KeyRing {
     current_version: u32,
     keys: BTreeMap<u32, Aes256Gcm>,
