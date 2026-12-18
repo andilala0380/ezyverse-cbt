@@ -4,11 +4,14 @@
 --
 -- - e2e-siswa: peran siswa, untuk login, account_in_use, dan force_logout.
 -- - e2e-staf: dua peran kustom yang dibatasi DSD (paling banyak satu aktif), untuk ganti peran.
+-- - e2e-admin: peran akun admin_sekolah (access:manage, access:review), untuk Kontrol Akses (F0-25).
+--   Penugasan peran sistemnya dibuat seed-system-roles dari users.role.
 
 INSERT INTO users (tenant_id, id, username, password_hash, role)
 VALUES
     ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e011', 'e2e-siswa', :'hash', 'siswa'),
-    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e012', 'e2e-staf', :'hash', 'guru')
+    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e012', 'e2e-staf', :'hash', 'guru'),
+    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e013', 'e2e-admin', :'hash', 'admin_sekolah')
 ON CONFLICT (tenant_id, username) DO UPDATE SET password_hash = EXCLUDED.password_hash, status = 'active';
 
 INSERT INTO roles (tenant_id, id, key, name)

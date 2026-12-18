@@ -11,4 +11,4 @@ docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d ezcbt 
   < e2e/users.sql
 # Penugasan peran sistem sesuai users.role untuk akun yang baru dibuat (Q-057).
 (set -a; . ./.env; set +a; cd .. && cargo run -q -p ezcbt-migrator -- seed-system-roles)
-echo "akun E2E siap: e2e-siswa, e2e-staf (password = DEV_USER_PASSWORD di dev/.env)"
+echo "akun E2E siap: e2e-siswa, e2e-staf, e2e-admin (password = DEV_USER_PASSWORD di dev/.env)"
