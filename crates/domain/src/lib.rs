@@ -52,6 +52,7 @@ pub mod audit;
 pub mod authz;
 pub mod identity;
 pub mod master;
+pub mod media;
 pub mod platform;
 pub mod student;
 pub mod tenant;
