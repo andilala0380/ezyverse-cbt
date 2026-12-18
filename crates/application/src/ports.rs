@@ -10,4 +10,5 @@ pub mod platform;
 pub mod rbac;
 pub mod realtime;
 pub mod review;
+pub mod students;
 pub mod tenancy;
