@@ -93,6 +93,10 @@ impl Modify for BearerAuth {
         crate::master::create_year,
         crate::master::update_year,
         crate::master::delete_year,
+        crate::master::classes::list_classes,
+        crate::master::classes::create_class,
+        crate::master::classes::update_class,
+        crate::master::classes::delete_class,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -139,6 +143,8 @@ mod tests {
             "/api/v1/ws/ticket",
             "/api/v1/admin/academic-years",
             "/api/v1/admin/academic-years/{id}",
+            "/api/v1/admin/classes",
+            "/api/v1/admin/classes/{id}",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }
