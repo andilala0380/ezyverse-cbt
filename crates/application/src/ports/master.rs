@@ -3,7 +3,9 @@
 use std::error::Error as StdError;
 use std::future::Future;
 
-use domain::master::{AcademicYearId, AcademicYearName, AcademicYearPeriod};
+use domain::master::{
+    AcademicYearId, AcademicYearName, AcademicYearPeriod, ClassCode, ClassId, ClassMajor,
+};
 use domain::tenant::TenantId;
 use time::{Date, OffsetDateTime};
 
@@ -102,4 +104,90 @@ pub trait AcademicYearStore: Send + Sync {
         tenant: TenantId,
         id: AcademicYearId,
     ) -> impl Future<Output = Result<DeleteYearOutcome, MasterPortError>> + Send;
+}
+
+/// Satu kelas yang belum dihapus (PRD MST-04, Q-111).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Class {
+    pub id: ClassId,
+    /// Sudah dinormalisasi ([`ClassCode`]).
+    pub class_code: String,
+    pub major: Option<String>,
+    pub grade_level: u8,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+}
+
+/// Kelas baru untuk [`ClassStore::create`]; `grade_level` sudah diperiksa terhadap tingkat tenant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewClass {
+    pub id: ClassId,
+    pub code: ClassCode,
+    pub major: Option<ClassMajor>,
+    pub grade_level: u8,
+}
+
+/// Perubahan untuk [`ClassStore::update`]; `None` = tidak diubah.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClassPatch {
+    pub code: Option<ClassCode>,
+    /// `Some(None)` mengosongkan jurusan.
+    pub major: Option<Option<ClassMajor>>,
+    pub grade_level: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateClassOutcome {
+    Created(Class),
+    /// Kode sudah dipakai kelas lain yang belum dihapus.
+    CodeTaken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateClassOutcome {
+    Updated(Class),
+    NotFound,
+    CodeTaken,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteClassOutcome {
+    Deleted,
+    NotFound,
+}
+
+/// Kelas tenant. Keunikan kode dijaga store, sehingga pembuatan bersamaan dengan kode sama hanya
+/// berhasil sekali (Q-111).
+pub trait ClassStore: Send + Sync {
+    /// Tingkat kelas sah tenant (PRD 4.6): `tenant_settings.grade_levels` atau bawaan jenjang.
+    fn grade_levels(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<u8>, MasterPortError>> + Send;
+
+    /// Semua kelas yang belum dihapus, urut tingkat lalu kode.
+    fn list(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<Class>, MasterPortError>> + Send;
+
+    fn create(
+        &self,
+        tenant: TenantId,
+        class: &NewClass,
+    ) -> impl Future<Output = Result<CreateClassOutcome, MasterPortError>> + Send;
+
+    fn update(
+        &self,
+        tenant: TenantId,
+        id: ClassId,
+        patch: &ClassPatch,
+    ) -> impl Future<Output = Result<UpdateClassOutcome, MasterPortError>> + Send;
+
+    /// Soft delete (BE §10.5).
+    fn delete(
+        &self,
+        tenant: TenantId,
+        id: ClassId,
+    ) -> impl Future<Output = Result<DeleteClassOutcome, MasterPortError>> + Send;
 }
