@@ -1,0 +1,91 @@
+{
+  "actions": {
+    "column": "Actions",
+    "edit": "Edit profile",
+    "impersonate": "Impersonate",
+    "open": "Actions for {name}"
+  },
+  "create": {
+    "open": "Create tenant",
+    "submit": "Create",
+    "title": "Create tenant"
+  },
+  "edit": {
+    "submit": "Save",
+    "title": "Edit tenant {name}"
+  },
+  "education_level": {
+    "sd": "Elementary (SD)",
+    "sma": "Senior high (SMA)",
+    "smk": "Vocational (SMK)",
+    "smp": "Junior high (SMP)"
+  },
+  "empty": "No tenants yet.",
+  "fields": {
+    "admin_username": "First admin username",
+    "created_at": "Created",
+    "education_level": "Education level",
+    "name": "School name",
+    "npsn": "NPSN",
+    "plan": "Plan",
+    "slug": "Slug",
+    "status": "Status",
+    "timezone": "Time zone"
+  },
+  "filter": {
+    "all": "All statuses",
+    "status": "Filter by status"
+  },
+  "first_admin": {
+    "copied": "Password copied.",
+    "copy": "Copy password",
+    "done": "Done",
+    "password": "Password",
+    "title": "Tenant {name} created",
+    "warning": "Write down the first admin password now. It is shown only once and cannot be viewed again."
+  },
+  "form": {
+    "choose": "Choose…",
+    "slug_hint": "Used for the school's default subdomain."
+  },
+  "impersonate": {
+    "description": "The session opens in a new tab with the Support role (read-only) and ends 60 minutes later. The session and its reason are recorded in the platform and school audit logs.",
+    "popup_blocked": "The browser blocked the new tab. Allow pop-ups for this console and try again.",
+    "reason": "Reason",
+    "reason_hint": "Required, for example a support ticket number.",
+    "submit": "Start impersonation",
+    "title": "Impersonate {name}"
+  },
+  "status": {
+    "active": "Active",
+    "suspended": "Suspended",
+    "terminated": "Terminated",
+    "trial": "Trial"
+  },
+  "status_change": {
+    "active": {
+      "action": "Activate",
+      "confirm": "Activate",
+      "description": "Staff and students of this tenant can sign in and use the service.",
+      "title": "Activate {name}?"
+    },
+    "suspended": {
+      "action": "Suspend",
+      "confirm": "Suspend",
+      "description": "Participants already taking an exam can still save and submit until their time runs out; new participants cannot start.",
+      "title": "Suspend {name}?"
+    },
+    "terminated": {
+      "action": "Terminate",
+      "confirm": "Terminate tenant",
+      "description": "This tenant's service stops and the status cannot be reverted.",
+      "title": "Terminate {name}?"
+    }
+  },
+  "timezone": {
+    "Asia/Jakarta": "WIB (Asia/Jakarta)",
+    "Asia/Jayapura": "WIT (Asia/Jayapura)",
+    "Asia/Makassar": "WITA (Asia/Makassar)"
+  },
+  "title": "Tenants"
+}
