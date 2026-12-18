@@ -31,7 +31,7 @@ use infrastructure::postgres::PgRbacStore;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup};
+use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup, setup_with_storage};
 use crate::ws_client::{Upgrade, connect};
 
 pub(crate) const PASSWORD: &str = "kata-sandi-uji-authz";
@@ -271,6 +271,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Verb::Delete,
         "/api/v1/admin/students/{id}",
         Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/media",
+        Expect::Perm("questions:create"),
     ),
     (
         Verb::Get,
@@ -724,6 +729,20 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Post, "/api/v1/admin/media") => {
+            // PNG 1×1 sintetis; Garage asli dari `setup_with_storage`.
+            let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
+            let mut body = b"--batas-authz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+            body.extend_from_slice(png);
+            body.extend_from_slice(b"\r\n--batas-authz--\r\n");
+            env.send(
+                request(route.verb, route.path, access)
+                    .header(CONTENT_TYPE, "multipart/form-data; boundary=batas-authz")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -991,7 +1010,8 @@ async fn rute_publik_dan_terautentikasi() {
 
 #[tokio::test]
 async fn rute_berizin_matriks_peran_sistem() {
-    let env = setup().await;
+    // Object storage asli, agar pemegang `questions:create` mendapat 2xx dari upload media.
+    let env = setup_with_storage().await;
     let users = seed(&env).await;
     let routes: Vec<_> = env
         .routes
