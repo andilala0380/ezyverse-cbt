@@ -245,6 +245,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kelas tenant. */
+        get: operations["list_classes"];
+        put?: never;
+        /** Membuat kelas; kode dinormalisasi sebelum disimpan dan diperiksa keunikannya (Q-111). */
+        post: operations["create_class"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/classes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus kelas (soft delete, BE §10.5). */
+        delete: operations["delete_class"];
+        options?: never;
+        head?: never;
+        /** Mengubah kode, jurusan, atau tingkat kelas. */
+        patch: operations["update_class"];
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -531,6 +567,28 @@ export interface components {
             min_active: number;
             role: components["schemas"]["RoleResponse"];
         };
+        /** @description Satu kelas. */
+        ClassResponse: {
+            /** @description Sudah dinormalisasi: `A–Z`, `0–9`, dan `-`, misalnya `X-IPA-1`. */
+            class_code: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Termasuk tingkat tenant (PRD 4.6).
+             * @example 10
+             */
+            grade_level: number;
+            id: string;
+            /** @description `null` = tanpa jurusan. */
+            major?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ClassesResponse: {
+            /** @description Belum dihapus, urut `grade_level` lalu `class_code`. */
+            items: components["schemas"]["ClassResponse"][];
+        };
         /** @description Respons `GET /admin/access/constraints` (Q-097). */
         ConstraintsResponse: {
             cardinality: components["schemas"]["CardinalityResponse"][];
@@ -556,6 +614,28 @@ export interface components {
              * @example 2026-07-13
              */
             start_date?: string;
+        };
+        /** @description Body `POST /admin/classes`. Field yang tidak dikirim dianggap kosong. */
+        CreateClassRequest: {
+            /**
+             * @description Dinormalisasi sebelum disimpan: dipangkas, kapital, deret spasi atau garis bawah menjadi
+             *     satu `-`. Hasilnya 1–32 karakter `A–Z`, `0–9`, `-`, unik per tenant.
+             * @default
+             * @example x ipa 1
+             */
+            class_code?: string;
+            /**
+             * Format: int64
+             * @description Wajib; harus termasuk tingkat tenant (`tenant_settings.grade_levels` atau bawaan jenjang).
+             * @default null
+             * @example 10
+             */
+            grade_level?: number | null;
+            /**
+             * @description Opsional, paling banyak 64 karakter setelah dipangkas.
+             * @default null
+             */
+            major?: string | null;
         };
         /** @description Body `POST /platform/tenants` (Q-102). Field yang tidak dikirim dianggap kosong. */
         CreateTenantRequest: {
@@ -982,6 +1062,21 @@ export interface components {
              * @default null
              */
             start_date?: string | null;
+        };
+        /** @description Body `PATCH /admin/classes/{id}`. Field yang tidak dikirim tidak diubah. */
+        UpdateClassRequest: {
+            /** @default null */
+            class_code?: string | null;
+            /**
+             * Format: int64
+             * @default null
+             */
+            grade_level?: number | null;
+            /**
+             * @description String kosong mengosongkan jurusan.
+             * @default null
+             */
+            major?: string | null;
         };
         /** @description Body `PATCH /platform/tenants/{id}` (Q-104). Field yang tidak dikirim tidak diubah. */
         UpdateTenantRequest: {
@@ -1560,6 +1655,134 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `access:review`, `not_found` (`user`), `validation_failed` (`user_id`, `permission`, `resource`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_classes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kelas. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassesResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_class: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateClassRequest"];
+            };
+        };
+        responses: {
+            /** @description Kelas dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `class_code`, `grade_level`; `invalid` untuk `major`; `taken` untuk `class_code`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_class: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID kelas. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kelas dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`class`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_class: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID kelas. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClassRequest"];
+            };
+        };
+        responses: {
+            /** @description Kelas setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`class`), `validation_failed` (`required`, `invalid`, `taken` untuk `class_code`; `invalid` untuk `major`, `grade_level`). */
             default: {
                 headers: {
                     [name: string]: unknown;

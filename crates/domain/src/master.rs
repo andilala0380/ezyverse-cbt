@@ -1,4 +1,5 @@
-//! Data master tenant (PRD 6.3, 8). F1-01.1: tahun ajaran (MST-07, Q-110).
+//! Data master tenant (PRD 6.3, 8). F1-01.1: tahun ajaran (MST-07, Q-110). F1-01.2: kelas
+//! (MST-04, Q-111).
 
 use time::{Date, Month};
 
@@ -7,12 +8,23 @@ id_type!(
     AcademicYearId
 );
 
+id_type!(
+    /// ID kelas.
+    ClassId
+);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum MasterError {
     #[error("nama tahun ajaran harus YYYY/YYYY dengan tahun kedua = tahun pertama + 1")]
     InvalidAcademicYearName,
     #[error("tanggal mulai tahun ajaran harus sebelum tanggal selesai")]
     InvalidAcademicYearPeriod,
+    #[error(
+        "kode kelas hanya A–Z, 0–9, dan tanda hubung tunggal di antaranya, paling banyak 32 karakter"
+    )]
+    InvalidClassCode,
+    #[error("jurusan paling banyak 64 karakter")]
+    InvalidClassMajor,
 }
 
 /// Nama tahun ajaran, misalnya `2026/2027` (Q-110).
@@ -62,6 +74,76 @@ impl AcademicYearPeriod {
 
     pub const fn end(&self) -> Date {
         self.end
+    }
+}
+
+/// Kode kelas yang sudah dinormalisasi, misalnya `X-IPA-1` (PRD MST-04, Q-111).
+///
+/// Spasi di awal dan akhir dibuang, huruf dijadikan kapital, dan setiap deret spasi atau garis
+/// bawah menjadi satu `-`. Hasilnya hanya `A–Z`, `0–9`, dan `-` (tidak di awal, akhir, atau
+/// berurutan), 1–32 karakter. Keunikan per tenant dibandingkan pada bentuk ini.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ClassCode(String);
+
+impl ClassCode {
+    pub const MAX_LEN: usize = 32;
+
+    pub fn parse(input: &str) -> Result<Self, MasterError> {
+        let mut code = String::with_capacity(input.len());
+        let mut gap = false;
+        for c in input.trim().chars() {
+            if c.is_whitespace() || c == '_' {
+                gap = true;
+                continue;
+            }
+            if gap {
+                code.push('-');
+                gap = false;
+            }
+            code.push(c.to_ascii_uppercase());
+        }
+        if gap {
+            code.push('-');
+        }
+        let valid = !code.is_empty()
+            && code.len() <= Self::MAX_LEN
+            && code
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-')
+            && !code.starts_with('-')
+            && !code.ends_with('-')
+            && !code.contains("--");
+        valid
+            .then_some(Self(code))
+            .ok_or(MasterError::InvalidClassCode)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Jurusan kelas, teks bebas yang dipangkas (Q-111).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ClassMajor(String);
+
+impl ClassMajor {
+    pub const MAX_CHARS: usize = 64;
+
+    /// `None` bila kosong setelah dipangkas: kelas tanpa jurusan.
+    pub fn parse(input: &str) -> Result<Option<Self>, MasterError> {
+        let major = input.trim();
+        if major.is_empty() {
+            Ok(None)
+        } else if major.chars().count() > Self::MAX_CHARS {
+            Err(MasterError::InvalidClassMajor)
+        } else {
+            Ok(Some(Self(major.to_owned())))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -143,6 +225,69 @@ mod tests {
                 Err(MasterError::InvalidAcademicYearPeriod)
             );
         }
+    }
+
+    #[test]
+    fn kode_kelas_dinormalisasi() {
+        for (input, code) in [
+            ("X-IPA-1", "X-IPA-1"),
+            ("x ipa 1", "X-IPA-1"),
+            (" x  ipa_1 ", "X-IPA-1"),
+            ("xi\tips__2", "XI-IPS-2"),
+            ("7a", "7A"),
+            ("a", "A"),
+            (
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZ-01234",
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZ-01234",
+            ),
+        ] {
+            assert_eq!(
+                ClassCode::parse(input).map(|c| c.0),
+                Ok(code.to_owned()),
+                "{input:?}"
+            );
+        }
+        for bad in [
+            "",
+            "   ",
+            "_",
+            "-X",
+            "X-",
+            "_X",
+            "X_",
+            "X--IPA",
+            "X - IPA",
+            "X.IPA",
+            "X/IPA",
+            "kelas é",
+            "ＸＩ",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ-012345",
+        ] {
+            assert_eq!(
+                ClassCode::parse(bad),
+                Err(MasterError::InvalidClassCode),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn jurusan_opsional_dipangkas() {
+        assert_eq!(ClassMajor::parse(""), Ok(None));
+        assert_eq!(ClassMajor::parse("   "), Ok(None));
+        assert_eq!(
+            ClassMajor::parse("  Teknik Komputer dan Jaringan "),
+            Ok(Some(ClassMajor("Teknik Komputer dan Jaringan".to_owned())))
+        );
+        let longest = "é".repeat(ClassMajor::MAX_CHARS);
+        assert_eq!(
+            ClassMajor::parse(&longest).map(|m| m.map(|m| m.0)),
+            Ok(Some(longest.clone()))
+        );
+        assert_eq!(
+            ClassMajor::parse(&format!("{longest}x")),
+            Err(MasterError::InvalidClassMajor)
+        );
     }
 
     #[test]

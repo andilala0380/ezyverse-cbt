@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO classes (tenant_id, id, class_code, major, grade_level)\n             VALUES ($1, $2, $3, $4, $5)\n             RETURNING id, class_code, major, grade_level, created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "classes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "class_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "classes",
+            "name": "class_code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "major",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "classes",
+            "name": "major"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "grade_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "classes",
+            "name": "grade_level"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "classes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "classes",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8131d8fb28fc304134021339162a50b15a961f4a46ef3935ffaa8abf2b79954b"
+}

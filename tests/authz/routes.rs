@@ -154,6 +154,26 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/classes",
+        Expect::Perm("master:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/classes",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/classes/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/classes/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/platform/plans",
         Expect::Platform(PlatformRole::SuperAdmin),
     ),
@@ -459,6 +479,30 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Post, "/api/v1/admin/classes") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "class_code": next_class_code(), "grade_level": 10 }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/classes/{id}") => {
+            let id = insert_class(env).await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/classes/{id}"), access),
+                &json!({ "grade_level": 11 }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/classes/{id}") => {
+            let id = insert_class(env).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/classes/{id}"),
+                access,
+            )))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -487,6 +531,26 @@ async fn insert_year(env: &Env) -> String {
     .fetch_one(&mut env.superuser().await)
     .await
     .expect("tahun ajaran")
+}
+
+/// Kode kelas yang belum dipakai di lingkungan uji (`AUTHZ-1`, `AUTHZ-2`, …).
+fn next_class_code() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    format!("AUTHZ-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Kelas tingkat 10 baru di tenant A (SMA), ditulis langsung sebagai superuser.
+async fn insert_class(env: &Env) -> String {
+    sqlx::query_scalar(
+        "INSERT INTO classes (tenant_id, id, class_code, grade_level)
+         VALUES ($1::uuid, gen_random_uuid(), $2, 10)
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(next_class_code())
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("kelas")
 }
 
 /// ID dan izin langsung peran `key` tenant A.

@@ -833,6 +833,181 @@
         ]
       }
     },
+    "/api/v1/admin/classes": {
+      "get": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Kelas tenant.",
+        "operationId": "list_classes",
+        "responses": {
+          "200": {
+            "description": "Kelas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuat kelas; kode dinormalisasi sebelum disimpan dan diperiksa keunikannya (Q-111).",
+        "operationId": "create_class",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateClassRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Kelas dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid` untuk `class_code`, `grade_level`; `invalid` untuk `major`; `taken` untuk `class_code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/classes/{id}": {
+      "delete": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Menghapus kelas (soft delete, BE §10.5).",
+        "operationId": "delete_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID kelas.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Kelas dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`class`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengubah kode, jurusan, atau tingkat kelas.",
+        "operationId": "update_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID kelas.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateClassRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Kelas setelah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`class`), `validation_failed` (`required`, `invalid`, `taken` untuk `class_code`; `invalid` untuk `major`, `grade_level`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -1605,6 +1780,63 @@
           }
         }
       },
+      "ClassResponse": {
+        "type": "object",
+        "description": "Satu kelas.",
+        "required": [
+          "id",
+          "class_code",
+          "grade_level",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "class_code": {
+            "type": "string",
+            "description": "Sudah dinormalisasi: `A–Z`, `0–9`, dan `-`, misalnya `X-IPA-1`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grade_level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Termasuk tingkat tenant (PRD 4.6).",
+            "example": 10,
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "major": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` = tanpa jurusan."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ClassesResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClassResponse"
+            },
+            "description": "Belum dihapus, urut `grade_level` lalu `class_code`."
+          }
+        }
+      },
       "ConstraintsResponse": {
         "type": "object",
         "description": "Respons `GET /admin/access/constraints` (Q-097).",
@@ -1648,6 +1880,36 @@
             "format": "date",
             "default": "",
             "example": "2026-07-13"
+          }
+        }
+      },
+      "CreateClassRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/classes`. Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "class_code": {
+            "type": "string",
+            "description": "Dinormalisasi sebelum disimpan: dipangkas, kapital, deret spasi atau garis bawah menjadi\nsatu `-`. Hasilnya 1–32 karakter `A–Z`, `0–9`, `-`, unik per tenant.",
+            "default": "",
+            "example": "x ipa 1"
+          },
+          "grade_level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Wajib; harus termasuk tingkat tenant (`tenant_settings.grade_levels` atau bawaan jenjang).",
+            "default": null,
+            "example": 10
+          },
+          "major": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opsional, paling banyak 64 karakter setelah dipangkas.",
+            "default": null
           }
         }
       },
@@ -2933,6 +3195,35 @@
               "null"
             ],
             "format": "date",
+            "default": null
+          }
+        }
+      },
+      "UpdateClassRequest": {
+        "type": "object",
+        "description": "Body `PATCH /admin/classes/{id}`. Field yang tidak dikirim tidak diubah.",
+        "properties": {
+          "class_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "grade_level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "major": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "String kosong mengosongkan jurusan.",
             "default": null
           }
         }

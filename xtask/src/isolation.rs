@@ -295,6 +295,7 @@ mod tests {
                 "authz_decision_logs",
                 "authz_divergences",
                 "authz_policies",
+                "classes",
                 "impersonation_sessions",
                 "job_schedules",
                 "jobs",
