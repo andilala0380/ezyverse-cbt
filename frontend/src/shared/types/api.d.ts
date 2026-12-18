@@ -445,6 +445,11 @@ export interface components {
         BootstrapResponse: {
             /** @description Versi build backend. */
             build_version: string;
+            /**
+             * @description Hanya untuk `kind` = `tenant`: host konsol platform (huruf kecil, tanpa port), asal yang
+             *     sah untuk pesan serah token impersonasi (PLT-04, Q-107).
+             */
+            console_host?: string | null;
             kind: components["schemas"]["HostKind"];
             tenant?: components["schemas"]["TenantBootstrap"] | null;
         };

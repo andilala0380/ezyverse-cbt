@@ -1,0 +1,91 @@
+{
+  "actions": {
+    "column": "Aksi",
+    "edit": "Ubah profil",
+    "impersonate": "Impersonasi",
+    "open": "Aksi untuk {name}"
+  },
+  "create": {
+    "open": "Buat tenant",
+    "submit": "Buat",
+    "title": "Buat tenant"
+  },
+  "edit": {
+    "submit": "Simpan",
+    "title": "Ubah tenant {name}"
+  },
+  "education_level": {
+    "sd": "SD",
+    "sma": "SMA",
+    "smk": "SMK",
+    "smp": "SMP"
+  },
+  "empty": "Belum ada tenant.",
+  "fields": {
+    "admin_username": "Username admin pertama",
+    "created_at": "Dibuat",
+    "education_level": "Jenjang",
+    "name": "Nama sekolah",
+    "npsn": "NPSN",
+    "plan": "Paket",
+    "slug": "Slug",
+    "status": "Status",
+    "timezone": "Zona waktu"
+  },
+  "filter": {
+    "all": "Semua status",
+    "status": "Saring menurut status"
+  },
+  "first_admin": {
+    "copied": "Password disalin.",
+    "copy": "Salin password",
+    "done": "Sudah dicatat",
+    "password": "Password",
+    "title": "Tenant {name} dibuat",
+    "warning": "Catat password admin pertama sekarang. Password ini hanya ditampilkan sekali dan tidak dapat dilihat lagi."
+  },
+  "form": {
+    "choose": "Pilih…",
+    "slug_hint": "Dipakai untuk subdomain bawaan sekolah."
+  },
+  "impersonate": {
+    "description": "Sesi dibuka di tab baru dengan peran Support (hanya baca) dan berakhir 60 menit kemudian. Sesi dan alasannya tercatat di audit platform dan audit sekolah.",
+    "popup_blocked": "Browser memblokir tab baru. Izinkan pop-up untuk konsol ini lalu coba lagi.",
+    "reason": "Alasan",
+    "reason_hint": "Wajib, misalnya nomor tiket dukungan.",
+    "submit": "Mulai impersonasi",
+    "title": "Impersonasi {name}"
+  },
+  "status": {
+    "active": "Aktif",
+    "suspended": "Ditangguhkan",
+    "terminated": "Diakhiri",
+    "trial": "Trial"
+  },
+  "status_change": {
+    "active": {
+      "action": "Aktifkan",
+      "confirm": "Aktifkan",
+      "description": "Staf dan siswa tenant ini dapat masuk dan memakai layanan.",
+      "title": "Aktifkan {name}?"
+    },
+    "suspended": {
+      "action": "Tangguhkan",
+      "confirm": "Tangguhkan",
+      "description": "Peserta yang sedang mengerjakan ujian tetap dapat menyimpan dan mengumpulkan sampai waktunya habis; peserta baru tidak dapat memulai.",
+      "title": "Tangguhkan {name}?"
+    },
+    "terminated": {
+      "action": "Akhiri",
+      "confirm": "Akhiri tenant",
+      "description": "Layanan tenant ini dihentikan dan statusnya tidak dapat dikembalikan.",
+      "title": "Akhiri {name}?"
+    }
+  },
+  "timezone": {
+    "Asia/Jakarta": "WIB (Asia/Jakarta)",
+    "Asia/Jayapura": "WIT (Asia/Jayapura)",
+    "Asia/Makassar": "WITA (Asia/Makassar)"
+  },
+  "title": "Tenant"
+}

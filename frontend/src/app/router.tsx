@@ -13,6 +13,7 @@ import { RequireAuth } from "@/app/guards/RequireAuth";
 import { SessionScope } from "@/app/guards/SessionScope";
 
 const LoginPage = lazy(() => import("@/areas/public/LoginPage"));
+const ImpersonatePage = lazy(() => import("@/areas/public/ImpersonatePage"));
 const SignupPage = lazy(() => import("@/areas/public/SignupPage"));
 const ExamArea = lazy(() => import("@/areas/exam"));
 const AdminArea = lazy(() => import("@/areas/admin"));
@@ -36,6 +37,11 @@ export function appRoutes(bootstrap: Bootstrap) {
   const byKind = {
     tenant: [
       { path: "/login", element: lazyPage(<LoginPage />) },
+      {
+        // Serah token impersonasi dari konsol (PLT-04, Q-107); di luar `RequireAuth`.
+        path: "/impersonate",
+        element: lazyPage(<ImpersonatePage consoleHost={bootstrap.console_host ?? null} />),
+      },
       {
         element: <RequireAuth />,
         children: [

@@ -11,13 +11,26 @@ use utoipa::ToSchema;
 
 use crate::error::ApiError;
 use crate::routing::{RouteTable, get};
-use crate::tenancy::RequestContext;
+use crate::tenancy::{RequestContext, normalize_host};
 
-/// Rute bootstrap.
-pub fn routes<D: TenantDirectory + Clone + 'static>(profile: GetTenantProfile<D>) -> RouteTable {
+/// State rute bootstrap: profil tenant dan host konsol platform (Q-107).
+#[derive(Clone)]
+pub struct BootstrapState<D> {
+    profile: GetTenantProfile<D>,
+    console_host: Option<String>,
+}
+
+/// Rute bootstrap. `console_host` = `PLATFORM_CONSOLE_HOST` (BE §4).
+pub fn routes<D: TenantDirectory + Clone + 'static>(
+    profile: GetTenantProfile<D>,
+    console_host: &str,
+) -> RouteTable {
     RouteTable::new()
         .register(get("/api/v1/bootstrap").public().handler(bootstrap::<D>))
-        .with_state(profile)
+        .with_state(BootstrapState {
+            profile,
+            console_host: normalize_host(console_host),
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -35,6 +48,9 @@ pub struct BootstrapResponse {
     pub build_version: String,
     /// Hanya untuk `kind` = `tenant`.
     pub tenant: Option<TenantBootstrap>,
+    /// Hanya untuk `kind` = `tenant`: host konsol platform (huruf kecil, tanpa port), asal yang
+    /// sah untuk pesan serah token impersonasi (PLT-04, Q-107).
+    pub console_host: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -61,14 +77,18 @@ pub struct TenantBootstrap {
     )
 )]
 pub async fn bootstrap<D: TenantDirectory>(
-    State(profile): State<GetTenantProfile<D>>,
+    State(state): State<BootstrapState<D>>,
     Extension(ctx): Extension<RequestContext>,
 ) -> Result<Json<BootstrapResponse>, ApiError> {
     let (kind, tenant) = match ctx {
         RequestContext::Platform => (HostKind::Platform, None),
         RequestContext::Signup => (HostKind::Signup, None),
         RequestContext::Tenant(ctx) => {
-            let found = profile.execute(&ctx).await.map_err(AppError::internal)?;
+            let found = state
+                .profile
+                .execute(&ctx)
+                .await
+                .map_err(AppError::internal)?;
             let tenant = TenantBootstrap {
                 name: found.name,
                 logo_url: None,
@@ -79,9 +99,11 @@ pub async fn bootstrap<D: TenantDirectory>(
             (HostKind::Tenant, Some(tenant))
         }
     };
+    let console_host = tenant.as_ref().and(state.console_host);
     Ok(Json(BootstrapResponse {
         kind,
         build_version: env!("CARGO_PKG_VERSION").to_owned(),
         tenant,
+        console_host,
     }))
 }

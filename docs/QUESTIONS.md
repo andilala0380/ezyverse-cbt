@@ -939,3 +939,19 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Dampak bila salah: form buat tenant di F0-25 tidak dapat memilih paket, atau ID paket ditanam di frontend.
 - Opsi yang terlihat: (a) rute baru `GET /api/v1/platform/plans` (Super Admin) mengembalikan `id`, `code`, `name`, dan batas paket; (b) body `POST /platform/tenants` memakai `plan` berisi kode paket (`starter`, `pro`, `enterprise`) sebagai ganti `plan_id`, tanpa rute baru.
 - Jawaban: (a). `GET /api/v1/platform/plans` (Super Admin) mengembalikan `id`, `code`, `name`, dan batas paket.
+
+## Q-107 · ANSWERED · 2026-12-18
+- Tugas: F0-25
+- Dokumen: FE §8 (access token hanya di memori, sesi dipulihkan lewat cookie refresh per host); Q-101 (token impersonasi tanpa refresh token, berlaku di host tenant); FE §4 (konsol di `PLATFORM_CONSOLE_HOST`, tenant di host tenant)
+- Pertanyaan: Bagaimana konsol menyerahkan access token impersonasi (diterbitkan di host konsol) ke aplikasi di host tenant, yang berbeda origin dan tidak dapat memakai cookie refresh?
+- Dampak bila salah: token impersonasi bocor lewat URL, riwayat browser, header `Referer`, atau log server; atau impersonasi tidak dapat dipakai sama sekali.
+- Opsi yang terlihat: (a) konsol membuka tab baru `https://<default_host>/impersonate` dengan `window.open`; halaman itu mengirim `postMessage` "siap" ke `window.opener`, konsol membalas token dengan `targetOrigin` = origin tenant itu, halaman tenant memeriksa `event.origin` = host konsol dari `GET /bootstrap`, menyimpan token di memori, lalu masuk `/admin`; token tidak pernah ada di URL; muat ulang tab atau token kedaluwarsa = sesi impersonasi selesai (kembali ke konsol, tanpa ke `/login` tenant); (b) token dikirim di fragmen URL (`/impersonate#token=…`), dibaca lalu dihapus dengan `history.replaceState`; (c) rute backend baru untuk menukar kode sekali pakai berumur pendek dengan token di host tenant.
+- Jawaban: (a). Konsol membuka tab `https://<default_host>/impersonate` dengan `window.open`; halaman tenant mengirim `postMessage` "siap" ke `window.opener`, konsol membalas token dengan `targetOrigin` = origin tenant, halaman tenant memeriksa `event.origin` = host konsol dari `GET /bootstrap`, menyimpan token di memori, lalu masuk `/admin`; token tidak pernah ada di URL; muat ulang tab atau token kedaluwarsa = sesi impersonasi selesai.
+
+## Q-108 · ANSWERED · 2026-12-18
+- Tugas: F0-25
+- Dokumen: PRD 3.7 dan FE §9 (tab Penugasan, Tinjauan Akses "Y bisa apa", dan Simulasi memilih pengguna); PRD 9 (belum ada rute daftar staf; `/admin/system-users` dan guru/staf menyusul F1-03); OpenAPI F0-28 (`ScopeRequest` hanya `type`; daftar ujian, kelas, mapel, ruang menyusul F1-01/F1-08)
+- Pertanyaan: Dari mana UI Kontrol Akses mendapat daftar pengguna untuk dipilih, dan cakupan apa yang dapat dipilih saat membuat penugasan di F0-25?
+- Dampak bila salah: Admin Sekolah tidak dapat memilih pengguna Y atau penerima penugasan, atau UI harus meminta UUID pengguna; atau penugasan bercakupan dibuat dengan ID yang ditanam.
+- Opsi yang terlihat: (a) di F0-25 pemilih pengguna diisi dari pengguna yang muncul di `GET /admin/access/assignments` (semua halaman, dicari di klien menurut username), sehingga pengguna tanpa penugasan belum dapat dipilih sampai rute daftar staf F1-03 ada; penugasan baru hanya bercakupan `tenant`, dan cakupan ujian/kelas/mapel/ruang ditampilkan di daftar tetapi pembuatannya menyusul bersama data master F1; (b) rute baru `GET /admin/access/users?q=` (`access:review` atau `access:manage`) mengembalikan `id`, `username`, `role`, `status` dengan cursor, ditambahkan di F0-25; cakupan sama seperti (a).
+- Jawaban: (a). Pemilih pengguna diisi dari pengguna di `GET /admin/access/assignments` (semua halaman, dicari di klien menurut username); pengguna tanpa penugasan menunggu rute daftar staf F1-03; penugasan baru hanya bercakupan `tenant`, cakupan lain ditampilkan di daftar dan pembuatannya menyusul bersama data master F1.

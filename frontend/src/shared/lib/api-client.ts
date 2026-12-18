@@ -1,6 +1,7 @@
 // Klien REST (FE §7.1): `openapi-fetch` dengan tipe hasil `pnpm gen:api`.
 // - Menyisipkan `Authorization`, `Accept-Language`, dan `X-Client-Version` (FE §12).
-// - 401 `token_expired` → refresh sekali (single-flight) lalu request diulang.
+// - 401 `token_expired` → refresh sekali (single-flight) lalu request diulang. Saat impersonasi
+//   tidak ada refresh token (Q-101): 401 berarti sesi impersonasi selesai (Q-107).
 // - Respons galat diubah menjadi `ApiError` dari amplop `{code, message, details}` (BE §7.1).
 // `Idempotency-Key` menyusul saat OpenAPI menandai operasi idempoten.
 import createClient from "openapi-fetch";
@@ -96,7 +97,10 @@ export function authFetch(fetchImpl: Fetch = (r) => fetch(r)): Fetch {
     const retry = request.clone();
     let response = await fetchImpl(withHeaders(request));
     const isRefresh = new URL(request.url).pathname === REFRESH_PATH;
-    if (response.status === 401 && !isRefresh) {
+    const session = useSession.getState();
+    if (response.status === 401 && session.impersonating) {
+      session.end("impersonation_ended");
+    } else if (response.status === 401 && !isRefresh) {
       const envelope = await readEnvelope(response);
       if (envelope.code === "token_expired" && (await refreshSession(fetchImpl))) {
         response = await fetchImpl(withHeaders(retry));

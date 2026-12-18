@@ -6,7 +6,8 @@ dan `platform-super2` (Super Admin) serta `platform-support` (Support), dengan p
 
 ## Akun E2E frontend (F0-24)
 
-`make dev-users` membuat akun sintetis `e2e-siswa` dan `e2e-staf` di tenant sekolah-a dari
+`make dev-users` membuat akun sintetis `e2e-siswa`, `e2e-staf`, dan `e2e-admin` (peran akun
+`admin_sekolah`, untuk Kontrol Akses) di tenant sekolah-a dari
 `dev/e2e/users.sql`. Password-nya `DEV_USER_PASSWORD` di `dev/.env` (dibuat acak oleh `make dev-up`);
 hanya hash argon2id yang masuk database. Urutan menjalankan E2E Playwright:
 

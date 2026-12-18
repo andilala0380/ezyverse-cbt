@@ -138,7 +138,14 @@ async fn akun_e2e_dibuat_dan_aman_diulang() {
         .iter()
         .map(|(u, r, _)| (u.as_str(), r.as_str()))
         .collect();
-    assert_eq!(names, [("e2e-siswa", "siswa"), ("e2e-staf", "guru")]);
+    assert_eq!(
+        names,
+        [
+            ("e2e-admin", "admin_sekolah"),
+            ("e2e-siswa", "siswa"),
+            ("e2e-staf", "guru")
+        ]
+    );
     // Menjalankan ulang memperbarui password.
     assert!(users.iter().all(|(_, _, hash)| hash == &second));
 

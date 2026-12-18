@@ -1,0 +1,156 @@
+{
+  "assign": {
+    "choose_role": "Choose a role…",
+    "description": "Give a user a role for the whole school.",
+    "open": "Add assignment",
+    "scope_tenant": "Scope: whole school. Assignments per exam, class, subject, or room will follow with master data.",
+    "submit": "Assign",
+    "title": "New assignment",
+    "valid_from_hint": "Leave empty to start now.",
+    "valid_until_hint": "Leave empty for no end date."
+  },
+  "assignments": {
+    "actions": "Actions",
+    "any_role": "All roles",
+    "empty": "No assignments.",
+    "remove": "Revoke",
+    "remove_description": "{user} loses the {role} role and its permissions.",
+    "remove_label": "Revoke {role} from {user}",
+    "remove_title": "Revoke assignment?",
+    "system": "System"
+  },
+  "constraints": {
+    "active_count": "Active holders",
+    "cardinality_title": "Role holder counts",
+    "empty": "No constraints.",
+    "kind": "Kind",
+    "kinds": {
+      "dsd": "Dynamic (DSD)",
+      "ssd": "Static (SSD)"
+    },
+    "max_active": "Maximum",
+    "max_count": "Max. together",
+    "min_active": "Minimum",
+    "name": "Constraint",
+    "off": "Off",
+    "on": "On",
+    "roles": "Roles",
+    "sod_title": "Separation of duties",
+    "state": "State",
+    "unlimited": "Unlimited"
+  },
+  "fields": {
+    "granted_by": "Granted by",
+    "permission": "Permission",
+    "role": "Role",
+    "scope": "Scope",
+    "user": "User",
+    "valid_from": "Valid from",
+    "valid_until": "Valid until",
+    "validity": "Validity"
+  },
+  "permissions": {
+    "empty": "No permissions found.",
+    "placeholder": "Search permissions…",
+    "type_key": "Type a permission key, e.g. master:view"
+  },
+  "policies": {
+    "default_mode": "Default mode",
+    "empty": "No policies.",
+    "id": "Policy",
+    "locked": "Locked",
+    "locked_yes": "Yes",
+    "mode": "Mode",
+    "modes": {
+      "enforce": "Enforced",
+      "off": "Off",
+      "shadow": "Shadow"
+    },
+    "note": "Policy modes are shown here. Changing a mode will be available in a later stage."
+  },
+  "review": {
+    "assigned_role": "Assigned role",
+    "inherited_from": " (from {role})",
+    "open_user": "View access of {user}",
+    "path": "Inheritance path",
+    "pick_permission": "Choose a permission to see who holds it.",
+    "pick_user": "Choose a user to see their permissions.",
+    "policies": "Policies:",
+    "policy_mode": "{id}: {mode}",
+    "user_summary": "{user} · account role {role} · status {status}",
+    "what_can_empty": "This user has no active assignments.",
+    "what_can_title": "What can Y do",
+    "who_can_caption": "Users holding {permission}",
+    "who_can_empty": "No user holds this permission.",
+    "who_can_title": "Who can X"
+  },
+  "roles": {
+    "actions": "Actions",
+    "edit": "Edit permissions",
+    "edit_description": "Check this role's direct permissions. Locked permissions cannot be changed here.",
+    "edit_title": "Permissions of {name}",
+    "empty": "No roles yet.",
+    "inherited": "Inherited permissions",
+    "locked": "Locked",
+    "name": "Role",
+    "none": "None",
+    "parents": "Inherits",
+    "permissions": "Direct permissions",
+    "save": "Save permissions",
+    "system": "System"
+  },
+  "scope": {
+    "class": "Class",
+    "exam": "Exam",
+    "exam_room": "Exam room",
+    "exam_session": "Exam session",
+    "subject": "Subject",
+    "tenant": "Whole school"
+  },
+  "sensitivity": {
+    "locked": "Locked",
+    "normal": "Normal",
+    "sensitive": "Sensitive"
+  },
+  "simulation": {
+    "decisions": {
+      "allow": "Allowed",
+      "deny": "Denied"
+    },
+    "incomplete": "Fill in the user, permission, and resource.",
+    "intro": "Check whether a user may perform an action, without performing it.",
+    "policies": "Deciding policies: {ids}",
+    "rbac_granted": "By role: permission held.",
+    "rbac_not_granted": "By role: permission not held.",
+    "reasons": {
+      "allowed": "The permission is held and no policy denies it.",
+      "no_grant": "The user does not hold this permission.",
+      "policy_forbid": "The permission is held but a policy denies it."
+    },
+    "resource": "Resource",
+    "resource_types": {
+      "tenant": "School",
+      "user": "Another user"
+    },
+    "result": "Simulation result",
+    "run": "Run simulation",
+    "target_user": "Target user"
+  },
+  "tabs": {
+    "assignments": "Assignments",
+    "constraints": "Constraints",
+    "policies": "Policies",
+    "review": "Access Review",
+    "roles": "Roles",
+    "simulation": "Simulation"
+  },
+  "title": "Access Control",
+  "users": {
+    "empty": "No users found.",
+    "placeholder": "Search username…",
+    "unavailable": "The user list requires the access management permission. Pick a user from the Who can X results."
+  },
+  "validity": {
+    "range": "{open, select, yes {From {from, date, medium}, no end} other {{from, date, medium} – {until, date, medium}}}"
+  }
+}

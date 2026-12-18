@@ -1,0 +1,87 @@
+// API Kontrol Akses (PRD 3.2–3.8, 9; F0-17, F0-28): kelola butuh `access:manage`, tinjauan dan
+// simulasi butuh `access:review`.
+import { api } from "@/shared/lib/api-client";
+import type { components } from "@/shared/types/api";
+
+type S = components["schemas"];
+export type Role = S["RoleDetailResponse"];
+export type RoleRef = S["RoleResponse"];
+export type PermissionItem = S["PermissionItem"];
+export type Assignment = S["ManagedAssignmentResponse"];
+export type AssignBody = S["AssignRequest"];
+export type Scope = S["ScopeResponse"];
+export type Constraints = S["ConstraintsResponse"];
+export type Policy = S["PolicyItem"];
+export type PermissionReview = S["PermissionReviewResponse"];
+export type Holder = S["HolderResponse"];
+export type UserAccess = S["UserAccessResponse"];
+export type SimulateBody = S["SimulateRequest"];
+export type Simulation = S["SimulationResponse"];
+export type UserRef = S["UserResponse"];
+
+function need<T>(data: T | undefined): T {
+  if (data === undefined) throw new Error("respons kosong");
+  return data;
+}
+
+export async function listRoles() {
+  return need((await api.GET("/api/v1/admin/access/roles")).data).items;
+}
+
+export async function listPermissions() {
+  return need((await api.GET("/api/v1/admin/access/permissions")).data).items;
+}
+
+export async function setRolePermissions(id: string, permissionKeys: string[]) {
+  const { data } = await api.PUT("/api/v1/admin/access/roles/{id}/permissions", {
+    params: { path: { id } },
+    body: { permission_keys: permissionKeys },
+  });
+  return need(data);
+}
+
+export async function listAssignments(query: {
+  user_id?: string;
+  role_id?: string;
+  cursor?: string;
+  limit: number;
+}) {
+  const { data } = await api.GET("/api/v1/admin/access/assignments", {
+    params: { query: { ...query, limit: String(query.limit) } },
+  });
+  return need(data);
+}
+
+export async function createAssignment(body: AssignBody) {
+  return need((await api.POST("/api/v1/admin/access/assignments", { body })).data);
+}
+
+export async function deleteAssignment(id: string) {
+  await api.DELETE("/api/v1/admin/access/assignments/{id}", { params: { path: { id } } });
+}
+
+export async function getConstraints() {
+  return need((await api.GET("/api/v1/admin/access/constraints")).data);
+}
+
+export async function listPolicies() {
+  return need((await api.GET("/api/v1/admin/access/policies")).data).items;
+}
+
+export async function reviewPermission(key: string, query: { cursor?: string; limit: number }) {
+  const { data } = await api.GET("/api/v1/admin/access/review/permissions/{key}", {
+    params: { path: { key }, query: { cursor: query.cursor, limit: String(query.limit) } },
+  });
+  return need(data);
+}
+
+export async function reviewUser(id: string) {
+  const { data } = await api.GET("/api/v1/admin/access/review/users/{id}", {
+    params: { path: { id } },
+  });
+  return need(data);
+}
+
+export async function simulate(body: SimulateBody) {
+  return need((await api.POST("/api/v1/admin/access/simulate", { body })).data);
+}

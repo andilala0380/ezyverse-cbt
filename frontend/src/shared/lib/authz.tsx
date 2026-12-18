@@ -4,8 +4,14 @@ import type { ReactNode } from "react";
 
 import { useSession } from "@/shared/lib/session";
 
-export function useCan(permission: string): boolean {
-  return useSession((s) => s.permissions?.has(permission) ?? false);
+/** Daftar izin = cukup salah satu (mis. tab Tinjauan untuk `access:manage` atau `access:review`). */
+export type Permission = string | readonly string[];
+
+export function useCan(permission: Permission): boolean {
+  return useSession((s) => {
+    const keys = typeof permission === "string" ? [permission] : permission;
+    return keys.some((key) => s.permissions?.has(key) ?? false);
+  });
 }
 
 export function CanRender({
@@ -13,7 +19,7 @@ export function CanRender({
   children,
   fallback = null,
 }: {
-  perm: string;
+  perm: Permission;
   children: ReactNode;
   fallback?: ReactNode;
 }) {
