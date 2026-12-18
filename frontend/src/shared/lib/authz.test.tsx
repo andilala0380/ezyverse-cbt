@@ -24,6 +24,13 @@ describe("authz", () => {
     expect(result.current).toBe(false);
   });
 
+  it("daftar izin: cukup salah satu (tab Tinjauan untuk access:manage atau access:review)", () => {
+    const { result } = renderHook(() => useCan(["access:manage", "access:review"]));
+    expect(result.current).toBe(false);
+    act(() => useSession.getState().setPermissions(["access:review"]));
+    expect(result.current).toBe(true);
+  });
+
   it("CanRender menampilkan isi atau fallback", () => {
     act(() => useSession.getState().setPermissions(["students:view"]));
     render(

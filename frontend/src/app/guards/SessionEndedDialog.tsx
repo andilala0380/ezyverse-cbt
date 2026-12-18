@@ -1,5 +1,5 @@
-// Dialog penjelasan saat sesi diakhiri server (`force_logout`/`kick`, FE §8). Menutup dialog dengan
-// cara apa pun berarti lanjut ke `/login`.
+// Dialog penjelasan saat sesi diakhiri server (`force_logout`/`kick`, FE §8) atau sesi impersonasi
+// selesai (PLT-04). Menutup dialog dengan cara apa pun berarti lanjut.
 import { useTranslation } from "react-i18next";
 
 import type { EndedReason } from "@/shared/lib/session";
@@ -27,7 +27,13 @@ export function SessionEndedDialog({
         <DialogHeader>
           <DialogTitle>{t("auth.ended.title")}</DialogTitle>
           <DialogDescription>
-            {reason === "kick" ? t("auth.ended.kick") : t("auth.ended.force_logout")}
+            {
+              {
+                kick: t("auth.ended.kick"),
+                force_logout: t("auth.ended.force_logout"),
+                impersonation_ended: t("auth.ended.impersonation_ended"),
+              }[reason]
+            }
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

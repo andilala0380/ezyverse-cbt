@@ -7,8 +7,11 @@ import type { components } from "@/shared/types/api";
 export type SessionUser = components["schemas"]["UserResponse"];
 export type TokenResponse = components["schemas"]["TokenResponse"];
 
-/** Alasan sesi diakhiri dari server lewat WebSocket (FE §8, PRD 7.3). */
-export type EndedReason = "force_logout" | "kick";
+/**
+ * Alasan sesi diakhiri: dari server lewat WebSocket (FE §8, PRD 7.3), atau sesi impersonasi yang
+ * habis waktunya atau ditolak server (PLT-04, Q-107).
+ */
+export type EndedReason = "force_logout" | "kick" | "impersonation_ended";
 
 type SessionState = {
   accessToken: string | null;
@@ -19,7 +22,12 @@ type SessionState = {
   permissions: ReadonlySet<string> | null;
   /** Sesi diakhiri server; dialog penjelasan tampil sebelum ke `/login`. */
   ended: EndedReason | null;
+  /** Sesi impersonasi (Q-101, Q-107): token dari konsol, tanpa refresh token. */
+  impersonating: boolean;
   setTokens: (tokens: TokenResponse) => void;
+  /** Token impersonasi dari konsol; `user` diisi dari `GET /auth/me` lewat `setUser`. */
+  startImpersonation: (accessToken: string) => void;
+  setUser: (user: SessionUser) => void;
   setPermissions: (keys: Iterable<string>) => void;
   end: (reason: EndedReason) => void;
   clear: () => void;
@@ -49,15 +57,34 @@ export const useSession = create<SessionState>()((set) => ({
   sessionId: null,
   permissions: null,
   ended: null,
+  impersonating: false,
   setTokens: (tokens) =>
     set({
       accessToken: tokens.access_token,
       user: tokens.user,
       sessionId: sessionIdOf(tokens.access_token),
       ended: null,
+      impersonating: false,
     }),
+  startImpersonation: (accessToken) =>
+    set({
+      accessToken,
+      user: null,
+      sessionId: sessionIdOf(accessToken),
+      permissions: null,
+      ended: null,
+      impersonating: true,
+    }),
+  setUser: (user) => set({ user }),
   setPermissions: (keys) => set({ permissions: new Set(keys) }),
   end: (reason) => set({ ended: reason }),
   clear: () =>
-    set({ accessToken: null, user: null, sessionId: null, permissions: null, ended: null }),
+    set({
+      accessToken: null,
+      user: null,
+      sessionId: null,
+      permissions: null,
+      ended: null,
+      impersonating: false,
+    }),
 }));

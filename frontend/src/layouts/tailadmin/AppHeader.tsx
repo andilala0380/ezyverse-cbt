@@ -70,12 +70,15 @@ function UserMenu() {
   const navigate = useNavigate();
   const user = useSession((s) => s.user);
   const clear = useSession((s) => s.clear);
+  const impersonating = useSession((s) => s.impersonating);
 
   const logout = async () => {
     // Sesi lokal tetap dikosongkan walaupun server gagal dihubungi.
     await api.POST("/api/v1/auth/logout").catch(() => undefined);
     clear();
-    void navigate("/login", { replace: true });
+    // Impersonasi: `/auth/logout` tanpa efek (Q-105); token dibuang dan tab ditutup bila bisa.
+    if (impersonating) window.close();
+    void navigate(impersonating ? "/impersonate" : "/login", { replace: true });
   };
 
   return (
@@ -94,7 +97,7 @@ function UserMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void logout()}>
           <LogOutIcon className="size-5" aria-hidden="true" />
-          {t("common.user_menu.logout")}
+          {impersonating ? t("common.user_menu.end_impersonation") : t("common.user_menu.logout")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

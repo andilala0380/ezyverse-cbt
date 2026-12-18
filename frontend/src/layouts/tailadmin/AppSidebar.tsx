@@ -22,7 +22,7 @@ import type { NavItem } from "./nav";
 function NavLink({ item, showContent }: { item: NavItem; showContent: boolean }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const allowed = useCan(item.perm ?? "");
+  const allowed = useCan(item.perm ?? []);
   if (item.perm && !allowed) return null;
   const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
   return (

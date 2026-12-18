@@ -66,6 +66,15 @@ describe("api-client", () => {
     expect(useSession.getState().user?.username).toBe("guru1");
   });
 
+  it("impersonasi: 401 tidak memicu refresh dan mengakhiri sesi impersonasi (Q-107)", async () => {
+    useSession.getState().startImpersonation("tok-imp");
+    const fetchImpl = vi.fn(async () => json(401, EXPIRED));
+    const api = createApiClient(fetchImpl);
+    await expect(api.GET("/api/v1/auth/me")).rejects.toBeInstanceOf(ApiError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(useSession.getState().ended).toBe("impersonation_ended");
+  });
+
   it("refresh gagal: sesi dikosongkan dan galat asli dilempar", async () => {
     useSession.setState({ accessToken: "lama" });
     const api = createApiClient(async (req) =>
