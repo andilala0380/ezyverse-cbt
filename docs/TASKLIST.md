@@ -95,7 +95,7 @@ Setiap spike menghasilkan ADR (AGENT.md §4.3) dan kode prototipe di branch `spi
 
 | ID | Tugas | Bergantung | Kriteria selesai | Status | Pelaksana |
 | --- | --- | --- | --- | --- | --- |
-| F0-26 | Tinjauan Gerbang 0 | Semua F0 | Suite isolasi dan otorisasi hijau di CI; laporan cakupan rute; epic F1 dipecah menjadi tugas rinci | READY | – |
+| F0-26 | Tinjauan Gerbang 0 | Semua F0 | Suite isolasi dan otorisasi hijau di CI; laporan cakupan rute; epic F1 dipecah menjadi tugas rinci | IN_PROGRESS | agen-claude-code |
 
 ---
 
