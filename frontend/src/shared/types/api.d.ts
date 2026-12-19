@@ -635,6 +635,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/{media_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Isi media lewat URL bertanda tangan dari DTO (BE §14; Q-123). */
+        get: operations["download_media"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/plans": {
         parameters: {
             query?: never;
@@ -1168,7 +1185,7 @@ export interface components {
             roles: components["schemas"]["SessionRoleResponse"][];
             user: components["schemas"]["UserResponse"];
         };
-        /** @description Media yang tersimpan. URL unduhannya diterbitkan di DTO yang memuat konten (BE §14). */
+        /** @description Media yang tersimpan, dengan URL unduhan untuk pengunggah. */
         MediaResponse: {
             /**
              * @description Ditentukan dari isi berkas, bukan dari nama atau header klien.
@@ -1184,6 +1201,16 @@ export interface components {
             original_name?: string | null;
             /** Format: int64 */
             size_bytes: number;
+            /**
+             * @description URL unduhan bertanda tangan, relatif terhadap host tenant (BE §14; Q-123).
+             * @example /api/v1/media/0193c6a0-0000-7000-8000-000000000000?exp=1800003600&sig=…
+             */
+            url: string;
+            /**
+             * Format: date-time
+             * @description Batas berlaku `url` (60 menit).
+             */
+            url_expires_at: string;
         };
         /** @description Body `multipart/form-data`. */
         MediaUploadForm: {
@@ -1437,6 +1464,8 @@ export interface components {
             name: string;
             /** @description 10 digit, atau `null`. */
             nisn?: string | null;
+            /** @description URL foto bertanda tangan, berlaku 60 menit (BE §14); `null` bila siswa belum punya foto. */
+            photo_url?: string | null;
             religion?: string | null;
             room_id?: string | null;
             session_slot_id?: string | null;
@@ -3290,6 +3319,59 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `not_found` bila job tidak ada atau dibuat pengguna lain. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    download_media: {
+        parameters: {
+            query?: {
+                /** @description Batas berlaku, detik Unix. */
+                exp?: string;
+                /** @description HMAC-SHA256 base64url tanpa padding. */
+                sig?: string;
+            };
+            header?: never;
+            path: {
+                /** @description ID media. */
+                media_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Berkas utuh. Header: `Content-Type`, `Content-Length`, `Accept-Ranges: bytes`, `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=<sisa masa berlaku>`. Header `Range` yang tidak bisa diurai atau berisi beberapa rentang diabaikan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description Satu rentang dari header `Range` (`bytes=a-b`, `bytes=a-`, `bytes=-n`), dengan `Content-Range`. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description Rentang di luar ukuran berkas; `Content-Range: bytes *\/<ukuran>`, tanpa isi. */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `not_found` (`media`) untuk tanda tangan atau `exp` yang hilang, salah, atau kedaluwarsa, URL tenant lain, host bukan tenant, dan media yang tidak ada atau sudah dihapus. */
             default: {
                 headers: {
                     [name: string]: unknown;

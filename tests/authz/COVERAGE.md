@@ -3,7 +3,7 @@
 Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
 jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
 
-Jumlah rute: 59 (publik 4, terautentikasi 6, berizin 44, platform 5). Setiap rute punya kasus positif dan negatif.
+Jumlah rute: 60 (publik 5, terautentikasi 6, berizin 44, platform 5). Setiap rute punya kasus positif dan negatif.
 
 | Metode | Path | Akses | Positif (2xx) | Negatif |
 | --- | --- | --- | --- | --- |
@@ -16,6 +16,7 @@ Jumlah rute: 59 (publik 4, terautentikasi 6, berizin 44, platform 5). Setiap rut
 | GET | `/api/v1/auth/me` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
 | POST | `/api/v1/ws/ticket` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
 | GET | `/ws` | publik | tanpa token | – (rute publik) |
+| GET | `/api/v1/media/{media_id}` | publik | tanpa token | – (rute publik) |
 | GET | `/api/v1/admin/access/review/permissions/{key}` | izin `access:review` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/admin/access/review/users/{id}` | izin `access:review` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/access/simulate` | izin `access:review` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use application::master::students::{
     CreateStudentInput, ListStudentsInput, ManageStudents, UpdateStudentInput,
 };
+use application::media_url::MediaUrls;
 use application::ports::authz::Authorizer;
 use application::ports::students::{CardCredentials, Student, StudentSessions, StudentStore};
 use axum::Json;
@@ -15,8 +16,10 @@ use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
 use domain::authz::catalog::perm::{MASTER_MANAGE, MASTER_VIEW};
 use domain::student::StudentId;
+use domain::tenant::TenantId;
 use serde::{Deserialize, Serialize};
 use shared::pagination::Page;
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -33,6 +36,7 @@ use crate::routing::{RouteTable, delete, get, patch, post};
 pub struct StudentState<S, C, X, A> {
     manage: Arc<ManageStudents<S, C, X, A>>,
     authenticator: Authenticator,
+    urls: MediaUrls,
 }
 
 impl<S, C, X, A> Clone for StudentState<S, C, X, A> {
@@ -40,6 +44,7 @@ impl<S, C, X, A> Clone for StudentState<S, C, X, A> {
         Self {
             manage: Arc::clone(&self.manage),
             authenticator: self.authenticator.clone(),
+            urls: self.urls.clone(),
         }
     }
 }
@@ -51,12 +56,33 @@ where
     X: StudentSessions,
     A: Authorizer,
 {
-    pub fn new(manage: ManageStudents<S, C, X, A>, authenticator: Authenticator) -> Self {
+    pub fn new(
+        manage: ManageStudents<S, C, X, A>,
+        authenticator: Authenticator,
+        urls: MediaUrls,
+    ) -> Self {
         Self {
             manage: Arc::new(manage),
             authenticator,
+            urls,
         }
     }
+
+    /// Penerbit URL foto untuk respons ke staf di `tenant` (BE §14; Q-123).
+    fn photos(&self, tenant: TenantId) -> PhotoUrls<'_> {
+        PhotoUrls {
+            urls: &self.urls,
+            tenant,
+            now: OffsetDateTime::now_utc(),
+        }
+    }
+}
+
+/// URL foto siswa bertanda tangan, berlaku 60 menit untuk staf.
+struct PhotoUrls<'a> {
+    urls: &'a MediaUrls,
+    tenant: TenantId,
+    now: OffsetDateTime,
 }
 
 impl<S, C, X, A> FromRef<StudentState<S, C, X, A>> for Authenticator {
@@ -118,14 +144,16 @@ pub struct StudentResponse {
     pub room_id: Option<String>,
     /// Status akun: `active`, `inactive`, atau `blocked_violation`.
     pub status: &'static str,
+    /// URL foto bertanda tangan, berlaku 60 menit (BE §14); `null` bila siswa belum punya foto.
+    pub photo_url: Option<String>,
     #[schema(format = DateTime)]
     pub created_at: String,
     #[schema(format = DateTime)]
     pub updated_at: String,
 }
 
-impl From<Student> for StudentResponse {
-    fn from(student: Student) -> Self {
+impl StudentResponse {
+    fn new(student: Student, photos: &PhotoUrls<'_>) -> Self {
         Self {
             id: student.id.to_string(),
             user_id: student.user_id.to_string(),
@@ -137,6 +165,9 @@ impl From<Student> for StudentResponse {
             session_slot_id: student.session_slot_id.map(|id| id.to_string()),
             room_id: student.room_id.map(|id| id.to_string()),
             status: student.status.as_str(),
+            photo_url: student
+                .photo_asset_id
+                .map(|photo| photos.urls.for_staff(photos.tenant, photo, photos.now).url),
             created_at: timestamp(student.created_at),
             updated_at: timestamp(student.updated_at),
         }
@@ -151,10 +182,14 @@ pub struct StudentsResponse {
     pub next_cursor: Option<String>,
 }
 
-impl From<Page<Student>> for StudentsResponse {
-    fn from(page: Page<Student>) -> Self {
+impl StudentsResponse {
+    fn new(page: Page<Student>, photos: &PhotoUrls<'_>) -> Self {
         Self {
-            items: page.items.into_iter().map(Into::into).collect(),
+            items: page
+                .items
+                .into_iter()
+                .map(|student| StudentResponse::new(student, photos))
+                .collect(),
             next_cursor: page.next_cursor,
         }
     }
@@ -266,11 +301,9 @@ where
         room_id: query.room_id,
         cursor: query.cursor,
     };
-    let page = state
-        .manage
-        .list(&principal.actor(client.ip), input)
-        .await?;
-    Ok(Json(page.into()))
+    let who = principal.actor(client.ip);
+    let page = state.manage.list(&who, input).await?;
+    Ok(Json(StudentsResponse::new(page, &state.photos(who.tenant))))
 }
 
 /// Membuat siswa beserta akun login peran `siswa` (Q-114).
@@ -307,11 +340,13 @@ where
         room_id: body.room_id,
         password: body.password,
     };
-    let student = state
-        .manage
-        .create(&principal.actor(client.ip), input)
-        .await?;
-    Ok((StatusCode::CREATED, Json(student.into())))
+    let who = principal.actor(client.ip);
+    let student = state.manage.create(&who, input).await?;
+    let photos = state.photos(who.tenant);
+    Ok((
+        StatusCode::CREATED,
+        Json(StudentResponse::new(student, &photos)),
+    ))
 }
 
 /// Mengubah data siswa atau status akunnya.
@@ -350,11 +385,12 @@ where
         room_id: body.room_id,
         is_active: body.is_active,
     };
-    let student = state
-        .manage
-        .update(&principal.actor(client.ip), student_id(&id), input)
-        .await?;
-    Ok(Json(student.into()))
+    let who = principal.actor(client.ip);
+    let student = state.manage.update(&who, student_id(&id), input).await?;
+    Ok(Json(StudentResponse::new(
+        student,
+        &state.photos(who.tenant),
+    )))
 }
 
 /// Menghapus siswa (soft delete); akunnya dinonaktifkan dan sesinya dicabut (Q-114).

@@ -31,7 +31,10 @@ use infrastructure::postgres::PgRbacStore;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup, setup_with_storage, xlsx};
+use crate::support::{
+    A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, media_url, put_media, setup, setup_with_storage,
+    xlsx,
+};
 use crate::ws_client::{Upgrade, connect};
 
 pub(crate) const PASSWORD: &str = "kata-sandi-uji-authz";
@@ -67,6 +70,8 @@ const CASES: &[(Verb, &str, Expect)] = &[
     (Verb::Post, "/api/v1/ws/ticket", Expect::Authenticated),
     // Tiket menggantikan access token (PRD 7.1).
     (Verb::Get, "/ws", Expect::Public),
+    // URL bertanda tangan menggantikan access token (BE §14).
+    (Verb::Get, "/api/v1/media/{media_id}", Expect::Public),
     (
         Verb::Get,
         "/api/v1/admin/access/review/permissions/{key}",
@@ -798,6 +803,17 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )
             .await
         }
+        (Verb::Get, "/api/v1/media/{media_id}") => {
+            let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
+            let id = put_media(env, "media", png).await;
+            let expires = time::OffsetDateTime::now_utc() + time::Duration::minutes(5);
+            env.send(empty(request(
+                route.verb,
+                &media_url(A, &id, expires),
+                access,
+            )))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -1042,7 +1058,8 @@ async fn setiap_entri_registri_punya_kasus_dengan_deklarasi_yang_diharapkan() {
 
 #[tokio::test]
 async fn rute_publik_dan_terautentikasi() {
-    let env = setup().await;
+    // Object storage asli, agar URL media bertanda tangan mendapat 2xx.
+    let env = setup_with_storage().await;
     let users = seed(&env).await;
     let (_, id, username) = users
         .iter()

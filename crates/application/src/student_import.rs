@@ -744,6 +744,7 @@ mod tests {
             session_slot_id: None,
             room_id: None,
             status: domain::identity::UserStatus::Active,
+            photo_asset_id: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         }

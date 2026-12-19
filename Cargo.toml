@@ -22,6 +22,8 @@ zip = { version = "9.1", default-features = false, features = ["deflate"] }
 sha2 = "0.11"
 # HMAC-SHA256 URL media bertanda tangan (ADR-0011).
 hmac = "0.13"
+# Trait `Stream` untuk body unduhan media yang dialirkan (ADR-0013); versi mengikuti `axum`.
+futures-core = { version = "0.3", default-features = false, features = ["std"] }
 # Deteksi jenis berkas dari magic bytes (BE §3, §14).
 infer = { version = "0.19", default-features = false }
 # Klien object storage S3-compatible tanpa TLS (ADR-0003).

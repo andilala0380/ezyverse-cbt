@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::Context;
 use api::auth::jwt::Tokens;
 use api::ws::HubConfig;
+use application::media_url::MediaUrls;
 use ezcbt_api::{App, Deps, app};
 use infrastructure::cedar::PolicyLibrary;
 use infrastructure::crypto::KeyRing;
@@ -127,6 +128,8 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         primary_domain: &config.platform.primary_domain,
         base_domain,
         storage: S3Storage::new(&config.s3),
+        media_urls: MediaUrls::new(config.media_url_secret.expose().as_bytes())
+            .context("MEDIA_URL_SECRET tidak valid")?,
     });
 
     let listener = TcpListener::bind(config.listen_addr)

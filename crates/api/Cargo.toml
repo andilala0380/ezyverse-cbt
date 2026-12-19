@@ -19,6 +19,7 @@ uuid.workspace = true
 jsonwebtoken.workspace = true
 utoipa.workspace = true
 tokio.workspace = true
+futures-core.workspace = true
 
 [dev-dependencies]
 tower.workspace = true

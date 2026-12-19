@@ -16,6 +16,7 @@ pub mod platform;
 pub mod query;
 pub mod router;
 pub mod routing;
+mod stream;
 pub mod student_import;
 pub mod tenancy;
 pub mod upload;

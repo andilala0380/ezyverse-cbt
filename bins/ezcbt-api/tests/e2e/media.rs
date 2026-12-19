@@ -192,8 +192,16 @@ async fn gambar_audio_video_tersimpan_dengan_kunci_tenant() {
         assert_eq!(reply.body["content_type"], content_type);
         assert_eq!(reply.body["size_bytes"], data.len());
         assert_eq!(reply.body["original_name"], name.trim());
-        assert!(reply.body.get("url").is_none() && reply.body.get("storage_key").is_none());
+        // Kunci objek tidak pernah keluar; URL unduhan bertanda tangan ditambahkan F1-04.2 (Q-123).
+        assert!(reply.body.get("storage_key").is_none());
         let id = reply.body["id"].as_str().expect("id");
+        assert!(
+            reply.body["url"]
+                .as_str()
+                .is_some_and(|url| url.starts_with(&format!("/api/v1/media/{id}?exp="))),
+            "{}",
+            reply.body
+        );
 
         let row = sqlx::query(
             "SELECT storage_key, created_by::text AS created_by, ext FROM media_assets
