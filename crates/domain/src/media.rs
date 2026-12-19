@@ -18,6 +18,14 @@ text_enum!(MediaError;
     }
 );
 
+text_enum!(MediaError;
+    /// Kategori kunci objek (BE §14; Q-121): media soal atau foto siswa.
+    MediaCategory, "category", {
+        Media => "media",
+        Photos => "photos",
+    }
+);
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MediaError {
     #[error("nilai {field} tidak dikenal: {value}")]
@@ -73,11 +81,24 @@ impl MediaFormat {
         let ext = infer::get(head)?.extension();
         FORMATS.iter().copied().find(|format| format.ext == ext)
     }
+
+    /// Format foto siswa dari byte awal berkas: hanya jpg, png, webp (Q-121).
+    pub fn detect_photo(head: &[u8]) -> Option<Self> {
+        Self::detect(head).filter(|format| PHOTO_EXTS.contains(&format.ext))
+    }
 }
 
-/// Kunci objek media: `tenants/{tenant_id}/media/{id}.{ext}` (BE §14).
-pub fn storage_key(tenant: TenantId, id: MediaAssetId, format: MediaFormat) -> String {
-    format!("tenants/{tenant}/media/{id}.{}", format.ext)
+/// Ekstensi foto siswa yang diterima (Q-121).
+pub const PHOTO_EXTS: [&str; 3] = ["jpg", "png", "webp"];
+
+/// Kunci objek media: `tenants/{tenant_id}/{kategori}/{id}.{ext}` (BE §14).
+pub fn storage_key(
+    tenant: TenantId,
+    category: MediaCategory,
+    id: MediaAssetId,
+    format: MediaFormat,
+) -> String {
+    format!("tenants/{tenant}/{}/{id}.{}", category.as_str(), format.ext)
 }
 
 /// Nama berkas asal untuk tampilan: karakter kontrol dibuang, dipangkas, dipotong menjadi
@@ -156,13 +177,26 @@ mod tests {
         let id = MediaAssetId::from_uuid(Uuid::from_u128(2));
         let png = FORMATS[0];
         assert_eq!(
-            storage_key(tenant, id, png),
-            format!(
-                "tenants/{}/media/{}.png",
-                Uuid::from_u128(1),
-                Uuid::from_u128(2)
-            )
+            storage_key(tenant, MediaCategory::Media, id, png),
+            format!("tenants/{tenant}/media/{id}.png")
         );
+        assert_eq!(
+            storage_key(tenant, MediaCategory::Photos, id, png),
+            format!("tenants/{tenant}/photos/{id}.png")
+        );
+    }
+
+    #[test]
+    fn foto_hanya_jpg_png_webp() {
+        let photo = |head: &[u8]| MediaFormat::detect_photo(head).map(|format| format.ext);
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&[0; 16]);
+        assert_eq!(photo(&png), Some("png"));
+        assert_eq!(photo(b"\xFF\xD8\xFF\xE0\0\x10JFIF\0"), Some("jpg"));
+        assert_eq!(photo(b"RIFF\x24\0\0\0WEBPVP8 "), Some("webp"));
+        assert_eq!(photo(b"GIF89a\x01\0\x01\0"), None);
+        assert_eq!(photo(b"ID3\x04\0\0\0\0\0\0"), None);
+        assert_eq!(photo(br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#), None);
     }
 
     #[test]
@@ -184,6 +218,9 @@ mod tests {
     fn golongan_teks() {
         for kind in [MediaKind::Image, MediaKind::Audio, MediaKind::Video] {
             assert_eq!(MediaKind::parse(kind.as_str()), Ok(kind));
+        }
+        for category in [MediaCategory::Media, MediaCategory::Photos] {
+            assert_eq!(MediaCategory::parse(category.as_str()), Ok(category));
         }
     }
 }
