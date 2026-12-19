@@ -380,27 +380,12 @@ where
         input: Vec<ShareInput>,
     ) -> Result<QuestionPackage, AppError> {
         let (package, _) = self.permitted(who, id, perm::QUESTIONS_UPDATE).await?;
-        let mut fields = Fields::default();
-        let mut seen = HashSet::new();
-        let mut parsed = Vec::with_capacity(input.len());
-        for (at, share) in input.iter().enumerate() {
-            let user = fields
-                .uuid(&format!("shares[{at}].user_id"), &share.user_id)
-                .map(UserId::from_uuid);
-            let user = match user {
-                Some(user) if user == package.owner_id || !seen.insert(user) => {
-                    fields.push(&format!("shares[{at}].user_id"), "invalid");
-                    None
-                }
-                other => other,
-            };
-            let mode = ShareMode::parse(share.mode.trim()).ok();
-            if mode.is_none() {
-                fields.push(&format!("shares[{at}].mode"), "invalid");
-            }
-            parsed.push((at, user, mode));
-        }
-        let candidates: Vec<UserId> = parsed.iter().filter_map(|(_, user, _)| *user).collect();
+        // Penerima yang sah dicari lebih dulu agar galat tersusun menurut urutan `shares`.
+        let candidates: Vec<UserId> = input
+            .iter()
+            .filter_map(|share| Uuid::parse_str(share.user_id.trim()).ok())
+            .map(UserId::from_uuid)
+            .collect();
         let eligible: HashSet<UserId> = if candidates.is_empty() {
             HashSet::new()
         } else {
@@ -410,14 +395,28 @@ where
                 .into_iter()
                 .collect()
         };
-        let mut shares = Vec::with_capacity(parsed.len());
-        for (at, user, mode) in parsed {
-            match (user, mode) {
-                (Some(user), _) if !eligible.contains(&user) => {
-                    fields.push(&format!("shares[{at}].user_id"), "invalid");
+        let mut fields = Fields::default();
+        let mut seen = HashSet::new();
+        let mut shares = Vec::with_capacity(input.len());
+        for (at, share) in input.iter().enumerate() {
+            let field = format!("shares[{at}].user_id");
+            let user = match fields.uuid(&field, &share.user_id).map(UserId::from_uuid) {
+                Some(user)
+                    if user == package.owner_id
+                        || !eligible.contains(&user)
+                        || !seen.insert(user) =>
+                {
+                    fields.push(&field, "invalid");
+                    None
                 }
-                (Some(user_id), Some(mode)) => shares.push(PackageShare { user_id, mode }),
-                _ => {}
+                other => other,
+            };
+            let mode = ShareMode::parse(share.mode.trim()).ok();
+            if mode.is_none() {
+                fields.push(&format!("shares[{at}].mode"), "invalid");
+            }
+            if let (Some(user_id), Some(mode)) = (user, mode) {
+                shares.push(PackageShare { user_id, mode });
             }
         }
         fields.finish()?;
@@ -924,8 +923,8 @@ mod tests {
             pairs(&[
                 ("shares[1].user_id", "invalid"),
                 ("shares[2].user_id", "invalid"),
-                ("shares[3].mode", "invalid"),
                 ("shares[3].user_id", "invalid"),
+                ("shares[3].mode", "invalid"),
             ])
         );
         let input = vec![ShareInput {
