@@ -14,6 +14,7 @@ pub mod openapi;
 pub mod photo_import;
 pub mod platform;
 pub mod query;
+pub mod question_bank;
 pub mod router;
 pub mod routing;
 mod stream;

@@ -1228,6 +1228,359 @@
         ]
       }
     },
+    "/api/v1/admin/question-packages": {
+      "get": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Paket soal yang terlihat, satu halaman.",
+        "operationId": "list_packages",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Mencari di kode dan nama (tanpa membedakan huruf besar/kecil), maks. 200 karakter.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paket milik pelaku dan yang dibagikan kepadanya; semua paket bagi Koordinator Kurikulum, Operator, dan Admin Sekolah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackagesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `validation_failed` (`invalid` untuk `q`, `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Membuat paket soal milik pelaku dengan kode `MAPEL-TINGKAT-JENIS-NNN`.",
+        "operationId": "create_package",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePackageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Paket dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant, `validation_failed` (`required`, `invalid` untuk `name`, `subject_id`, `grade_level`, `exam_type_id`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/question-packages/{id}": {
+      "get": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Satu paket soal yang terlihat.",
+        "operationId": "get_package",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paket soal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) juga untuk paket yang tidak terlihat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Menghapus paket (soft delete, BE §10.5).",
+        "operationId": "delete_package",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Paket dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Mengganti nama paket. Mapel, tingkat, dan jenis tidak dapat diubah.",
+        "operationId": "update_package",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePackageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Paket diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`required`, `invalid` untuk `name`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/question-packages/{id}/copy": {
+      "post": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Menyalin paket menjadi milik pelaku dengan kode baru.",
+        "operationId": "copy_package",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal sumber.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Salinan dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant atau bila paket tidak dibagikan dengan mode `copy`, `not_found` (`question_package`) untuk paket yang tidak terlihat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/question-packages/{id}/shares": {
+      "put": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Mengganti seluruh daftar berbagi paket (QB-15).",
+        "operationId": "set_package_shares",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPackageSharesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Daftar berbagi diganti.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`required`, `invalid` untuk `shares[i].user_id`; `invalid` untuk `shares[i].mode`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/rooms": {
       "get": {
         "tags": [
@@ -3191,6 +3544,38 @@
           }
         }
       },
+      "CreatePackageRequest": {
+        "type": "object",
+        "description": "Body `POST`. Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "exam_type_id": {
+            "type": "string",
+            "description": "Wajib; jenis ujian yang belum dihapus.",
+            "default": ""
+          },
+          "grade_level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Wajib; harus termasuk tingkat tenant.",
+            "default": null,
+            "example": 10
+          },
+          "name": {
+            "type": "string",
+            "description": "Wajib, 1–200 karakter setelah dipangkas; tidak harus unik.",
+            "default": "",
+            "example": "PSAT Bahasa Inggris Kelas X"
+          },
+          "subject_id": {
+            "type": "string",
+            "description": "Wajib; mata pelajaran yang belum dihapus.",
+            "default": ""
+          }
+        }
+      },
       "CreateSlotItemRequest": {
         "type": "object",
         "description": "Body `POST`. Field yang tidak dikirim dianggap kosong.",
@@ -3908,6 +4293,129 @@
           }
         }
       },
+      "PackageResponse": {
+        "type": "object",
+        "description": "Satu paket soal.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "subject_id",
+          "grade_level",
+          "exam_type_id",
+          "owner_id",
+          "owner_username",
+          "shares",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`MAPEL-TINGKAT-JENIS-NNN`, dibentuk saat paket dibuat dan tidak pernah berubah.",
+            "example": "BING-X-PSAT-001"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exam_type_id": {
+            "type": "string"
+          },
+          "grade_level": {
+            "type": "integer",
+            "format": "int32",
+            "example": 10,
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "example": "PSAT Bahasa Inggris Kelas X"
+          },
+          "owner_id": {
+            "type": "string",
+            "description": "Pembuat dan pemilik paket."
+          },
+          "owner_username": {
+            "type": "string",
+            "description": "Username pemilik; nama guru menyusul bersama data staf (F1-03.1)."
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageShareResponse"
+            },
+            "description": "Urut `user_id`."
+          },
+          "subject_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PackageShareRequest": {
+        "type": "object",
+        "description": "Satu penerima di body `PUT .../shares`.",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "`view` atau `copy`.",
+            "default": "",
+            "example": "view"
+          },
+          "user_id": {
+            "type": "string",
+            "description": "Guru aktif tenant yang sama, bukan pemilik; satu entri per orang.",
+            "default": ""
+          }
+        }
+      },
+      "PackageShareResponse": {
+        "type": "object",
+        "description": "Satu penerima berbagi.",
+        "required": [
+          "user_id",
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "`view` (lihat) atau `copy` (lihat dan salin). Keduanya tidak memberi hak mengubah.",
+            "example": "copy"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        }
+      },
+      "PackagesResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageResponse"
+            },
+            "description": "Paket yang terlihat, urut `code`."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila tidak ada halaman berikutnya."
+          }
+        }
+      },
       "PermissionItem": {
         "type": "object",
         "description": "Satu izin katalog (Q-095).",
@@ -4382,6 +4890,19 @@
             "items": {
               "$ref": "#/components/schemas/SessionRoleResponse"
             }
+          }
+        }
+      },
+      "SetPackageSharesRequest": {
+        "type": "object",
+        "description": "Body `PUT .../shares`: daftar penerima pengganti seluruh daftar lama.",
+        "properties": {
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageShareRequest"
+            },
+            "description": "Kosong atau tidak dikirim = tidak dibagikan ke siapa pun."
           }
         }
       },
@@ -4948,6 +5469,19 @@
             "description": "Kode paket soal yang sudah terbentuk tidak ikut berubah.",
             "default": null
           },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "UpdatePackageRequest": {
+        "type": "object",
+        "description": "Body `PATCH`. Hanya nama yang dapat diubah; field yang tidak dikirim tidak diubah.",
+        "properties": {
           "name": {
             "type": [
               "string",

@@ -333,6 +333,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/question-packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paket soal yang terlihat, satu halaman. */
+        get: operations["list_packages"];
+        put?: never;
+        /** Membuat paket soal milik pelaku dengan kode `MAPEL-TINGKAT-JENIS-NNN`. */
+        post: operations["create_package"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/question-packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Satu paket soal yang terlihat. */
+        get: operations["get_package"];
+        put?: never;
+        post?: never;
+        /** Menghapus paket (soft delete, BE §10.5). */
+        delete: operations["delete_package"];
+        options?: never;
+        head?: never;
+        /** Mengganti nama paket. Mapel, tingkat, dan jenis tidak dapat diubah. */
+        patch: operations["update_package"];
+        trace?: never;
+    };
+    "/api/v1/admin/question-packages/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Menyalin paket menjadi milik pelaku dengan kode baru. */
+        post: operations["copy_package"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/question-packages/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mengganti seluruh daftar berbagi paket (QB-15). */
+        put: operations["set_package_shares"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/rooms": {
         parameters: {
             query?: never;
@@ -929,6 +1000,32 @@ export interface components {
             name?: string;
         };
         /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
+        CreatePackageRequest: {
+            /**
+             * @description Wajib; jenis ujian yang belum dihapus.
+             * @default
+             */
+            exam_type_id?: string;
+            /**
+             * Format: int64
+             * @description Wajib; harus termasuk tingkat tenant.
+             * @default null
+             * @example 10
+             */
+            grade_level?: number | null;
+            /**
+             * @description Wajib, 1–200 karakter setelah dipangkas; tidak harus unik.
+             * @default
+             * @example PSAT Bahasa Inggris Kelas X
+             */
+            name?: string;
+            /**
+             * @description Wajib; mata pelajaran yang belum dihapus.
+             * @default
+             */
+            subject_id?: string;
+        };
+        /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
         CreateSlotItemRequest: {
             /**
              * Format: int64
@@ -1221,6 +1318,63 @@ export interface components {
              */
             file: string;
         };
+        /** @description Satu paket soal. */
+        PackageResponse: {
+            /**
+             * @description `MAPEL-TINGKAT-JENIS-NNN`, dibentuk saat paket dibuat dan tidak pernah berubah.
+             * @example BING-X-PSAT-001
+             */
+            code: string;
+            /** Format: date-time */
+            created_at: string;
+            exam_type_id: string;
+            /**
+             * Format: int32
+             * @example 10
+             */
+            grade_level: number;
+            id: string;
+            /** @example PSAT Bahasa Inggris Kelas X */
+            name: string;
+            /** @description Pembuat dan pemilik paket. */
+            owner_id: string;
+            /** @description Username pemilik; nama guru menyusul bersama data staf (F1-03.1). */
+            owner_username: string;
+            /** @description Urut `user_id`. */
+            shares: components["schemas"]["PackageShareResponse"][];
+            subject_id: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Satu penerima di body `PUT .../shares`. */
+        PackageShareRequest: {
+            /**
+             * @description `view` atau `copy`.
+             * @default
+             * @example view
+             */
+            mode?: string;
+            /**
+             * @description Guru aktif tenant yang sama, bukan pemilik; satu entri per orang.
+             * @default
+             */
+            user_id?: string;
+        };
+        /** @description Satu penerima berbagi. */
+        PackageShareResponse: {
+            /**
+             * @description `view` (lihat) atau `copy` (lihat dan salin). Keduanya tidak memberi hak mengubah.
+             * @example copy
+             */
+            mode: string;
+            user_id: string;
+        };
+        PackagesResponse: {
+            /** @description Paket yang terlihat, urut `code`. */
+            items: components["schemas"]["PackageResponse"][];
+            /** @description `null` bila tidak ada halaman berikutnya. */
+            next_cursor?: string | null;
+        };
         /** @description Satu izin katalog (Q-095). */
         PermissionItem: {
             key: string;
@@ -1362,6 +1516,11 @@ export interface components {
             /** @description Ada peran yang tidak aktif karena DSD dan belum dipilih pengguna. */
             role_switch_required: boolean;
             roles: components["schemas"]["SessionRoleResponse"][];
+        };
+        /** @description Body `PUT .../shares`: daftar penerima pengganti seluruh daftar lama. */
+        SetPackageSharesRequest: {
+            /** @description Kosong atau tidak dikirim = tidak dibagikan ke siapa pun. */
+            shares?: components["schemas"]["PackageShareRequest"][];
         };
         /** @description Body `PUT /admin/access/roles/{id}/permissions` (Q-094). */
         SetPermissionsRequest: {
@@ -1582,6 +1741,11 @@ export interface components {
              * @default null
              */
             code?: string | null;
+            /** @default null */
+            name?: string | null;
+        };
+        /** @description Body `PATCH`. Hanya nama yang dapat diubah; field yang tidak dikirim tidak diubah. */
+        UpdatePackageRequest: {
             /** @default null */
             name?: string | null;
         };
@@ -2484,6 +2648,241 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_packages: {
+        parameters: {
+            query?: {
+                /** @description Mencari di kode dan nama (tanpa membedakan huruf besar/kecil), maks. 200 karakter. */
+                q?: string;
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paket milik pelaku dan yang dibagikan kepadanya; semua paket bagi Koordinator Kurikulum, Operator, dan Admin Sekolah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackagesResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `validation_failed` (`invalid` untuk `q`, `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePackageRequest"];
+            };
+        };
+        responses: {
+            /** @description Paket dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant, `validation_failed` (`required`, `invalid` untuk `name`, `subject_id`, `grade_level`, `exam_type_id`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paket soal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) juga untuk paket yang tidak terlihat. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paket dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePackageRequest"];
+            };
+        };
+        responses: {
+            /** @description Paket diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`required`, `invalid` untuk `name`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    copy_package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal sumber. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Salinan dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant atau bila paket tidak dibagikan dengan mode `copy`, `not_found` (`question_package`) untuk paket yang tidak terlihat. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    set_package_shares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPackageSharesRequest"];
+            };
+        };
+        responses: {
+            /** @description Daftar berbagi diganti. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`required`, `invalid` untuk `shares[i].user_id`; `invalid` untuk `shares[i].mode`). */
             default: {
                 headers: {
                     [name: string]: unknown;
