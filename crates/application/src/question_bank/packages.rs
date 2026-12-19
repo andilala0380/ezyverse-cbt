@@ -7,8 +7,8 @@
 //!   [`Authorizer`], sehingga ABAC-02 hanya meloloskan pemilik dan cabang kurikulum. Berbagi tidak
 //!   memberi hak mengubah: atribut Cedar `shared_with` selalu kosong.
 //! - **Buat dan salin:** `questions:create` pada tenant (Q-117); salinan menjadi milik penyalin
-//!   dengan kode baru. Guru yang bukan pemilik hanya boleh menyalin paket yang dibagikan dengan mode
-//!   `copy`.
+//!   dengan kode baru, beserta soalnya (Q-126). Guru yang bukan pemilik hanya boleh menyalin paket
+//!   yang dibagikan dengan mode `copy`.
 
 use std::collections::HashSet;
 
@@ -151,7 +151,7 @@ fn resource(who: &Principal, package: &QuestionPackage) -> Resource {
 #[derive(Clone)]
 pub struct ManagePackages<S, A> {
     store: S,
-    authorizer: A,
+    pub(crate) authorizer: A,
 }
 
 impl<S, A> ManagePackages<S, A>
@@ -183,7 +183,7 @@ where
     }
 
     /// Paket yang belum dihapus dan terlihat oleh pelaku, beserta cakupan lihatnya.
-    async fn visible(
+    pub(crate) async fn visible(
         &self,
         who: &Principal,
         id: QuestionPackageId,
@@ -199,7 +199,7 @@ where
     }
 
     /// Paket terlihat yang boleh dikenai `action` (ABAC-02 untuk ubah dan hapus).
-    async fn permitted(
+    pub(crate) async fn permitted(
         &self,
         who: &Principal,
         id: QuestionPackageId,
@@ -331,6 +331,7 @@ where
             grade,
             exam_type_id: ExamTypeId::from_uuid(exam_type_id),
             owner_id: who.user,
+            copy_from: None,
         };
         let entry = audit(who, AuditAction::QuestionPackageCreate, id);
         self.insert(who, package, entry).await
@@ -430,8 +431,8 @@ where
             .ok_or(AppError::not_found(ENTITY))
     }
 
-    /// Salinan paket milik pelaku dengan mapel, tingkat, jenis, dan nama yang sama serta kode baru.
-    /// F1-05.1 hanya menyalin data paket; soal dan wacana menyusul di F1-05.2 dan F1-05.3.
+    /// Salinan paket milik pelaku dengan mapel, tingkat, jenis, dan nama yang sama serta kode baru,
+    /// beserta soalnya (Q-126); wacana menyusul di F1-05.3.
     pub async fn copy(
         &self,
         who: &Principal,
@@ -459,6 +460,7 @@ where
             grade,
             exam_type_id: source.exam_type_id,
             owner_id: who.user,
+            copy_from: Some(source.id),
         };
         let mut entry = audit(who, AuditAction::QuestionPackageCopy, copy_id);
         entry
@@ -469,7 +471,7 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::net::{IpAddr, Ipv4Addr};
     use std::sync::Mutex;
 
@@ -483,15 +485,15 @@ mod tests {
     use super::*;
     use crate::ports::authz::{EffectivePermissions, Grant};
 
-    const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
-    const GURU: UserId = UserId::from_uuid(Uuid::from_u128(2));
-    const OTHER: UserId = UserId::from_uuid(Uuid::from_u128(3));
-    const FRIEND: UserId = UserId::from_uuid(Uuid::from_u128(4));
-    const PACKAGE: QuestionPackageId = QuestionPackageId::from_uuid(Uuid::from_u128(9));
+    pub(crate) const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
+    pub(crate) const GURU: UserId = UserId::from_uuid(Uuid::from_u128(2));
+    pub(crate) const OTHER: UserId = UserId::from_uuid(Uuid::from_u128(3));
+    pub(crate) const FRIEND: UserId = UserId::from_uuid(Uuid::from_u128(4));
+    pub(crate) const PACKAGE: QuestionPackageId = QuestionPackageId::from_uuid(Uuid::from_u128(9));
     const SUBJECT: Uuid = Uuid::from_u128(11);
     const EXAM_TYPE: Uuid = Uuid::from_u128(12);
 
-    fn principal(user: UserId) -> Principal {
+    pub(crate) fn principal(user: UserId) -> Principal {
         Principal {
             tenant: TENANT,
             user,
@@ -501,7 +503,7 @@ mod tests {
         }
     }
 
-    fn package(owner: UserId, shares: Vec<PackageShare>) -> QuestionPackage {
+    pub(crate) fn package(owner: UserId, shares: Vec<PackageShare>) -> QuestionPackage {
         QuestionPackage {
             id: PACKAGE,
             code: "BING-X-PSAT-001".to_owned(),
@@ -520,16 +522,16 @@ mod tests {
     /// `allow`: izin yang lolos `authorize`; `curriculum`: grant `questions:view` dari cabang
     /// kurikulum; `stored`: paket yang ada di store.
     #[derive(Default)]
-    struct Fake {
-        allow: Vec<&'static str>,
-        view: bool,
-        curriculum: bool,
-        stored: Option<QuestionPackage>,
+    pub(crate) struct Fake {
+        pub(crate) allow: Vec<&'static str>,
+        pub(crate) view: bool,
+        pub(crate) curriculum: bool,
+        pub(crate) stored: Option<QuestionPackage>,
         missing: Option<(bool, bool)>,
         eligible: Vec<UserId>,
-        authorized: Mutex<Vec<(&'static str, Option<UserId>)>>,
+        pub(crate) authorized: Mutex<Vec<(&'static str, Option<UserId>)>>,
         queries: Mutex<Vec<PackageQuery>>,
-        created: Mutex<Vec<(NewPackage, AuditEntry)>>,
+        pub(crate) created: Mutex<Vec<(NewPackage, AuditEntry)>>,
         renamed: Mutex<Vec<String>>,
         shares: Mutex<Vec<Vec<PackageShare>>>,
         audits: Mutex<Vec<AuditEntry>>,
@@ -674,7 +676,7 @@ mod tests {
         }
     }
 
-    fn guru(stored: Option<QuestionPackage>) -> Fake {
+    pub(crate) fn guru(stored: Option<QuestionPackage>) -> Fake {
         Fake {
             allow: vec![
                 "questions:view",
@@ -688,7 +690,7 @@ mod tests {
         }
     }
 
-    fn fields(err: &AppError) -> Vec<(String, String)> {
+    pub(crate) fn fields(err: &AppError) -> Vec<(String, String)> {
         assert_eq!(err.code(), ErrorCode::ValidationFailed, "{err:?}");
         match err {
             AppError::Validation { fields, .. } => fields
@@ -699,7 +701,7 @@ mod tests {
         }
     }
 
-    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    pub(crate) fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
             .map(|(f, c)| ((*f).to_owned(), (*c).to_owned()))
             .collect()
