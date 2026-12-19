@@ -9,74 +9,44 @@
 //! disimpan (upsert berdasarkan username), baris gagal dilaporkan `{row, field, code}`. Status siswa
 //! yang sudah ada tidak diubah. Progres disimpan di `job_runs` dan disiarkan `job_progress` ke
 //! pembuat job paling banyak satu kali per detik (ditambah event akhir). Berkas dihapus setelah job
-//! berakhir, berhasil maupun gagal.
+//! berakhir, berhasil maupun gagal. Bagian yang sama dengan job unggahan lain ada di
+//! [`crate::upload_job`].
 
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use domain::authz::catalog::perm;
 use domain::identity::UserId;
 use domain::student::{CardPassword, StudentId};
 use domain::student_import::{
-    Column, ImportStudent, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, MAX_ROW_ERRORS, RowChecker, RowError,
-    RowErrorCode, XLSX_CONTENT_TYPE, is_zip, storage_key,
+    Column, ImportStudent, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, RowChecker, RowError, RowErrorCode,
+    XLSX_CONTENT_TYPE, is_zip, storage_key,
 };
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use shared::error::{AppError, ConflictCode, FieldError};
+use shared::error::AppError;
 use uuid::Uuid;
 
-use crate::media::{FILE_FIELD, file_rejected};
+use crate::media::file_rejected;
 use crate::ports::authz::{Authorizer, Principal, Resource};
 use crate::ports::job_runs::{
-    IdempotentRequest, JobCounts, JobRowError, JobRun, JobRunError, JobStatus, NewJobRun, Replay,
-    StartOutcome, TenantJobs,
+    IdempotentRequest, JobRowError, JobRun, JobRunError, JobStatus, NewJobRun, TenantJobs,
 };
-use crate::ports::realtime::{Event, EventPublisher};
-use crate::ports::storage::{ByteSource, ObjectStorage, PutError, StoragePortError, StreamError};
+use crate::ports::realtime::EventPublisher;
+use crate::ports::storage::{ByteSource, ObjectStorage, StoragePortError};
 use crate::ports::students::{
     CardCredentials, CreateStudentOutcome, NewStudent, SealedCredentials, SheetError,
     StudentConflict, StudentPatch, StudentPortError, StudentSheetReader, StudentStore,
     UpdateStudentOutcome, UsernameOwner,
+};
+use crate::upload_job::{
+    Chunks, DownloadError, Progress, download, launch, read_limited, remove_object, replayed,
+    request_hash,
 };
 
 /// Jenis job (BE §12).
 pub const JOB_KIND: &str = "import_students";
 /// Rute yang ikut di-hash bersama isi berkas (`request_hash`, ADR-0011).
 pub const ROUTE: &str = "POST /api/v1/admin/students/import";
-/// Jarak minimum antar-event `job_progress` (Q-115).
-pub const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
-
-impl From<JobRunError> for AppError {
-    fn from(err: JobRunError) -> Self {
-        AppError::internal(err)
-    }
-}
-
-fn idempotency_conflict() -> AppError {
-    AppError::Conflict {
-        code: ConflictCode::IdempotencyConflict,
-        details: Value::Null,
-    }
-}
-
-/// `request_hash` = SHA-256(rute ‖ 0x00 ‖ isi berkas).
-pub fn request_hash(route: &str, body: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(route.as_bytes());
-    hasher.update([0]);
-    hasher.update(body);
-    hasher.finalize().into()
-}
-
-fn job_id_of(response: &Value) -> Result<Uuid, AppError> {
-    response
-        .get("job_id")
-        .and_then(Value::as_str)
-        .and_then(|id| Uuid::parse_str(id).ok())
-        .ok_or_else(|| AppError::internal("jawaban idempoten tanpa job_id"))
-}
-
 pub struct StartStudentImport<S, R, J, A> {
     storage: S,
     reader: R,
@@ -128,7 +98,7 @@ where
     /// Membuat job import dari berkas `body` dengan kunci idempoten `key`; mengembalikan
     /// `job_id`. Kunci yang sama dengan berkas yang sama mengembalikan `job_id` yang sama.
     pub async fn start<B: ByteSource>(self, key: Uuid, body: B) -> Result<Uuid, AppError> {
-        let bytes = read_limited(body).await?;
+        let bytes = read_limited(body, MAX_IMPORT_BYTES).await?;
         let tenant = self.who.tenant;
         let request = IdempotentRequest {
             key,
@@ -149,22 +119,13 @@ where
                 tracing::debug!(%error, "berkas import tidak terbaca");
                 return Err(file_rejected("type_not_allowed"));
             }
+            Err(SheetError::CompressionRatio) => return Err(file_rejected("compression_ratio")),
             Err(SheetError::TooManyRows) => return Err(file_rejected("too_large")),
             Err(error @ SheetError::Failed(_)) => return Err(AppError::internal(error)),
         };
         let total = u32::try_from(rows.len()).map_err(AppError::internal)?;
 
         let id = Uuid::now_v7();
-        let object = storage_key(tenant, id);
-        let storage = &self.start.storage;
-        match storage
-            .put_stream(&object, XLSX_CONTENT_TYPE, Once(Some(bytes)))
-            .await
-        {
-            Ok(_) => {}
-            Err(PutError::Source(error)) => return Err(AppError::internal(error)),
-            Err(PutError::Storage(error)) => return Err(error.into()),
-        }
         let job = NewJobRun {
             id,
             kind: JOB_KIND,
@@ -172,71 +133,17 @@ where
             total,
             payload: json!({ "ip": self.who.client_ip.to_string() }),
         };
-        let response = json!({ "job_id": id.to_string() });
-        let outcome = jobs.start(tenant, &request, &job, &response).await;
-        match outcome {
-            Ok(StartOutcome::Started) => Ok(id),
-            Ok(StartOutcome::Replayed(replay)) => {
-                remove_object(storage, &object).await;
-                replayed(replay)?.ok_or_else(|| AppError::internal("kunci idempoten hilang"))
-            }
-            Err(error) => {
-                remove_object(storage, &object).await;
-                Err(error.into())
-            }
-        }
-    }
-}
-
-/// `Some(job_id)` untuk request yang diulang; `None` bila kunci belum dipakai.
-fn replayed(replay: Replay) -> Result<Option<Uuid>, AppError> {
-    match replay {
-        Replay::Fresh => Ok(None),
-        Replay::Same(response) => job_id_of(&response).map(Some),
-        Replay::Conflict => Err(idempotency_conflict()),
-    }
-}
-
-async fn remove_object<S: ObjectStorage>(storage: &S, key: &str) {
-    if let Err(error) = storage.delete(key).await {
-        tracing::error!(%key, error = %error, "berkas import yatim gagal dihapus");
-    }
-}
-
-/// Seluruh berkas, paling banyak [`MAX_IMPORT_BYTES`]; kosong → `required`.
-async fn read_limited<B: ByteSource>(mut body: B) -> Result<Vec<u8>, AppError> {
-    let mut bytes = Vec::new();
-    loop {
-        match body.next_chunk().await {
-            Ok(Some(chunk)) => {
-                bytes.extend_from_slice(&chunk);
-                if bytes.len() as u64 > MAX_IMPORT_BYTES {
-                    return Err(file_rejected("too_large"));
-                }
-            }
-            Ok(None) => break,
-            Err(StreamError::TooLarge) => return Err(file_rejected("too_large")),
-            Err(StreamError::Broken(error)) => {
-                tracing::debug!(%error, "body import gagal dibaca");
-                return Err(AppError::validation(Vec::new()));
-            }
-        }
-    }
-    if bytes.is_empty() {
-        return Err(AppError::validation(vec![FieldError {
-            field: FILE_FIELD.to_owned(),
-            code: "required".to_owned(),
-        }]));
-    }
-    Ok(bytes)
-}
-
-/// Satu chunk yang sudah ada di memori.
-struct Once(Option<Vec<u8>>);
-
-impl ByteSource for Once {
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, StreamError> {
-        Ok(self.0.take())
+        launch(
+            &self.start.storage,
+            jobs,
+            tenant,
+            &request,
+            &job,
+            &storage_key(tenant, id),
+            XLSX_CONTENT_TYPE,
+            Chunks::new(Arc::from(bytes)),
+        )
+        .await
     }
 }
 
@@ -259,6 +166,16 @@ pub enum ImportFailure {
     Students(#[from] StudentPortError),
     #[error(transparent)]
     Jobs(#[from] JobRunError),
+}
+
+impl From<DownloadError> for ImportFailure {
+    fn from(error: DownloadError) -> Self {
+        match error {
+            DownloadError::Missing => Self::MissingFile,
+            DownloadError::TooLarge => Self::FileTooLarge,
+            DownloadError::Storage(error) => Self::Storage(error),
+        }
+    }
 }
 
 /// Hasil penyimpanan satu baris yang sah.
@@ -311,8 +228,10 @@ where
             remove_object(&self.storage, &object).await;
             return Ok(());
         };
-        let mut progress = Progress::new(&run);
-        self.publish(tenant, &progress, JobStatus::Running).await;
+        let mut progress = Progress::new(JOB_KIND, &run);
+        progress
+            .publish(&self.publisher, tenant, JobStatus::Running)
+            .await;
         let result = self
             .process(tenant, &object, &run, payload, &mut progress)
             .await;
@@ -320,18 +239,21 @@ where
             Ok(()) => JobStatus::Succeeded,
             Err(_) => JobStatus::Failed,
         };
-        let recorded = self.flush(tenant, &mut progress, status).await;
+        let recorded = progress
+            .flush(&self.jobs, &self.publisher, tenant, status)
+            .await;
         remove_object(&self.storage, &object).await;
         result?;
-        recorded
+        Ok(recorded?)
     }
 
     /// Job yang ditinggalkan worker yang mati: ditandai `failed` dan berkasnya dihapus.
     pub async fn abandon(&self, tenant: Option<TenantId>, id: Uuid) -> Result<(), ImportFailure> {
         let tenant = tenant.ok_or(ImportFailure::NoTenant)?;
         if let Some(run) = self.jobs.abandon(tenant, id).await? {
-            let progress = Progress::new(&run);
-            self.publish(tenant, &progress, JobStatus::Failed).await;
+            Progress::new(JOB_KIND, &run)
+                .publish(&self.publisher, tenant, JobStatus::Failed)
+                .await;
         }
         remove_object(&self.storage, &storage_key(tenant, id)).await;
         Ok(())
@@ -350,7 +272,7 @@ where
             .and_then(Value::as_str)
             .and_then(|ip| ip.parse().ok())
             .ok_or(ImportFailure::BadPayload)?;
-        let bytes = self.download(object).await?;
+        let bytes = download(&self.storage, object, MAX_IMPORT_BYTES).await?;
         let rows = self
             .reader
             .read(bytes, MAX_IMPORT_ROWS)
@@ -361,39 +283,21 @@ where
         let mut checker = RowChecker::default();
         for row in &rows {
             match checker.check(row, &lookups) {
-                Err(errors) => progress.reject(&errors),
+                Err(errors) => progress.reject(errors.iter().map(job_row_error)),
                 Ok(student) => match self.save(tenant, run.created_by, ip, student).await? {
                     Saved::Created => progress.counts.created += 1,
                     Saved::Updated => progress.counts.updated += 1,
-                    Saved::Rejected(errors) => progress.reject(&errors),
+                    Saved::Rejected(errors) => progress.reject(errors.iter().map(job_row_error)),
                 },
             }
             progress.counts.processed += 1;
             if progress.due() {
-                self.flush(tenant, progress, JobStatus::Running).await?;
+                progress
+                    .flush(&self.jobs, &self.publisher, tenant, JobStatus::Running)
+                    .await?;
             }
         }
         Ok(())
-    }
-
-    async fn download(&self, object: &str) -> Result<Vec<u8>, ImportFailure> {
-        let mut reader = self
-            .storage
-            .get_stream(object)
-            .await?
-            .ok_or(ImportFailure::MissingFile)?;
-        let mut bytes = Vec::new();
-        loop {
-            match reader.next_chunk().await {
-                Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
-                Ok(None) => break,
-                Err(error) => return Err(StoragePortError::new(error).into()),
-            }
-            if bytes.len() as u64 > MAX_IMPORT_BYTES {
-                return Err(ImportFailure::FileTooLarge);
-            }
-        }
-        Ok(bytes)
     }
 
     /// Upsert satu baris yang sah berdasarkan username (Q-115).
@@ -491,32 +395,6 @@ where
             card_password_enc: self.credentials.seal(tenant, id, password).await?,
         })
     }
-
-    async fn flush(
-        &self,
-        tenant: TenantId,
-        progress: &mut Progress,
-        status: JobStatus,
-    ) -> Result<(), ImportFailure> {
-        let errors = std::mem::take(&mut progress.pending);
-        self.jobs
-            .record(tenant, progress.id, status, progress.counts, &errors)
-            .await?;
-        self.publish(tenant, progress, status).await;
-        Ok(())
-    }
-
-    async fn publish(&self, tenant: TenantId, progress: &Progress, status: JobStatus) {
-        let event = Event::JobProgress {
-            user: progress.owner,
-            job: progress.id,
-            kind: JOB_KIND,
-            status: status.as_str(),
-            processed: progress.counts.processed,
-            total: progress.total,
-        };
-        self.publisher.publish(tenant, &event).await;
-    }
 }
 
 /// Bentrokan penyimpanan sebagai galat baris, dengan nama kolom berkas.
@@ -546,53 +424,6 @@ pub fn job_row_error(error: &RowError) -> JobRowError {
     }
 }
 
-/// Angka dan galat yang belum disimpan; event digabung per [`PROGRESS_INTERVAL`].
-struct Progress {
-    id: Uuid,
-    owner: UserId,
-    total: u32,
-    counts: JobCounts,
-    /// Galat yang belum disimpan ke `job_runs`.
-    pending: Vec<JobRowError>,
-    /// Jumlah galat yang sudah atau akan disimpan; berhenti di [`MAX_ROW_ERRORS`].
-    reported: usize,
-    last_flush: Instant,
-}
-
-impl Progress {
-    fn new(run: &JobRun) -> Self {
-        Self {
-            id: run.id,
-            owner: run.created_by,
-            total: run.total,
-            counts: run.counts,
-            pending: Vec::new(),
-            reported: run.errors.len(),
-            last_flush: Instant::now(),
-        }
-    }
-
-    fn reject(&mut self, errors: &[RowError]) {
-        self.counts.failed += 1;
-        for error in errors {
-            if self.reported >= MAX_ROW_ERRORS {
-                break;
-            }
-            self.pending.push(job_row_error(error));
-            self.reported += 1;
-        }
-    }
-
-    /// `true` paling banyak sekali per [`PROGRESS_INTERVAL`].
-    fn due(&mut self) -> bool {
-        if self.last_flush.elapsed() < PROGRESS_INTERVAL {
-            return false;
-        }
-        self.last_flush = Instant::now();
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -608,7 +439,9 @@ mod tests {
 
     use super::*;
     use crate::ports::authz::{Action, EffectivePermissions};
-    use crate::ports::storage::ObjectInfo;
+    use crate::ports::job_runs::{JobCounts, Replay, StartOutcome};
+    use crate::ports::realtime::Event;
+    use crate::ports::storage::{ObjectInfo, PutError, StreamError};
     use crate::ports::students::{DeleteStudentOutcome, Student, StudentQuery};
 
     const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
@@ -1260,12 +1093,5 @@ mod tests {
             }]
         ));
         assert_eq!(*fake.deleted.lock().unwrap(), [storage_key(TENANT, JOB)]);
-    }
-
-    #[test]
-    fn hash_terikat_rute_dan_isi() {
-        assert_ne!(request_hash(ROUTE, b"a"), request_hash(ROUTE, b"b"));
-        assert_ne!(request_hash("POST /x", b"a"), request_hash(ROUTE, b"a"));
-        assert_eq!(request_hash(ROUTE, b"a"), request_hash(ROUTE, b"a"));
     }
 }
