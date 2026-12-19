@@ -1,7 +1,8 @@
 //! Bank soal (PRD 6.4). F1-05.1: paket soal (QB-01, QB-02, QB-15; Q-125 opsi a), dengan kode
 //! `MAPEL-TINGKAT-JENIS-NNN` (misalnya `BING-X-PSAT-001`) dan berbagi lihat atau salin. F1-05.2:
 //! soal enam tipe (QB-03, QB-07; Q-126 opsi a) dengan validasi kunci dan opsi kembar sebagai fungsi
-//! murni (BE §6.1).
+//! murni (BE §6.1). F1-05.3: wacana multimedia milik satu paket (QB-05; Q-127 opsi a) yang
+//! merujuk media lewat `media:{media_id}`.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -17,6 +18,11 @@ id_type!(
 id_type!(
     /// ID soal.
     QuestionId
+);
+
+id_type!(
+    /// ID wacana.
+    PassageId
 );
 
 id_type!(
@@ -460,6 +466,46 @@ pub fn validate_question(
     }
 }
 
+/// Panjang judul wacana terbesar setelah dipangkas (Q-127).
+pub const MAX_PASSAGE_TITLE_CHARS: usize = 200;
+
+/// Wacana sebelum divalidasi.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PassageDraft {
+    pub title: String,
+    pub content: String,
+}
+
+/// Wacana yang lolos validasi: judul dan konten sudah dipangkas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidPassage {
+    pub title: String,
+    pub content: String,
+}
+
+/// Validasi wacana (Q-127): judul 1–200 karakter, konten Markdown 1–50.000 karakter. Galat
+/// dikembalikan sebagai `(field, kode)` berurutan.
+pub fn validate_passage(draft: PassageDraft) -> Result<ValidPassage, Vec<(String, &'static str)>> {
+    let mut issues = QuestionIssues::default();
+    let title = required_text(
+        &mut issues,
+        "title".to_owned(),
+        &draft.title,
+        MAX_PASSAGE_TITLE_CHARS,
+    );
+    let content = required_text(
+        &mut issues,
+        "content".to_owned(),
+        &draft.content,
+        MAX_QUESTION_TEXT_CHARS,
+    );
+    if issues.fields.is_empty() {
+        Ok(ValidPassage { title, content })
+    } else {
+        Err(issues.fields)
+    }
+}
+
 /// Awalan rujukan media di konten Markdown (Q-126), misalnya `![](media:0193…)`.
 const MEDIA_REF_PREFIX: &str = "media:";
 /// Panjang UUID berbentuk teks bertanda hubung.
@@ -475,6 +521,54 @@ pub fn media_refs(text: &str) -> BTreeSet<MediaAssetId> {
         })
         .map(MediaAssetId::from_uuid)
         .collect()
+}
+
+#[cfg(test)]
+mod passage_tests {
+    use super::*;
+
+    #[test]
+    fn wacana_dipangkas_dan_dibatasi() {
+        let valid = validate_passage(PassageDraft {
+            title: "  Teks bacaan 1 ".to_owned(),
+            content: " Bacalah teks berikut. ".to_owned(),
+        });
+        assert_eq!(
+            valid,
+            Ok(ValidPassage {
+                title: "Teks bacaan 1".to_owned(),
+                content: "Bacalah teks berikut.".to_owned(),
+            })
+        );
+        assert_eq!(
+            validate_passage(PassageDraft {
+                title: " ".to_owned(),
+                content: "x".repeat(MAX_QUESTION_TEXT_CHARS + 1),
+            }),
+            Err(vec![
+                ("title".to_owned(), "required"),
+                ("content".to_owned(), "invalid"),
+            ])
+        );
+        assert_eq!(
+            validate_passage(PassageDraft {
+                title: "é".repeat(MAX_PASSAGE_TITLE_CHARS),
+                content: "ok".to_owned(),
+            })
+            .map(|p| p.title.chars().count()),
+            Ok(MAX_PASSAGE_TITLE_CHARS)
+        );
+        assert_eq!(
+            validate_passage(PassageDraft {
+                title: "é".repeat(MAX_PASSAGE_TITLE_CHARS + 1),
+                content: String::new(),
+            }),
+            Err(vec![
+                ("title".to_owned(), "invalid"),
+                ("content".to_owned(), "required"),
+            ])
+        );
+    }
 }
 
 #[cfg(test)]

@@ -40,6 +40,9 @@ text_enum!(AuditError;
         QuestionCreate => "question:create",
         QuestionUpdate => "question:update",
         QuestionDelete => "question:delete",
+        PassageCreate => "passage:create",
+        PassageUpdate => "passage:update",
+        PassageDelete => "passage:delete",
     }
 );
 
