@@ -118,6 +118,7 @@ impl Modify for BearerAuth {
         crate::master::students::update_student,
         crate::master::students::delete_student,
         crate::student_import::import_students,
+        crate::photo_import::import_photos,
         crate::jobs::get_job,
         crate::media::upload_media,
         crate::ws::routes::issue_ticket,
@@ -179,6 +180,7 @@ mod tests {
             "/api/v1/admin/students",
             "/api/v1/admin/students/{id}",
             "/api/v1/admin/students/import",
+            "/api/v1/admin/students/photos",
             "/api/v1/jobs/{id}",
             "/api/v1/admin/media",
         ] {

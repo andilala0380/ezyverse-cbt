@@ -16,6 +16,7 @@ use api::master::slots::SlotState;
 use api::master::students::StudentState;
 use api::master::{self, MasterState};
 use api::media::{self, MediaState};
+use api::photo_import::{self, PhotoImportState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
@@ -31,11 +32,13 @@ use application::master::coded::ManageCoded;
 use application::master::slots::ManageSlots;
 use application::master::students::ManageStudents;
 use application::media::UploadMedia;
+use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use axum::Router;
+use infrastructure::archive::ZipArchives;
 use infrastructure::cedar::{
     CedarAccessCatalog, CedarAccessReview, CedarAuthorizer, PolicyLibrary,
 };
@@ -238,6 +241,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let photo_import_state = PhotoImportState::new(
+        StartPhotoImport::new(
+            storage.clone(),
+            ZipArchives,
+            PgTenantJobs::new(pool.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let job_state = JobState::new(
         GetJobRun::new(PgTenantJobs::new(pool.clone())),
         auth.authenticator(),
@@ -270,6 +282,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::slots::room_routes(rooms))
         .merge(master::students::routes(students))
         .merge(student_import::routes(student_import_state))
+        .merge(photo_import::routes(photo_import_state))
         .merge(jobs::routes(job_state))
         .merge(media::routes(media_state))
         .merge(realtime_routes)

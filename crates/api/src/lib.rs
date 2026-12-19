@@ -11,6 +11,7 @@ pub mod master;
 pub mod media;
 pub mod observability;
 pub mod openapi;
+pub mod photo_import;
 pub mod platform;
 pub mod query;
 pub mod router;

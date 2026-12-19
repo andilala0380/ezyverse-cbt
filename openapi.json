@@ -1767,6 +1767,62 @@
         ]
       }
     },
+    "/api/v1/admin/students/photos": {
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "operationId": "import_photos",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan berkas yang sama dalam 24 jam mengembalikan job yang sama.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoImportForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "ZIP diterima; foto dipasang job latar `import_photos_zip`. Status dan laporan per entri (`{row: nomor entri, field: nama berkas, code}` dengan `not_found`, `duplicate_in_file`, `type_not_allowed`, `too_large`) lewat `GET /api/v1/jobs/{id}`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; untuk `file`: `required`, `type_not_allowed` bila bukan ZIP yang terbaca, `too_large` bila melewati 100 MB atau 5.000 entri, `compression_ratio` bila rasio dekompresi melewati batas), `idempotency_conflict` bila kunci sudah dipakai dengan berkas lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/students/{id}": {
       "delete": {
         "tags": [
@@ -3884,6 +3940,20 @@
             "items": {
               "$ref": "#/components/schemas/PermissionItem"
             }
+          }
+        }
+      },
+      "PhotoImportForm": {
+        "type": "object",
+        "description": "Body `multipart/form-data`.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Satu berkas `.zip`, maks. 100 MB dan 5.000 entri, rasio dekompresi (ukuran asli ÷ ukuran\nterkompresi) per entri dan total maks. 100. Tiap foto jpg, png, atau webp, maks.\n`PHOTO_MAX_BYTES` (bawaan 2 MB), dinamai username atau NISN siswa (mis. `budi.jpg`);\nfolder di dalam ZIP diabaikan."
           }
         }
       },

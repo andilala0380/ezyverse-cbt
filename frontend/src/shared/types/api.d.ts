@@ -439,6 +439,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/students/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["import_photos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/students/{id}": {
         parameters: {
             query?: never;
@@ -1212,6 +1228,17 @@ export interface components {
         /** @description Respons `GET /admin/access/permissions` (Q-095). */
         PermissionsResponse: {
             items: components["schemas"]["PermissionItem"][];
+        };
+        /** @description Body `multipart/form-data`. */
+        PhotoImportForm: {
+            /**
+             * Format: binary
+             * @description Satu berkas `.zip`, maks. 100 MB dan 5.000 entri, rasio dekompresi (ukuran asli ÷ ukuran
+             *     terkompresi) per entri dan total maks. 100. Tiap foto jpg, png, atau webp, maks.
+             *     `PHOTO_MAX_BYTES` (bawaan 2 MB), dinamai username atau NISN siswa (mis. `budi.jpg`);
+             *     folder di dalam ZIP diabaikan.
+             */
+            file: string;
         };
         /** @description Paket (PRD 4.5, Q-106). `null` pada batas berarti "sesuai kontrak". */
         PlanResponse: {
@@ -2792,6 +2819,42 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; `required`, `too_large`, `type_not_allowed` untuk `file`), `idempotency_conflict` bila kunci sudah dipakai dengan berkas lain. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_photos: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan berkas yang sama dalam 24 jam mengembalikan job yang sama. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["PhotoImportForm"];
+            };
+        };
+        responses: {
+            /** @description ZIP diterima; foto dipasang job latar `import_photos_zip`. Status dan laporan per entri (`{row: nomor entri, field: nama berkas, code}` dengan `not_found`, `duplicate_in_file`, `type_not_allowed`, `too_large`) lewat `GET /api/v1/jobs/{id}`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; untuk `file`: `required`, `type_not_allowed` bila bukan ZIP yang terbaca, `too_large` bila melewati 100 MB atau 5.000 entri, `compression_ratio` bila rasio dekompresi melewati batas), `idempotency_conflict` bila kunci sudah dipakai dengan berkas lain. */
             default: {
                 headers: {
                     [name: string]: unknown;

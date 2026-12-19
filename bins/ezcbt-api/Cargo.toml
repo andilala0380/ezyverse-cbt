@@ -32,3 +32,5 @@ testcontainers.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 tower.workspace = true
 uuid.workspace = true
+# Arsip ZIP foto uji (tests/e2e/photo_import.rs).
+zip.workspace = true
