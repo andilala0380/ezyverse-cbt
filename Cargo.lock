@@ -1531,6 +1531,7 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -2330,6 +2331,7 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
+ "zip",
 ]
 
 [[package]]

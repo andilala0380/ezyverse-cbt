@@ -5,7 +5,7 @@ use std::error::Error as StdError;
 use std::future::Future;
 
 use domain::identity::UserId;
-use domain::media::{MediaAssetId, MediaFormat};
+use domain::media::{MediaAssetId, MediaCategory, MediaFormat};
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
@@ -87,6 +87,8 @@ pub trait ObjectStorage: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewMediaAsset {
     pub id: MediaAssetId,
+    /// `media` untuk media soal, `photos` untuk foto siswa (Q-121).
+    pub category: MediaCategory,
     pub format: MediaFormat,
     pub size_bytes: u64,
     pub storage_key: String,

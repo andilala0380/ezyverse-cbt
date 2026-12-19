@@ -253,7 +253,15 @@ pub struct WorkerConfig {
     pub password_hash: PasswordHashConfig,
     /// Enkripsi password Kartu Login dengan DEK tenant (BE §8.6).
     pub kek: KekConfig,
+    /// `PHOTO_MAX_BYTES`: ukuran foto siswa terbesar setelah dekompresi, bawaan 2 MB (Q-121);
+    /// paling besar 100 MB, batas `media_assets`.
+    pub photo_max_bytes: u64,
 }
+
+/// Bawaan `PHOTO_MAX_BYTES` (Q-121): 2 × 1024 × 1024 byte.
+pub const DEFAULT_PHOTO_MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// Ukuran berkas media terbesar (PRD QB-06), juga batas atas `PHOTO_MAX_BYTES`.
+const MAX_MEDIA_BYTES: u64 = 100 * 1024 * 1024;
 
 impl ApiConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
@@ -369,6 +377,12 @@ impl WorkerConfig {
         let s3 = S3Config::read(&mut r);
         let password_hash = PasswordHashConfig::read(&mut r);
         let kek = KekConfig::read(&mut r);
+        let photo_max_bytes = r.positive("PHOTO_MAX_BYTES", DEFAULT_PHOTO_MAX_BYTES);
+        if photo_max_bytes > MAX_MEDIA_BYTES {
+            r.problem(format!(
+                "PHOTO_MAX_BYTES tidak boleh lebih dari {MAX_MEDIA_BYTES}"
+            ));
+        }
         r.finish(Self {
             common,
             queue_url,
@@ -383,6 +397,7 @@ impl WorkerConfig {
             s3,
             password_hash,
             kek,
+            photo_max_bytes,
         })
     }
 }
@@ -944,6 +959,7 @@ mod tests {
         assert_eq!((c.max_connections, c.min_connections), (50, 5));
         assert_eq!(c.s3.bucket, "ezcbt");
         assert_eq!(c.password_hash.memory_kib, 19_456);
+        assert_eq!(c.photo_max_bytes, 2 * 1024 * 1024);
         for secret in [
             "rahasia-db",
             "rahasia-app",
@@ -969,10 +985,17 @@ mod tests {
             (250, 3, 60)
         );
 
+        let c = WorkerConfig::from_vars(with(vars(), "PHOTO_MAX_BYTES", "1048576")).expect("valid");
+        assert_eq!(c.photo_max_bytes, 1_048_576);
+        let err = WorkerConfig::from_vars(with(vars(), "PHOTO_MAX_BYTES", "104857601"))
+            .expect_err("di atas batas media");
+        assert!(err.to_string().contains("PHOTO_MAX_BYTES"), "{err}");
+
         for name in [
             "WORKER_POLL_INTERVAL_MS",
             "WORKER_BATCH_SIZE",
             "WORKER_LEASE_SECS",
+            "PHOTO_MAX_BYTES",
         ] {
             let err = WorkerConfig::from_vars(with(vars(), name, "0")).expect_err("nol ditolak");
             assert!(err.to_string().contains(name), "{name}: {err}");

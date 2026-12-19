@@ -106,7 +106,7 @@ pub struct StudentImportForm {
 }
 
 /// UUID dari header `Idempotency-Key`: tidak ada → `required`, bukan UUID → `invalid`.
-fn idempotency_key(headers: &HeaderMap) -> Result<Uuid, AppError> {
+pub(crate) fn idempotency_key(headers: &HeaderMap) -> Result<Uuid, AppError> {
     let rejected = |code: &str| {
         AppError::validation(vec![FieldError {
             field: IDEMPOTENCY_KEY.to_owned(),

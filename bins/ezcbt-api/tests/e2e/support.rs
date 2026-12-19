@@ -504,3 +504,21 @@ pub fn xlsx(rows: &[&[&str]]) -> Vec<u8> {
     }
     book.save_to_buffer().expect("xlsx")
 }
+
+/// Arsip `.zip` sintetis (deflate); nama berakhiran `/` menjadi entri folder.
+pub fn zip_file(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (name, data) in entries {
+        if name.ends_with('/') {
+            writer.add_directory(*name, options).expect("folder");
+        } else {
+            writer.start_file(*name, options).expect("entri");
+            writer.write_all(data).expect("isi");
+        }
+    }
+    writer.finish().expect("zip").into_inner()
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT photo_asset_id AS \"photo_asset_id?\" FROM students\n               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL\n               FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "photo_asset_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "students",
+            "name": "photo_asset_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "cfc7f8c4275e1bd266821a00c286ef10c0fab0ad37722cc2f7d65a36b5e4e8ea"
+}

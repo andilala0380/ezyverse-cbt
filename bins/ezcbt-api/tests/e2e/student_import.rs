@@ -525,6 +525,13 @@ async fn kunci_idempoten_dan_batas_berkas() {
         rejected(&upload(&env, &admin, &fresh(), &xlsx(&rows)).await),
         pair("file", "too_large")
     );
+    // Zip bomb berbentuk xlsx: rasio dekompresi diperiksa sebelum dibaca (Q-121).
+    let bomb =
+        crate::support::zip_file(&[("xl/worksheets/sheet1.xml", &vec![b' '; 4 * 1024 * 1024])]);
+    assert_eq!(
+        rejected(&upload(&env, &admin, &fresh(), &bomb).await),
+        pair("file", "compression_ratio")
+    );
     let mut big = b"PK\x03\x04".to_vec();
     big.resize(5 * 1024 * 1024 + 1, 0);
     assert_eq!(

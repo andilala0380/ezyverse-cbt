@@ -15,6 +15,9 @@ aes-gcm = "0.11"
 calamine = { version = "0.40", default-features = false }
 # Menulis berkas Excel (BE §3); sekarang hanya untuk membuat berkas uji import.
 rust_xlsxwriter = { version = "0.106", default-features = false }
+# Membaca ZIP foto massal dan memeriksa rasio dekompresi berkas import (ADR-0012); versi
+# mengikuti `calamine`.
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
 # SHA-256 `request_hash` kunci idempoten (ADR-0011).
 sha2 = "0.11"
 # Deteksi jenis berkas dari magic bytes (BE §3, §14).

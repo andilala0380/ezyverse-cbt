@@ -279,6 +279,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Post,
+        "/api/v1/admin/students/photos",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Post,
         "/api/v1/admin/media",
         Expect::Perm("questions:create"),
     ),
@@ -739,6 +744,22 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             // Berkas sintetis; job-nya hanya dibuat, tidak dijalankan worker di suite ini.
             let file = xlsx(&[&["username", "nama", "kelas"], &["authz-impor", "Uji", "X-1"]]);
             let mut body = b"--batas-authz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"siswa.xlsx\"\r\n\r\n".to_vec();
+            body.extend_from_slice(&file);
+            body.extend_from_slice(b"\r\n--batas-authz--\r\n");
+            env.send(
+                request(route.verb, route.path, access)
+                    .header(CONTENT_TYPE, "multipart/form-data; boundary=batas-authz")
+                    .header("Idempotency-Key", Uuid::new_v4().to_string())
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/students/photos") => {
+            // ZIP sintetis berisi satu PNG; job-nya hanya dibuat, tidak dijalankan worker.
+            let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+            let file = crate::support::zip_file(&[("authz-foto.png", png)]);
+            let mut body = b"--batas-authz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"foto.zip\"\r\n\r\n".to_vec();
             body.extend_from_slice(&file);
             body.extend_from_slice(b"\r\n--batas-authz--\r\n");
             env.send(

@@ -7,10 +7,13 @@ use std::net::IpAddr;
 
 use domain::identity::{UserId, UserStatus};
 use domain::master::{ClassId, RoomId, SessionSlotId};
+use domain::photo_import::PhotoTargets;
 use domain::student::{CardPassword, Nisn, StudentId, StudentName, StudentUsername};
 use domain::student_import::{ImportLookups, RawRow};
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
+
+use crate::ports::storage::NewMediaAsset;
 
 /// Galat adapter siswa; detailnya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -256,6 +259,32 @@ pub trait StudentStore: Send + Sync {
     ) -> impl Future<Output = Result<ImportLookups, StudentPortError>> + Send;
 }
 
+/// Hasil memasang foto siswa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetPhotoOutcome {
+    Set,
+    /// Siswa tidak ada atau sudah dihapus; tidak ada yang ditulis.
+    NotFound,
+}
+
+/// Foto siswa (PRD MST-03, 8; Q-121).
+pub trait StudentPhotos: Send + Sync {
+    /// Siswa yang belum dihapus, untuk mencocokkan nama entri ZIP.
+    fn photo_targets(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<PhotoTargets, StudentPortError>> + Send;
+
+    /// Dalam satu transaksi: `photo` dicatat di `media_assets`, dipasang sebagai
+    /// `students.photo_asset_id`, dan foto lama di-soft-delete. Objeknya sudah tersimpan.
+    fn set_photo(
+        &self,
+        tenant: TenantId,
+        student: StudentId,
+        photo: &NewMediaAsset,
+    ) -> impl Future<Output = Result<SetPhotoOutcome, StudentPortError>> + Send;
+}
+
 /// Galat membaca berkas import.
 #[derive(Debug, thiserror::Error)]
 pub enum SheetError {
@@ -265,6 +294,9 @@ pub enum SheetError {
     /// Baris data melebihi batas pemanggil.
     #[error("baris data melebihi batas")]
     TooManyRows,
+    /// Rasio dekompresi arsip melebihi batas (Q-121); isinya tidak dibaca.
+    #[error("rasio dekompresi berkas melebihi batas")]
+    CompressionRatio,
     /// Galat lain (mis. tugas pembaca gagal).
     #[error("pembacaan berkas import gagal")]
     Failed(#[source] Box<dyn StdError + Send + Sync>),

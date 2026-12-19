@@ -6,16 +6,18 @@
 //! tetap menjadi pagar bila dua penulisan berjalan bersamaan.
 
 use application::ports::audit::AuditEntry;
+use application::ports::storage::NewMediaAsset;
 use application::ports::students::{
-    CardCredentials, CreateStudentOutcome, DeleteStudentOutcome, NewStudent, Student,
-    StudentConflict, StudentPatch, StudentPortError, StudentQuery, StudentStore,
-    UpdateStudentOutcome, UsernameOwner,
+    CardCredentials, CreateStudentOutcome, DeleteStudentOutcome, NewStudent, SetPhotoOutcome,
+    Student, StudentConflict, StudentPatch, StudentPhotos, StudentPortError, StudentQuery,
+    StudentStore, UpdateStudentOutcome, UsernameOwner,
 };
 use domain::audit::{Actor, AuditAction};
 use domain::authz::RoleId;
 use domain::authz::constraints::ssd_violation;
 use domain::identity::{UserId, UserRole, UserStatus};
 use domain::master::{ClassId, RoomId, SessionSlotId};
+use domain::photo_import::PhotoTargets;
 use domain::student::{CardPassword, Nisn, StudentId, StudentName, StudentUsername};
 use domain::student_import::ImportLookups;
 use domain::tenant::TenantId;
@@ -27,6 +29,7 @@ use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
 use super::authz::bump_epoch;
+use super::media::insert_media_asset;
 use super::rbac::ssd_rules;
 use super::{PgTenantUnitOfWork, TenantTx};
 use crate::crypto::{KeyRing, WrappedDek, card_password_aad};
@@ -636,6 +639,75 @@ impl StudentStore for PgStudents {
                 .map(|s| (s.name, SessionSlotId::from_uuid(s.id))),
             rooms.into_iter().map(|r| (r.name, RoomId::from_uuid(r.id))),
         ))
+    }
+}
+
+impl StudentPhotos for PgStudents {
+    async fn photo_targets(&self, tenant: TenantId) -> Result<PhotoTargets, StudentPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let rows = sqlx::query!(
+            r#"SELECT s.id AS "id!", u.username AS "username!", s.nisn AS "nisn?"
+               FROM students s
+               JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+               WHERE s.tenant_id = $1 AND s.deleted_at IS NULL"#,
+            tenant.as_uuid()
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(PhotoTargets::new(rows.into_iter().map(|row| {
+            (StudentId::from_uuid(row.id), row.username, row.nisn)
+        })))
+    }
+
+    async fn set_photo(
+        &self,
+        tenant: TenantId,
+        student: StudentId,
+        photo: &NewMediaAsset,
+    ) -> Result<SetPhotoOutcome, StudentPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let t = tenant.as_uuid();
+        let Some(current) = sqlx::query_scalar!(
+            r#"SELECT photo_asset_id AS "photo_asset_id?" FROM students
+               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+               FOR UPDATE"#,
+            t,
+            student.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?
+        else {
+            return Ok(SetPhotoOutcome::NotFound);
+        };
+        insert_media_asset(&mut tx, tenant, photo)
+            .await
+            .map_err(port)?;
+        sqlx::query!(
+            "UPDATE students SET photo_asset_id = $3, updated_at = now()
+             WHERE tenant_id = $1 AND id = $2",
+            t,
+            student.as_uuid(),
+            photo.id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
+        if let Some(old) = current {
+            sqlx::query!(
+                "UPDATE media_assets SET deleted_at = now()
+                 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+                t,
+                old
+            )
+            .execute(tx.conn())
+            .await
+            .map_err(port)?;
+        }
+        tx.commit().await.map_err(port)?;
+        Ok(SetPhotoOutcome::Set)
     }
 }
 

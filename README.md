@@ -133,7 +133,9 @@ METRICS_LISTEN_ADDR=127.0.0.1:9465 cargo run -p ezcbt-worker
 Worker mengambil job sebagai `ezcbt_worker` lewat `DATABASE_WORKER_QUEUE_URL`, menjalankan pekerjaan tenant
 sebagai `ezcbt_app` lewat `DATABASE_URL`, dan mengirim event realtime lewat `DRAGONFLY_URL`; ketiganya wajib.
 Job import siswa juga membaca berkas dari object storage (`S3_*`) serta meng-hash dan mengenkripsi password
-Kartu Login (`PASSWORD_HASH_*`, `EZCBT_KEK_*`), jadi variabel itu juga wajib untuk worker.
+Kartu Login (`PASSWORD_HASH_*`, `EZCBT_KEK_*`), jadi variabel itu juga wajib untuk worker. Job
+`import_photos_zip` (upload ZIP foto siswa) menolak foto yang setelah dekompresi lebih besar dari
+`PHOTO_MAX_BYTES` (bawaan 2097152 = 2 MB, paling besar 100 MB; Q-121).
 `METRICS_LISTEN_ADDR` perlu
 diganti bila `ezcbt-api` berjalan di host yang sama, karena bawaan keduanya `127.0.0.1:9464`. Angka antrean
 bisa diatur: `WORKER_POLL_INTERVAL_MS` (bawaan 1000), `WORKER_BATCH_SIZE` (job yang berjalan bersamaan per

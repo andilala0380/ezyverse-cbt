@@ -1,6 +1,7 @@
 //! Port (trait) yang diimplementasikan `infrastructure` (BE §6.2).
 
 pub mod access;
+pub mod archive;
 pub mod audit;
 pub mod authz;
 pub mod identity;

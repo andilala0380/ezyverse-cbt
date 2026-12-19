@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use application::photo_import::RunPhotoImport;
 use application::student_import::RunStudentImport;
+use infrastructure::archive::ZipArchives;
 use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly::{self, DragonflyPublisher};
 use infrastructure::observability::{self, ObservabilityConfig};
@@ -18,6 +20,7 @@ use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
 use shared::config::WorkerConfig;
 use worker::assignment_expiry::AssignmentExpiryJob;
+use worker::import_photos::ImportPhotosJob;
 use worker::import_students::ImportStudentsJob;
 use worker::partition::PartitionMaintenanceJob;
 use worker::runner::{JobHandler, Runner, RunnerSettings};
@@ -92,6 +95,14 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
         PgCardCredentials::new(app_pool.clone(), KeyRing::from_config(&config.kek), hasher),
         DragonflyPublisher::new(dragonfly.clone()),
     );
+    let import_photos = RunPhotoImport::new(
+        S3Storage::new(&config.s3),
+        ZipArchives,
+        PgTenantJobs::new(app_pool.clone()),
+        PgStudents::new(app_pool.clone()),
+        DragonflyPublisher::new(dragonfly.clone()),
+        config.photo_max_bytes,
+    );
 
     let handlers: Vec<Arc<dyn JobHandler>> = vec![
         Arc::new(PartitionMaintenanceJob::new(PgPartitionMaintenance::new(
@@ -102,6 +113,7 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
             DragonflyPublisher::new(dragonfly),
         )),
         Arc::new(ImportStudentsJob::new(import_students)),
+        Arc::new(ImportPhotosJob::new(import_photos)),
     ];
     let worker_id = format!(
         "ezcbt-worker:{}:{}",

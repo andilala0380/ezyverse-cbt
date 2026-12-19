@@ -4,7 +4,7 @@
 //! [`MAX_MEDIA_BYTES`].
 
 use domain::authz::catalog::perm;
-use domain::media::{self, MAX_MEDIA_BYTES, MediaAssetId, MediaFormat, SNIFF_BYTES};
+use domain::media::{self, MAX_MEDIA_BYTES, MediaAssetId, MediaCategory, MediaFormat, SNIFF_BYTES};
 use shared::error::{AppError, FieldError};
 use uuid::Uuid;
 
@@ -90,7 +90,7 @@ impl<S: ObjectStorage, M: MediaAssetStore, A: Authorizer> MediaPermit<'_, S, M, 
 
         let tenant = self.who.tenant;
         let id = MediaAssetId::from_uuid(Uuid::now_v7());
-        let key = media::storage_key(tenant, id, format);
+        let key = media::storage_key(tenant, MediaCategory::Media, id, format);
         let source = Limited {
             head: Some(head),
             body,
@@ -109,6 +109,7 @@ impl<S: ObjectStorage, M: MediaAssetStore, A: Authorizer> MediaPermit<'_, S, M, 
 
         let asset = NewMediaAsset {
             id,
+            category: MediaCategory::Media,
             format,
             size_bytes,
             storage_key: key,

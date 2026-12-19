@@ -48,11 +48,13 @@ macro_rules! text_enum {
     };
 }
 
+pub mod archive;
 pub mod audit;
 pub mod authz;
 pub mod identity;
 pub mod master;
 pub mod media;
+pub mod photo_import;
 pub mod platform;
 pub mod student;
 pub mod student_import;

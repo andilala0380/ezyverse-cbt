@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO media_assets (tenant_id, id, kind, content_type, ext, size_bytes,\n                                       storage_key, original_name, created_by)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n             RETURNING id, ext, size_bytes, original_name, created_at",
+  "query": "INSERT INTO media_assets (tenant_id, id, category, kind, content_type, ext,\n                                       size_bytes, storage_key, original_name, created_by)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n             RETURNING id, ext, size_bytes, original_name, created_at",
   "describe": {
     "columns": [
       {
@@ -66,6 +66,7 @@
         "Text",
         "Text",
         "Text",
+        "Text",
         "Int8",
         "Text",
         "Text",
@@ -80,5 +81,5 @@
       false
     ]
   },
-  "hash": "1bb753e21e5cdd78d247f57eca9b6f651d73849c7c8a09bfa9fe47365555e9c0"
+  "hash": "beadb83244be5b3dc7fa300e538280213612b84a4c4bb7c204cf86389c59ad5d"
 }
