@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE students\n                SET nisn = CASE WHEN $3 THEN $4 ELSE nisn END,\n                    name = COALESCE($5, name),\n                    religion = CASE WHEN $6 THEN $7 ELSE religion END,\n                    class_id = COALESCE($8, class_id),\n                    session_slot_id = CASE WHEN $9 THEN $10 ELSE session_slot_id END,\n                    room_id = CASE WHEN $11 THEN $12 ELSE room_id END,\n                    card_password_enc = COALESCE($13, card_password_enc),\n                    updated_at = now()\n              WHERE tenant_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Uuid",
+        "Bool",
+        "Uuid",
+        "Bool",
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "741c27ce0a2e1cd4d8504369cd77ef20e8d92d104a9522b21e24c02e6dc7bbab"
+}

@@ -6,18 +6,13 @@ use std::sync::Arc;
 
 use application::media::{FILE_FIELD, MediaUpload, UploadMedia, file_rejected};
 use application::ports::authz::Authorizer;
-use application::ports::storage::{
-    ByteSource, MediaAsset, MediaAssetStore, ObjectStorage, StreamError,
-};
+use application::ports::storage::{MediaAsset, MediaAssetStore, ObjectStorage};
 use axum::Json;
-use axum::extract::multipart::{Field, MultipartError};
 use axum::extract::{FromRef, FromRequest, Multipart, Request, State};
 use axum::http::StatusCode;
-use axum::http::header::CONTENT_LENGTH;
 use domain::authz::catalog::perm::QUESTIONS_CREATE;
 use domain::media::MAX_MEDIA_BYTES;
 use serde::Serialize;
-use shared::error::AppError;
 use utoipa::ToSchema;
 
 use crate::access::timestamp;
@@ -25,9 +20,9 @@ use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
 use crate::error::ApiError;
 use crate::routing::{RouteTable, post};
-
-/// Ruang untuk batas dan header bagian multipart di atas isi berkas.
-const MULTIPART_OVERHEAD_BYTES: u64 = 1024 * 1024;
+use crate::upload::{
+    FieldSource, MULTIPART_OVERHEAD_BYTES, declared_too_large, multipart_rejected,
+};
 
 /// Batas body request upload: berkas terbesar ditambah kerangka multipart. Berkas sendiri dihitung
 /// dan dihentikan oleh use case di [`MAX_MEDIA_BYTES`].
@@ -123,43 +118,6 @@ pub struct MediaUploadForm {
     pub file: Vec<u8>,
 }
 
-/// Isi field multipart `file` sebagai [`ByteSource`].
-struct FieldSource<'a>(Field<'a>);
-
-impl ByteSource for FieldSource<'_> {
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, StreamError> {
-        match self.0.chunk().await {
-            Ok(chunk) => Ok(chunk.map(Vec::from)),
-            Err(error) => Err(stream_error(error)),
-        }
-    }
-}
-
-fn stream_error(error: MultipartError) -> StreamError {
-    if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
-        StreamError::TooLarge
-    } else {
-        StreamError::Broken(Box::new(error))
-    }
-}
-
-fn multipart_rejected(error: MultipartError) -> ApiError {
-    match stream_error(error) {
-        StreamError::TooLarge => file_rejected("too_large").into(),
-        StreamError::Broken(_) => AppError::validation(Vec::new()).into(),
-    }
-}
-
-/// `Content-Length` yang sudah melewati batas body; request seperti itu ditolak tanpa dibaca.
-fn declared_too_large(request: &Request) -> bool {
-    request
-        .headers()
-        .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-        .is_some_and(|length| length > BODY_LIMIT_BYTES)
-}
-
 #[utoipa::path(
     post,
     path = "/api/v1/admin/media",
@@ -184,7 +142,7 @@ where
 {
     let who = principal.actor(client.ip);
     let permit = state.upload.permit(&who).await?;
-    if declared_too_large(&request) {
+    if declared_too_large(&request, BODY_LIMIT_BYTES) {
         return Err(file_rejected("too_large").into());
     }
     let mut multipart = Multipart::from_request(request, &())

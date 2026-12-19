@@ -393,6 +393,7 @@ where
                 .map(|id| id.map(SessionSlotId::from_uuid)),
             room_id: room_id.flatten().map(|id| id.map(RoomId::from_uuid)),
             active: input.is_active,
+            credentials: None,
         };
         match self.store.update(who.tenant, id, &patch).await? {
             UpdateStudentOutcome::Updated {
@@ -605,6 +606,21 @@ mod tests {
             } else {
                 DeleteStudentOutcome::Deleted(STUDENT_USER)
             })
+        }
+
+        async fn username_owner(
+            &self,
+            _: TenantId,
+            _: &StudentUsername,
+        ) -> Result<crate::ports::students::UsernameOwner, StudentPortError> {
+            Err(StudentPortError::new("tidak dipakai"))
+        }
+
+        async fn import_lookups(
+            &self,
+            _: TenantId,
+        ) -> Result<domain::student_import::ImportLookups, StudentPortError> {
+            Err(StudentPortError::new("tidak dipakai"))
         }
     }
 

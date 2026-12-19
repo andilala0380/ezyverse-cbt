@@ -5,11 +5,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use application::student_import::RunStudentImport;
+use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly::{self, DragonflyPublisher};
 use infrastructure::observability::{self, ObservabilityConfig};
-use infrastructure::postgres::{PgAuthzEpochs, PgJobQueue, PgPartitionMaintenance, connect_pool};
+use infrastructure::password::PasswordHasher;
+use infrastructure::postgres::{
+    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgPartitionMaintenance, PgStudents, PgTenantJobs,
+    connect_pool,
+};
+use infrastructure::s3::S3Storage;
+use infrastructure::spreadsheet::CalamineSheets;
 use shared::config::WorkerConfig;
 use worker::assignment_expiry::AssignmentExpiryJob;
+use worker::import_students::ImportStudentsJob;
 use worker::partition::PartitionMaintenanceJob;
 use worker::runner::{JobHandler, Runner, RunnerSettings};
 
@@ -72,6 +81,18 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
     .await
     .context("gagal terhubung ke Dragonfly")?;
 
+    let hasher = PasswordHasher::new(&config.password_hash)
+        .await
+        .context("PASSWORD_HASH_* tidak valid")?;
+    let import_students = RunStudentImport::new(
+        S3Storage::new(&config.s3),
+        CalamineSheets,
+        PgTenantJobs::new(app_pool.clone()),
+        PgStudents::new(app_pool.clone()),
+        PgCardCredentials::new(app_pool.clone(), KeyRing::from_config(&config.kek), hasher),
+        DragonflyPublisher::new(dragonfly.clone()),
+    );
+
     let handlers: Vec<Arc<dyn JobHandler>> = vec![
         Arc::new(PartitionMaintenanceJob::new(PgPartitionMaintenance::new(
             pool.clone(),
@@ -80,6 +101,7 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
             PgAuthzEpochs::new(app_pool),
             DragonflyPublisher::new(dragonfly),
         )),
+        Arc::new(ImportStudentsJob::new(import_students)),
     ];
     let worker_id = format!(
         "ezcbt-worker:{}:{}",

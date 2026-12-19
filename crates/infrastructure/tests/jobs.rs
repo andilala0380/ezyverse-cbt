@@ -373,7 +373,8 @@ async fn lease_habis_kembali_ke_antrean_atau_failed() {
 
     let report = queue.requeue_expired().await.expect("requeue");
     assert_eq!(report.requeued, 1);
-    assert_eq!(report.failed_kinds, ["akhir"]);
+    let failed: Vec<&str> = report.failed.iter().map(|j| j.kind.as_str()).collect();
+    assert_eq!(failed, ["akhir"]);
     let r = row(&mut su, a_id).await;
     assert_eq!(
         (r.status.as_str(), r.attempts, r.locked_by),

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT role_id FROM user_role_assignments\n          WHERE tenant_id = $1 AND user_id = $2 AND role_id <> $3\n            AND (valid_until IS NULL OR valid_until > now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "role_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b5772e644117a20592ac220304e05d454f1d9ac618a7bc9262966a2ac7993add"
+}

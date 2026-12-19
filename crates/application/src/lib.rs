@@ -3,6 +3,7 @@
 pub mod access;
 pub mod authz;
 pub mod identity;
+pub mod job_runs;
 pub mod master;
 pub mod media;
 pub mod platform;
@@ -11,4 +12,5 @@ pub mod rbac;
 pub mod realtime;
 pub mod review;
 pub mod session_roles;
+pub mod student_import;
 pub mod tenancy;

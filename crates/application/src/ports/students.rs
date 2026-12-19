@@ -8,6 +8,7 @@ use std::net::IpAddr;
 use domain::identity::{UserId, UserStatus};
 use domain::master::{ClassId, RoomId, SessionSlotId};
 use domain::student::{CardPassword, Nisn, StudentId, StudentName, StudentUsername};
+use domain::student_import::{ImportLookups, RawRow};
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
@@ -106,6 +107,19 @@ impl fmt::Debug for NewStudent {
     }
 }
 
+/// Password Kartu Login baru: hash argon2id dan ciphertext. `Debug` tidak menampilkan isinya.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SealedCredentials {
+    pub password_hash: String,
+    pub card_password_enc: Vec<u8>,
+}
+
+impl fmt::Debug for SealedCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SealedCredentials(..)")
+    }
+}
+
 /// Perubahan untuk [`StudentStore::update`]; `None` = tidak diubah, `Some(None)` mengosongkan.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StudentPatch {
@@ -119,6 +133,8 @@ pub struct StudentPatch {
     /// `false` → `inactive`; `true` → `active` hanya dari `inactive` (`blocked_violation` dibuka
     /// lewat jalur lain).
     pub active: Option<bool>,
+    /// Password Kartu Login baru (import, Q-115); ciphertext terikat ID siswa yang diubah.
+    pub credentials: Option<SealedCredentials>,
 }
 
 /// Field yang ditolak penyimpanan: nilai unik sudah dipakai (`taken`) atau rujukan master yang
@@ -160,6 +176,24 @@ pub enum UpdateStudentOutcome {
     },
     NotFound,
     Rejected(Vec<StudentConflict>),
+}
+
+/// Pemilik sebuah username di tenant, tanpa membedakan huruf besar/kecil (import, Q-115).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsernameOwner {
+    /// Belum dipakai akun mana pun.
+    Nobody,
+    /// Siswa yang belum dihapus. `staff_conflict`: akunnya memegang peran yang bersama `siswa`
+    /// melanggar SSD aktif (Q-060), diperiksa ulang saat import (PRD 3.4).
+    Student {
+        id: StudentId,
+        user_id: UserId,
+        staff_conflict: bool,
+    },
+    /// Akun siswa yang datanya sudah dihapus; username tetap terpakai (Q-114).
+    DeletedStudent,
+    /// Akun berperan lain.
+    OtherRole,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,6 +241,45 @@ pub trait StudentStore: Send + Sync {
         tenant: TenantId,
         id: StudentId,
     ) -> impl Future<Output = Result<DeleteStudentOutcome, StudentPortError>> + Send;
+
+    /// Pemilik `username` (import, Q-115).
+    fn username_owner(
+        &self,
+        tenant: TenantId,
+        username: &StudentUsername,
+    ) -> impl Future<Output = Result<UsernameOwner, StudentPortError>> + Send;
+
+    /// Agama, kelas, sesi, dan ruang tenant yang belum dihapus, untuk mencocokkan baris import.
+    fn import_lookups(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<ImportLookups, StudentPortError>> + Send;
+}
+
+/// Galat membaca berkas import.
+#[derive(Debug, thiserror::Error)]
+pub enum SheetError {
+    /// Bukan berkas `.xlsx` yang dapat dibaca, atau tanpa sheet.
+    #[error("berkas bukan xlsx yang dapat dibaca")]
+    Unreadable(#[source] Box<dyn StdError + Send + Sync>),
+    /// Baris data melebihi batas pemanggil.
+    #[error("baris data melebihi batas")]
+    TooManyRows,
+    /// Galat lain (mis. tugas pembaca gagal).
+    #[error("pembacaan berkas import gagal")]
+    Failed(#[source] Box<dyn StdError + Send + Sync>),
+}
+
+/// Pembaca berkas import siswa (Q-115): sheet pertama, baris 1 header, hanya kolom yang dikenali
+/// [`domain::student_import::Header`]. Baris yang semua selnya kosong dilewati. CPU-berat, sehingga
+/// adapter menjalankannya di luar executor async.
+pub trait StudentSheetReader: Send + Sync {
+    /// Baris data urut nomor baris; `TooManyRows` begitu jumlahnya melewati `max_rows`.
+    fn read(
+        &self,
+        bytes: Vec<u8>,
+        max_rows: usize,
+    ) -> impl Future<Output = Result<Vec<RawRow>, SheetError>> + Send;
 }
 
 /// Pembuatan, hash, dan enkripsi password Kartu Login (AUTH-10, BE §8.2, §8.6).

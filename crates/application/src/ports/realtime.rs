@@ -8,6 +8,7 @@ use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::identity::PortError;
 
@@ -54,6 +55,15 @@ pub enum Event {
     ForceLogout { user: UserId, session: SessionId },
     /// Data otorisasi tenant berubah dan `authz_epoch` naik (BE §9.8, Q-068). Data kosong.
     AuthzChanged(AuthzAudience),
+    /// Progres job on-demand untuk pembuatnya (Q-115), digabung paling banyak satu per detik.
+    JobProgress {
+        user: UserId,
+        job: Uuid,
+        kind: &'static str,
+        status: &'static str,
+        processed: u32,
+        total: u32,
+    },
 }
 
 impl Event {
@@ -62,6 +72,7 @@ impl Event {
         match self {
             Self::ForceLogout { .. } => "force_logout",
             Self::AuthzChanged(_) => "authz_changed",
+            Self::JobProgress { .. } => "job_progress",
         }
     }
 
@@ -72,6 +83,7 @@ impl Event {
             Self::AuthzChanged(AuthzAudience::Staff) => "staff".to_owned(),
             Self::AuthzChanged(AuthzAudience::Internal) => "internal".to_owned(),
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
+            Self::JobProgress { user, .. } => format!("user:{user}"),
         }
     }
 
@@ -80,6 +92,20 @@ impl Event {
         match self {
             Self::ForceLogout { session, .. } => json!({ "session_id": session.to_string() }),
             Self::AuthzChanged(_) => json!({}),
+            Self::JobProgress {
+                job,
+                kind,
+                status,
+                processed,
+                total,
+                ..
+            } => json!({
+                "job_id": job.to_string(),
+                "kind": kind,
+                "status": status,
+                "processed": processed,
+                "total": total,
+            }),
         }
     }
 }

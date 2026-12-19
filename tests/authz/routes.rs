@@ -31,7 +31,7 @@ use infrastructure::postgres::PgRbacStore;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup, setup_with_storage};
+use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup, setup_with_storage, xlsx};
 use crate::ws_client::{Upgrade, connect};
 
 pub(crate) const PASSWORD: &str = "kata-sandi-uji-authz";
@@ -274,9 +274,15 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Post,
+        "/api/v1/admin/students/import",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Post,
         "/api/v1/admin/media",
         Expect::Perm("questions:create"),
     ),
+    (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
         "/api/v1/platform/plans",
@@ -729,6 +735,34 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Post, "/api/v1/admin/students/import") => {
+            // Berkas sintetis; job-nya hanya dibuat, tidak dijalankan worker di suite ini.
+            let file = xlsx(&[&["username", "nama", "kelas"], &["authz-impor", "Uji", "X-1"]]);
+            let mut body = b"--batas-authz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"siswa.xlsx\"\r\n\r\n".to_vec();
+            body.extend_from_slice(&file);
+            body.extend_from_slice(b"\r\n--batas-authz--\r\n");
+            env.send(
+                request(route.verb, route.path, access)
+                    .header(CONTENT_TYPE, "multipart/form-data; boundary=batas-authz")
+                    .header("Idempotency-Key", Uuid::new_v4().to_string())
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+        }
+        (Verb::Get, "/api/v1/jobs/{id}") => {
+            // Job milik pemanggil; tanpa token cukup id sembarang (401 sebelum dicari).
+            let id = match who {
+                Some(login) => insert_job_run(env, &login.user).await,
+                None => Uuid::new_v4().to_string(),
+            };
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/jobs/{id}"),
+                access,
+            )))
+            .await
+        }
         (Verb::Post, "/api/v1/admin/media") => {
             // PNG 1×1 sintetis; Garage asli dari `setup_with_storage`.
             let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
@@ -823,6 +857,20 @@ fn next_slot_name() -> String {
 
 /// Baris baru di `table` (`exam_session_slots` atau `rooms`) tenant A, ditulis langsung sebagai
 /// superuser. `table` hanya berasal dari kasus di atas, bukan dari masukan.
+/// Baris `job_runs` tenant A milik `user`; mengembalikan ID-nya.
+async fn insert_job_run(env: &Env, user: &str) -> String {
+    sqlx::query_scalar(
+        "INSERT INTO job_runs (tenant_id, id, kind, created_by, total)
+         VALUES ($1::uuid, gen_random_uuid(), 'import_students', $2::uuid, 0)
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(user)
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("job_runs")
+}
+
 async fn insert_slot(env: &Env, table: &str) -> String {
     let sql = format!(
         "INSERT INTO {table} (tenant_id, id, name, capacity)

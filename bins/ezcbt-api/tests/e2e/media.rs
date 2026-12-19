@@ -132,7 +132,7 @@ fn s3_client(env: &Env) -> aws_sdk_s3::Client {
 }
 
 /// Kunci semua objek dan jumlah upload multipart yang belum selesai di bucket uji.
-async fn bucket(env: &Env) -> (Vec<String>, usize) {
+pub(crate) async fn bucket(env: &Env) -> (Vec<String>, usize) {
     let client = s3_client(env);
     let objects = client
         .list_objects_v2()

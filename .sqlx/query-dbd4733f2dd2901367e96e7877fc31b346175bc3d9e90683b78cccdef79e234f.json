@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n                SET username = COALESCE($3, username),\n                    status = CASE WHEN $4::bool IS NULL THEN status\n                                  WHEN NOT $4 THEN 'inactive'\n                                  WHEN status = 'inactive' THEN 'active'\n                                  ELSE status END,\n                    password_hash = COALESCE($5, password_hash),\n                    updated_at = now()\n              WHERE tenant_id = $1 AND id = $2\n             RETURNING status",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dbd4733f2dd2901367e96e7877fc31b346175bc3d9e90683b78cccdef79e234f"
+}

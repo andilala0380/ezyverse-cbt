@@ -2,6 +2,7 @@
 
 pub mod assignment_expiry;
 pub mod cron;
+pub mod import_students;
 pub mod partition;
 pub mod runner;
 pub mod scheduler;

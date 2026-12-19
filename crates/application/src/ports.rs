@@ -4,6 +4,7 @@ pub mod access;
 pub mod audit;
 pub mod authz;
 pub mod identity;
+pub mod job_runs;
 pub mod jobs;
 pub mod master;
 pub mod platform;
