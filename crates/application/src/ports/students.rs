@@ -7,6 +7,7 @@ use std::net::IpAddr;
 
 use domain::identity::{UserId, UserStatus};
 use domain::master::{ClassId, RoomId, SessionSlotId};
+use domain::media::MediaAssetId;
 use domain::photo_import::PhotoTargets;
 use domain::student::{CardPassword, Nisn, StudentId, StudentName, StudentUsername};
 use domain::student_import::{ImportLookups, RawRow};
@@ -41,6 +42,8 @@ pub struct Student {
     pub session_slot_id: Option<SessionSlotId>,
     pub room_id: Option<RoomId>,
     pub status: UserStatus,
+    /// Foto siswa (`media_assets` kategori `photos`, Q-121); `None` bila belum ada.
+    pub photo_asset_id: Option<MediaAssetId>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }

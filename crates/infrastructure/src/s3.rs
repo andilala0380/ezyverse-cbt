@@ -8,6 +8,7 @@ use aws_sdk_s3::Client;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
+use domain::media::ByteRange;
 use shared::config::S3Config;
 
 /// Ukuran satu bagian upload multipart (ADR-0003). Berkas yang lebih kecil dikirim dengan satu
@@ -42,6 +43,27 @@ impl S3Storage {
         Self {
             client: Client::from_conf(sdk),
             bucket: config.bucket.clone(),
+        }
+    }
+
+    /// `GetObject`, utuh atau dengan header `Range`; `None` bila objek tidak ada.
+    async fn get_object(
+        &self,
+        key: &str,
+        range: Option<String>,
+    ) -> Result<Option<S3Reader>, StoragePortError> {
+        match self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .set_range(range)
+            .send()
+            .await
+        {
+            Ok(object) => Ok(Some(S3Reader { body: object.body })),
+            Err(error) if error.as_service_error().is_some_and(|e| e.is_no_such_key()) => Ok(None),
+            Err(error) => Err(StoragePortError::new(error)),
         }
     }
 
@@ -220,18 +242,16 @@ impl ObjectStorage for S3Storage {
     }
 
     async fn get_stream(&self, key: &str) -> Result<Option<S3Reader>, StoragePortError> {
-        match self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .send()
+        self.get_object(key, None).await
+    }
+
+    async fn get_range(
+        &self,
+        key: &str,
+        range: ByteRange,
+    ) -> Result<Option<S3Reader>, StoragePortError> {
+        self.get_object(key, Some(format!("bytes={}-{}", range.start, range.end)))
             .await
-        {
-            Ok(object) => Ok(Some(S3Reader { body: object.body })),
-            Err(error) if error.as_service_error().is_some_and(|e| e.is_no_such_key()) => Ok(None),
-            Err(error) => Err(StoragePortError::new(error)),
-        }
     }
 
     async fn delete(&self, key: &str) -> Result<(), StoragePortError> {
@@ -267,7 +287,7 @@ impl ObjectStorage for S3Storage {
     }
 }
 
-/// Isi objek dari [`S3Storage::get_stream`].
+/// Isi objek dari [`S3Storage::get_stream`] dan [`S3Storage::get_range`].
 pub struct S3Reader {
     body: ByteStream,
 }

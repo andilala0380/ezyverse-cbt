@@ -17,6 +17,7 @@ use domain::authz::RoleId;
 use domain::authz::constraints::ssd_violation;
 use domain::identity::{UserId, UserRole, UserStatus};
 use domain::master::{ClassId, RoomId, SessionSlotId};
+use domain::media::MediaAssetId;
 use domain::photo_import::PhotoTargets;
 use domain::student::{CardPassword, Nisn, StudentId, StudentName, StudentUsername};
 use domain::student_import::ImportLookups;
@@ -52,6 +53,7 @@ struct StudentRow {
     session_slot_id: Option<Uuid>,
     room_id: Option<Uuid>,
     status: String,
+    photo_asset_id: Option<Uuid>,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
 }
@@ -73,6 +75,7 @@ impl TryFrom<StudentRow> for Student {
             session_slot_id: row.session_slot_id.map(SessionSlotId::from_uuid),
             room_id: row.room_id.map(RoomId::from_uuid),
             status: UserStatus::parse(&row.status).map_err(port)?,
+            photo_asset_id: row.photo_asset_id.map(MediaAssetId::from_uuid),
             created_at: row.created_at,
             updated_at: row.updated_at,
         })
@@ -181,7 +184,7 @@ async fn fetch_student(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Student, Stude
         StudentRow,
         r#"SELECT s.id, s.user_id, u.username, s.nisn, s.name, s.religion, s.class_id,
                   c.class_code, c.grade_level, s.session_slot_id, s.room_id, u.status,
-                  s.created_at, s.updated_at
+                  s.photo_asset_id, s.created_at, s.updated_at
              FROM students s
              JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
              JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id
@@ -344,7 +347,7 @@ impl StudentStore for PgStudents {
             StudentRow,
             r#"SELECT s.id, s.user_id, u.username, s.nisn, s.name, s.religion, s.class_id,
                       c.class_code, c.grade_level, s.session_slot_id, s.room_id, u.status,
-                      s.created_at, s.updated_at
+                      s.photo_asset_id, s.created_at, s.updated_at
                  FROM students s
                  JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
                  JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id
