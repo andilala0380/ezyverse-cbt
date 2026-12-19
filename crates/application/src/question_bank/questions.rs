@@ -9,6 +9,7 @@
 //!   ABAC-04 saat impersonasi). Penerima berbagi hanya melihat.
 //! - **Galat:** galat field dijawab `validation_failed`, lalu soal berkunci opsi tanpa kunci
 //!   `missing_answer_key`, lalu isi kembar `duplicate_options`; keduanya membawa `details.numbers`.
+//! - **Wacana:** `passage_id` opsional harus wacana paket yang sama yang belum dihapus (Q-127).
 //! - **Urutan:** `sort_order` ditetapkan adapter saat soal dibuat dan tidak pernah berubah; menyunting
 //!   mempertahankan ID opsi, pernyataan, dan pasangan yang dikirim kembali.
 
@@ -18,9 +19,9 @@ use domain::audit::{Actor, AuditAction};
 use domain::authz::catalog::perm;
 use domain::media::MediaAssetId;
 use domain::question_bank::{
-    OptionDraft, PairDraft, QuestionDraft, QuestionId, QuestionIssues, QuestionPackageId,
-    QuestionPartId, QuestionType, QuestionWeight, StatementDraft, ValidQuestion, media_refs,
-    validate_question,
+    OptionDraft, PairDraft, PassageId, QuestionDraft, QuestionId, QuestionIssues,
+    QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight, StatementDraft, ValidQuestion,
+    media_refs, validate_question,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -35,7 +36,7 @@ use crate::ports::authz::{Authorizer, Principal, Resource};
 use crate::ports::question_packages::QuestionPackageStore;
 use crate::ports::questions::{
     NewQuestion, Question, QuestionBody, QuestionOption, QuestionPair, QuestionPortError,
-    QuestionQuery, QuestionStatement, QuestionStore,
+    QuestionQuery, QuestionSaved, QuestionStatement, QuestionStore,
 };
 
 impl From<QuestionPortError> for AppError {
@@ -86,6 +87,8 @@ pub struct PairInput {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QuestionInput {
     pub kind: Option<String>,
+    /// Wacana paket yang sama; `None` atau kosong = tanpa wacana.
+    pub passage_id: Option<String>,
     pub content: String,
     pub explanation: Option<String>,
     /// Bawaan 1 bila tidak dikirim.
@@ -129,6 +132,8 @@ fn part_id(fields: &mut Fields, field: &str, text: Option<&str>) -> Option<Quest
 /// Body yang sudah dibaca, sebelum validasi isi.
 struct Parsed {
     kind: Option<QuestionType>,
+    /// `Some(None)` = tanpa wacana; `None` = tidak sah.
+    passage: Option<Option<PassageId>>,
     weight: Option<QuestionWeight>,
     draft: QuestionDraft,
 }
@@ -151,6 +156,16 @@ fn parse(fields: &mut Fields, input: QuestionInput, existing: Option<&Question>)
                 fields.push("type", "invalid");
             }
             kind
+        }
+    };
+    let passage = match input.passage_id.as_deref().map(str::trim) {
+        None | Some("") => Some(None),
+        Some(text) => {
+            let id = Uuid::parse_str(text).ok().map(PassageId::from_uuid);
+            if id.is_none() {
+                fields.push("passage_id", "invalid");
+            }
+            id.map(Some)
         }
     };
     let weight = match input.weight {
@@ -226,6 +241,7 @@ fn parse(fields: &mut Fields, input: QuestionInput, existing: Option<&Question>)
     }
     Parsed {
         kind,
+        passage,
         weight,
         draft,
     }
@@ -269,9 +285,10 @@ fn numbered(code: ValidationCode, number: u32) -> AppError {
 }
 
 /// Isi siap simpan: turunan tanpa ID mendapat ID baru.
-fn body(valid: ValidQuestion, weight: QuestionWeight) -> QuestionBody {
+fn body(valid: ValidQuestion, passage: Option<PassageId>, weight: QuestionWeight) -> QuestionBody {
     let id = |id: Option<QuestionPartId>| id.unwrap_or(QuestionPartId::from_uuid(Uuid::now_v7()));
     QuestionBody {
+        passage_id: passage,
         content: valid.content,
         explanation: valid.explanation,
         weight,
@@ -305,6 +322,16 @@ fn body(valid: ValidQuestion, weight: QuestionWeight) -> QuestionBody {
     }
 }
 
+/// Soal tersimpan, atau galatnya: `not_found` (`missing`), atau `passage_id` tidak sah bila
+/// wacana terhapus di antara pemeriksaan dan penyimpanan.
+fn saved(outcome: QuestionSaved, missing: &'static str) -> Result<Question, AppError> {
+    match outcome {
+        QuestionSaved::Saved(question) => Ok(*question),
+        QuestionSaved::NotFound => Err(AppError::not_found(missing)),
+        QuestionSaved::PassageUnavailable => Err(crate::master::field("passage_id", "invalid")),
+    }
+}
+
 /// Kelola soal dalam paket.
 #[derive(Clone)]
 pub struct ManageQuestions<P, Q, A> {
@@ -322,10 +349,12 @@ where
         Self { packages, store }
     }
 
-    /// Validasi body sampai siap simpan; `number` = nomor soal untuk galat kunci dan kembar.
+    /// Validasi body soal di `package` sampai siap simpan; `number` = nomor soal untuk galat
+    /// kunci dan kembar.
     async fn prepare(
         &self,
         who: &Principal,
+        package: QuestionPackageId,
         input: QuestionInput,
         existing: Option<&Question>,
         number: u32,
@@ -333,9 +362,14 @@ where
         let mut fields = Fields::default();
         let Parsed {
             kind,
+            passage,
             weight,
             draft,
         } = parse(&mut fields, input, existing);
+        let passage_ok = match passage {
+            Some(Some(id)) => self.store.passage_usable(who.tenant, package, id).await?,
+            _ => true,
+        };
 
         let refs: BTreeSet<MediaAssetId> = texts(&draft)
             .iter()
@@ -372,6 +406,9 @@ where
         for field in &media_fields {
             fields.push(field, "invalid");
         }
+        if !passage_ok {
+            fields.push("passage_id", "invalid");
+        }
         fields.finish()?;
         if issues.missing_key {
             return Err(numbered(ValidationCode::MissingAnswerKey, number));
@@ -379,8 +416,8 @@ where
         if issues.duplicates {
             return Err(numbered(ValidationCode::DuplicateOptions, number));
         }
-        match (validated, weight) {
-            (Ok(valid), Some(weight)) => Ok((kind, body(valid, weight))),
+        match (validated, passage, weight) {
+            (Ok(valid), Some(passage), Some(weight)) => Ok((kind, body(valid, passage, weight))),
             _ => Err(AppError::internal("soal tidak lengkap setelah validasi")),
         }
     }
@@ -451,7 +488,7 @@ where
             .permitted(who, package, perm::QUESTIONS_UPDATE)
             .await?;
         let number = self.store.next_number(who.tenant, package).await?;
-        let (kind, body) = self.prepare(who, input, None, number).await?;
+        let (kind, body) = self.prepare(who, package, input, None, number).await?;
         let id = QuestionId::from_uuid(Uuid::now_v7());
         let question = NewQuestion {
             id,
@@ -461,10 +498,10 @@ where
             created_by: who.user,
         };
         let entry = audit(who, AuditAction::QuestionCreate, package, id);
-        self.store
-            .create(who.tenant, &question, &entry)
-            .await?
-            .ok_or(AppError::not_found("question_package"))
+        saved(
+            self.store.create(who.tenant, &question, &entry).await?,
+            "question_package",
+        )
     }
 
     /// Mengganti isi soal; tipe dan urutannya tetap.
@@ -484,13 +521,15 @@ where
             .await?
             .ok_or(AppError::not_found(ENTITY))?;
         let (_, body) = self
-            .prepare(who, input, Some(&existing), existing.number)
+            .prepare(who, package, input, Some(&existing), existing.number)
             .await?;
         let entry = audit(who, AuditAction::QuestionUpdate, package, id);
-        self.store
-            .update(who.tenant, package, id, &body, &entry)
-            .await?
-            .ok_or(AppError::not_found(ENTITY))
+        saved(
+            self.store
+                .update(who.tenant, package, id, &body, &entry)
+                .await?,
+            ENTITY,
+        )
     }
 
     /// Soft delete; soal lain tidak berubah urutan.
@@ -535,6 +574,8 @@ mod tests {
         existing: Option<Question>,
         next: u32,
         missing: Vec<MediaAssetId>,
+        passages: Vec<PassageId>,
+        passage_gone: bool,
         created: Mutex<Vec<(NewQuestion, AuditEntry)>>,
         updated: Mutex<Vec<QuestionBody>>,
         deleted: bool,
@@ -579,17 +620,32 @@ mod tests {
                 .collect())
         }
 
+        async fn passage_usable(
+            &self,
+            _: TenantId,
+            _: QuestionPackageId,
+            passage: PassageId,
+        ) -> Result<bool, QuestionPortError> {
+            Ok(self.passages.contains(&passage))
+        }
+
         async fn create(
             &self,
             _: TenantId,
             new: &NewQuestion,
             audit: &AuditEntry,
-        ) -> Result<Option<Question>, QuestionPortError> {
+        ) -> Result<QuestionSaved, QuestionPortError> {
+            if self.passage_gone {
+                return Ok(QuestionSaved::PassageUnavailable);
+            }
             self.created
                 .lock()
                 .unwrap()
                 .push((new.clone(), audit.clone()));
-            Ok(Some(question(new.kind, new.body.clone())))
+            Ok(QuestionSaved::Saved(Box::new(question(
+                new.kind,
+                new.body.clone(),
+            ))))
         }
 
         async fn update(
@@ -599,9 +655,11 @@ mod tests {
             _: QuestionId,
             body: &QuestionBody,
             _: &AuditEntry,
-        ) -> Result<Option<Question>, QuestionPortError> {
+        ) -> Result<QuestionSaved, QuestionPortError> {
             self.updated.lock().unwrap().push(body.clone());
-            Ok(self.existing.clone())
+            Ok(self.existing.clone().map_or(QuestionSaved::NotFound, |q| {
+                QuestionSaved::Saved(Box::new(q))
+            }))
         }
 
         async fn delete(
@@ -632,6 +690,7 @@ mod tests {
         question(
             QuestionType::MultipleChoice,
             QuestionBody {
+                passage_id: None,
                 content: "Ibu kota?".to_owned(),
                 explanation: None,
                 weight: QuestionWeight::DEFAULT,
@@ -922,5 +981,57 @@ mod tests {
             fields(&err),
             pairs(&[("cursor", "invalid"), ("limit", "invalid")])
         );
+    }
+
+    #[tokio::test]
+    async fn wacana_harus_milik_paket_dan_belum_dihapus() {
+        const PASSAGE: PassageId = PassageId::from_uuid(Uuid::from_u128(30));
+        let fake = owned();
+        let valid = || {
+            let mut input = choice(
+                "multiple_choice",
+                vec![opt(None, "Jakarta", true), opt(None, "Bandung", false)],
+            );
+            input.passage_id = Some(PASSAGE.to_string());
+            input
+        };
+        let store = Store {
+            passages: vec![PASSAGE],
+            ..Store::default()
+        };
+        let uc = ManageQuestions::new(ManagePackages::new(&fake, &fake), &store);
+        let created = uc.create(&principal(GURU), PACKAGE, valid()).await.unwrap();
+        assert_eq!(created.body.passage_id, Some(PASSAGE));
+
+        // Bukan wacana paket ini, ID tidak sah, atau terhapus saat disimpan.
+        let other = Store::default();
+        let uc = ManageQuestions::new(ManagePackages::new(&fake, &fake), &other);
+        let err = uc
+            .create(&principal(GURU), PACKAGE, valid())
+            .await
+            .unwrap_err();
+        assert_eq!(fields(&err), pairs(&[("passage_id", "invalid")]));
+        let mut input = valid();
+        input.passage_id = Some("bukan-uuid".to_owned());
+        let err = uc
+            .create(&principal(GURU), PACKAGE, input)
+            .await
+            .unwrap_err();
+        assert_eq!(fields(&err), pairs(&[("passage_id", "invalid")]));
+        let mut input = valid();
+        input.passage_id = Some("  ".to_owned());
+        let created = uc.create(&principal(GURU), PACKAGE, input).await.unwrap();
+        assert_eq!(created.body.passage_id, None);
+        let gone = Store {
+            passages: vec![PASSAGE],
+            passage_gone: true,
+            ..Store::default()
+        };
+        let uc = ManageQuestions::new(ManagePackages::new(&fake, &fake), &gone);
+        let err = uc
+            .create(&principal(GURU), PACKAGE, valid())
+            .await
+            .unwrap_err();
+        assert_eq!(fields(&err), pairs(&[("passage_id", "invalid")]));
     }
 }
