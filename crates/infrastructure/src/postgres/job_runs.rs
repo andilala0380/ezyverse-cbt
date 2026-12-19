@@ -268,6 +268,23 @@ impl TenantJobs for PgTenantJobs {
         tx.commit().await.map_err(port)
     }
 
+    async fn get(&self, tenant: TenantId, id: Uuid) -> Result<Option<JobRun>, JobRunError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let row = sqlx::query_as!(
+            JobRunRow,
+            "SELECT id, kind, created_by, status, total, processed, created, updated, failed,
+                    errors, created_at, updated_at
+               FROM job_runs WHERE tenant_id = $1 AND id = $2",
+            tenant.as_uuid(),
+            id
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        row.map(JobRun::try_from).transpose()
+    }
+
     async fn abandon(&self, tenant: TenantId, id: Uuid) -> Result<Option<JobRun>, JobRunError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let row = sqlx::query_as!(

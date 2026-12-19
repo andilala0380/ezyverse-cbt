@@ -5,6 +5,7 @@ pub mod access_manage;
 pub mod auth;
 pub mod bootstrap;
 pub mod error;
+pub mod jobs;
 pub mod json;
 pub mod master;
 pub mod media;

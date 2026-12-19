@@ -2285,6 +2285,52 @@
         }
       }
     },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "operationId": "get_job",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID job dari jawaban `202`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Keadaan job milik pemanggil.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `not_found` bila job tidak ada atau dibuat pengguna lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/platform/plans": {
       "get": {
         "tags": [
@@ -3434,6 +3480,94 @@
         "properties": {
           "job_id": {
             "type": "string"
+          }
+        }
+      },
+      "JobErrorResponse": {
+        "type": "object",
+        "description": "Satu baris berkas yang ditolak.",
+        "required": [
+          "row",
+          "field",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`required`, `invalid`, `taken`, `role_conflict`, `duplicate_in_file`, atau\n`constraint_violation`."
+          },
+          "constraint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Untuk `constraint_violation`: `ssd_student_staff`."
+          },
+          "field": {
+            "type": "string",
+            "description": "Nama kolom, mis. `username` atau `kelas`."
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Nomor baris di spreadsheet (header = 1).",
+            "minimum": 0
+          }
+        }
+      },
+      "JobResponse": {
+        "type": "object",
+        "description": "Keadaan job (Q-115).",
+        "required": [
+          "status",
+          "kind",
+          "total",
+          "processed",
+          "created",
+          "updated",
+          "failed",
+          "errors"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobErrorResponse"
+            },
+            "description": "Paling banyak 5.000 entri."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "Jenis job, mis. `import_students`."
+          },
+          "processed": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "description": "`queued`, `running`, `succeeded`, atau `failed`."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

@@ -9,6 +9,7 @@ use api::access_manage::{self, ManageState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
+use api::jobs::{self, JobState};
 use api::master::classes::ClassState;
 use api::master::coded::CodedState;
 use api::master::slots::SlotState;
@@ -23,6 +24,7 @@ use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
 use application::identity::{EndStudentSessions, RevocationNotice};
+use application::job_runs::GetJobRun;
 use application::master::ManageAcademicYears;
 use application::master::classes::ManageClasses;
 use application::master::coded::ManageCoded;
@@ -236,6 +238,10 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let job_state = JobState::new(
+        GetJobRun::new(PgTenantJobs::new(pool.clone())),
+        auth.authenticator(),
+    );
     let media_state = MediaState::new(
         UploadMedia::new(
             storage,
@@ -264,6 +270,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::slots::room_routes(rooms))
         .merge(master::students::routes(students))
         .merge(student_import::routes(student_import_state))
+        .merge(jobs::routes(job_state))
         .merge(media::routes(media_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));

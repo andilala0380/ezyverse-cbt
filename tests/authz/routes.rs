@@ -282,6 +282,7 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/media",
         Expect::Perm("questions:create"),
     ),
+    (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
         "/api/v1/platform/plans",
@@ -749,6 +750,19 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )
             .await
         }
+        (Verb::Get, "/api/v1/jobs/{id}") => {
+            // Job milik pemanggil; tanpa token cukup id sembarang (401 sebelum dicari).
+            let id = match who {
+                Some(login) => insert_job_run(env, &login.user).await,
+                None => Uuid::new_v4().to_string(),
+            };
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/jobs/{id}"),
+                access,
+            )))
+            .await
+        }
         (Verb::Post, "/api/v1/admin/media") => {
             // PNG 1×1 sintetis; Garage asli dari `setup_with_storage`.
             let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
@@ -843,6 +857,20 @@ fn next_slot_name() -> String {
 
 /// Baris baru di `table` (`exam_session_slots` atau `rooms`) tenant A, ditulis langsung sebagai
 /// superuser. `table` hanya berasal dari kasus di atas, bukan dari masukan.
+/// Baris `job_runs` tenant A milik `user`; mengembalikan ID-nya.
+async fn insert_job_run(env: &Env, user: &str) -> String {
+    sqlx::query_scalar(
+        "INSERT INTO job_runs (tenant_id, id, kind, created_by, total)
+         VALUES ($1::uuid, gen_random_uuid(), 'import_students', $2::uuid, 0)
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(user)
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("job_runs")
+}
+
 async fn insert_slot(env: &Env, table: &str) -> String {
     let sql = format!(
         "INSERT INTO {table} (tenant_id, id, name, capacity)

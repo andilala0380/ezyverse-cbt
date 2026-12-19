@@ -26,8 +26,8 @@ use crate::support::{A, Env, HOST_A, Reply, keys, setup_with_storage, xlsx};
 const PATH: &str = "/api/v1/admin/students/import";
 const BOUNDARY: &str = "batas-impor-ezcbt";
 
-/// Admin sekolah dan username staf lain (pemegang peran non-siswa).
-async fn prepared() -> (Env, Login, String) {
+/// Admin sekolah, serta username dan sesi guru (staf lain, pemegang peran non-siswa).
+async fn prepared() -> (Env, Login, String, Login) {
     let env = setup_with_storage().await;
     let users = seed(&env).await;
     let (_, id, username) = users
@@ -35,11 +35,31 @@ async fn prepared() -> (Env, Login, String) {
         .find(|(role, _, _)| *role == UserRole::AdminSekolah)
         .expect("admin");
     let admin = login(&env, id, username).await;
-    let (_, _, guru) = users
+    let (_, guru_id, guru) = users
         .iter()
         .find(|(role, _, _)| *role == UserRole::Guru)
         .expect("guru");
-    (env, admin, guru.clone())
+    let guru_login = login(&env, guru_id, guru).await;
+    (env, admin, guru.clone(), guru_login)
+}
+
+/// `GET /api/v1/jobs/{id}`.
+async fn get_job(env: &Env, who: &Login, id: &str) -> Reply {
+    env.send(
+        Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/jobs/{id}"))
+            .header(HOST, HOST_A)
+            .header(AUTHORIZATION, format!("Bearer {}", who.access))
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await
+}
+
+fn not_found(reply: &Reply) {
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+    assert_eq!(reply.body["code"], "not_found");
 }
 
 fn upload_request(who: &Login, key: Option<&str>, file: Option<&[u8]>) -> Request<Body> {
@@ -242,7 +262,7 @@ async fn card_password(env: &Env, username: &str) -> String {
 
 #[tokio::test]
 async fn baris_dibuat_diperbarui_dan_ditolak_per_baris() {
-    let (env, admin, guru) = prepared().await;
+    let (env, admin, guru, guru_login) = prepared().await;
     let kelas = class(&env, "X-IPA-1").await;
     let sesi = named(&env, "exam_session_slots", "Sesi 1").await;
     let ruang = named(&env, "rooms", "Lab 1").await;
@@ -337,10 +357,24 @@ async fn baris_dibuat_diperbarui_dan_ditolak_per_baris() {
     assert_eq!(queued["status"], "queued");
     assert_eq!(queued["total"], 9);
     assert_eq!(queued["created_by"], admin.user.as_str());
+    let reply = get_job(&env, &admin, &job).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({ "status": "queued", "kind": "import_students", "total": 9, "processed": 0,
+                "created": 0, "updated": 0, "failed": 0, "errors": [] })
+    );
+    // Hanya pembuat job yang dapat membacanya (Q-120).
+    not_found(&get_job(&env, &guru_login, &job).await);
+    not_found(&get_job(&env, &admin, &Uuid::new_v4().to_string()).await);
+    not_found(&get_job(&env, &admin, "bukan-uuid").await);
 
     run_job(&env, &job).await;
 
-    let done = job_run(&env, &job).await;
+    let reply = get_job(&env, &admin, &job).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let done = reply.body;
+    assert_eq!(done["kind"], "import_students");
     assert_eq!(
         [
             &done["status"],
@@ -434,7 +468,7 @@ async fn baris_dibuat_diperbarui_dan_ditolak_per_baris() {
 
 #[tokio::test]
 async fn kunci_idempoten_dan_batas_berkas() {
-    let (env, admin, _) = prepared().await;
+    let (env, admin, _, _) = prepared().await;
     class(&env, "X-1").await;
     let file = xlsx(&[&["username", "nama", "kelas"], &["ani", "Ani", "X-1"]]);
 

@@ -178,4 +178,11 @@ pub trait TenantJobs: Send + Sync {
         tenant: TenantId,
         id: Uuid,
     ) -> impl Future<Output = Result<Option<JobRun>, JobRunError>> + Send;
+
+    /// Job `id` di tenant itu, siapa pun pembuatnya (penyaringan pemilik di use case).
+    fn get(
+        &self,
+        tenant: TenantId,
+        id: Uuid,
+    ) -> impl Future<Output = Result<Option<JobRun>, JobRunError>> + Send;
 }

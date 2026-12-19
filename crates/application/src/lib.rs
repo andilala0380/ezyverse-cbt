@@ -3,6 +3,7 @@
 pub mod access;
 pub mod authz;
 pub mod identity;
+pub mod job_runs;
 pub mod master;
 pub mod media;
 pub mod platform;

@@ -810,6 +810,10 @@ mod tests {
         async fn abandon(&self, _: TenantId, _: Uuid) -> Result<Option<JobRun>, JobRunError> {
             Ok(Some(run_row(JobStatus::Failed)))
         }
+
+        async fn get(&self, _: TenantId, _: Uuid) -> Result<Option<JobRun>, JobRunError> {
+            Err(JobRunError::new("tidak dipakai"))
+        }
     }
 
     impl StudentStore for &Fake {
