@@ -12,6 +12,7 @@ mod classes;
 mod coded_master;
 mod media;
 mod media_download;
+mod passages;
 mod photo_import;
 mod platform;
 mod question_packages;
