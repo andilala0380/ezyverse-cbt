@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE questions SET deleted_at = now(), updated_at = now()\n              WHERE tenant_id = $1 AND package_id = $2 AND id = $3 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35ca628a31795ad765c56dae8ca0dcfc1ca9ed52a0a76bddc145c0ac596a1b51"
+}

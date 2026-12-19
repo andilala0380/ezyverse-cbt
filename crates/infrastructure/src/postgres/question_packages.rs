@@ -4,7 +4,8 @@
 //! Pembuatan paket dalam satu transaksi: kunci baris mapel dan jenis ujian (`FOR SHARE`, lihat
 //! [`super::master::coded`]), ambil NNN berikutnya dari penghitung awalannya (`INSERT ... ON
 //! CONFLICT DO UPDATE ... RETURNING` mengunci baris penghitung sampai commit, sehingga pembuatan
-//! bersamaan dengan awalan sama mendapat nomor berurutan), sisipkan paket, lalu tulis auditnya.
+//! bersamaan dengan awalan sama mendapat nomor berurutan), sisipkan paket, salin soal paket sumber
+//! bila paket adalah salinan (Q-126), lalu tulis auditnya.
 
 use std::collections::HashMap;
 
@@ -26,6 +27,7 @@ use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
 use super::master::classes::tenant_grade_levels;
+use super::questions::copy_questions;
 use super::students::contains_pattern;
 use super::{PgTenantUnitOfWork, TenantTx};
 
@@ -261,6 +263,11 @@ impl QuestionPackageStore for PgQuestionPackages {
         .execute(tx.conn())
         .await
         .map_err(port)?;
+        if let Some(source) = new.copy_from {
+            copy_questions(&mut tx, source, new.id, new.owner_id)
+                .await
+                .map_err(port)?;
+        }
         let mut entry = audit.clone();
         entry.details.insert("code".to_owned(), json!(code));
         insert_audit_entry(&mut tx, &entry).await.map_err(port)?;

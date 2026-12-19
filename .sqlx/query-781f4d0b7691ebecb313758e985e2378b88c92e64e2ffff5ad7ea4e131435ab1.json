@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO question_statements (tenant_id, id, question_id, sort_order, content, is_true)\n         SELECT s.tenant_id, uuidv7(), m.new_id, s.sort_order, s.content, s.is_true\n           FROM question_statements s\n           JOIN unnest($2::uuid[], $3::uuid[]) AS m(old_id, new_id) ON m.old_id = s.question_id\n          WHERE s.tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "781f4d0b7691ebecb313758e985e2378b88c92e64e2ffff5ad7ea4e131435ab1"
+}

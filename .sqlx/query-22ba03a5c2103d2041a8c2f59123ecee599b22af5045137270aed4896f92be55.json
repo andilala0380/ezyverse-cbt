@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM question_pairs\n          WHERE tenant_id = $1 AND question_id = $2 AND id <> ALL($3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22ba03a5c2103d2041a8c2f59123ecee599b22af5045137270aed4896f92be55"
+}
