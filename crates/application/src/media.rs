@@ -2,12 +2,20 @@
 //! pada tenant sebelum body dibaca. Jenis berkas ditentukan dari chunk pertama; berkas mengalir ke
 //! object storage tanpa pernah dimuat utuh ke memori, dan dihentikan begitu melewati
 //! [`MAX_MEDIA_BYTES`].
+//!
+//! Unduh media lewat URL bertanda tangan (BE §14; Q-123): [`DownloadMedia`].
 
 use domain::authz::catalog::perm;
-use domain::media::{self, MAX_MEDIA_BYTES, MediaAssetId, MediaCategory, MediaFormat, SNIFF_BYTES};
+use domain::media::{
+    self, ByteRange, MAX_MEDIA_BYTES, MediaAssetId, MediaCategory, MediaFormat, RangeRequest,
+    SNIFF_BYTES,
+};
+use domain::tenant::TenantId;
 use shared::error::{AppError, FieldError};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::media_url::MediaUrls;
 use crate::ports::authz::{Authorizer, Principal, Resource};
 use crate::ports::storage::{
     ByteSource, MediaAsset, MediaAssetStore, NewMediaAsset, ObjectStorage, PutError,
@@ -182,6 +190,102 @@ impl<B: ByteSource> ByteSource for Limited<B> {
     }
 }
 
+/// Parameter request unduhan: `exp` dan `sig` dari query (kosong bila tidak ada) dan header
+/// `Range`.
+#[derive(Debug, Clone, Copy)]
+pub struct MediaQuery<'a> {
+    pub exp: &'a str,
+    pub sig: &'a str,
+    pub range: Option<&'a str>,
+}
+
+/// Isi respons unduhan.
+pub enum MediaBody<R> {
+    /// Berkas utuh (`200`).
+    Full(R),
+    /// Satu rentang (`206`).
+    Partial(ByteRange, R),
+    /// Rentang di luar ukuran berkas (`416`), tanpa isi.
+    Unsatisfiable,
+}
+
+/// Media yang siap dikirim.
+pub struct MediaDownload<R> {
+    pub format: MediaFormat,
+    pub size_bytes: u64,
+    /// Batas berlaku URL, untuk `Cache-Control: private, max-age=…`.
+    pub expires_at: OffsetDateTime,
+    pub body: MediaBody<R>,
+}
+
+/// Unduhan media lewat URL bertanda tangan (BE §14; Q-123). Tenant diambil dari host request.
+/// Semua kegagalan (tanda tangan salah atau kedaluwarsa, tanda tangan untuk tenant atau media
+/// lain, media tidak ada atau terhapus) dijawab `not_found` yang sama.
+pub struct DownloadMedia<S, M> {
+    storage: S,
+    assets: M,
+    urls: MediaUrls,
+}
+
+impl<S: ObjectStorage, M: MediaAssetStore> DownloadMedia<S, M> {
+    pub fn new(storage: S, assets: M, urls: MediaUrls) -> Self {
+        Self {
+            storage,
+            assets,
+            urls,
+        }
+    }
+
+    pub async fn open(
+        &self,
+        tenant: TenantId,
+        media: MediaAssetId,
+        query: MediaQuery<'_>,
+        now: OffsetDateTime,
+    ) -> Result<MediaDownload<S::Reader>, AppError> {
+        let not_found = || AppError::not_found("media");
+        let expires_at = self
+            .urls
+            .verify(tenant, media, query.exp, query.sig, now)
+            .ok_or_else(not_found)?;
+        let stored = self
+            .assets
+            .find(tenant, media)
+            .await?
+            .ok_or_else(not_found)?;
+        let reader = match media::byte_range(query.range, stored.size_bytes) {
+            RangeRequest::Unsatisfiable => {
+                return Ok(MediaDownload {
+                    format: stored.format,
+                    size_bytes: stored.size_bytes,
+                    expires_at,
+                    body: MediaBody::Unsatisfiable,
+                });
+            }
+            RangeRequest::Full => self
+                .storage
+                .get_stream(&stored.storage_key)
+                .await?
+                .map(MediaBody::Full),
+            RangeRequest::Partial(range) => self
+                .storage
+                .get_range(&stored.storage_key, range)
+                .await?
+                .map(|reader| MediaBody::Partial(range, reader)),
+        };
+        let Some(body) = reader else {
+            tracing::warn!(media_id = %media, "objek media tidak ada di object storage");
+            return Err(not_found());
+        };
+        Ok(MediaDownload {
+            format: stored.format,
+            size_bytes: stored.size_bytes,
+            expires_at,
+            body,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::{IpAddr, Ipv4Addr};
@@ -195,7 +299,7 @@ mod tests {
 
     use super::*;
     use crate::ports::authz::{Action, EffectivePermissions};
-    use crate::ports::storage::ObjectInfo;
+    use crate::ports::storage::{ObjectInfo, StoredMedia};
 
     const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
     const GURU: UserId = UserId::from_uuid(Uuid::from_u128(2));
@@ -210,6 +314,11 @@ mod tests {
         objects: Mutex<Vec<(String, String, Vec<u8>)>>,
         deleted: Mutex<Vec<String>>,
         inserted: Mutex<Vec<NewMediaAsset>>,
+        /// Hasil `find` dan isi objek yang diunduh.
+        stored: Option<StoredMedia>,
+        object: Option<Vec<u8>>,
+        found: Mutex<Vec<(TenantId, MediaAssetId)>>,
+        reads: Mutex<Vec<(String, Option<ByteRange>)>>,
     }
 
     impl Authorizer for &Fake {
@@ -239,16 +348,17 @@ mod tests {
         }
     }
 
-    struct NoReader;
+    /// Isi objek, dikirim sebagai satu chunk.
+    struct Once(Option<Vec<u8>>);
 
-    impl ByteSource for NoReader {
+    impl ByteSource for Once {
         async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, StreamError> {
-            Ok(None)
+            Ok(self.0.take())
         }
     }
 
     impl ObjectStorage for &Fake {
-        type Reader = NoReader;
+        type Reader = Once;
 
         async fn put_stream<B: ByteSource>(
             &self,
@@ -268,8 +378,25 @@ mod tests {
             Ok(size)
         }
 
-        async fn get_stream(&self, _: &str) -> Result<Option<NoReader>, StoragePortError> {
-            Ok(None)
+        async fn get_stream(&self, key: &str) -> Result<Option<Once>, StoragePortError> {
+            self.reads.lock().unwrap().push((key.to_owned(), None));
+            Ok(self.object.clone().map(|data| Once(Some(data))))
+        }
+
+        async fn get_range(
+            &self,
+            key: &str,
+            range: ByteRange,
+        ) -> Result<Option<Once>, StoragePortError> {
+            self.reads
+                .lock()
+                .unwrap()
+                .push((key.to_owned(), Some(range)));
+            Ok(self.object.as_ref().map(|data| {
+                Once(Some(
+                    data[range.start as usize..=range.end as usize].to_vec(),
+                ))
+            }))
         }
 
         async fn delete(&self, key: &str) -> Result<(), StoragePortError> {
@@ -299,6 +426,15 @@ mod tests {
                 original_name: asset.original_name.clone(),
                 created_at: OffsetDateTime::UNIX_EPOCH,
             })
+        }
+
+        async fn find(
+            &self,
+            tenant: TenantId,
+            id: MediaAssetId,
+        ) -> Result<Option<StoredMedia>, StoragePortError> {
+            self.found.lock().unwrap().push((tenant, id));
+            Ok(self.stored.clone())
         }
     }
 
@@ -469,5 +605,147 @@ mod tests {
         assert!(matches!(error, AppError::Internal(_)));
         let key = fake.objects.lock().unwrap()[0].0.clone();
         assert_eq!(*fake.deleted.lock().unwrap(), vec![key]);
+    }
+
+    const MEDIA: MediaAssetId = MediaAssetId::from_uuid(Uuid::from_u128(9));
+    const KEY: &str = "tenants/t/media/m.png";
+
+    fn urls() -> MediaUrls {
+        MediaUrls::new(b"rahasia-media-0123456789abcdefghij").unwrap()
+    }
+
+    fn now() -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap()
+    }
+
+    fn downloadable(data: &[u8]) -> Fake {
+        Fake {
+            stored: Some(StoredMedia {
+                format: FORMATS_PNG,
+                size_bytes: data.len() as u64,
+                storage_key: KEY.to_owned(),
+            }),
+            object: Some(data.to_vec()),
+            ..Fake::default()
+        }
+    }
+
+    const FORMATS_PNG: MediaFormat = media::FORMATS[0];
+
+    /// `(exp, sig)` URL staf untuk `MEDIA` di `TENANT`.
+    fn signed() -> (String, String) {
+        let url = urls().for_staff(TENANT, MEDIA, now()).url;
+        let query = url.split_once('?').unwrap().1;
+        let (exp, sig) = query.split_once('&').unwrap();
+        (exp[4..].to_owned(), sig[4..].to_owned())
+    }
+
+    async fn open(
+        fake: &Fake,
+        tenant: TenantId,
+        exp: &str,
+        sig: &str,
+        range: Option<&str>,
+    ) -> Result<MediaDownload<Once>, AppError> {
+        DownloadMedia::new(fake, fake, urls())
+            .open(tenant, MEDIA, MediaQuery { exp, sig, range }, now())
+            .await
+    }
+
+    async fn content(body: MediaBody<Once>) -> (Option<ByteRange>, Vec<u8>) {
+        let (range, mut reader) = match body {
+            MediaBody::Full(reader) => (None, reader),
+            MediaBody::Partial(range, reader) => (Some(range), reader),
+            MediaBody::Unsatisfiable => panic!("tanpa isi"),
+        };
+        let mut data = Vec::new();
+        while let Some(chunk) = reader.next_chunk().await.unwrap() {
+            data.extend_from_slice(&chunk);
+        }
+        (range, data)
+    }
+
+    #[tokio::test]
+    async fn url_sah_mengunduh_berkas_utuh() {
+        let fake = downloadable(b"0123456789");
+        let (exp, sig) = signed();
+        let download = open(&fake, TENANT, &exp, &sig, None)
+            .await
+            .expect("terunduh");
+        assert_eq!(download.format.content_type, "image/png");
+        assert_eq!(download.size_bytes, 10);
+        assert_eq!(download.expires_at, now() + time::Duration::minutes(60));
+        assert_eq!(content(download.body).await, (None, b"0123456789".to_vec()));
+        assert_eq!(*fake.found.lock().unwrap(), vec![(TENANT, MEDIA)]);
+        assert_eq!(*fake.reads.lock().unwrap(), vec![(KEY.to_owned(), None)]);
+    }
+
+    #[tokio::test]
+    async fn range_mengunduh_sebagian_atau_ditolak() {
+        let fake = downloadable(b"0123456789");
+        let (exp, sig) = signed();
+        let download = open(&fake, TENANT, &exp, &sig, Some("bytes=-3"))
+            .await
+            .expect("sebagian");
+        let range = ByteRange { start: 7, end: 9 };
+        assert_eq!(content(download.body).await, (Some(range), b"789".to_vec()));
+
+        let download = open(&fake, TENANT, &exp, &sig, Some("bytes=10-"))
+            .await
+            .expect("di luar ukuran");
+        assert!(matches!(download.body, MediaBody::Unsatisfiable));
+        assert_eq!(download.size_bytes, 10);
+
+        let download = open(&fake, TENANT, &exp, &sig, Some("bytes=0-1,4-5"))
+            .await
+            .expect("beberapa rentang");
+        assert_eq!(content(download.body).await.0, None);
+        assert_eq!(
+            *fake.reads.lock().unwrap(),
+            vec![(KEY.to_owned(), Some(range)), (KEY.to_owned(), None)]
+        );
+    }
+
+    #[tokio::test]
+    async fn semua_kegagalan_menjadi_not_found() {
+        let fake = downloadable(b"0123456789");
+        let (exp, sig) = signed();
+        let other = TenantId::from_uuid(Uuid::from_u128(77));
+        for (tenant, exp, sig) in [
+            (other, exp.as_str(), sig.as_str()),
+            (TENANT, "", sig.as_str()),
+            (TENANT, exp.as_str(), ""),
+            (TENANT, "1800000000", sig.as_str()),
+        ] {
+            let error = open(&fake, tenant, exp, sig, None)
+                .await
+                .err()
+                .expect("ditolak");
+            assert!(
+                matches!(error, AppError::NotFound { entity: "media" }),
+                "{error:?}"
+            );
+        }
+        assert!(
+            fake.found.lock().unwrap().is_empty(),
+            "tanda tangan diperiksa lebih dulu"
+        );
+
+        let gone = Fake::default();
+        let error = open(&gone, TENANT, &exp, &sig, None)
+            .await
+            .err()
+            .expect("ditolak");
+        assert!(matches!(error, AppError::NotFound { .. }));
+
+        let orphan = Fake {
+            object: None,
+            ..downloadable(b"0123")
+        };
+        let error = open(&orphan, TENANT, &exp, &sig, None)
+            .await
+            .err()
+            .expect("ditolak");
+        assert!(matches!(error, AppError::NotFound { .. }));
     }
 }

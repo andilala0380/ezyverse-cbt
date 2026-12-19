@@ -5,7 +5,7 @@ use std::error::Error as StdError;
 use std::future::Future;
 
 use domain::identity::UserId;
-use domain::media::{MediaAssetId, MediaCategory, MediaFormat};
+use domain::media::{ByteRange, MediaAssetId, MediaCategory, MediaFormat};
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
@@ -73,6 +73,14 @@ pub trait ObjectStorage: Send + Sync {
         key: &str,
     ) -> impl Future<Output = Result<Option<Self::Reader>, StoragePortError>> + Send;
 
+    /// Rentang byte `range` objek sebagai aliran; `None` bila objek tidak ada. Pemanggil
+    /// memastikan rentang berada di dalam ukuran objek.
+    fn get_range(
+        &self,
+        key: &str,
+        range: ByteRange,
+    ) -> impl Future<Output = Result<Option<Self::Reader>, StoragePortError>> + Send;
+
     /// Menghapus objek; objek yang tidak ada bukan galat.
     fn delete(&self, key: &str) -> impl Future<Output = Result<(), StoragePortError>> + Send;
 
@@ -106,10 +114,25 @@ pub struct MediaAsset {
     pub created_at: OffsetDateTime,
 }
 
+/// Media yang belum dihapus, untuk diunduh (BE §14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredMedia {
+    pub format: MediaFormat,
+    pub size_bytes: u64,
+    pub storage_key: String,
+}
+
 pub trait MediaAssetStore: Send + Sync {
     fn insert(
         &self,
         tenant: TenantId,
         asset: &NewMediaAsset,
     ) -> impl Future<Output = Result<MediaAsset, StoragePortError>> + Send;
+
+    /// Media `id` milik `tenant` yang belum dihapus, apa pun kategorinya; `None` bila tidak ada.
+    fn find(
+        &self,
+        tenant: TenantId,
+        id: MediaAssetId,
+    ) -> impl Future<Output = Result<Option<StoredMedia>, StoragePortError>> + Send;
 }

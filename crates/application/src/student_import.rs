@@ -586,6 +586,14 @@ mod tests {
             Ok(self.file.clone().map(|file| Bytes(Some(file))))
         }
 
+        async fn get_range(
+            &self,
+            _: &str,
+            _: domain::media::ByteRange,
+        ) -> Result<Option<Bytes>, StoragePortError> {
+            unreachable!("job import tidak membaca rentang")
+        }
+
         async fn delete(&self, key: &str) -> Result<(), StoragePortError> {
             self.deleted.lock().unwrap().push(key.to_owned());
             Ok(())

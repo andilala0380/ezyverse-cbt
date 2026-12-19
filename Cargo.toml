@@ -20,6 +20,8 @@ rust_xlsxwriter = { version = "0.106", default-features = false }
 zip = { version = "9.1", default-features = false, features = ["deflate"] }
 # SHA-256 `request_hash` kunci idempoten (ADR-0011).
 sha2 = "0.11"
+# HMAC-SHA256 URL media bertanda tangan (ADR-0011).
+hmac = "0.13"
 # Deteksi jenis berkas dari magic bytes (BE §3, §14).
 infer = { version = "0.19", default-features = false }
 # Klien object storage S3-compatible tanpa TLS (ADR-0003).
