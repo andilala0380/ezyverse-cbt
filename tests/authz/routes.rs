@@ -327,6 +327,31 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/question-packages/{id}/copy",
         Expect::Perm("questions:create"),
     ),
+    (
+        Verb::Get,
+        "/api/v1/admin/question-packages/{id}/questions",
+        Expect::Perm("questions:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/question-packages/{id}/questions",
+        Expect::Perm("questions:create"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/question-packages/{id}/questions/{question_id}",
+        Expect::Perm("questions:view"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/question-packages/{id}/questions/{question_id}",
+        Expect::Perm("questions:update"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/question-packages/{id}/questions/{question_id}",
+        Expect::Perm("questions:delete"),
+    ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
@@ -907,6 +932,67 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        // Soal di paket milik pelaku (ABAC-02 dan aturan lihat paket).
+        (Verb::Get, "/api/v1/admin/question-packages/{id}/questions") => {
+            let id = insert_package(env, who).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/question-packages/{id}/questions"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/question-packages/{id}/questions") => {
+            let id = insert_package(env, who).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/question-packages/{id}/questions"),
+                    access,
+                ),
+                &json!({
+                    "type": "multiple_choice",
+                    "content": "Uji otorisasi?",
+                    "options": [
+                        { "content": "Ya", "is_correct": true },
+                        { "content": "Tidak" },
+                    ],
+                }),
+            ))
+            .await
+        }
+        (
+            Verb::Get | Verb::Delete,
+            "/api/v1/admin/question-packages/{id}/questions/{question_id}",
+        ) => {
+            let id = insert_package(env, who).await;
+            let question = insert_question(env, &id).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/question-packages/{id}/questions/{question}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Put, "/api/v1/admin/question-packages/{id}/questions/{question_id}") => {
+            let id = insert_package(env, who).await;
+            let question = insert_question(env, &id).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/question-packages/{id}/questions/{question}"),
+                    access,
+                ),
+                &json!({
+                    "content": "Uji otorisasi diubah?",
+                    "options": [
+                        { "content": "Ya", "is_correct": true },
+                        { "content": "Tidak" },
+                    ],
+                }),
+            ))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -1020,6 +1106,36 @@ async fn insert_package(env: &Env, who: Option<&Login>) -> String {
     .fetch_one(&mut su)
     .await
     .expect("paket soal")
+}
+
+/// Soal PG baru (dua opsi, satu kunci) di paket `package` tenant A, ditulis langsung sebagai
+/// superuser. Mengembalikan ID-nya.
+async fn insert_question(env: &Env, package: &str) -> String {
+    let mut su = env.superuser().await;
+    let question: String = sqlx::query_scalar(
+        "INSERT INTO questions (tenant_id, id, package_id, type, content, sort_order, created_by)
+         SELECT $1::uuid, gen_random_uuid(), p.id, 'multiple_choice', 'Uji otorisasi?', 1,
+                p.owner_id
+           FROM question_packages p
+          WHERE p.tenant_id = $1::uuid AND p.id = $2::uuid
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(package)
+    .fetch_one(&mut su)
+    .await
+    .expect("soal");
+    sqlx::query(
+        "INSERT INTO question_options (tenant_id, id, question_id, sort_order, content, is_correct)
+         VALUES ($1::uuid, gen_random_uuid(), $2::uuid, 1, 'Ya', true),
+                ($1::uuid, gen_random_uuid(), $2::uuid, 2, 'Tidak', false)",
+    )
+    .bind(A)
+    .bind(&question)
+    .execute(&mut su)
+    .await
+    .expect("opsi");
+    question
 }
 
 /// Nama sesi atau ruang yang belum dipakai di lingkungan uji (`Uji Otorisasi 1`, …).
