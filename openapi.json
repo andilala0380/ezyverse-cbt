@@ -1524,6 +1524,293 @@
         ]
       }
     },
+    "/api/v1/admin/question-packages/{id}/questions": {
+      "get": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Soal satu paket yang terlihat, satu halaman.",
+        "operationId": "list_questions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Soal paket, urut nomor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Membuat soal di akhir paket.",
+        "operationId": "create_question",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Soal dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/question-packages/{id}/questions/{question_id}": {
+      "get": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Satu soal di paket yang terlihat.",
+        "operationId": "get_question",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "description": "ID soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Soal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package` untuk paket yang tidak terlihat, `question`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Mengganti isi soal; tipe, nomor, dan ID turunan yang dikirim kembali tetap.",
+        "operationId": "update_question",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "description": "ID soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Soal diganti.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah dan `id` turunan yang bukan milik soal), `missing_answer_key` dan `duplicate_options` (`details.numbers`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Menghapus soal (soft delete); urutan soal lain tetap.",
+        "operationId": "delete_question",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "description": "ID soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Soal dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/question-packages/{id}/shares": {
       "put": {
         "tags": [
@@ -4682,6 +4969,308 @@
           "mode": {
             "type": "string",
             "description": "`off`, `shadow`, atau `enforce`."
+          }
+        }
+      },
+      "QuestionOptionRequest": {
+        "type": "object",
+        "description": "Satu opsi di body. Saat menyunting, kirim `id` opsi lama agar ID-nya tetap.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Wajib, 1–5.000 karakter setelah dipangkas.",
+            "default": ""
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "is_correct": {
+            "type": "boolean",
+            "description": "Bawaan `false`.",
+            "default": false
+          }
+        }
+      },
+      "QuestionOptionResponse": {
+        "type": "object",
+        "description": "Opsi PG, PG Kompleks, atau Benar/Salah beserta kuncinya.",
+        "required": [
+          "id",
+          "content",
+          "is_correct"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_correct": {
+            "type": "boolean"
+          }
+        }
+      },
+      "QuestionPairRequest": {
+        "type": "object",
+        "description": "Satu pasangan di body.",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "left_content": {
+            "type": "string",
+            "description": "Wajib, 1–5.000 karakter setelah dipangkas.",
+            "default": ""
+          },
+          "right_content": {
+            "type": "string",
+            "description": "Wajib, 1–5.000 karakter setelah dipangkas.",
+            "default": ""
+          }
+        }
+      },
+      "QuestionPairResponse": {
+        "type": "object",
+        "description": "Pasangan Menjodohkan beserta kuncinya.",
+        "required": [
+          "id",
+          "left_content",
+          "right_content"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "left_content": {
+            "type": "string"
+          },
+          "right_content": {
+            "type": "string"
+          }
+        }
+      },
+      "QuestionRequest": {
+        "type": "object",
+        "description": "Body `POST` dan `PUT`. `PUT` mengganti seluruh isi soal; turunan yang tidak dikirim dihapus.\nField yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Wajib, Markdown, 1–50.000 karakter setelah dipangkas."
+          },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pembahasan atau rubrik, maks. 50.000 karakter."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionOptionRequest"
+            },
+            "description": "PG dan PG Kompleks: 2–10 opsi; Benar/Salah: tepat 2."
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionPairRequest"
+            },
+            "description": "Menjodohkan: 2–20 pasangan."
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionStatementRequest"
+            },
+            "description": "Benar/Salah Majemuk: 1–20 pernyataan."
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib saat membuat; saat menyunting boleh tidak dikirim, tetapi bila dikirim harus sama.",
+            "example": "multiple_choice"
+          },
+          "weight": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "> 0, maks. 9999,99, dua desimal; bawaan 1."
+          }
+        }
+      },
+      "QuestionResponse": {
+        "type": "object",
+        "description": "Satu soal (DTO staf, memuat kunci).",
+        "required": [
+          "id",
+          "package_id",
+          "number",
+          "type",
+          "content",
+          "weight",
+          "options",
+          "statements",
+          "pairs",
+          "media",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Markdown; media dirujuk sebagai `media:{media_id}`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pembahasan atau rubrik (Markdown)."
+          },
+          "id": {
+            "type": "string"
+          },
+          "media": {
+            "type": "object",
+            "description": "URL bertanda tangan (berlaku 60 menit) per `media_id` yang dirujuk isi soal (BE §14).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Posisi di antara soal paket yang belum dihapus, mulai 1; tetap saat soal disunting.",
+            "example": 1,
+            "minimum": 0
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionOptionResponse"
+            },
+            "description": "Urut tampil; kosong kecuali PG, PG Kompleks, dan Benar/Salah."
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionPairResponse"
+            },
+            "description": "Kosong kecuali Menjodohkan."
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionStatementResponse"
+            },
+            "description": "Kosong kecuali Benar/Salah Majemuk."
+          },
+          "type": {
+            "type": "string",
+            "description": "`multiple_choice`, `complex_multiple_choice`, `true_false`, `multiple_true_false`,\n`matching`, atau `essay`.",
+            "example": "multiple_choice"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "weight": {
+            "type": "number",
+            "format": "double",
+            "description": "Bobot skor, dua desimal.",
+            "example": 1.0
+          }
+        }
+      },
+      "QuestionStatementRequest": {
+        "type": "object",
+        "description": "Satu pernyataan di body.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Wajib, 1–5.000 karakter setelah dipangkas.",
+            "default": ""
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "is_true": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Wajib.",
+            "default": null
+          }
+        }
+      },
+      "QuestionStatementResponse": {
+        "type": "object",
+        "description": "Pernyataan Benar/Salah Majemuk beserta kuncinya.",
+        "required": [
+          "id",
+          "content",
+          "is_true"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_true": {
+            "type": "boolean"
+          }
+        }
+      },
+      "QuestionsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionResponse"
+            },
+            "description": "Soal paket, urut nomor."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila tidak ada halaman berikutnya."
           }
         }
       },
