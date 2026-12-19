@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO questions (tenant_id, id, package_id, passage_id, type, content, explanation,\n                                weight, sort_order, created_by)\n         SELECT q.tenant_id, m.new_id, $2, pm.new_id, q.type, q.content, q.explanation, q.weight,\n                q.sort_order, $3\n           FROM questions q\n           JOIN unnest($4::uuid[], $5::uuid[]) AS m(old_id, new_id) ON m.old_id = q.id\n           LEFT JOIN unnest($6::uuid[], $7::uuid[]) AS pm(old_id, new_id)\n             ON pm.old_id = q.passage_id\n          WHERE q.tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "342e516ac06a7709cdfeb38a2d65308fe50f3a5ca328d02ac6094fe969d4165d"
+}

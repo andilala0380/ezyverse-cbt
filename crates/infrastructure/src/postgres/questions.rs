@@ -8,18 +8,21 @@
 //! - **Turunan:** opsi, pernyataan, dan pasangan disisipkan atau diperbarui menurut ID (`ON CONFLICT
 //!   DO UPDATE`), dan yang tidak tercantum lagi dihapus, sehingga ID yang dipertahankan use case
 //!   tetap ada.
+//! - **Wacana:** wacana yang dirujuk dikunci `FOR SHARE` saat soal disimpan, sehingga tidak dapat
+//!   dihapus bersamaan (penghapusan wacana mengunci `FOR UPDATE`, Q-127); FK komposit
+//!   `questions_passage_fkey` memastikan wacana milik paket yang sama.
 
 use std::collections::{HashMap, HashSet};
 
 use application::ports::audit::AuditEntry;
 use application::ports::questions::{
     NewQuestion, Question, QuestionBody, QuestionOption, QuestionPair, QuestionPortError,
-    QuestionQuery, QuestionStatement, QuestionStore,
+    QuestionQuery, QuestionSaved, QuestionStatement, QuestionStore,
 };
 use domain::identity::UserId;
 use domain::media::MediaAssetId;
 use domain::question_bank::{
-    QuestionId, QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight,
+    PassageId, QuestionId, QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight,
 };
 use domain::tenant::TenantId;
 use sqlx::PgPool;
@@ -36,6 +39,7 @@ fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> QuestionPor
 struct QuestionRow {
     id: Uuid,
     package_id: Uuid,
+    passage_id: Option<Uuid>,
     kind: String,
     content: String,
     explanation: Option<String>,
@@ -154,6 +158,7 @@ async fn with_parts(
                 sort_order: row.sort_order,
                 kind: QuestionType::parse(&row.kind).map_err(port)?,
                 body: QuestionBody {
+                    passage_id: row.passage_id.map(PassageId::from_uuid),
                     content: row.content,
                     explanation: row.explanation,
                     weight: QuestionWeight::from_hundredths(
@@ -178,11 +183,11 @@ async fn fetch_question(
 ) -> Result<Option<Question>, QuestionPortError> {
     let row = sqlx::query_as!(
         QuestionRow,
-        r#"SELECT id AS "id!", package_id AS "package_id!", kind AS "kind!",
+        r#"SELECT id AS "id!", package_id AS "package_id!", passage_id, kind AS "kind!",
                   content AS "content!", explanation, weight AS "weight!",
                   sort_order AS "sort_order!", number AS "number!",
                   created_at AS "created_at!", updated_at AS "updated_at!"
-             FROM (SELECT id, package_id, type AS kind, content, explanation,
+             FROM (SELECT id, package_id, passage_id, type AS kind, content, explanation,
                           (weight * 100)::integer AS weight, sort_order,
                           row_number() OVER (ORDER BY sort_order) AS number,
                           created_at, updated_at
@@ -197,6 +202,30 @@ async fn fetch_question(
     .await
     .map_err(port)?;
     Ok(with_parts(tx, row.into_iter().collect()).await?.pop())
+}
+
+/// Mengunci wacana `passage` milik `package` yang belum dihapus `FOR SHARE`; `false` bila tidak
+/// ada. Tanpa wacana selalu `true`.
+async fn lock_passage(
+    tx: &mut TenantTx<'_>,
+    package: QuestionPackageId,
+    passage: Option<PassageId>,
+) -> Result<bool, QuestionPortError> {
+    let Some(passage) = passage else {
+        return Ok(true);
+    };
+    let found = sqlx::query_scalar!(
+        "SELECT id FROM passages
+          WHERE tenant_id = $1 AND package_id = $2 AND id = $3 AND deleted_at IS NULL
+            FOR SHARE",
+        tx.tenant_id().as_uuid(),
+        package.as_uuid(),
+        passage.as_uuid()
+    )
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(port)?;
+    Ok(found.is_some())
 }
 
 /// Menyamakan turunan soal `question` dengan `body`: yang ID-nya ada diperbarui, yang baru
@@ -316,16 +345,43 @@ async fn sync_parts(
     Ok(())
 }
 
-/// Menyalin soal paket `from` yang belum dihapus ke paket `to` dengan ID baru dan `sort_order`
-/// sama, beserta opsi, pernyataan, dan pasangannya, milik `created_by` (Q-126). Dipanggil dalam
-/// transaksi pembuatan salinan paket.
-pub(crate) async fn copy_questions(
+/// Menyalin wacana dan soal paket `from` yang belum dihapus ke paket `to`, milik `created_by`:
+/// wacana mendapat ID baru (Q-127), soal mendapat ID baru dengan `sort_order` sama beserta opsi,
+/// pernyataan, dan pasangannya (Q-126), dan `passage_id` soal salinan menunjuk wacana salinan.
+/// Dipanggil dalam transaksi pembuatan salinan paket.
+pub(crate) async fn copy_contents(
     tx: &mut TenantTx<'_>,
     from: QuestionPackageId,
     to: QuestionPackageId,
     created_by: UserId,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let tenant = tx.tenant_id().as_uuid();
+    let passages = sqlx::query_scalar!(
+        "SELECT id FROM passages
+          WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL
+          ORDER BY created_at, id",
+        tenant,
+        from.as_uuid()
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let passage_copies: Vec<Uuid> = passages.iter().map(|_| Uuid::now_v7()).collect();
+    sqlx::query!(
+        "INSERT INTO passages (tenant_id, id, package_id, title, content, created_by)
+         SELECT p.tenant_id, m.new_id, $2, p.title, p.content, $3
+           FROM passages p
+           JOIN unnest($4::uuid[], $5::uuid[]) WITH ORDINALITY AS m(old_id, new_id, at)
+             ON m.old_id = p.id
+          WHERE p.tenant_id = $1
+          ORDER BY m.at",
+        tenant,
+        to.as_uuid(),
+        created_by.as_uuid(),
+        &passages,
+        &passage_copies
+    )
+    .execute(tx.conn())
+    .await?;
     let sources = sqlx::query_scalar!(
         "SELECT id FROM questions
           WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL
@@ -340,18 +396,22 @@ pub(crate) async fn copy_questions(
     }
     let copies: Vec<Uuid> = sources.iter().map(|_| Uuid::now_v7()).collect();
     sqlx::query!(
-        "INSERT INTO questions (tenant_id, id, package_id, type, content, explanation, weight,
-                                sort_order, created_by)
-         SELECT q.tenant_id, m.new_id, $2, q.type, q.content, q.explanation, q.weight,
+        "INSERT INTO questions (tenant_id, id, package_id, passage_id, type, content, explanation,
+                                weight, sort_order, created_by)
+         SELECT q.tenant_id, m.new_id, $2, pm.new_id, q.type, q.content, q.explanation, q.weight,
                 q.sort_order, $3
            FROM questions q
            JOIN unnest($4::uuid[], $5::uuid[]) AS m(old_id, new_id) ON m.old_id = q.id
+           LEFT JOIN unnest($6::uuid[], $7::uuid[]) AS pm(old_id, new_id)
+             ON pm.old_id = q.passage_id
           WHERE q.tenant_id = $1",
         tenant,
         to.as_uuid(),
         created_by.as_uuid(),
         &sources,
-        &copies
+        &copies,
+        &passages,
+        &passage_copies
     )
     .execute(tx.conn())
     .await?;
@@ -418,11 +478,11 @@ impl QuestionStore for PgQuestions {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let rows = sqlx::query_as!(
             QuestionRow,
-            r#"SELECT id AS "id!", package_id AS "package_id!", kind AS "kind!",
+            r#"SELECT id AS "id!", package_id AS "package_id!", passage_id, kind AS "kind!",
                       content AS "content!", explanation, weight AS "weight!",
                       sort_order AS "sort_order!", number AS "number!",
                       created_at AS "created_at!", updated_at AS "updated_at!"
-                 FROM (SELECT id, package_id, type AS kind, content, explanation,
+                 FROM (SELECT id, package_id, passage_id, type AS kind, content, explanation,
                               (weight * 100)::integer AS weight, sort_order,
                               row_number() OVER (ORDER BY sort_order) AS number,
                               created_at, updated_at
@@ -502,12 +562,34 @@ impl QuestionStore for PgQuestions {
             .collect())
     }
 
+    async fn passage_usable(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+        passage: PassageId,
+    ) -> Result<bool, QuestionPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let found = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM passages
+                               WHERE tenant_id = $1 AND package_id = $2 AND id = $3
+                                 AND deleted_at IS NULL) AS "found!""#,
+            tenant.as_uuid(),
+            package.as_uuid(),
+            passage.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(found)
+    }
+
     async fn create(
         &self,
         tenant: TenantId,
         question: &NewQuestion,
         audit: &AuditEntry,
-    ) -> Result<Option<Question>, QuestionPortError> {
+    ) -> Result<QuestionSaved, QuestionPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let package = sqlx::query_scalar!(
             "SELECT id FROM question_packages
@@ -520,13 +602,16 @@ impl QuestionStore for PgQuestions {
         .await
         .map_err(port)?;
         if package.is_none() {
-            return Ok(None);
+            return Ok(QuestionSaved::NotFound);
         }
         let body = &question.body;
+        if !lock_passage(&mut tx, question.package_id, body.passage_id).await? {
+            return Ok(QuestionSaved::PassageUnavailable);
+        }
         sqlx::query!(
-            "INSERT INTO questions (tenant_id, id, package_id, type, content, explanation, weight,
-                                    sort_order, created_by)
-             SELECT $1, $2, $3, $4, $5, $6, $7::integer::numeric / 100,
+            "INSERT INTO questions (tenant_id, id, package_id, passage_id, type, content,
+                                    explanation, weight, sort_order, created_by)
+             SELECT $1, $2, $3, $9, $4, $5, $6, $7::integer::numeric / 100,
                     COALESCE(max(sort_order), 0) + 1, $8
                FROM questions
               WHERE tenant_id = $1 AND package_id = $3",
@@ -537,7 +622,8 @@ impl QuestionStore for PgQuestions {
             body.content,
             body.explanation.as_deref(),
             i32::try_from(body.weight.hundredths()).map_err(port)?,
-            question.created_by.as_uuid()
+            question.created_by.as_uuid(),
+            body.passage_id.map(|id| id.as_uuid())
         )
         .execute(tx.conn())
         .await
@@ -548,7 +634,7 @@ impl QuestionStore for PgQuestions {
             .await?
             .ok_or_else(|| port("soal yang baru dibuat tidak terbaca"))?;
         tx.commit().await.map_err(port)?;
-        Ok(Some(created))
+        Ok(QuestionSaved::Saved(Box::new(created)))
     }
 
     async fn update(
@@ -558,25 +644,29 @@ impl QuestionStore for PgQuestions {
         id: QuestionId,
         body: &QuestionBody,
         audit: &AuditEntry,
-    ) -> Result<Option<Question>, QuestionPortError> {
+    ) -> Result<QuestionSaved, QuestionPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        if !lock_passage(&mut tx, package, body.passage_id).await? {
+            return Ok(QuestionSaved::PassageUnavailable);
+        }
         let updated = sqlx::query!(
             "UPDATE questions
-                SET content = $4, explanation = $5, weight = $6::integer::numeric / 100,
-                    updated_at = now()
+                SET passage_id = $7, content = $4, explanation = $5,
+                    weight = $6::integer::numeric / 100, updated_at = now()
               WHERE tenant_id = $1 AND package_id = $2 AND id = $3 AND deleted_at IS NULL",
             tenant.as_uuid(),
             package.as_uuid(),
             id.as_uuid(),
             body.content,
             body.explanation.as_deref(),
-            i32::try_from(body.weight.hundredths()).map_err(port)?
+            i32::try_from(body.weight.hundredths()).map_err(port)?,
+            body.passage_id.map(|id| id.as_uuid())
         )
         .execute(tx.conn())
         .await
         .map_err(port)?;
         if updated.rows_affected() == 0 {
-            return Ok(None);
+            return Ok(QuestionSaved::NotFound);
         }
         sync_parts(&mut tx, id, body).await?;
         insert_audit_entry(&mut tx, audit).await.map_err(port)?;
@@ -584,7 +674,7 @@ impl QuestionStore for PgQuestions {
             .await?
             .ok_or_else(|| port("soal yang baru disunting tidak terbaca"))?;
         tx.commit().await.map_err(port)?;
-        Ok(Some(question))
+        Ok(QuestionSaved::Saved(Box::new(question)))
     }
 
     async fn delete(

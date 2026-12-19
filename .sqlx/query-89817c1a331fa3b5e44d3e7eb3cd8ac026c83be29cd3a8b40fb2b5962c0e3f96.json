@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE passages SET deleted_at = now(), updated_at = now()\n              WHERE tenant_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "89817c1a331fa3b5e44d3e7eb3cd8ac026c83be29cd3a8b40fb2b5962c0e3f96"
+}
