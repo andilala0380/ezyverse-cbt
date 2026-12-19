@@ -18,8 +18,6 @@ use crate::tenant::TenantId;
 pub const MAX_ZIP_BYTES: u64 = 100 * 1024 * 1024;
 /// Jumlah entri terbesar di direktori pusat ZIP, termasuk yang dilewati (Q-121).
 pub const MAX_ZIP_ENTRIES: usize = 5_000;
-/// Bawaan `PHOTO_MAX_BYTES`: ukuran foto terbesar setelah dekompresi (Q-121: 2 MB).
-pub const DEFAULT_PHOTO_MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// `Content-Type` objek ZIP yang diunggah.
 pub const ZIP_CONTENT_TYPE: &str = "application/zip";
 
