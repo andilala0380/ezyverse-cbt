@@ -423,6 +423,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/students/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["import_students"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/students/{id}": {
         parameters: {
             query?: never;
@@ -1033,6 +1049,10 @@ export interface components {
             /** @description RFC 3339. */
             ends_at: string;
         };
+        /** @description Job import yang dibuat. Progresnya dikirim event `job_progress` ke pembuatnya. */
+        JobAccepted: {
+            job_id: string;
+        };
         /** @description Body `POST /auth/login` (PRD 9, Q-036). Field yang tidak dikirim dianggap kosong. */
         LoginRequest: {
             /**
@@ -1319,6 +1339,15 @@ export interface components {
             /** Format: int32 */
             max_count: number;
             roles: components["schemas"]["RoleResponse"][];
+        };
+        /** @description Body `multipart/form-data`. */
+        StudentImportForm: {
+            /**
+             * Format: binary
+             * @description Satu berkas `.xlsx`, maks. 5 MB dan 5.000 baris data. Sheet pertama, header di baris 1:
+             *     `username`, `nama`, `kelas` wajib; `nisn`, `agama`, `sesi`, `ruang`, `password` opsional.
+             */
+            file: string;
         };
         /** @description Satu siswa. Password Kartu Login tidak pernah dikembalikan (Q-114). */
         StudentResponse: {
@@ -2675,6 +2704,42 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `invalid`, `taken` untuk `nisn`; `required`, `invalid` untuk `name` dan `class_id`; `invalid` untuk `religion`, `session_slot_id`, `room_id`, `password`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_students: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan berkas yang sama dalam 24 jam mengembalikan job yang sama. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["StudentImportForm"];
+            };
+        };
+        responses: {
+            /** @description Berkas diterima; baris dikerjakan job latar. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; `required`, `too_large`, `type_not_allowed` untuk `file`), `idempotency_conflict` bila kunci sudah dipakai dengan berkas lain. */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -106,6 +106,11 @@ pub struct Reply {
 }
 
 impl Env {
+    /// Hasher argon2id uji (parameter kecil), sama dengan yang dipakai node.
+    pub fn hasher(&self) -> PasswordHasher {
+        self.hasher.clone()
+    }
+
     /// Pool `ezcbt_app` (dengan RLS).
     pub async fn app_pool(&self) -> PgPool {
         connect_pool(&url(&self.pg_base, "ezcbt_app"), 2, 0)
@@ -482,4 +487,20 @@ async fn node(
         .await
     });
     (app, addr)
+}
+
+/// Berkas `.xlsx` sintetis untuk import (sheet pertama); `""` = sel kosong.
+pub fn xlsx(rows: &[&[&str]]) -> Vec<u8> {
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let sheet = book.add_worksheet();
+    for (r, row) in rows.iter().enumerate() {
+        for (c, value) in row.iter().enumerate() {
+            if !value.is_empty() {
+                let r = u32::try_from(r).expect("baris");
+                let c = u16::try_from(c).expect("kolom");
+                sheet.write_string(r, c, *value).expect("sel");
+            }
+        }
+    }
+    book.save_to_buffer().expect("xlsx")
 }

@@ -1210,8 +1210,8 @@ mod tests {
             .await
             .expect_err("gagal");
         assert!(matches!(error, ImportFailure::Students(_)));
-        let records = fake.records.lock().unwrap();
-        assert_eq!(records.last().map(|r| r.0), Some(JobStatus::Failed));
+        let last = fake.records.lock().unwrap().last().map(|r| r.0);
+        assert_eq!(last, Some(JobStatus::Failed));
         assert_eq!(*fake.deleted.lock().unwrap(), [storage_key(TENANT, JOB)]);
 
         let missing = Fake::default();

@@ -1711,6 +1711,62 @@
         ]
       }
     },
+    "/api/v1/admin/students/import": {
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "operationId": "import_students",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan berkas yang sama dalam 24 jam mengembalikan job yang sama.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentImportForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Berkas diterima; baris dikerjakan job latar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; `required`, `too_large`, `type_not_allowed` untuk `file`), `idempotency_conflict` bila kunci sudah dipakai dengan berkas lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/students/{id}": {
       "delete": {
         "tags": [
@@ -3369,6 +3425,18 @@
           }
         }
       },
+      "JobAccepted": {
+        "type": "object",
+        "description": "Job import yang dibuat. Progresnya dikirim event `job_progress` ke pembuatnya.",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "description": "Body `POST /auth/login` (PRD 9, Q-036). Field yang tidak dikirim dianggap kosong.",
@@ -4225,6 +4293,20 @@
             "items": {
               "$ref": "#/components/schemas/RoleResponse"
             }
+          }
+        }
+      },
+      "StudentImportForm": {
+        "type": "object",
+        "description": "Body `multipart/form-data`.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Satu berkas `.xlsx`, maks. 5 MB dan 5.000 baris data. Sheet pertama, header di baris 1:\n`username`, `nama`, `kelas` wajib; `nisn`, `agama`, `sesi`, `ruang`, `password` opsional."
           }
         }
       },

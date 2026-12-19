@@ -14,5 +14,7 @@ pub mod platform;
 pub mod query;
 pub mod router;
 pub mod routing;
+pub mod student_import;
 pub mod tenancy;
+pub mod upload;
 pub mod ws;

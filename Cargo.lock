@@ -1522,6 +1522,7 @@ dependencies = [
  "fred",
  "infrastructure",
  "jsonwebtoken",
+ "rust_xlsxwriter",
  "serde_json",
  "shared",
  "sqlx",

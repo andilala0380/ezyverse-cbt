@@ -31,7 +31,7 @@ use infrastructure::postgres::PgRbacStore;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup, setup_with_storage};
+use crate::support::{A, CONSOLE_HOST, Env, HOST_A, TEST_POLICY, setup, setup_with_storage, xlsx};
 use crate::ws_client::{Upgrade, connect};
 
 pub(crate) const PASSWORD: &str = "kata-sandi-uji-authz";
@@ -270,6 +270,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     (
         Verb::Delete,
         "/api/v1/admin/students/{id}",
+        Expect::Perm("master:manage"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/students/import",
         Expect::Perm("master:manage"),
     ),
     (
@@ -727,6 +732,21 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 &format!("/api/v1/admin/students/{id}"),
                 access,
             )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/students/import") => {
+            // Berkas sintetis; job-nya hanya dibuat, tidak dijalankan worker di suite ini.
+            let file = xlsx(&[&["username", "nama", "kelas"], &["authz-impor", "Uji", "X-1"]]);
+            let mut body = b"--batas-authz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"siswa.xlsx\"\r\n\r\n".to_vec();
+            body.extend_from_slice(&file);
+            body.extend_from_slice(b"\r\n--batas-authz--\r\n");
+            env.send(
+                request(route.verb, route.path, access)
+                    .header(CONTENT_TYPE, "multipart/form-data; boundary=batas-authz")
+                    .header("Idempotency-Key", Uuid::new_v4().to_string())
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
             .await
         }
         (Verb::Post, "/api/v1/admin/media") => {

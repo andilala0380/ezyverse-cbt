@@ -23,6 +23,8 @@ aws-smithy-http-client.workspace = true
 domain.workspace = true
 fred.workspace = true
 jsonwebtoken.workspace = true
+# Berkas import siswa uji (tests/e2e/student_import.rs).
+rust_xlsxwriter.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 testcontainers.workspace = true
