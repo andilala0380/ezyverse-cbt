@@ -31,7 +31,8 @@ use application::master::classes::ManageClasses;
 use application::master::coded::ManageCoded;
 use application::master::slots::ManageSlots;
 use application::master::students::ManageStudents;
-use application::media::UploadMedia;
+use application::media::{DownloadMedia, UploadMedia};
+use application::media_url::MediaUrls;
 use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::realtime::Realtime;
@@ -83,6 +84,8 @@ pub struct Deps<'a> {
     pub base_domain: &'a str,
     /// Object storage media (BE §14; ADR-0003).
     pub storage: S3Storage,
+    /// Penerbit dan pemeriksa URL media bertanda tangan (`MEDIA_URL_SECRET`, BE §14).
+    pub media_urls: MediaUrls,
 }
 
 /// Aplikasi yang siap dilayani.
@@ -112,6 +115,7 @@ pub fn app(deps: Deps<'_>) -> App {
         primary_domain,
         base_domain,
         storage,
+        media_urls,
     } = deps;
 
     let sessions = PgSessionStore::new(pool.clone());
@@ -231,6 +235,7 @@ pub fn app(deps: Deps<'_>) -> App {
             Arc::clone(&authorizer),
         ),
         auth.authenticator(),
+        media_urls.clone(),
     );
     let student_import_state = StudentImportState::new(
         StartStudentImport::new(
@@ -256,10 +261,16 @@ pub fn app(deps: Deps<'_>) -> App {
     );
     let media_state = MediaState::new(
         UploadMedia::new(
-            storage,
+            storage.clone(),
             PgMediaAssets::new(pool.clone()),
             Arc::clone(&authorizer),
         ),
+        DownloadMedia::new(
+            storage,
+            PgMediaAssets::new(pool.clone()),
+            media_urls.clone(),
+        ),
+        media_urls,
         auth.authenticator(),
     );
     let review = AccessState::new(

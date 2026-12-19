@@ -2387,6 +2387,89 @@
         ]
       }
     },
+    "/api/v1/media/{media_id}": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Isi media lewat URL bertanda tangan dari DTO (BE §14; Q-123).",
+        "operationId": "download_media",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "description": "ID media.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exp",
+            "in": "query",
+            "description": "Batas berlaku, detik Unix.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "query",
+            "description": "HMAC-SHA256 base64url tanpa padding.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Berkas utuh. Header: `Content-Type`, `Content-Length`, `Accept-Ranges: bytes`, `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=<sisa masa berlaku>`. Header `Range` yang tidak bisa diurai atau berisi beberapa rentang diabaikan.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Satu rentang dari header `Range` (`bytes=a-b`, `bytes=a-`, `bytes=-n`), dengan `Content-Range`.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Rentang di luar ukuran berkas; `Content-Range: bytes */<ukuran>`, tanpa isi."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `not_found` (`media`) untuk tanda tangan atau `exp` yang hilang, salah, atau kedaluwarsa, URL tenant lain, host bukan tenant, dan media yang tidak ada atau sudah dihapus.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/platform/plans": {
       "get": {
         "tags": [
@@ -3760,13 +3843,15 @@
       },
       "MediaResponse": {
         "type": "object",
-        "description": "Media yang tersimpan. URL unduhannya diterbitkan di DTO yang memuat konten (BE §14).",
+        "description": "Media yang tersimpan, dengan URL unduhan untuk pengunggah.",
         "required": [
           "id",
           "kind",
           "content_type",
           "size_bytes",
-          "created_at"
+          "created_at",
+          "url",
+          "url_expires_at"
         ],
         "properties": {
           "content_type": {
@@ -3796,6 +3881,16 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "url": {
+            "type": "string",
+            "description": "URL unduhan bertanda tangan, relatif terhadap host tenant (BE §14; Q-123).",
+            "example": "/api/v1/media/0193c6a0-0000-7000-8000-000000000000?exp=1800003600&sig=…"
+          },
+          "url_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Batas berlaku `url` (60 menit)."
           }
         }
       },
@@ -4547,6 +4642,13 @@
               "null"
             ],
             "description": "10 digit, atau `null`."
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL foto bertanda tangan, berlaku 60 menit (BE §14); `null` bila siswa belum punya foto."
           },
           "religion": {
             "type": [

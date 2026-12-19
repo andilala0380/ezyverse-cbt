@@ -114,6 +114,84 @@ pub fn original_name(raw: Option<&str>) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// Rentang byte inklusif sebuah berkas, `start ≤ end < ukuran`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteRange {
+    pub start: u64,
+    pub end: u64,
+}
+
+impl ByteRange {
+    /// Jumlah byte dalam rentang.
+    pub fn byte_count(self) -> u64 {
+        self.end - self.start + 1
+    }
+}
+
+/// Cara melayani header `Range` (RFC 9110 §14; Q-123).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RangeRequest {
+    /// Tanpa header, header yang tidak bisa diurai, atau beberapa rentang: berkas utuh (`200`).
+    Full,
+    /// Satu rentang yang bisa dipenuhi (`206`).
+    Partial(ByteRange),
+    /// Rentang di luar ukuran berkas (`416`).
+    Unsatisfiable,
+}
+
+/// Header `Range` untuk berkas berukuran `size` byte. Hanya satu rentang `bytes=a-b`, `bytes=a-`,
+/// atau `bytes=-n` yang dilayani; ujung yang melewati ukuran dipotong ke byte terakhir.
+pub fn byte_range(header: Option<&str>, size: u64) -> RangeRequest {
+    let Some(spec) = header.and_then(single_range) else {
+        return RangeRequest::Full;
+    };
+    let range = match spec {
+        (Some(start), end) => {
+            if start >= size {
+                return RangeRequest::Unsatisfiable;
+            }
+            let end = end.map_or(size - 1, |end| end.min(size - 1));
+            ByteRange { start, end }
+        }
+        (None, Some(suffix)) => {
+            if suffix == 0 || size == 0 {
+                return RangeRequest::Unsatisfiable;
+            }
+            ByteRange {
+                start: size - suffix.min(size),
+                end: size - 1,
+            }
+        }
+        (None, None) => return RangeRequest::Full,
+    };
+    RangeRequest::Partial(range)
+}
+
+/// `(awal, akhir)` dari satu rentang byte; `None` bila sintaks tidak sah atau ada beberapa rentang.
+fn single_range(header: &str) -> Option<(Option<u64>, Option<u64>)> {
+    let (unit, set) = header.trim().split_once('=')?;
+    if !unit.trim().eq_ignore_ascii_case("bytes") || set.contains(',') {
+        return None;
+    }
+    let (first, last) = set.trim().split_once('-')?;
+    let number = |text: &str| -> Option<Option<u64>> {
+        let text = text.trim();
+        if text.is_empty() {
+            Some(None)
+        } else if text.bytes().all(|b| b.is_ascii_digit()) {
+            text.parse().ok().map(Some)
+        } else {
+            None
+        }
+    };
+    let (first, last) = (number(first)?, number(last)?);
+    match (first, last) {
+        (Some(start), Some(end)) if start > end => None,
+        (None, None) => None,
+        spec => Some(spec),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
@@ -221,6 +299,61 @@ mod tests {
         }
         for category in [MediaCategory::Media, MediaCategory::Photos] {
             assert_eq!(MediaCategory::parse(category.as_str()), Ok(category));
+        }
+    }
+
+    fn part(start: u64, end: u64) -> RangeRequest {
+        RangeRequest::Partial(ByteRange { start, end })
+    }
+
+    #[test]
+    fn satu_rentang_dilayani() {
+        assert_eq!(byte_range(Some("bytes=0-99"), 1000), part(0, 99));
+        assert_eq!(byte_range(Some("bytes=500-"), 1000), part(500, 999));
+        assert_eq!(byte_range(Some("bytes=-100"), 1000), part(900, 999));
+        assert_eq!(byte_range(Some("bytes=990-5000"), 1000), part(990, 999));
+        assert_eq!(byte_range(Some("bytes=-5000"), 1000), part(0, 999));
+        assert_eq!(byte_range(Some(" Bytes = 7 - 7 "), 1000), part(7, 7));
+        assert_eq!(byte_range(Some("bytes=0-"), 1), part(0, 0));
+        assert_eq!(ByteRange { start: 10, end: 19 }.byte_count(), 10);
+    }
+
+    #[test]
+    fn rentang_di_luar_ukuran_tidak_bisa_dipenuhi() {
+        assert_eq!(
+            byte_range(Some("bytes=1000-"), 1000),
+            RangeRequest::Unsatisfiable
+        );
+        assert_eq!(
+            byte_range(Some("bytes=1000-1001"), 1000),
+            RangeRequest::Unsatisfiable
+        );
+        assert_eq!(
+            byte_range(Some("bytes=-0"), 1000),
+            RangeRequest::Unsatisfiable
+        );
+        assert_eq!(byte_range(Some("bytes=0-"), 0), RangeRequest::Unsatisfiable);
+        assert_eq!(
+            byte_range(Some("bytes=-10"), 0),
+            RangeRequest::Unsatisfiable
+        );
+    }
+
+    #[test]
+    fn header_rusak_atau_ganda_memberi_berkas_utuh() {
+        for header in [
+            None,
+            Some(""),
+            Some("bytes"),
+            Some("bytes=-"),
+            Some("bytes=5-1"),
+            Some("bytes=a-b"),
+            Some("bytes=+1-2"),
+            Some("bytes=0-1,5-6"),
+            Some("items=0-1"),
+            Some("bytes=99999999999999999999-"),
+        ] {
+            assert_eq!(byte_range(header, 1000), RangeRequest::Full, "{header:?}");
         }
     }
 }

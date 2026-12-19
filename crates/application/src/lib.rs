@@ -6,6 +6,7 @@ pub mod identity;
 pub mod job_runs;
 pub mod master;
 pub mod media;
+pub mod media_url;
 pub mod photo_import;
 pub mod platform;
 pub mod ports;

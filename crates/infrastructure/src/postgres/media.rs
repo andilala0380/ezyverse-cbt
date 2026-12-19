@@ -1,7 +1,9 @@
 //! `media_assets` (PRD QB-06; BE §14; Q-116) lewat [`TenantTx`].
 
-use application::ports::storage::{MediaAsset, MediaAssetStore, NewMediaAsset, StoragePortError};
-use domain::media::{FORMATS, MediaAssetId};
+use application::ports::storage::{
+    MediaAsset, MediaAssetStore, NewMediaAsset, StoragePortError, StoredMedia,
+};
+use domain::media::{FORMATS, MediaAssetId, MediaFormat};
 use domain::tenant::TenantId;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -34,15 +36,19 @@ pub(super) struct MediaRow {
     created_at: OffsetDateTime,
 }
 
+fn format_of(ext: &str) -> Result<MediaFormat, StoragePortError> {
+    FORMATS
+        .iter()
+        .copied()
+        .find(|format| format.ext == ext)
+        .ok_or_else(|| port(format!("ekstensi media tidak dikenal: {ext}")))
+}
+
 impl TryFrom<MediaRow> for MediaAsset {
     type Error = StoragePortError;
 
     fn try_from(row: MediaRow) -> Result<Self, Self::Error> {
-        let format = FORMATS
-            .iter()
-            .copied()
-            .find(|format| format.ext == row.ext)
-            .ok_or_else(|| port(format!("ekstensi media tidak dikenal: {}", row.ext)))?;
+        let format = format_of(&row.ext)?;
         Ok(Self {
             id: MediaAssetId::from_uuid(row.id),
             format,
@@ -63,6 +69,32 @@ impl MediaAssetStore for PgMediaAssets {
         let row = insert_media_asset(&mut tx, tenant, asset).await?;
         tx.commit().await.map_err(port)?;
         row.try_into()
+    }
+
+    async fn find(
+        &self,
+        tenant: TenantId,
+        id: MediaAssetId,
+    ) -> Result<Option<StoredMedia>, StoragePortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let row = sqlx::query!(
+            "SELECT ext, size_bytes, storage_key FROM media_assets
+              WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        row.map(|row| {
+            Ok(StoredMedia {
+                format: format_of(&row.ext)?,
+                size_bytes: u64::try_from(row.size_bytes).map_err(port)?,
+                storage_key: row.storage_key,
+            })
+        })
+        .transpose()
     }
 }
 

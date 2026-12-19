@@ -11,6 +11,7 @@ mod bootstrap;
 mod classes;
 mod coded_master;
 mod media;
+mod media_download;
 mod photo_import;
 mod platform;
 mod realtime;

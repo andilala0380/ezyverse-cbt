@@ -12,6 +12,7 @@ use std::time::Duration;
 use api::auth::jwt::Tokens;
 use api::routing::RouteInfo;
 use api::ws::{Hub, HubConfig};
+use application::media_url::MediaUrls;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
@@ -42,6 +43,8 @@ pub const A: &str = "0193a000-0000-7000-8000-00000000a001";
 pub const HOST_A: &str = "sekolah-a.goschool.id";
 pub const HOST_B: &str = "sekolah-b.goschool.id";
 pub const ACCESS_SECRET: &str = "rahasia-akses-uji-0123456789abcdef";
+/// `MEDIA_URL_SECRET` aplikasi uji.
+pub const MEDIA_URL_SECRET: &[u8] = b"rahasia-media-uji-0123456789abcdef";
 const REFRESH_SECRET: &str = "rahasia-segar-uji-0123456789abcdef";
 pub const ACCESS_TTL_SECS: u64 = 43_200;
 pub const REFRESH_TTL_SECS: u64 = 604_800;
@@ -126,6 +129,19 @@ impl Env {
 
     pub async fn send(&self, request: Request<Body>) -> Reply {
         self.send_to(0, request).await
+    }
+
+    /// Seperti [`Env::send`], tetapi body dikembalikan sebagai byte mentah (maks. 1 MiB).
+    pub async fn send_raw(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let response = self.nodes[0]
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("router");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+        (status, headers, body.to_vec())
     }
 
     pub async fn send_to(&self, node: usize, request: Request<Body>) -> Reply {
@@ -473,6 +489,7 @@ async fn node(
         primary_domain: "goschool.id",
         base_domain: "goschool.id",
         storage: S3Storage::new(s3),
+        media_urls: MediaUrls::new(MEDIA_URL_SECRET).expect("kunci media uji"),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -521,4 +538,54 @@ pub fn zip_file(entries: &[(&str, &[u8])]) -> Vec<u8> {
         }
     }
     writer.finish().expect("zip").into_inner()
+}
+
+/// Isi berkas sebagai satu chunk, untuk menulis objek uji lewat [`S3Storage`].
+struct OneChunk(Option<Vec<u8>>);
+
+impl application::ports::storage::ByteSource for OneChunk {
+    async fn next_chunk(
+        &mut self,
+    ) -> Result<Option<Vec<u8>>, application::ports::storage::StreamError> {
+        Ok(self.0.take())
+    }
+}
+
+/// Media PNG sintetis di tenant [`A`] tanpa lewat upload: objek di Garage dan baris
+/// `media_assets` kategori `category` (`media` atau `photos`), dibuat atas nama pengguna tenant A
+/// yang pertama. Mengembalikan ID media.
+pub async fn put_media(env: &Env, category: &str, data: &[u8]) -> String {
+    use application::ports::storage::ObjectStorage as _;
+
+    let id = Uuid::now_v7();
+    let key = format!("tenants/{A}/{category}/{id}.png");
+    S3Storage::new(&env.s3)
+        .put_stream(&key, "image/png", OneChunk(Some(data.to_vec())))
+        .await
+        .expect("objek media uji");
+    sqlx::query(
+        "INSERT INTO media_assets (tenant_id, id, category, kind, content_type, ext, size_bytes,
+                                   storage_key, created_by)
+         SELECT $1::uuid, $2, $5, 'image', 'image/png', 'png', $3, $4, id
+           FROM users WHERE tenant_id = $1::uuid ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(A)
+    .bind(id)
+    .bind(i64::try_from(data.len()).expect("ukuran"))
+    .bind(&key)
+    .bind(category)
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("baris media uji");
+    id.to_string()
+}
+
+/// URL media bertanda tangan [`MEDIA_URL_SECRET`] untuk `tenant`, berlaku sampai `expires_at`.
+pub fn media_url(tenant: &str, media: &str, expires_at: time::OffsetDateTime) -> String {
+    let tenant = domain::tenant::TenantId::from_uuid(Uuid::parse_str(tenant).expect("tenant"));
+    let media = domain::media::MediaAssetId::from_uuid(Uuid::parse_str(media).expect("media"));
+    MediaUrls::new(MEDIA_URL_SECRET)
+        .expect("kunci media uji")
+        .sign(tenant, media, expires_at)
+        .url
 }

@@ -74,6 +74,7 @@ dependencies = [
  "application",
  "axum",
  "domain",
+ "futures-core",
  "jsonwebtoken",
  "metrics",
  "serde",
@@ -92,6 +93,7 @@ name = "application"
 version = "0.1.0"
 dependencies = [
  "domain",
+ "hmac",
  "serde",
  "serde_json",
  "sha2",
@@ -1527,6 +1529,7 @@ dependencies = [
  "shared",
  "sqlx",
  "testcontainers",
+ "time",
  "tokio",
  "tower",
  "tracing",

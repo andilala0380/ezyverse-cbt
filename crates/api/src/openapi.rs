@@ -121,6 +121,7 @@ impl Modify for BearerAuth {
         crate::photo_import::import_photos,
         crate::jobs::get_job,
         crate::media::upload_media,
+        crate::media::download_media,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -183,6 +184,7 @@ mod tests {
             "/api/v1/admin/students/photos",
             "/api/v1/jobs/{id}",
             "/api/v1/admin/media",
+            "/api/v1/media/{media_id}",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

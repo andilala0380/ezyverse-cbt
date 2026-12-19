@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use application::ports::storage::{ByteSource, ObjectStorage, PutError, StreamError};
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+use domain::media::ByteRange;
 use infrastructure::s3::{PART_BYTES, S3Storage};
 use shared::config::{S3Config, Secret};
 use testcontainers::core::{CmdWaitFor, ExecCommand, IntoContainerPort, WaitFor};
@@ -194,6 +195,33 @@ async fn objek_kecil_dan_besar_disimpan_dibaca_dihapus() {
         .expect("get")
         .expect("ada");
     assert_eq!(read_all(reader).await, large);
+    // Range request: awal, tengah melintasi batas bagian, dan byte terakhir (ADR-0003).
+    for (start, end) in [
+        (0, 99),
+        (PART_BYTES as u64 - 10, PART_BYTES as u64 + 9),
+        (large.len() as u64 - 1, large.len() as u64 - 1),
+    ] {
+        let reader = storage
+            .get_range(key_large, ByteRange { start, end })
+            .await
+            .expect("get_range")
+            .expect("ada");
+        assert_eq!(
+            read_all(reader).await,
+            large[start as usize..=end as usize],
+            "{start}-{end}"
+        );
+    }
+    assert!(
+        storage
+            .get_range(
+                "tenants/a/media/tidak-ada.mp4",
+                ByteRange { start: 0, end: 0 }
+            )
+            .await
+            .expect("get_range")
+            .is_none()
+    );
     assert_eq!(
         storage
             .head(key_large)
