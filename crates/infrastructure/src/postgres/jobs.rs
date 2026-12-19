@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use application::ports::jobs::{
-    ClaimedJob, DueSchedule, ExpiredLeases, FailOutcome, FiredSchedule, JobQueue, JobQueueError,
-    NewJob, PartitionMaintenance, SchedulePlanner,
+    AbandonedJob, ClaimedJob, DueSchedule, ExpiredLeases, FailOutcome, FiredSchedule, JobQueue,
+    JobQueueError, NewJob, PartitionMaintenance, SchedulePlanner,
 };
 use domain::tenant::TenantId;
 use sqlx::PgPool;
@@ -163,7 +163,7 @@ impl JobQueue for PgJobQueue {
                  locked_until = NULL,
                  last_error = 'lease habis sebelum job selesai'
              WHERE status = 'running' AND locked_until < now()
-             RETURNING kind, status",
+             RETURNING id, tenant_id, kind, status",
         )
         .fetch_all(&self.pool)
         .await
@@ -171,7 +171,11 @@ impl JobQueue for PgJobQueue {
         let mut report = ExpiredLeases::default();
         for row in rows {
             if row.status == "failed" {
-                report.failed_kinds.push(row.kind);
+                report.failed.push(AbandonedJob {
+                    id: row.id,
+                    tenant_id: row.tenant_id.map(TenantId::from_uuid),
+                    kind: row.kind,
+                });
             } else {
                 report.requeued += 1;
             }

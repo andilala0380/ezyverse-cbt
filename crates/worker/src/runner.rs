@@ -14,7 +14,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use application::ports::jobs::{ClaimedJob, FailOutcome, JobQueue};
+use application::ports::jobs::{AbandonedJob, ClaimedJob, FailOutcome, JobQueue};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep_until};
 
@@ -29,6 +29,12 @@ pub trait JobHandler: Send + Sync + 'static {
     fn kind(&self) -> &'static str;
 
     fn run(self: Arc<Self>, job: ClaimedJob) -> HandlerFuture;
+
+    /// Dipanggil setelah job ini menjadi `failed` karena lease habis pada percobaan terakhir
+    /// (worker sebelumnya mati), untuk membereskan keadaan yang ditinggalkan. Bawaan: tidak ada.
+    fn abandoned(self: Arc<Self>, _job: AbandonedJob) -> HandlerFuture {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// Angka antrean dari konfigurasi (`WORKER_*`, Q-048).
@@ -126,9 +132,15 @@ impl<Q: JobQueue + 'static> Runner<Q> {
                         "lease job habis; dikembalikan ke antrean"
                     );
                 }
-                for kind in report.failed_kinds {
-                    tracing::error!(alert = true, %kind, "job gagal: lease habis pada percobaan terakhir");
-                    metrics::counter!("jobs_failed_total", "kind" => kind).increment(1);
+                for job in report.failed {
+                    let (id, kind) = (job.id, job.kind.clone());
+                    tracing::error!(alert = true, %id, %kind, "job gagal: lease habis pada percobaan terakhir");
+                    metrics::counter!("jobs_failed_total", "kind" => kind.clone()).increment(1);
+                    if let Some(handler) = self.handlers.get(kind.as_str()).cloned()
+                        && let Err(error) = handler.abandoned(job).await
+                    {
+                        tracing::error!(%id, %kind, %error, "pembersihan job yang ditinggalkan gagal");
+                    }
                 }
             }
             Err(error) => tracing::error!(error = %error_chain(&error), "pengembalian lease gagal"),

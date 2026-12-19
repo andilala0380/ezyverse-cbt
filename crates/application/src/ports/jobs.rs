@@ -52,8 +52,16 @@ pub enum FailOutcome {
 pub struct ExpiredLeases {
     /// Jumlah job yang dikembalikan ke `queued`.
     pub requeued: u64,
-    /// `kind` setiap job yang menjadi `failed` karena percobaannya sudah habis.
-    pub failed_kinds: Vec<String>,
+    /// Job yang menjadi `failed` karena percobaannya sudah habis.
+    pub failed: Vec<AbandonedJob>,
+}
+
+/// Job yang ditinggalkan worker (lease habis) pada percobaan terakhirnya.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbandonedJob {
+    pub id: Uuid,
+    pub tenant_id: Option<TenantId>,
+    pub kind: String,
 }
 
 /// Jadwal yang jatuh tempo, dibaca dalam transaksi [`JobQueue::fire_due_schedules`].

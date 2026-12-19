@@ -101,6 +101,18 @@ pub struct S3Config {
     pub region: String,
 }
 
+impl S3Config {
+    fn read(r: &mut Reader) -> Self {
+        Self {
+            endpoint: r.required("S3_ENDPOINT"),
+            bucket: r.required("S3_BUCKET"),
+            access_key: r.secret("S3_ACCESS_KEY"),
+            secret_key: r.secret("S3_SECRET_KEY"),
+            region: r.required("S3_REGION"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct JwtConfig {
     pub access_secret: Secret<String>,
@@ -235,6 +247,12 @@ pub struct WorkerConfig {
     pub batch_size: u32,
     /// `WORKER_LEASE_SECS`, bawaan `300` (Q-048).
     pub lease_secs: u64,
+    /// Berkas import yang diunggah API (Q-115).
+    pub s3: S3Config,
+    /// Hash password Kartu Login siswa hasil import.
+    pub password_hash: PasswordHashConfig,
+    /// Enkripsi password Kartu Login dengan DEK tenant (BE §8.6).
+    pub kek: KekConfig,
 }
 
 impl ApiConfig {
@@ -253,13 +271,7 @@ impl ApiConfig {
         let database = DatabaseConfig::read(&mut r);
         let dragonfly_url = r.secret("DRAGONFLY_URL");
         let dragonfly_command_timeout_ms = r.positive("DRAGONFLY_COMMAND_TIMEOUT_MS", 500);
-        let s3 = S3Config {
-            endpoint: r.required("S3_ENDPOINT"),
-            bucket: r.required("S3_BUCKET"),
-            access_key: r.secret("S3_ACCESS_KEY"),
-            secret_key: r.secret("S3_SECRET_KEY"),
-            region: r.required("S3_REGION"),
-        };
+        let s3 = S3Config::read(&mut r);
         let jwt = JwtConfig::read(&mut r);
         let password_hash = PasswordHashConfig::read(&mut r);
         let kek = KekConfig::read(&mut r);
@@ -354,6 +366,9 @@ impl WorkerConfig {
         let poll_interval_ms = r.positive("WORKER_POLL_INTERVAL_MS", 1000);
         let batch_size = r.positive("WORKER_BATCH_SIZE", 10);
         let lease_secs = r.positive("WORKER_LEASE_SECS", 300);
+        let s3 = S3Config::read(&mut r);
+        let password_hash = PasswordHashConfig::read(&mut r);
+        let kek = KekConfig::read(&mut r);
         r.finish(Self {
             common,
             queue_url,
@@ -365,6 +380,9 @@ impl WorkerConfig {
             poll_interval_ms,
             batch_size,
             lease_secs,
+            s3,
+            password_hash,
+            kek,
         })
     }
 }
@@ -884,7 +902,14 @@ mod tests {
                 "EZCBT_ENV wajib diisi",
                 "DATABASE_WORKER_QUEUE_URL wajib diisi",
                 "DATABASE_URL wajib diisi",
-                "DRAGONFLY_URL wajib diisi"
+                "DRAGONFLY_URL wajib diisi",
+                "S3_ENDPOINT wajib diisi",
+                "S3_BUCKET wajib diisi",
+                "S3_ACCESS_KEY wajib diisi",
+                "S3_SECRET_KEY wajib diisi",
+                "S3_REGION wajib diisi",
+                "EZCBT_KEK_CURRENT_VERSION wajib diisi",
+                "EZCBT_KEK_CURRENT wajib diisi"
             ]
         );
         let vars = || {
@@ -902,6 +927,13 @@ mod tests {
                     "DRAGONFLY_URL".to_owned(),
                     "redis://:rahasia-df@df:6379".to_owned(),
                 ),
+                ("S3_ENDPOINT".to_owned(), "http://s3:3900".to_owned()),
+                ("S3_BUCKET".to_owned(), "ezcbt".to_owned()),
+                ("S3_ACCESS_KEY".to_owned(), "GKkunci".to_owned()),
+                ("S3_SECRET_KEY".to_owned(), "rahasia-s3".to_owned()),
+                ("S3_REGION".to_owned(), "garage".to_owned()),
+                ("EZCBT_KEK_CURRENT".to_owned(), KEK_A.to_owned()),
+                ("EZCBT_KEK_CURRENT_VERSION".to_owned(), "1".to_owned()),
             ]
         };
         let c = WorkerConfig::from_vars(vars()).expect("valid");
@@ -910,7 +942,15 @@ mod tests {
         assert_eq!(c.batch_size, 10);
         assert_eq!(c.lease_secs, 300);
         assert_eq!((c.max_connections, c.min_connections), (50, 5));
-        for secret in ["rahasia-db", "rahasia-app", "rahasia-df"] {
+        assert_eq!(c.s3.bucket, "ezcbt");
+        assert_eq!(c.password_hash.memory_kib, 19_456);
+        for secret in [
+            "rahasia-db",
+            "rahasia-app",
+            "rahasia-df",
+            "rahasia-s3",
+            KEK_A,
+        ] {
             assert!(!format!("{c:?}").contains(secret), "{secret}");
         }
 
