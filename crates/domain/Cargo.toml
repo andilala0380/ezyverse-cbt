@@ -10,3 +10,6 @@ thiserror.workspace = true
 infer.workspace = true
 uuid.workspace = true
 time.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

@@ -37,6 +37,9 @@ text_enum!(AuditError;
         QuestionPackageDelete => "question_package:delete",
         QuestionPackageShare => "question_package:share",
         QuestionPackageCopy => "question_package:copy",
+        QuestionCreate => "question:create",
+        QuestionUpdate => "question:update",
+        QuestionDelete => "question:delete",
     }
 );
 

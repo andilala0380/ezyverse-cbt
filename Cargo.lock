@@ -1323,6 +1323,7 @@ name = "domain"
 version = "0.1.0"
 dependencies = [
  "infer",
+ "proptest",
  "thiserror",
  "time",
  "uuid",
