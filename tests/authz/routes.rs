@@ -292,6 +292,41 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/media",
         Expect::Perm("questions:create"),
     ),
+    (
+        Verb::Get,
+        "/api/v1/admin/question-packages",
+        Expect::Perm("questions:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/question-packages",
+        Expect::Perm("questions:create"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/question-packages/{id}",
+        Expect::Perm("questions:view"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/question-packages/{id}",
+        Expect::Perm("questions:update"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/question-packages/{id}",
+        Expect::Perm("questions:delete"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/question-packages/{id}/shares",
+        Expect::Perm("questions:update"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/question-packages/{id}/copy",
+        Expect::Perm("questions:create"),
+    ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
@@ -814,6 +849,64 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Post, "/api/v1/admin/question-packages") => {
+            let subject = insert_coded(env, "subjects").await;
+            let exam_type = insert_coded(env, "exam_types").await;
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({
+                    "name": "Uji Otorisasi",
+                    "subject_id": subject,
+                    "grade_level": 10,
+                    "exam_type_id": exam_type,
+                }),
+            ))
+            .await
+        }
+        // Paket milik pelaku, agar ABAC-02 dan aturan lihat tidak ikut menolak peran yang punya
+        // izinnya.
+        (Verb::Get | Verb::Delete, "/api/v1/admin/question-packages/{id}") => {
+            let id = insert_package(env, who).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/question-packages/{id}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/question-packages/{id}") => {
+            let id = insert_package(env, who).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/question-packages/{id}"),
+                    access,
+                ),
+                &json!({ "name": "Uji Otorisasi Diubah" }),
+            ))
+            .await
+        }
+        (Verb::Put, "/api/v1/admin/question-packages/{id}/shares") => {
+            let id = insert_package(env, who).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/question-packages/{id}/shares"),
+                    access,
+                ),
+                &json!({ "shares": [] }),
+            ))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/question-packages/{id}/copy") => {
+            let id = insert_package(env, who).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/question-packages/{id}/copy"),
+                access,
+            )))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -884,6 +977,49 @@ async fn insert_coded(env: &Env, table: &str) -> String {
         .fetch_one(&mut env.superuser().await)
         .await
         .expect("data master berkode")
+}
+
+/// Paket soal baru tenant A milik `who` (tanpa login: pengguna publik), dengan mapel dan jenis
+/// ujian baru, ditulis langsung sebagai superuser bersama penghitung nomornya agar salinan
+/// mendapat nomor berikutnya. Mengembalikan ID-nya.
+async fn insert_package(env: &Env, who: Option<&Login>) -> String {
+    let subject = insert_coded(env, "subjects").await;
+    let exam_type = insert_coded(env, "exam_types").await;
+    let mut su = env.superuser().await;
+    let owner: String = match who {
+        Some(login) => login.user.clone(),
+        None => sqlx::query_scalar(
+            "SELECT id::text FROM users WHERE tenant_id = $1::uuid AND username = $2",
+        )
+        .bind(A)
+        .bind(PUBLIC_USER)
+        .fetch_one(&mut su)
+        .await
+        .expect("pengguna publik"),
+    };
+    sqlx::query_scalar(
+        "WITH prefix AS (
+             SELECT s.code || '-X-' || e.code AS value
+               FROM subjects s, exam_types e
+              WHERE s.id = $2::uuid AND e.id = $3::uuid
+         ), counter AS (
+             INSERT INTO question_package_counters (tenant_id, prefix, last_number)
+             SELECT $1::uuid, value, 1 FROM prefix
+         )
+         INSERT INTO question_packages (tenant_id, id, code, name, subject_id, grade_level,
+                                        exam_type_id, owner_id)
+         SELECT $1::uuid, gen_random_uuid(), value || '-001', 'Uji Otorisasi', $2::uuid, 10,
+                $3::uuid, $4::uuid
+           FROM prefix
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(&subject)
+    .bind(&exam_type)
+    .bind(&owner)
+    .fetch_one(&mut su)
+    .await
+    .expect("paket soal")
 }
 
 /// Nama sesi atau ruang yang belum dipakai di lingkungan uji (`Uji Otorisasi 1`, …).
