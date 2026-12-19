@@ -56,6 +56,7 @@ pub mod master;
 pub mod media;
 pub mod photo_import;
 pub mod platform;
+pub mod question_bank;
 pub mod student;
 pub mod student_import;
 pub mod tenant;

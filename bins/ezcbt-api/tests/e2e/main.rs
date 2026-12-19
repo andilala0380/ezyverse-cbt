@@ -14,6 +14,7 @@ mod media;
 mod media_download;
 mod photo_import;
 mod platform;
+mod question_packages;
 mod realtime;
 mod session_registry;
 mod session_roles;

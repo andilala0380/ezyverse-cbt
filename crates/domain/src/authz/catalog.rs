@@ -51,7 +51,7 @@ pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 /// Izin yang dirujuk deklarasi rute `.perm(…)` (BE §9.9). Setiap izin didefinisikan sekali di sini
 /// dan dipakai juga di [`PERMISSIONS`], sehingga kunci tidak tersalin dan tidak dicari saat runtime.
 pub mod perm {
-    use super::{AUTHORING, Locked, Normal, PermissionDef, TENANT, TenantRes, p};
+    use super::{AUTHORING, Locked, Normal, PermissionDef, QuestionPackage, TENANT, TenantRes, p};
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
     pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, TenantRes);
@@ -60,15 +60,21 @@ pub mod perm {
     /// Sumber dayanya tenant, karena yang dibuat belum ada (Q-117); dipakai juga untuk upload media.
     pub const QUESTIONS_CREATE: &PermissionDef =
         &p("questions:create", Normal, AUTHORING, TenantRes);
+    pub const QUESTIONS_VIEW: &PermissionDef =
+        &p("questions:view", Normal, AUTHORING, QuestionPackage);
+    pub const QUESTIONS_UPDATE: &PermissionDef =
+        &p("questions:update", Normal, AUTHORING, QuestionPackage);
+    pub const QUESTIONS_DELETE: &PermissionDef =
+        &p("questions:delete", Normal, AUTHORING, QuestionPackage);
 }
 
 /// Katalog izin lengkap (40 izin).
 pub const PERMISSIONS: &[PermissionDef] = &[
     // Bank soal.
-    p("questions:view", Normal, AUTHORING, QuestionPackage),
+    *perm::QUESTIONS_VIEW,
     *perm::QUESTIONS_CREATE,
-    p("questions:update", Normal, AUTHORING, QuestionPackage),
-    p("questions:delete", Normal, AUTHORING, QuestionPackage),
+    *perm::QUESTIONS_UPDATE,
+    *perm::QUESTIONS_DELETE,
     // Ujian.
     p("exams:view", Normal, EXAM_READ, ExamRes),
     p("exams:create", Normal, AUTHORING, TenantRes),

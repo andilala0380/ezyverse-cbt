@@ -237,6 +237,8 @@ pub enum UpdateCodedOutcome<E: MasterEntity> {
 pub enum DeleteCodedOutcome {
     Deleted,
     NotFound,
+    /// Masih dipakai paket soal yang belum dihapus (F1-05.1, Q-125).
+    InUse,
 }
 
 /// Mata pelajaran atau jenis ujian tenant. Keunikan kode dijaga store, sehingga pembuatan

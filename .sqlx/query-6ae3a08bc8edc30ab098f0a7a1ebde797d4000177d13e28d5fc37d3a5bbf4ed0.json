@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO question_package_shares (tenant_id, package_id, user_id, mode, created_by)\n             SELECT $1, $2, s.user_id, s.mode, $5\n               FROM unnest($3::uuid[], $4::text[]) AS s (user_id, mode)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ae3a08bc8edc30ab098f0a7a1ebde797d4000177d13e28d5fc37d3a5bbf4ed0"
+}

@@ -30,6 +30,13 @@ text_enum!(AuditError;
         PlatformUserSetRole => "platform:user_set_role",
         PlatformUserDeactivate => "platform:user_deactivate",
         PlatformForbidden => "platform:forbidden",
+        // Paket soal (F1-05.1, Q-125 opsi a): `question_package.created/updated/deleted/shared/
+        // copied` ditulis dalam format `sumber:aksi` yang diwajibkan `audit_logs.action`.
+        QuestionPackageCreate => "question_package:create",
+        QuestionPackageUpdate => "question_package:update",
+        QuestionPackageDelete => "question_package:delete",
+        QuestionPackageShare => "question_package:share",
+        QuestionPackageCopy => "question_package:copy",
     }
 );
 

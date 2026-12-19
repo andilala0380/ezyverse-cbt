@@ -1,0 +1,164 @@
+//! Paket soal (PRD QB-01, QB-02, QB-15; Q-125 opsi a). Implementasi di `infrastructure`.
+
+use std::error::Error as StdError;
+use std::future::Future;
+
+use domain::identity::UserId;
+use domain::master::{ExamTypeId, SubjectId};
+use domain::question_bank::{PackageGrade, PackageName, QuestionPackageId, ShareMode};
+use domain::tenant::TenantId;
+use time::OffsetDateTime;
+
+use crate::ports::audit::AuditEntry;
+
+/// Galat adapter paket soal; detailnya hanya untuk log.
+#[derive(Debug, thiserror::Error)]
+#[error("galat adapter paket soal")]
+pub struct QuestionPackagePortError(#[source] pub Box<dyn StdError + Send + Sync>);
+
+impl QuestionPackagePortError {
+    pub fn new(source: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
+        Self(source.into())
+    }
+}
+
+/// Satu penerima berbagi (QB-15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PackageShare {
+    pub user_id: UserId,
+    pub mode: ShareMode,
+}
+
+/// Satu paket soal yang belum dihapus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionPackage {
+    pub id: QuestionPackageId,
+    /// `MAPEL-TINGKAT-JENIS-NNN`, tetap sejak paket dibuat.
+    pub code: String,
+    pub name: String,
+    pub subject_id: SubjectId,
+    pub grade_level: u8,
+    pub exam_type_id: ExamTypeId,
+    pub owner_id: UserId,
+    /// `users.username` pemilik; nama guru menyusul bersama `staff_profiles` (F1-03.1, Q-125).
+    pub owner_username: String,
+    /// Urut ID pengguna.
+    pub shares: Vec<PackageShare>,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+}
+
+impl QuestionPackage {
+    /// Mode berbagi untuk `user`, bila paket dibagikan kepadanya.
+    pub fn share_of(&self, user: UserId) -> Option<ShareMode> {
+        self.shares
+            .iter()
+            .find(|share| share.user_id == user)
+            .map(|share| share.mode)
+    }
+
+    /// Terlihat oleh pemiliknya dan penerima berbagi (QB-02, QB-15).
+    pub fn visible_to(&self, user: UserId) -> bool {
+        self.owner_id == user || self.share_of(user).is_some()
+    }
+}
+
+/// Saringan dan halaman `GET /admin/question-packages` (Q-125).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PackageQuery {
+    /// `Some(user)` = hanya paket milik `user` atau yang dibagikan kepadanya; `None` = semua.
+    pub viewer: Option<UserId>,
+    /// Dicari di kode dan nama, tanpa membedakan huruf besar/kecil.
+    pub search: Option<String>,
+    /// Kode paket terakhir halaman sebelumnya (urut kode).
+    pub after: Option<String>,
+    /// Jumlah baris yang diambil (halaman + 1).
+    pub fetch: u32,
+}
+
+/// Data baru untuk [`QuestionPackageStore::create`]. Kode dibentuk store dari kode mapel dan jenis
+/// ujian yang berlaku saat itu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewPackage {
+    pub id: QuestionPackageId,
+    pub name: PackageName,
+    pub subject_id: SubjectId,
+    pub grade: PackageGrade,
+    pub exam_type_id: ExamTypeId,
+    pub owner_id: UserId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreatePackageOutcome {
+    Created(QuestionPackage),
+    /// Mapel atau jenis ujian tidak ada atau sudah dihapus.
+    Missing {
+        subject: bool,
+        exam_type: bool,
+    },
+}
+
+/// Paket soal tenant. Store menulis entri audit dalam transaksi yang sama dengan perubahannya.
+pub trait QuestionPackageStore: Send + Sync {
+    /// Tingkat yang berlaku di tenant (PRD 4.6), sama dengan untuk kelas.
+    fn grade_levels(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<u8>, QuestionPackagePortError>> + Send;
+
+    /// Paket yang belum dihapus, urut kode.
+    fn list(
+        &self,
+        tenant: TenantId,
+        query: &PackageQuery,
+    ) -> impl Future<Output = Result<Vec<QuestionPackage>, QuestionPackagePortError>> + Send;
+
+    fn find(
+        &self,
+        tenant: TenantId,
+        id: QuestionPackageId,
+    ) -> impl Future<Output = Result<Option<QuestionPackage>, QuestionPackagePortError>> + Send;
+
+    /// Paket baru dengan NNN berikutnya untuk awalannya; dua pembuatan bersamaan tidak pernah
+    /// mendapat nomor sama.
+    fn create(
+        &self,
+        tenant: TenantId,
+        package: &NewPackage,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<CreatePackageOutcome, QuestionPackagePortError>> + Send;
+
+    /// `None` bila paket tidak ada atau sudah dihapus.
+    fn rename(
+        &self,
+        tenant: TenantId,
+        id: QuestionPackageId,
+        name: &PackageName,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<Option<QuestionPackage>, QuestionPackagePortError>> + Send;
+
+    /// Soft delete (BE §10.5); `false` bila paket tidak ada atau sudah dihapus.
+    fn delete(
+        &self,
+        tenant: TenantId,
+        id: QuestionPackageId,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<bool, QuestionPackagePortError>> + Send;
+
+    /// Dari `users`, yang boleh menerima berbagi: akun aktif berperan `guru` (Q-125).
+    fn eligible_recipients(
+        &self,
+        tenant: TenantId,
+        users: &[UserId],
+    ) -> impl Future<Output = Result<Vec<UserId>, QuestionPackagePortError>> + Send;
+
+    /// Mengganti seluruh daftar berbagi; `None` bila paket tidak ada atau sudah dihapus.
+    fn replace_shares(
+        &self,
+        tenant: TenantId,
+        id: QuestionPackageId,
+        shares: &[PackageShare],
+        by: UserId,
+        audit: &AuditEntry,
+    ) -> impl Future<Output = Result<Option<QuestionPackage>, QuestionPackagePortError>> + Send;
+}

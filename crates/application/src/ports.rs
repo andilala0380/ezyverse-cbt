@@ -9,6 +9,7 @@ pub mod job_runs;
 pub mod jobs;
 pub mod master;
 pub mod platform;
+pub mod question_packages;
 pub mod rbac;
 pub mod realtime;
 pub mod review;

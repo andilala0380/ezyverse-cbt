@@ -1,0 +1,475 @@
+//! F1-05.1: `/api/v1/admin/question-packages` (PRD QB-01, QB-02, QB-15, ABAC-02, 9; Q-125 opsi
+//! a). Rute dideklarasikan dengan izin `questions:*` (BE §9.9); use case tetap memutuskan lewat
+//! `Authorizer` (ABAC-02) dan menyaring paket yang terlihat.
+
+use std::sync::Arc;
+
+use application::ports::authz::Authorizer;
+use application::ports::question_packages::{QuestionPackage, QuestionPackageStore};
+use application::question_bank::packages::{
+    CreatePackageInput, ListPackagesInput, ManagePackages, ShareInput, UpdatePackageInput,
+};
+use axum::Json;
+use axum::extract::{FromRef, Path, State};
+use axum::http::StatusCode;
+use domain::authz::catalog::perm::{
+    QUESTIONS_CREATE, QUESTIONS_DELETE, QUESTIONS_UPDATE, QUESTIONS_VIEW,
+};
+use domain::question_bank::QuestionPackageId;
+use serde::{Deserialize, Serialize};
+use shared::pagination::Page;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::access::{parse_limit, timestamp};
+use crate::auth::authenticator::{Authenticator, Principal};
+use crate::auth::client::Client;
+use crate::error::ApiError;
+use crate::json::JsonBody;
+use crate::query::QueryParams;
+use crate::routing::{RouteTable, delete, get, patch, post, put};
+
+/// Dependensi rute paket soal.
+pub struct PackageState<S, A> {
+    packages: Arc<ManagePackages<S, A>>,
+    authenticator: Authenticator,
+}
+
+impl<S, A> Clone for PackageState<S, A> {
+    fn clone(&self) -> Self {
+        Self {
+            packages: Arc::clone(&self.packages),
+            authenticator: self.authenticator.clone(),
+        }
+    }
+}
+
+impl<S, A> PackageState<S, A>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    pub fn new(packages: ManagePackages<S, A>, authenticator: Authenticator) -> Self {
+        Self {
+            packages: Arc::new(packages),
+            authenticator,
+        }
+    }
+}
+
+impl<S, A> FromRef<PackageState<S, A>> for Authenticator {
+    fn from_ref(state: &PackageState<S, A>) -> Self {
+        state.authenticator.clone()
+    }
+}
+
+/// Rute `/api/v1/admin/question-packages`.
+pub fn routes<S, A>(state: PackageState<S, A>) -> RouteTable
+where
+    S: QuestionPackageStore + 'static,
+    A: Authorizer + 'static,
+{
+    RouteTable::new()
+        .register(
+            get("/api/v1/admin/question-packages")
+                .perm(QUESTIONS_VIEW)
+                .handler(list_packages::<S, A>),
+        )
+        .register(
+            post("/api/v1/admin/question-packages")
+                .perm(QUESTIONS_CREATE)
+                .handler(create_package::<S, A>),
+        )
+        .register(
+            get("/api/v1/admin/question-packages/{id}")
+                .perm(QUESTIONS_VIEW)
+                .handler(get_package::<S, A>),
+        )
+        .register(
+            patch("/api/v1/admin/question-packages/{id}")
+                .perm(QUESTIONS_UPDATE)
+                .handler(update_package::<S, A>),
+        )
+        .register(
+            delete("/api/v1/admin/question-packages/{id}")
+                .perm(QUESTIONS_DELETE)
+                .handler(delete_package::<S, A>),
+        )
+        .register(
+            put("/api/v1/admin/question-packages/{id}/shares")
+                .perm(QUESTIONS_UPDATE)
+                .handler(set_package_shares::<S, A>),
+        )
+        .register(
+            post("/api/v1/admin/question-packages/{id}/copy")
+                .perm(QUESTIONS_CREATE)
+                .handler(copy_package::<S, A>),
+        )
+        .with_state(state)
+}
+
+/// ID dari path; yang bukan UUID tidak pernah ada, dan izin tetap dicek lebih dulu.
+fn package_id(text: &str) -> QuestionPackageId {
+    QuestionPackageId::from_uuid(Uuid::parse_str(text).unwrap_or_default())
+}
+
+/// Satu penerima berbagi.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PackageShareResponse {
+    pub user_id: String,
+    /// `view` (lihat) atau `copy` (lihat dan salin). Keduanya tidak memberi hak mengubah.
+    #[schema(example = "copy")]
+    pub mode: String,
+}
+
+/// Satu paket soal.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PackageResponse {
+    pub id: String,
+    /// `MAPEL-TINGKAT-JENIS-NNN`, dibentuk saat paket dibuat dan tidak pernah berubah.
+    #[schema(example = "BING-X-PSAT-001")]
+    pub code: String,
+    #[schema(example = "PSAT Bahasa Inggris Kelas X")]
+    pub name: String,
+    pub subject_id: String,
+    #[schema(example = 10)]
+    pub grade_level: u8,
+    pub exam_type_id: String,
+    /// Pembuat dan pemilik paket.
+    pub owner_id: String,
+    /// Username pemilik; nama guru menyusul bersama data staf (F1-03.1).
+    pub owner_username: String,
+    /// Urut `user_id`.
+    pub shares: Vec<PackageShareResponse>,
+    #[schema(format = DateTime)]
+    pub created_at: String,
+    #[schema(format = DateTime)]
+    pub updated_at: String,
+}
+
+impl From<QuestionPackage> for PackageResponse {
+    fn from(package: QuestionPackage) -> Self {
+        Self {
+            id: package.id.to_string(),
+            code: package.code,
+            name: package.name,
+            subject_id: package.subject_id.to_string(),
+            grade_level: package.grade_level,
+            exam_type_id: package.exam_type_id.to_string(),
+            owner_id: package.owner_id.to_string(),
+            owner_username: package.owner_username,
+            shares: package
+                .shares
+                .into_iter()
+                .map(|share| PackageShareResponse {
+                    user_id: share.user_id.to_string(),
+                    mode: share.mode.as_str().to_owned(),
+                })
+                .collect(),
+            created_at: timestamp(package.created_at),
+            updated_at: timestamp(package.updated_at),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PackagesResponse {
+    /// Paket yang terlihat, urut `code`.
+    pub items: Vec<PackageResponse>,
+    /// `null` bila tidak ada halaman berikutnya.
+    pub next_cursor: Option<String>,
+}
+
+impl From<Page<QuestionPackage>> for PackagesResponse {
+    fn from(page: Page<QuestionPackage>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next_cursor: page.next_cursor,
+        }
+    }
+}
+
+/// Saringan `GET /admin/question-packages`.
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[serde(default)]
+#[into_params(parameter_in = Query)]
+pub struct PackageListQuery {
+    /// Mencari di kode dan nama (tanpa membedakan huruf besar/kecil), maks. 200 karakter.
+    pub q: Option<String>,
+    /// `next_cursor` halaman sebelumnya.
+    pub cursor: Option<String>,
+    /// 1 s.d. 200, bawaan 50.
+    pub limit: Option<String>,
+}
+
+/// Body `POST`. Field yang tidak dikirim dianggap kosong.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct CreatePackageRequest {
+    /// Wajib, 1–200 karakter setelah dipangkas; tidak harus unik.
+    #[schema(example = "PSAT Bahasa Inggris Kelas X")]
+    pub name: String,
+    /// Wajib; mata pelajaran yang belum dihapus.
+    pub subject_id: String,
+    /// Wajib; harus termasuk tingkat tenant.
+    #[schema(example = 10)]
+    pub grade_level: Option<i64>,
+    /// Wajib; jenis ujian yang belum dihapus.
+    pub exam_type_id: String,
+}
+
+/// Body `PATCH`. Hanya nama yang dapat diubah; field yang tidak dikirim tidak diubah.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct UpdatePackageRequest {
+    pub name: Option<String>,
+}
+
+/// Satu penerima di body `PUT .../shares`.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct PackageShareRequest {
+    /// Guru aktif tenant yang sama, bukan pemilik; satu entri per orang.
+    pub user_id: String,
+    /// `view` atau `copy`.
+    #[schema(example = "view")]
+    pub mode: String,
+}
+
+/// Body `PUT .../shares`: daftar penerima pengganti seluruh daftar lama.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct SetPackageSharesRequest {
+    /// Kosong atau tidak dikirim = tidak dibagikan ke siapa pun.
+    #[serde(default)]
+    pub shares: Vec<PackageShareRequest>,
+}
+
+/// Paket soal yang terlihat, satu halaman.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/question-packages",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(PackageListQuery),
+    responses(
+        (status = 200, description = "Paket milik pelaku dan yang dibagikan kepadanya; semua paket bagi Koordinator Kurikulum, Operator, dan Admin Sekolah.", body = PackagesResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `validation_failed` (`invalid` untuk `q`, `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn list_packages<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    QueryParams(query): QueryParams<PackageListQuery>,
+) -> Result<Json<PackagesResponse>, ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    let input = ListPackagesInput {
+        limit: parse_limit(query.limit.as_deref())?,
+        q: query.q,
+        cursor: query.cursor,
+    };
+    let page = state
+        .packages
+        .list(&principal.actor(client.ip), input)
+        .await?;
+    Ok(Json(page.into()))
+}
+
+/// Membuat paket soal milik pelaku dengan kode `MAPEL-TINGKAT-JENIS-NNN`.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/question-packages",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    request_body = CreatePackageRequest,
+    responses(
+        (status = 201, description = "Paket dibuat.", body = PackageResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant, `validation_failed` (`required`, `invalid` untuk `name`, `subject_id`, `grade_level`, `exam_type_id`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn create_package<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    JsonBody(body): JsonBody<CreatePackageRequest>,
+) -> Result<(StatusCode, Json<PackageResponse>), ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    let input = CreatePackageInput {
+        name: body.name,
+        subject_id: body.subject_id,
+        grade_level: body.grade_level,
+        exam_type_id: body.exam_type_id,
+    };
+    let package = state
+        .packages
+        .create(&principal.actor(client.ip), input)
+        .await?;
+    Ok((StatusCode::CREATED, Json(package.into())))
+}
+
+/// Satu paket soal yang terlihat.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/question-packages/{id}",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal.")),
+    responses(
+        (status = 200, description = "Paket soal.", body = PackageResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) juga untuk paket yang tidak terlihat.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn get_package<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+) -> Result<Json<PackageResponse>, ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    let package = state
+        .packages
+        .get(&principal.actor(client.ip), package_id(&id))
+        .await?;
+    Ok(Json(package.into()))
+}
+
+/// Mengganti nama paket. Mapel, tingkat, dan jenis tidak dapat diubah.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/admin/question-packages/{id}",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal.")),
+    request_body = UpdatePackageRequest,
+    responses(
+        (status = 200, description = "Paket diubah.", body = PackageResponse),
+        (status = "default", description = "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`required`, `invalid` untuk `name`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn update_package<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<UpdatePackageRequest>,
+) -> Result<Json<PackageResponse>, ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    let package = state
+        .packages
+        .update(
+            &principal.actor(client.ip),
+            package_id(&id),
+            UpdatePackageInput { name: body.name },
+        )
+        .await?;
+    Ok(Json(package.into()))
+}
+
+/// Menghapus paket (soft delete, BE §10.5).
+#[utoipa::path(
+    delete,
+    path = "/api/v1/admin/question-packages/{id}",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal.")),
+    responses(
+        (status = 204, description = "Paket dihapus."),
+        (status = "default", description = "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn delete_package<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    state
+        .packages
+        .delete(&principal.actor(client.ip), package_id(&id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Mengganti seluruh daftar berbagi paket (QB-15).
+#[utoipa::path(
+    put,
+    path = "/api/v1/admin/question-packages/{id}/shares",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal.")),
+    request_body = SetPackageSharesRequest,
+    responses(
+        (status = 200, description = "Daftar berbagi diganti.", body = PackageResponse),
+        (status = "default", description = "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`required`, `invalid` untuk `shares[i].user_id`; `invalid` untuk `shares[i].mode`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn set_package_shares<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<SetPackageSharesRequest>,
+) -> Result<Json<PackageResponse>, ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    let shares = body
+        .shares
+        .into_iter()
+        .map(|share| ShareInput {
+            user_id: share.user_id,
+            mode: share.mode,
+        })
+        .collect();
+    let package = state
+        .packages
+        .set_shares(&principal.actor(client.ip), package_id(&id), shares)
+        .await?;
+    Ok(Json(package.into()))
+}
+
+/// Menyalin paket menjadi milik pelaku dengan kode baru.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/question-packages/{id}/copy",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal sumber.")),
+    responses(
+        (status = 201, description = "Salinan dibuat.", body = PackageResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant atau bila paket tidak dibagikan dengan mode `copy`, `not_found` (`question_package`) untuk paket yang tidak terlihat.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn copy_package<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<PackageResponse>), ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    let package = state
+        .packages
+        .copy(&principal.actor(client.ip), package_id(&id))
+        .await?;
+    Ok((StatusCode::CREATED, Json(package.into())))
+}

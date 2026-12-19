@@ -122,6 +122,13 @@ impl Modify for BearerAuth {
         crate::jobs::get_job,
         crate::media::upload_media,
         crate::media::download_media,
+        crate::question_bank::list_packages,
+        crate::question_bank::create_package,
+        crate::question_bank::get_package,
+        crate::question_bank::update_package,
+        crate::question_bank::delete_package,
+        crate::question_bank::set_package_shares,
+        crate::question_bank::copy_package,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -185,6 +192,10 @@ mod tests {
             "/api/v1/jobs/{id}",
             "/api/v1/admin/media",
             "/api/v1/media/{media_id}",
+            "/api/v1/admin/question-packages",
+            "/api/v1/admin/question-packages/{id}",
+            "/api/v1/admin/question-packages/{id}/shares",
+            "/api/v1/admin/question-packages/{id}/copy",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

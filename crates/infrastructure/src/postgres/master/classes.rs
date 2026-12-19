@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::port;
-use crate::postgres::PgTenantUnitOfWork;
+use crate::postgres::{PgTenantUnitOfWork, TenantTx};
 
 struct ClassRow {
     id: Uuid,
@@ -60,32 +60,40 @@ impl PgClasses {
     }
 }
 
+/// Tingkat yang berlaku di tenant transaksi `tx` (PRD 4.6): `tenant_settings.grade_levels` atau
+/// bawaan jenjangnya. Dipakai juga untuk tingkat paket soal (F1-05.1).
+pub(crate) async fn tenant_grade_levels(
+    tx: &mut TenantTx<'_>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+    let tenant = tx.tenant_id();
+    let row = sqlx::query!(
+        "SELECT t.education_level, s.grade_levels AS \"grade_levels?\"
+           FROM tenants t
+           LEFT JOIN tenant_settings s ON s.tenant_id = t.id
+          WHERE t.id = $1",
+        tenant.as_uuid()
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    let level = EducationLevel::parse(&row.education_level)?;
+    let configured = row
+        .grade_levels
+        .map(|levels| {
+            levels
+                .into_iter()
+                .map(u8::try_from)
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    Ok(level.grade_levels(configured.as_deref()))
+}
+
 impl ClassStore for PgClasses {
     async fn grade_levels(&self, tenant: TenantId) -> Result<Vec<u8>, MasterPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let row = sqlx::query!(
-            "SELECT t.education_level, s.grade_levels AS \"grade_levels?\"
-               FROM tenants t
-               LEFT JOIN tenant_settings s ON s.tenant_id = t.id
-              WHERE t.id = $1",
-            tenant.as_uuid()
-        )
-        .fetch_one(tx.conn())
-        .await
-        .map_err(port)?;
+        let levels = tenant_grade_levels(&mut tx).await.map_err(port)?;
         tx.commit().await.map_err(port)?;
-        let level = EducationLevel::parse(&row.education_level).map_err(port)?;
-        let configured = row
-            .grade_levels
-            .map(|levels| {
-                levels
-                    .into_iter()
-                    .map(u8::try_from)
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .transpose()
-            .map_err(port)?;
-        Ok(level.grade_levels(configured.as_deref()))
+        Ok(levels)
     }
 
     async fn list(&self, tenant: TenantId) -> Result<Vec<Class>, MasterPortError> {

@@ -4,6 +4,11 @@
 //! setiap kueri tetap diperiksa sqlx saat kompilasi. Kode tiba sudah dinormalisasi; keunikan per
 //! tenant dijaga indeks unik parsial `<tabel>_code_key`, sehingga pembuatan atau perubahan bersamaan
 //! dengan kode sama hanya berhasil sekali tanpa kunci tambahan.
+//!
+//! Hapus mengunci barisnya (`FOR UPDATE`) sebelum memeriksa paket soal yang memakainya (Q-125).
+//! Pembuatan paket mengunci baris yang sama (`FOR SHARE`), sehingga yang berjalan belakangan selalu
+//! melihat hasil yang lebih dulu: paket baru membuat hapus ditolak `InUse`, dan mapel yang baru
+//! dihapus membuat pembuatan paket ditolak.
 
 use application::ports::master::{
     CodedPatch, CodedRecord, CodedStore, CreateCodedOutcome, DeleteCodedOutcome, MasterPortError,
@@ -50,6 +55,8 @@ macro_rules! coded_store {
         list = $list:literal,
         insert = $insert:literal,
         update = $update:literal,
+        lock = $lock:literal,
+        in_use = $in_use:literal,
         delete = $delete:literal $(,)?
     ) => {
         $(#[$doc])*
@@ -140,17 +147,26 @@ macro_rules! coded_store {
                 id: <$entity as MasterEntity>::Id,
             ) -> Result<DeleteCodedOutcome, MasterPortError> {
                 let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-                let deleted = sqlx::query!($delete, tenant.as_uuid(), id.as_uuid())
+                let locked = sqlx::query_scalar!($lock, tenant.as_uuid(), id.as_uuid())
+                    .fetch_optional(tx.conn())
+                    .await
+                    .map_err(port)?;
+                if locked.is_none() {
+                    return Ok(DeleteCodedOutcome::NotFound);
+                }
+                let in_use = sqlx::query_scalar!($in_use, tenant.as_uuid(), id.as_uuid())
+                    .fetch_one(tx.conn())
+                    .await
+                    .map_err(port)?;
+                if in_use {
+                    return Ok(DeleteCodedOutcome::InUse);
+                }
+                sqlx::query!($delete, tenant.as_uuid(), id.as_uuid())
                     .execute(tx.conn())
                     .await
-                    .map_err(port)?
-                    .rows_affected();
+                    .map_err(port)?;
                 tx.commit().await.map_err(port)?;
-                Ok(if deleted == 0 {
-                    DeleteCodedOutcome::NotFound
-                } else {
-                    DeleteCodedOutcome::Deleted
-                })
+                Ok(DeleteCodedOutcome::Deleted)
             }
         }
     };
@@ -172,6 +188,12 @@ coded_store!(
                  SET code = COALESCE($3, code), name = COALESCE($4, name), updated_at = now()
                WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
               RETURNING id, code, name, created_at, updated_at",
+    lock = "SELECT id FROM subjects
+             WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+               FOR UPDATE",
+    in_use = r#"SELECT EXISTS (SELECT 1 FROM question_packages
+                                WHERE tenant_id = $1 AND subject_id = $2 AND deleted_at IS NULL)
+                 AS "in_use!""#,
     delete = "UPDATE subjects SET deleted_at = now(), updated_at = now()
                WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
 );
@@ -192,6 +214,12 @@ coded_store!(
                  SET code = COALESCE($3, code), name = COALESCE($4, name), updated_at = now()
                WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
               RETURNING id, code, name, created_at, updated_at",
+    lock = "SELECT id FROM exam_types
+             WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+               FOR UPDATE",
+    in_use = r#"SELECT EXISTS (SELECT 1 FROM question_packages
+                                WHERE tenant_id = $1 AND exam_type_id = $2 AND deleted_at IS NULL)
+                 AS "in_use!""#,
     delete = "UPDATE exam_types SET deleted_at = now(), updated_at = now()
                WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
 );

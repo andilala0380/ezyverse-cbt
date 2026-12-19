@@ -147,12 +147,13 @@ where
         }
     }
 
-    /// Soft delete (BE §10.5).
+    /// Soft delete (BE §10.5); yang masih dipakai paket soal ditolak `in_use` (Q-125).
     pub async fn delete(&self, who: &Principal, id: E::Id) -> Result<(), AppError> {
         self.permit(who, perm::MASTER_MANAGE).await?;
         match self.store.delete(who.tenant, id).await? {
             DeleteCodedOutcome::Deleted => Ok(()),
             DeleteCodedOutcome::NotFound => Err(AppError::not_found(E::ENTITY)),
+            DeleteCodedOutcome::InUse => Err(field("id", "in_use")),
         }
     }
 }
@@ -204,6 +205,7 @@ mod tests {
         patches: Mutex<Vec<CodedPatch>>,
         code_taken: bool,
         missing: bool,
+        in_use: bool,
     }
 
     impl Authorizer for &Fake {
@@ -281,6 +283,8 @@ mod tests {
         ) -> Result<DeleteCodedOutcome, MasterPortError> {
             Ok(if self.missing {
                 DeleteCodedOutcome::NotFound
+            } else if self.in_use {
+                DeleteCodedOutcome::InUse
             } else {
                 DeleteCodedOutcome::Deleted
             })
@@ -514,5 +518,18 @@ mod tests {
             .delete(&principal(), SUBJECT)
             .await
             .expect("dihapus");
+    }
+
+    #[tokio::test]
+    async fn yang_dipakai_paket_soal_menjadi_in_use() {
+        let fake = Fake {
+            in_use: true,
+            ..manager()
+        };
+        let err = subjects(&fake)
+            .delete(&principal(), SUBJECT)
+            .await
+            .expect_err("dipakai");
+        assert_eq!(fields(&err), pairs(&[("id", "in_use")]));
     }
 }
