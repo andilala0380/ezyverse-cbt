@@ -86,6 +86,9 @@ pub struct NewPackage {
     pub grade: PackageGrade,
     pub exam_type_id: ExamTypeId,
     pub owner_id: UserId,
+    /// Paket sumber salinan: soal yang belum dihapus beserta opsi, pernyataan, dan pasangannya
+    /// ikut tersalin dalam transaksi yang sama dengan ID baru dan urutan sama (Q-126).
+    pub copy_from: Option<QuestionPackageId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

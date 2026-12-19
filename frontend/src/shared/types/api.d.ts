@@ -387,6 +387,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/question-packages/{id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Soal satu paket yang terlihat, satu halaman. */
+        get: operations["list_questions"];
+        put?: never;
+        /** Membuat soal di akhir paket. */
+        post: operations["create_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/question-packages/{id}/questions/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Satu soal di paket yang terlihat. */
+        get: operations["get_question"];
+        /** Mengganti isi soal; tipe, nomor, dan ID turunan yang dikirim kembali tetap. */
+        put: operations["update_question"];
+        post?: never;
+        /** Menghapus soal (soft delete); urutan soal lain tetap. */
+        delete: operations["delete_question"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/question-packages/{id}/shares": {
         parameters: {
             query?: never;
@@ -1457,6 +1494,142 @@ export interface components {
             id: string;
             /** @description `off`, `shadow`, atau `enforce`. */
             mode: string;
+        };
+        /** @description Satu opsi di body. Saat menyunting, kirim `id` opsi lama agar ID-nya tetap. */
+        QuestionOptionRequest: {
+            /**
+             * @description Wajib, 1–5.000 karakter setelah dipangkas.
+             * @default
+             */
+            content?: string;
+            /** @default null */
+            id?: string | null;
+            /**
+             * @description Bawaan `false`.
+             * @default false
+             */
+            is_correct?: boolean;
+        };
+        /** @description Opsi PG, PG Kompleks, atau Benar/Salah beserta kuncinya. */
+        QuestionOptionResponse: {
+            content: string;
+            id: string;
+            is_correct: boolean;
+        };
+        /** @description Satu pasangan di body. */
+        QuestionPairRequest: {
+            /** @default null */
+            id?: string | null;
+            /**
+             * @description Wajib, 1–5.000 karakter setelah dipangkas.
+             * @default
+             */
+            left_content?: string;
+            /**
+             * @description Wajib, 1–5.000 karakter setelah dipangkas.
+             * @default
+             */
+            right_content?: string;
+        };
+        /** @description Pasangan Menjodohkan beserta kuncinya. */
+        QuestionPairResponse: {
+            id: string;
+            left_content: string;
+            right_content: string;
+        };
+        /**
+         * @description Body `POST` dan `PUT`. `PUT` mengganti seluruh isi soal; turunan yang tidak dikirim dihapus.
+         *     Field yang tidak dikirim dianggap kosong.
+         */
+        QuestionRequest: {
+            /** @description Wajib, Markdown, 1–50.000 karakter setelah dipangkas. */
+            content?: string;
+            /** @description Pembahasan atau rubrik, maks. 50.000 karakter. */
+            explanation?: string | null;
+            /** @description PG dan PG Kompleks: 2–10 opsi; Benar/Salah: tepat 2. */
+            options?: components["schemas"]["QuestionOptionRequest"][];
+            /** @description Menjodohkan: 2–20 pasangan. */
+            pairs?: components["schemas"]["QuestionPairRequest"][];
+            /** @description Benar/Salah Majemuk: 1–20 pernyataan. */
+            statements?: components["schemas"]["QuestionStatementRequest"][];
+            /**
+             * @description Wajib saat membuat; saat menyunting boleh tidak dikirim, tetapi bila dikirim harus sama.
+             * @example multiple_choice
+             */
+            type?: string | null;
+            /**
+             * Format: double
+             * @description > 0, maks. 9999,99, dua desimal; bawaan 1.
+             */
+            weight?: number | null;
+        };
+        /** @description Satu soal (DTO staf, memuat kunci). */
+        QuestionResponse: {
+            /** @description Markdown; media dirujuk sebagai `media:{media_id}`. */
+            content: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Pembahasan atau rubrik (Markdown). */
+            explanation?: string | null;
+            id: string;
+            /** @description URL bertanda tangan (berlaku 60 menit) per `media_id` yang dirujuk isi soal (BE §14). */
+            media: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int32
+             * @description Posisi di antara soal paket yang belum dihapus, mulai 1; tetap saat soal disunting.
+             * @example 1
+             */
+            number: number;
+            /** @description Urut tampil; kosong kecuali PG, PG Kompleks, dan Benar/Salah. */
+            options: components["schemas"]["QuestionOptionResponse"][];
+            package_id: string;
+            /** @description Kosong kecuali Menjodohkan. */
+            pairs: components["schemas"]["QuestionPairResponse"][];
+            /** @description Kosong kecuali Benar/Salah Majemuk. */
+            statements: components["schemas"]["QuestionStatementResponse"][];
+            /**
+             * @description `multiple_choice`, `complex_multiple_choice`, `true_false`, `multiple_true_false`,
+             *     `matching`, atau `essay`.
+             * @example multiple_choice
+             */
+            type: string;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: double
+             * @description Bobot skor, dua desimal.
+             * @example 1
+             */
+            weight: number;
+        };
+        /** @description Satu pernyataan di body. */
+        QuestionStatementRequest: {
+            /**
+             * @description Wajib, 1–5.000 karakter setelah dipangkas.
+             * @default
+             */
+            content?: string;
+            /** @default null */
+            id?: string | null;
+            /**
+             * @description Wajib.
+             * @default null
+             */
+            is_true?: boolean | null;
+        };
+        /** @description Pernyataan Benar/Salah Majemuk beserta kuncinya. */
+        QuestionStatementResponse: {
+            content: string;
+            id: string;
+            is_true: boolean;
+        };
+        QuestionsResponse: {
+            /** @description Soal paket, urut nomor. */
+            items: components["schemas"]["QuestionResponse"][];
+            /** @description `null` bila tidak ada halaman berikutnya. */
+            next_cursor?: string | null;
         };
         ReviewedUser: {
             id: string;
@@ -2847,6 +3020,183 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant atau bila paket tidak dibagikan dengan mode `copy`, `not_found` (`question_package`) untuk paket yang tidak terlihat. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_questions: {
+        parameters: {
+            query?: {
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Soal paket, urut nomor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Soal dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+                /** @description ID soal. */
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Soal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package` untuk paket yang tidak terlihat, `question`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+                /** @description ID soal. */
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Soal diganti. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah dan `id` turunan yang bukan milik soal), `missing_answer_key` dan `duplicate_options` (`details.numbers`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+                /** @description ID soal. */
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Soal dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`). */
             default: {
                 headers: {
                     [name: string]: unknown;

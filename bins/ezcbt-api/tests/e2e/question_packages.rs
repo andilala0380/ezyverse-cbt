@@ -22,20 +22,20 @@ use uuid::Uuid;
 use crate::authz::{Login, PASSWORD, login, seed};
 use crate::support::{A, Env, HOST_A, NODES, Reply, setup};
 
-const B: &str = "0193a000-0000-7000-8000-00000000b001";
-const PACKAGES: &str = "/api/v1/admin/question-packages";
+pub(crate) const B: &str = "0193a000-0000-7000-8000-00000000b001";
+pub(crate) const PACKAGES: &str = "/api/v1/admin/question-packages";
 
 /// Pengguna masuk per peran sistem, ditambah guru kedua (`guru-b`) dan siswa.
-struct Users {
-    env: Env,
-    admin: Login,
-    operator: Login,
-    guru: Login,
-    guru_b: Login,
-    siswa_id: String,
+pub(crate) struct Users {
+    pub(crate) env: Env,
+    pub(crate) admin: Login,
+    pub(crate) operator: Login,
+    pub(crate) guru: Login,
+    pub(crate) guru_b: Login,
+    pub(crate) siswa_id: String,
 }
 
-async fn prepared() -> Users {
+pub(crate) async fn prepared() -> Users {
     let env = setup().await;
     let users = seed(&env).await;
     env.add_user_as(A, "guru-b", PASSWORD, "guru", "active")
@@ -80,11 +80,16 @@ async fn prepared() -> Users {
     }
 }
 
-fn tenant(id: &str) -> TenantId {
+pub(crate) fn tenant(id: &str) -> TenantId {
     TenantId::from_uuid(Uuid::parse_str(id).expect("uuid"))
 }
 
-fn request(method: Method, path: &str, who: &Login, body: Option<Value>) -> Request<Body> {
+pub(crate) fn request(
+    method: Method,
+    path: &str,
+    who: &Login,
+    body: Option<Value>,
+) -> Request<Body> {
     let request = Request::builder()
         .method(method)
         .uri(path)
@@ -99,7 +104,13 @@ fn request(method: Method, path: &str, who: &Login, body: Option<Value>) -> Requ
     .expect("request")
 }
 
-async fn call(env: &Env, method: Method, path: &str, who: &Login, body: Option<Value>) -> Reply {
+pub(crate) async fn call(
+    env: &Env,
+    method: Method,
+    path: &str,
+    who: &Login,
+    body: Option<Value>,
+) -> Reply {
     env.send(request(method, path, who, body)).await
 }
 
@@ -118,7 +129,7 @@ async fn master(env: &Env, admin: &Login, path: &str, code: &str) -> String {
 }
 
 /// Mapel `BING` dan jenis ujian `PSAT`.
-async fn bing_psat(users: &Users) -> (String, String) {
+pub(crate) async fn bing_psat(users: &Users) -> (String, String) {
     let subject = master(&users.env, &users.admin, "/api/v1/admin/subjects", "BING").await;
     let exam_type = master(&users.env, &users.admin, "/api/v1/admin/exam-types", "PSAT").await;
     (subject, exam_type)
@@ -128,7 +139,13 @@ fn package_body(name: &str, subject: &str, exam_type: &str) -> Value {
     json!({ "name": name, "subject_id": subject, "grade_level": 10, "exam_type_id": exam_type })
 }
 
-async fn create(env: &Env, who: &Login, subject: &str, exam_type: &str, name: &str) -> Value {
+pub(crate) async fn create(
+    env: &Env,
+    who: &Login,
+    subject: &str,
+    exam_type: &str,
+    name: &str,
+) -> Value {
     let reply = call(
         env,
         Method::POST,
@@ -141,7 +158,7 @@ async fn create(env: &Env, who: &Login, subject: &str, exam_type: &str, name: &s
     reply.body
 }
 
-fn id(package: &Value) -> String {
+pub(crate) fn id(package: &Value) -> String {
     package["id"].as_str().expect("id").to_owned()
 }
 
@@ -161,7 +178,7 @@ fn codes(list: &[&str]) -> BTreeSet<String> {
     list.iter().map(|code| (*code).to_owned()).collect()
 }
 
-fn fields(reply: &Reply) -> Value {
+pub(crate) fn fields(reply: &Reply) -> Value {
     assert_eq!(
         reply.status,
         StatusCode::UNPROCESSABLE_ENTITY,

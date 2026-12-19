@@ -129,6 +129,11 @@ impl Modify for BearerAuth {
         crate::question_bank::delete_package,
         crate::question_bank::set_package_shares,
         crate::question_bank::copy_package,
+        crate::question_bank::list_questions,
+        crate::question_bank::create_question,
+        crate::question_bank::get_question,
+        crate::question_bank::update_question,
+        crate::question_bank::delete_question,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -196,6 +201,8 @@ mod tests {
             "/api/v1/admin/question-packages/{id}",
             "/api/v1/admin/question-packages/{id}/shares",
             "/api/v1/admin/question-packages/{id}/copy",
+            "/api/v1/admin/question-packages/{id}/questions",
+            "/api/v1/admin/question-packages/{id}/questions/{question_id}",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

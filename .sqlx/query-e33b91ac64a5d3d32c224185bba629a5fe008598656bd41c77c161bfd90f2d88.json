@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO question_options (tenant_id, id, question_id, sort_order, content, is_correct)\n         SELECT $1, id, $2, sort_order, content, is_correct\n           FROM unnest($3::uuid[], $4::smallint[], $5::text[], $6::boolean[])\n                AS p(id, sort_order, content, is_correct)\n         ON CONFLICT (tenant_id, id) DO UPDATE\n            SET sort_order = EXCLUDED.sort_order, content = EXCLUDED.content,\n                is_correct = EXCLUDED.is_correct\n          WHERE question_options.question_id = EXCLUDED.question_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e33b91ac64a5d3d32c224185bba629a5fe008598656bd41c77c161bfd90f2d88"
+}

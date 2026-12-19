@@ -1,13 +1,21 @@
 //! F1-05.1: `/api/v1/admin/question-packages` (PRD QB-01, QB-02, QB-15, ABAC-02, 9; Q-125 opsi
-//! a). Rute dideklarasikan dengan izin `questions:*` (BE §9.9); use case tetap memutuskan lewat
-//! `Authorizer` (ABAC-02) dan menyaring paket yang terlihat.
+//! a). F1-05.2: `/api/v1/admin/question-packages/{id}/questions` (PRD QB-03, QB-07, QB-12; Q-126
+//! opsi a). Rute dideklarasikan dengan izin `questions:*` (BE §9.9); use case tetap memutuskan
+//! lewat `Authorizer` (ABAC-02) dan menyaring paket yang terlihat. DTO soal di sini hanya untuk staf
+//! dan memuat kunci jawaban; DTO siswa terpisah (BE §6.3, SEC-001).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use application::media_url::MediaUrls;
 use application::ports::authz::Authorizer;
 use application::ports::question_packages::{QuestionPackage, QuestionPackageStore};
+use application::ports::questions::{Question, QuestionStore};
 use application::question_bank::packages::{
     CreatePackageInput, ListPackagesInput, ManagePackages, ShareInput, UpdatePackageInput,
+};
+use application::question_bank::questions::{
+    ListQuestionsInput, ManageQuestions, OptionInput, PairInput, QuestionInput, StatementInput,
 };
 use axum::Json;
 use axum::extract::{FromRef, Path, State};
@@ -15,9 +23,11 @@ use axum::http::StatusCode;
 use domain::authz::catalog::perm::{
     QUESTIONS_CREATE, QUESTIONS_DELETE, QUESTIONS_UPDATE, QUESTIONS_VIEW,
 };
-use domain::question_bank::QuestionPackageId;
+use domain::question_bank::{QuestionId, QuestionPackageId, media_refs};
+use domain::tenant::TenantId;
 use serde::{Deserialize, Serialize};
 use shared::pagination::Page;
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -472,4 +482,514 @@ where
         .copy(&principal.actor(client.ip), package_id(&id))
         .await?;
     Ok((StatusCode::CREATED, Json(package.into())))
+}
+
+/// Dependensi rute soal.
+pub struct QuestionState<P, Q, A> {
+    questions: Arc<ManageQuestions<P, Q, A>>,
+    urls: MediaUrls,
+    authenticator: Authenticator,
+}
+
+impl<P, Q, A> Clone for QuestionState<P, Q, A> {
+    fn clone(&self) -> Self {
+        Self {
+            questions: Arc::clone(&self.questions),
+            urls: self.urls.clone(),
+            authenticator: self.authenticator.clone(),
+        }
+    }
+}
+
+impl<P, Q, A> QuestionState<P, Q, A>
+where
+    P: QuestionPackageStore,
+    Q: QuestionStore,
+    A: Authorizer,
+{
+    pub fn new(
+        questions: ManageQuestions<P, Q, A>,
+        urls: MediaUrls,
+        authenticator: Authenticator,
+    ) -> Self {
+        Self {
+            questions: Arc::new(questions),
+            urls,
+            authenticator,
+        }
+    }
+}
+
+impl<P, Q, A> FromRef<QuestionState<P, Q, A>> for Authenticator {
+    fn from_ref(state: &QuestionState<P, Q, A>) -> Self {
+        state.authenticator.clone()
+    }
+}
+
+/// Rute `/api/v1/admin/question-packages/{id}/questions`.
+pub fn question_routes<P, Q, A>(state: QuestionState<P, Q, A>) -> RouteTable
+where
+    P: QuestionPackageStore + 'static,
+    Q: QuestionStore + 'static,
+    A: Authorizer + 'static,
+{
+    RouteTable::new()
+        .register(
+            get("/api/v1/admin/question-packages/{id}/questions")
+                .perm(QUESTIONS_VIEW)
+                .handler(list_questions::<P, Q, A>),
+        )
+        .register(
+            post("/api/v1/admin/question-packages/{id}/questions")
+                .perm(QUESTIONS_CREATE)
+                .handler(create_question::<P, Q, A>),
+        )
+        .register(
+            get("/api/v1/admin/question-packages/{id}/questions/{question_id}")
+                .perm(QUESTIONS_VIEW)
+                .handler(get_question::<P, Q, A>),
+        )
+        .register(
+            put("/api/v1/admin/question-packages/{id}/questions/{question_id}")
+                .perm(QUESTIONS_UPDATE)
+                .handler(update_question::<P, Q, A>),
+        )
+        .register(
+            delete("/api/v1/admin/question-packages/{id}/questions/{question_id}")
+                .perm(QUESTIONS_DELETE)
+                .handler(delete_question::<P, Q, A>),
+        )
+        .with_state(state)
+}
+
+/// ID soal dari path; yang bukan UUID tidak pernah ada.
+fn question_id(text: &str) -> QuestionId {
+    QuestionId::from_uuid(Uuid::parse_str(text).unwrap_or_default())
+}
+
+/// Opsi PG, PG Kompleks, atau Benar/Salah beserta kuncinya.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QuestionOptionResponse {
+    pub id: String,
+    pub content: String,
+    pub is_correct: bool,
+}
+
+/// Pernyataan Benar/Salah Majemuk beserta kuncinya.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QuestionStatementResponse {
+    pub id: String,
+    pub content: String,
+    pub is_true: bool,
+}
+
+/// Pasangan Menjodohkan beserta kuncinya.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QuestionPairResponse {
+    pub id: String,
+    pub left_content: String,
+    pub right_content: String,
+}
+
+/// Satu soal (DTO staf, memuat kunci).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QuestionResponse {
+    pub id: String,
+    pub package_id: String,
+    /// Posisi di antara soal paket yang belum dihapus, mulai 1; tetap saat soal disunting.
+    #[schema(example = 1)]
+    pub number: u32,
+    /// `multiple_choice`, `complex_multiple_choice`, `true_false`, `multiple_true_false`,
+    /// `matching`, atau `essay`.
+    #[serde(rename = "type")]
+    #[schema(example = "multiple_choice")]
+    pub kind: String,
+    /// Markdown; media dirujuk sebagai `media:{media_id}`.
+    pub content: String,
+    /// Pembahasan atau rubrik (Markdown).
+    pub explanation: Option<String>,
+    /// Bobot skor, dua desimal.
+    #[schema(example = 1.0)]
+    pub weight: f64,
+    /// Urut tampil; kosong kecuali PG, PG Kompleks, dan Benar/Salah.
+    pub options: Vec<QuestionOptionResponse>,
+    /// Kosong kecuali Benar/Salah Majemuk.
+    pub statements: Vec<QuestionStatementResponse>,
+    /// Kosong kecuali Menjodohkan.
+    pub pairs: Vec<QuestionPairResponse>,
+    /// URL bertanda tangan (berlaku 60 menit) per `media_id` yang dirujuk isi soal (BE §14).
+    pub media: BTreeMap<String, String>,
+    #[schema(format = DateTime)]
+    pub created_at: String,
+    #[schema(format = DateTime)]
+    pub updated_at: String,
+}
+
+impl QuestionResponse {
+    fn new(question: Question, urls: &MediaUrls, tenant: TenantId, now: OffsetDateTime) -> Self {
+        let body = question.body;
+        let texts = std::iter::once(body.content.as_str())
+            .chain(body.explanation.as_deref())
+            .chain(body.options.iter().map(|o| o.content.as_str()))
+            .chain(body.statements.iter().map(|s| s.content.as_str()))
+            .chain(
+                body.pairs
+                    .iter()
+                    .flat_map(|p| [p.left_content.as_str(), p.right_content.as_str()]),
+            );
+        let media = texts
+            .flat_map(media_refs)
+            .map(|id| (id.to_string(), urls.for_staff(tenant, id, now).url))
+            .collect();
+        Self {
+            id: question.id.to_string(),
+            package_id: question.package_id.to_string(),
+            number: question.number,
+            kind: question.kind.as_str().to_owned(),
+            weight: body.weight.as_decimal(),
+            options: body
+                .options
+                .into_iter()
+                .map(|o| QuestionOptionResponse {
+                    id: o.id.to_string(),
+                    content: o.content,
+                    is_correct: o.is_correct,
+                })
+                .collect(),
+            statements: body
+                .statements
+                .into_iter()
+                .map(|s| QuestionStatementResponse {
+                    id: s.id.to_string(),
+                    content: s.content,
+                    is_true: s.is_true,
+                })
+                .collect(),
+            pairs: body
+                .pairs
+                .into_iter()
+                .map(|p| QuestionPairResponse {
+                    id: p.id.to_string(),
+                    left_content: p.left_content,
+                    right_content: p.right_content,
+                })
+                .collect(),
+            content: body.content,
+            explanation: body.explanation,
+            media,
+            created_at: timestamp(question.created_at),
+            updated_at: timestamp(question.updated_at),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QuestionsResponse {
+    /// Soal paket, urut nomor.
+    pub items: Vec<QuestionResponse>,
+    /// `null` bila tidak ada halaman berikutnya.
+    pub next_cursor: Option<String>,
+}
+
+/// Saringan `GET .../questions`.
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[serde(default)]
+#[into_params(parameter_in = Query)]
+pub struct QuestionListQuery {
+    /// `next_cursor` halaman sebelumnya.
+    pub cursor: Option<String>,
+    /// 1 s.d. 200, bawaan 50.
+    pub limit: Option<String>,
+}
+
+/// Satu opsi di body. Saat menyunting, kirim `id` opsi lama agar ID-nya tetap.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct QuestionOptionRequest {
+    pub id: Option<String>,
+    /// Wajib, 1–5.000 karakter setelah dipangkas.
+    pub content: String,
+    /// Bawaan `false`.
+    pub is_correct: bool,
+}
+
+/// Satu pernyataan di body.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct QuestionStatementRequest {
+    pub id: Option<String>,
+    /// Wajib, 1–5.000 karakter setelah dipangkas.
+    pub content: String,
+    /// Wajib.
+    pub is_true: Option<bool>,
+}
+
+/// Satu pasangan di body.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct QuestionPairRequest {
+    pub id: Option<String>,
+    /// Wajib, 1–5.000 karakter setelah dipangkas.
+    pub left_content: String,
+    /// Wajib, 1–5.000 karakter setelah dipangkas.
+    pub right_content: String,
+}
+
+/// Body `POST` dan `PUT`. `PUT` mengganti seluruh isi soal; turunan yang tidak dikirim dihapus.
+/// Field yang tidak dikirim dianggap kosong.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct QuestionRequest {
+    /// Wajib saat membuat; saat menyunting boleh tidak dikirim, tetapi bila dikirim harus sama.
+    #[serde(default, rename = "type")]
+    #[schema(example = "multiple_choice")]
+    pub kind: Option<String>,
+    /// Wajib, Markdown, 1–50.000 karakter setelah dipangkas.
+    #[serde(default)]
+    pub content: String,
+    /// Pembahasan atau rubrik, maks. 50.000 karakter.
+    #[serde(default)]
+    pub explanation: Option<String>,
+    /// > 0, maks. 9999,99, dua desimal; bawaan 1.
+    #[serde(default)]
+    pub weight: Option<f64>,
+    /// PG dan PG Kompleks: 2–10 opsi; Benar/Salah: tepat 2.
+    #[serde(default)]
+    pub options: Vec<QuestionOptionRequest>,
+    /// Benar/Salah Majemuk: 1–20 pernyataan.
+    #[serde(default)]
+    pub statements: Vec<QuestionStatementRequest>,
+    /// Menjodohkan: 2–20 pasangan.
+    #[serde(default)]
+    pub pairs: Vec<QuestionPairRequest>,
+}
+
+impl From<QuestionRequest> for QuestionInput {
+    fn from(body: QuestionRequest) -> Self {
+        Self {
+            kind: body.kind,
+            content: body.content,
+            explanation: body.explanation,
+            weight: body.weight,
+            options: body
+                .options
+                .into_iter()
+                .map(|o| OptionInput {
+                    id: o.id,
+                    content: o.content,
+                    is_correct: o.is_correct,
+                })
+                .collect(),
+            statements: body
+                .statements
+                .into_iter()
+                .map(|s| StatementInput {
+                    id: s.id,
+                    content: s.content,
+                    is_true: s.is_true,
+                })
+                .collect(),
+            pairs: body
+                .pairs
+                .into_iter()
+                .map(|p| PairInput {
+                    id: p.id,
+                    left_content: p.left_content,
+                    right_content: p.right_content,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Soal satu paket yang terlihat, satu halaman.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/question-packages/{id}/questions",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal."), QuestionListQuery),
+    responses(
+        (status = 200, description = "Soal paket, urut nomor.", body = QuestionsResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn list_questions<P, Q, A>(
+    State(state): State<QuestionState<P, Q, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    QueryParams(query): QueryParams<QuestionListQuery>,
+) -> Result<Json<QuestionsResponse>, ApiError>
+where
+    P: QuestionPackageStore,
+    Q: QuestionStore,
+    A: Authorizer,
+{
+    let who = principal.actor(client.ip);
+    let input = ListQuestionsInput {
+        cursor: query.cursor,
+        limit: parse_limit(query.limit.as_deref())?,
+    };
+    let page = state.questions.list(&who, package_id(&id), input).await?;
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(QuestionsResponse {
+        items: page
+            .items
+            .into_iter()
+            .map(|question| QuestionResponse::new(question, &state.urls, who.tenant, now))
+            .collect(),
+        next_cursor: page.next_cursor,
+    }))
+}
+
+/// Membuat soal di akhir paket.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/question-packages/{id}/questions",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal.")),
+    request_body = QuestionRequest,
+    responses(
+        (status = 201, description = "Soal dibuat.", body = QuestionResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn create_question<P, Q, A>(
+    State(state): State<QuestionState<P, Q, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<QuestionRequest>,
+) -> Result<(StatusCode, Json<QuestionResponse>), ApiError>
+where
+    P: QuestionPackageStore,
+    Q: QuestionStore,
+    A: Authorizer,
+{
+    let who = principal.actor(client.ip);
+    let question = state
+        .questions
+        .create(&who, package_id(&id), body.into())
+        .await?;
+    let response =
+        QuestionResponse::new(question, &state.urls, who.tenant, OffsetDateTime::now_utc());
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// Satu soal di paket yang terlihat.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/question-packages/{id}/questions/{question_id}",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID paket soal."),
+        ("question_id" = String, Path, description = "ID soal."),
+    ),
+    responses(
+        (status = 200, description = "Soal.", body = QuestionResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package` untuk paket yang tidak terlihat, `question`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn get_question<P, Q, A>(
+    State(state): State<QuestionState<P, Q, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path((id, question)): Path<(String, String)>,
+) -> Result<Json<QuestionResponse>, ApiError>
+where
+    P: QuestionPackageStore,
+    Q: QuestionStore,
+    A: Authorizer,
+{
+    let who = principal.actor(client.ip);
+    let question = state
+        .questions
+        .get(&who, package_id(&id), question_id(&question))
+        .await?;
+    Ok(Json(QuestionResponse::new(
+        question,
+        &state.urls,
+        who.tenant,
+        OffsetDateTime::now_utc(),
+    )))
+}
+
+/// Mengganti isi soal; tipe, nomor, dan ID turunan yang dikirim kembali tetap.
+#[utoipa::path(
+    put,
+    path = "/api/v1/admin/question-packages/{id}/questions/{question_id}",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID paket soal."),
+        ("question_id" = String, Path, description = "ID soal."),
+    ),
+    request_body = QuestionRequest,
+    responses(
+        (status = 200, description = "Soal diganti.", body = QuestionResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah dan `id` turunan yang bukan milik soal), `missing_answer_key` dan `duplicate_options` (`details.numbers`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn update_question<P, Q, A>(
+    State(state): State<QuestionState<P, Q, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path((id, question)): Path<(String, String)>,
+    JsonBody(body): JsonBody<QuestionRequest>,
+) -> Result<Json<QuestionResponse>, ApiError>
+where
+    P: QuestionPackageStore,
+    Q: QuestionStore,
+    A: Authorizer,
+{
+    let who = principal.actor(client.ip);
+    let question = state
+        .questions
+        .update(&who, package_id(&id), question_id(&question), body.into())
+        .await?;
+    Ok(Json(QuestionResponse::new(
+        question,
+        &state.urls,
+        who.tenant,
+        OffsetDateTime::now_utc(),
+    )))
+}
+
+/// Menghapus soal (soft delete); urutan soal lain tetap.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/admin/question-packages/{id}/questions/{question_id}",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID paket soal."),
+        ("question_id" = String, Path, description = "ID soal."),
+    ),
+    responses(
+        (status = 204, description = "Soal dihapus."),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn delete_question<P, Q, A>(
+    State(state): State<QuestionState<P, Q, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path((id, question)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError>
+where
+    P: QuestionPackageStore,
+    Q: QuestionStore,
+    A: Authorizer,
+{
+    state
+        .questions
+        .delete(
+            &principal.actor(client.ip),
+            package_id(&id),
+            question_id(&question),
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
