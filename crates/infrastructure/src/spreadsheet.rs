@@ -3,14 +3,19 @@
 //! Sel dibaca satu per satu (`worksheet_cells_reader`), bukan sebagai rentang padat, sehingga
 //! dimensi sheet yang dipalsukan tidak memesan memori besar. Hanya sel kolom yang dikenali
 //! [`Header`] yang disalin, isinya dibatasi [`domain::student_import::MAX_CELL_CHARS`], dan
-//! pembacaan berhenti begitu baris data melewati batas. Pembacaan berjalan di thread blocking
-//! karena CPU-berat.
+//! pembacaan berhenti begitu baris data melewati batas. Sebelum dibaca, rasio dekompresi arsipnya
+//! diperiksa dari direktori pusat (Q-121), sehingga zip bomb ditolak tanpa didekompresi. Pembacaan
+//! berjalan di thread blocking karena CPU-berat.
 
 use std::io::Cursor;
 
 use application::ports::students::{SheetError, StudentSheetReader};
 use calamine::{DataRef, Reader, Xlsx};
+use domain::archive::ratio_exceeded;
 use domain::student_import::{Cell, Header, RawRow};
+use zip::ZipArchive;
+
+use crate::archive::entry_infos;
 
 fn unreadable(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> SheetError {
     SheetError::Unreadable(error.into())
@@ -36,6 +41,12 @@ fn cell(value: &DataRef<'_>) -> Cell {
 /// Baris data sheet pertama: baris 1 header, baris yang semua selnya kosong dilewati. Baris yang
 /// hanya berisi kolom tak dikenal tetap dihitung (dan ditolak `required` oleh pemeriksa baris).
 pub fn read_rows(bytes: Vec<u8>, max_rows: usize) -> Result<Vec<RawRow>, SheetError> {
+    let entries = ZipArchive::new(Cursor::new(bytes.as_slice()))
+        .and_then(|archive| entry_infos(&archive))
+        .map_err(unreadable)?;
+    if ratio_exceeded(&entries, bytes.len() as u64) {
+        return Err(SheetError::CompressionRatio);
+    }
     let mut book = Xlsx::new(Cursor::new(bytes)).map_err(unreadable)?;
     let first = book
         .sheet_names()
@@ -175,6 +186,26 @@ mod tests {
         assert!(matches!(
             read_rows(b"PK\x03\x04bukan zip utuh".to_vec(), 10),
             Err(SheetError::Unreadable(_))
+        ));
+    }
+
+    #[test]
+    fn zip_bomb_ditolak_sebelum_dibaca() {
+        use std::io::Write;
+
+        use zip::write::SimpleFileOptions;
+        use zip::{CompressionMethod, ZipWriter};
+
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer
+            .start_file("xl/worksheets/sheet1.xml", options)
+            .unwrap();
+        writer.write_all(&vec![b' '; 4 * 1024 * 1024]).unwrap();
+        let bomb = writer.finish().unwrap().into_inner();
+        assert!(matches!(
+            read_rows(bomb, 10),
+            Err(SheetError::CompressionRatio)
         ));
     }
 
