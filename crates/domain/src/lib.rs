@@ -55,4 +55,5 @@ pub mod master;
 pub mod media;
 pub mod platform;
 pub mod student;
+pub mod student_import;
 pub mod tenant;
