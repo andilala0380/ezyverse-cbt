@@ -52,10 +52,10 @@ pub struct UpdateYearInput {
 
 /// Galat per field, urut seperti field body.
 #[derive(Default)]
-struct Fields(Vec<FieldError>);
+pub(crate) struct Fields(Vec<FieldError>);
 
 impl Fields {
-    fn push(&mut self, field: &str, code: &str) {
+    pub(crate) fn push(&mut self, field: &str, code: &str) {
         self.0.push(FieldError {
             field: field.to_owned(),
             code: code.to_owned(),
@@ -95,7 +95,7 @@ impl Fields {
         period
     }
 
-    fn finish(self) -> Result<(), AppError> {
+    pub(crate) fn finish(self) -> Result<(), AppError> {
         if self.0.is_empty() {
             Ok(())
         } else {
@@ -104,7 +104,7 @@ impl Fields {
     }
 }
 
-fn field(name: &str, code: &str) -> AppError {
+pub(crate) fn field(name: &str, code: &str) -> AppError {
     let mut fields = Fields::default();
     fields.push(name, code);
     AppError::validation(fields.0)

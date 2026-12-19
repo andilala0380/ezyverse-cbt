@@ -10,6 +10,7 @@ pub mod media_url;
 pub mod photo_import;
 pub mod platform;
 pub mod ports;
+pub mod question_bank;
 pub mod rbac;
 pub mod realtime;
 pub mod review;
