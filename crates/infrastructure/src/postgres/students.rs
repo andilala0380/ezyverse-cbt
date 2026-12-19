@@ -554,11 +554,10 @@ impl StudentStore for PgStudents {
         username: &StudentUsername,
     ) -> Result<UsernameOwner, StudentPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        // Dua query tanpa join: nullability kolom LEFT JOIN ditebak sqlx dari rencana query, yang
+        // berbeda antar-basis data sehingga cache `.sqlx` tidak stabil.
         let owner = sqlx::query!(
-            r#"SELECT u.id, u.role, s.id AS "student_id?", s.deleted_at
-                 FROM users u
-                 LEFT JOIN students s ON s.tenant_id = u.tenant_id AND s.user_id = u.id
-                WHERE u.tenant_id = $1 AND lower(u.username) = lower($2)"#,
+            "SELECT id, role FROM users WHERE tenant_id = $1 AND lower(username) = lower($2)",
             tenant.as_uuid(),
             username.as_str()
         )
@@ -573,7 +572,15 @@ impl StudentStore for PgStudents {
             tx.commit().await.map_err(port)?;
             return Ok(UsernameOwner::OtherRole);
         }
-        let (Some(student), None) = (owner.student_id, owner.deleted_at) else {
+        let student = sqlx::query!(
+            "SELECT id, deleted_at FROM students WHERE tenant_id = $1 AND user_id = $2",
+            tenant.as_uuid(),
+            owner.id
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        let Some(student) = student.filter(|s| s.deleted_at.is_none()).map(|s| s.id) else {
             tx.commit().await.map_err(port)?;
             return Ok(UsernameOwner::DeletedStudent);
         };
