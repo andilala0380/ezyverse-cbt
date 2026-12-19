@@ -9,20 +9,25 @@ use application::ports::audit::AuditEntry;
 use application::ports::students::{
     CardCredentials, CreateStudentOutcome, DeleteStudentOutcome, NewStudent, Student,
     StudentConflict, StudentPatch, StudentPortError, StudentQuery, StudentStore,
-    UpdateStudentOutcome,
+    UpdateStudentOutcome, UsernameOwner,
 };
 use domain::audit::{Actor, AuditAction};
+use domain::authz::RoleId;
+use domain::authz::constraints::ssd_violation;
 use domain::identity::{UserId, UserRole, UserStatus};
 use domain::master::{ClassId, RoomId, SessionSlotId};
 use domain::student::{CardPassword, Nisn, StudentId, StudentName, StudentUsername};
+use domain::student_import::ImportLookups;
 use domain::tenant::TenantId;
 use serde_json::json;
 use sqlx::PgPool;
+use std::collections::BTreeSet;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
 use super::authz::bump_epoch;
+use super::rbac::ssd_rules;
 use super::{PgTenantUnitOfWork, TenantTx};
 use crate::crypto::{KeyRing, WrappedDek, card_password_aad};
 use crate::password::PasswordHasher;
@@ -185,6 +190,39 @@ async fn fetch_student(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Student, Stude
     .await
     .map_err(port)?;
     row.try_into()
+}
+
+/// Apakah peran lain akun `user` bersama peran sistem `siswa` melanggar SSD aktif (Q-060). Peran
+/// `siswa` sendiri tidak dihitung sebagai peran yang dipegang agar diperiksa seperti penugasan baru.
+async fn staff_conflict(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
+    let tenant = tx.tenant_id().as_uuid();
+    let Some(siswa) = sqlx::query_scalar!(
+        "SELECT id FROM roles WHERE tenant_id = $1 AND key = 'siswa' AND is_system",
+        tenant
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    else {
+        return Ok(false);
+    };
+    let held: BTreeSet<RoleId> = sqlx::query_scalar!(
+        "SELECT DISTINCT role_id FROM user_role_assignments
+          WHERE tenant_id = $1 AND user_id = $2 AND role_id <> $3
+            AND (valid_until IS NULL OR valid_until > now())",
+        tenant,
+        user,
+        siswa
+    )
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .map(RoleId::from_uuid)
+    .collect();
+    if held.is_empty() {
+        return Ok(false);
+    }
+    let rules = ssd_rules(tx, siswa).await?;
+    Ok(ssd_violation(&held, RoleId::from_uuid(siswa), &rules).is_some())
 }
 
 #[derive(Clone)]
@@ -409,6 +447,7 @@ impl StudentStore for PgStudents {
                                   WHEN NOT $4 THEN 'inactive'
                                   WHEN status = 'inactive' THEN 'active'
                                   ELSE status END,
+                    password_hash = COALESCE($5, password_hash),
                     updated_at = now()
               WHERE tenant_id = $1 AND id = $2
              RETURNING status",
@@ -416,6 +455,7 @@ impl StudentStore for PgStudents {
             current.user_id,
             patch.username.as_ref().map(StudentUsername::as_str),
             patch.active,
+            patch.credentials.as_ref().map(|c| c.password_hash.as_str()),
         )
         .fetch_one(tx.conn())
         .await;
@@ -436,6 +476,7 @@ impl StudentStore for PgStudents {
                     class_id = COALESCE($8, class_id),
                     session_slot_id = CASE WHEN $9 THEN $10 ELSE session_slot_id END,
                     room_id = CASE WHEN $11 THEN $12 ELSE room_id END,
+                    card_password_enc = COALESCE($13, card_password_enc),
                     updated_at = now()
               WHERE tenant_id = $1 AND id = $2",
             tenant.as_uuid(),
@@ -453,6 +494,10 @@ impl StudentStore for PgStudents {
             patch.session_slot_id.flatten().map(|id| id.as_uuid()),
             patch.room_id.is_some(),
             patch.room_id.flatten().map(|id| id.as_uuid()),
+            patch
+                .credentials
+                .as_ref()
+                .map(|c| c.card_password_enc.as_slice()),
         )
         .execute(tx.conn())
         .await;
@@ -501,6 +546,89 @@ impl StudentStore for PgStudents {
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(DeleteStudentOutcome::Deleted(UserId::from_uuid(user)))
+    }
+
+    async fn username_owner(
+        &self,
+        tenant: TenantId,
+        username: &StudentUsername,
+    ) -> Result<UsernameOwner, StudentPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let owner = sqlx::query!(
+            r#"SELECT u.id, u.role, s.id AS "student_id?", s.deleted_at
+                 FROM users u
+                 LEFT JOIN students s ON s.tenant_id = u.tenant_id AND s.user_id = u.id
+                WHERE u.tenant_id = $1 AND lower(u.username) = lower($2)"#,
+            tenant.as_uuid(),
+            username.as_str()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        let Some(owner) = owner else {
+            tx.commit().await.map_err(port)?;
+            return Ok(UsernameOwner::Nobody);
+        };
+        if owner.role != UserRole::Siswa.as_str() {
+            tx.commit().await.map_err(port)?;
+            return Ok(UsernameOwner::OtherRole);
+        }
+        let (Some(student), None) = (owner.student_id, owner.deleted_at) else {
+            tx.commit().await.map_err(port)?;
+            return Ok(UsernameOwner::DeletedStudent);
+        };
+        let staff_conflict = staff_conflict(&mut tx, owner.id).await.map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(UsernameOwner::Student {
+            id: StudentId::from_uuid(student),
+            user_id: UserId::from_uuid(owner.id),
+            staff_conflict,
+        })
+    }
+
+    async fn import_lookups(&self, tenant: TenantId) -> Result<ImportLookups, StudentPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let t = tenant.as_uuid();
+        let religions = sqlx::query_scalar!(
+            "SELECT religions FROM tenant_settings WHERE tenant_id = $1",
+            t
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?
+        .unwrap_or_default();
+        let classes = sqlx::query!(
+            "SELECT id, class_code FROM classes WHERE tenant_id = $1 AND deleted_at IS NULL",
+            t
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        let slots = sqlx::query!(
+            "SELECT id, name FROM exam_session_slots WHERE tenant_id = $1 AND deleted_at IS NULL",
+            t
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        let rooms = sqlx::query!(
+            "SELECT id, name FROM rooms WHERE tenant_id = $1 AND deleted_at IS NULL",
+            t
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(ImportLookups::new(
+            religions,
+            classes
+                .into_iter()
+                .map(|c| (c.class_code, ClassId::from_uuid(c.id))),
+            slots
+                .into_iter()
+                .map(|s| (s.name, SessionSlotId::from_uuid(s.id))),
+            rooms.into_iter().map(|r| (r.name, RoomId::from_uuid(r.id))),
+        ))
     }
 }
 

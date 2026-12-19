@@ -565,7 +565,10 @@ pub(super) async fn count_active(
 }
 
 /// SSD aktif yang memuat peran `role`.
-async fn ssd_rules(tx: &mut TenantTx<'_>, role: Uuid) -> Result<Vec<SodRule>, sqlx::Error> {
+pub(super) async fn ssd_rules(
+    tx: &mut TenantTx<'_>,
+    role: Uuid,
+) -> Result<Vec<SodRule>, sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT id, role_ids, max_count FROM sod_constraints
           WHERE tenant_id = $1 AND enabled AND kind = 'ssd' AND $2 = ANY(role_ids)",

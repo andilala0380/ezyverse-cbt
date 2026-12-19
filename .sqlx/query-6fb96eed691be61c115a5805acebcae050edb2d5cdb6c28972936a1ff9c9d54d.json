@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM idempotency_keys\n              WHERE tenant_id = $1 AND key = $2 AND created_at <= now() - interval '24 hours'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6fb96eed691be61c115a5805acebcae050edb2d5cdb6c28972936a1ff9c9d54d"
+}

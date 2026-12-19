@@ -11,6 +11,7 @@ argon2.workspace = true
 aws-sdk-s3.workspace = true
 aws-smithy-http-client.workspace = true
 bcrypt.workspace = true
+calamine.workspace = true
 cedar-policy.workspace = true
 shared.workspace = true
 application.workspace = true
@@ -35,4 +36,5 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+rust_xlsxwriter.workspace = true
 testcontainers.workspace = true
