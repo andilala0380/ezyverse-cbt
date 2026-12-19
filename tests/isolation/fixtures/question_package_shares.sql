@@ -1,13 +1,16 @@
 -- Satu paket soal per tenant A dan B milik guru, dibagikan ke pengguna siswa-a/siswa-b dari
 -- login_logs.sql. Mapel (kode IND, terpisah dari subjects.sql), guru, dan paketnya diisi di sini
--- karena berkas ini berjalan sebelum subjects.sql, users.sql, dan question_packages.sql. Jenis
--- ujian dari exam_types.sql. Data dan hash sintetis.
+-- karena berkas ini berjalan sebelum subjects.sql, users.sql, dan question_packages.sql (dan juga
+-- di question_options.sql yang berjalan lebih dulu lagi). Jenis ujian dari exam_types.sql. Data
+-- dan hash sintetis.
 INSERT INTO subjects (tenant_id, id, code, name) VALUES
     ('0193a000-0000-7000-8000-0000000150a1', '0193a000-0000-7000-8000-0000000260a1', 'IND', 'Bahasa Indonesia'),
-    ('0193a000-0000-7000-8000-0000000150b1', '0193a000-0000-7000-8000-0000000260b1', 'IND', 'Bahasa Indonesia');
+    ('0193a000-0000-7000-8000-0000000150b1', '0193a000-0000-7000-8000-0000000260b1', 'IND', 'Bahasa Indonesia')
+ON CONFLICT DO NOTHING;
 INSERT INTO users (tenant_id, id, username, password_hash, role) VALUES
     ('0193a000-0000-7000-8000-0000000150a1', '0193a000-0000-7000-8000-0000000262a1', 'guru-paket-a', '$argon2id$v=19$m=19456,t=2,p=1$c2ludGV0aXM$c2ludGV0aXNzaW50ZXRpc3NpbnRldGlzc2ludGV0aXM', 'guru'),
-    ('0193a000-0000-7000-8000-0000000150b1', '0193a000-0000-7000-8000-0000000262b1', 'guru-paket-b', '$argon2id$v=19$m=19456,t=2,p=1$c2ludGV0aXM$c2ludGV0aXNzaW50ZXRpc3NpbnRldGlzc2ludGV0aXM', 'guru');
+    ('0193a000-0000-7000-8000-0000000150b1', '0193a000-0000-7000-8000-0000000262b1', 'guru-paket-b', '$argon2id$v=19$m=19456,t=2,p=1$c2ludGV0aXM$c2ludGV0aXNzaW50ZXRpc3NpbnRldGlzc2ludGV0aXM', 'guru')
+ON CONFLICT DO NOTHING;
 INSERT INTO question_packages (tenant_id, id, code, name, subject_id, grade_level, exam_type_id,
                                owner_id) VALUES
     ('0193a000-0000-7000-8000-0000000150a1', '0193a000-0000-7000-8000-0000000261a1', 'IND-X-PSAT-001', 'Paket Bahasa Indonesia',
