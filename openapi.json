@@ -1228,6 +1228,255 @@
         ]
       }
     },
+    "/api/v1/admin/passages": {
+      "get": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Wacana satu paket yang terlihat, satu halaman.",
+        "operationId": "list_passages",
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "query",
+            "description": "Wajib: paket yang wacananya didaftar.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wacana paket, urut waktu dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassagesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `invalid` untuk `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Membuat wacana di paket.",
+        "operationId": "create_passage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePassageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Wacana dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/passages/{id}": {
+      "get": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Satu wacana di paket yang terlihat.",
+        "operationId": "get_passage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID wacana.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wacana.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`passage`) bila wacana tidak ada atau paketnya tidak terlihat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Mengganti judul dan konten wacana.",
+        "operationId": "update_passage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID wacana.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePassageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Wacana diganti.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassageResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Menghapus wacana (soft delete); wacana yang masih dipakai soal ditolak.",
+        "operationId": "delete_passage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID wacana.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Wacana dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/question-packages": {
       "get": {
         "tags": [
@@ -1627,7 +1876,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1747,7 +1996,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah dan `id` turunan yang bukan milik soal), `missing_answer_key` dan `duplicate_options` (`details.numbers`).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3863,6 +4112,27 @@
           }
         }
       },
+      "CreatePassageRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/passages`.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Wajib, Markdown, 1–50.000 karakter setelah dipangkas."
+          },
+          "package_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib: paket pemilik wacana; tidak dapat dipindah."
+          },
+          "title": {
+            "type": "string",
+            "description": "Wajib, 1–200 karakter setelah dipangkas."
+          }
+        }
+      },
       "CreateSlotItemRequest": {
         "type": "object",
         "description": "Body `POST`. Field yang tidak dikirim dianggap kosong.",
@@ -4566,6 +4836,32 @@
           }
         }
       },
+      "MediaStatsResponse": {
+        "type": "object",
+        "description": "Jumlah media unik yang dirujuk wacana per jenis.",
+        "required": [
+          "image",
+          "audio",
+          "video"
+        ],
+        "properties": {
+          "audio": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "image": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "video": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "MediaUploadForm": {
         "type": "object",
         "description": "Body `multipart/form-data`.",
@@ -4693,6 +4989,78 @@
               "$ref": "#/components/schemas/PackageResponse"
             },
             "description": "Paket yang terlihat, urut `code`."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila tidak ada halaman berikutnya."
+          }
+        }
+      },
+      "PassageResponse": {
+        "type": "object",
+        "description": "Satu wacana.",
+        "required": [
+          "id",
+          "package_id",
+          "title",
+          "content",
+          "media",
+          "media_stats",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Markdown; media dirujuk sebagai `media:{media_id}`, lebar gambar `![alt|lebar](media:{id})`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "media": {
+            "type": "object",
+            "description": "URL bertanda tangan (berlaku 60 menit) per `media_id` yang dirujuk dan masih ada (BE §14).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "media_stats": {
+            "$ref": "#/components/schemas/MediaStatsResponse"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PassagesResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PassageResponse"
+            },
+            "description": "Wacana paket, urut waktu dibuat."
           },
           "next_cursor": {
             "type": [
@@ -5087,6 +5455,13 @@
             },
             "description": "Menjodohkan: 2–20 pasangan."
           },
+          "passage_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wacana paket yang sama yang belum dihapus; `null` atau tidak dikirim = tanpa wacana."
+          },
           "statements": {
             "type": "array",
             "items": {
@@ -5181,6 +5556,13 @@
               "$ref": "#/components/schemas/QuestionPairResponse"
             },
             "description": "Kosong kecuali Menjodohkan."
+          },
+          "passage_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wacana paket yang sama (`/admin/passages`), `null` bila tanpa wacana."
           },
           "statements": {
             "type": "array",
@@ -6077,6 +6459,20 @@
               "null"
             ],
             "default": null
+          }
+        }
+      },
+      "UpdatePassageRequest": {
+        "type": "object",
+        "description": "Body `PUT /admin/passages/{id}`: mengganti judul dan konten.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Wajib, Markdown, 1–50.000 karakter setelah dipangkas."
+          },
+          "title": {
+            "type": "string",
+            "description": "Wajib, 1–200 karakter setelah dipangkas."
           }
         }
       },
