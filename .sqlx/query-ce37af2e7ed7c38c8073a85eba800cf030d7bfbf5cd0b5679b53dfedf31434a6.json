@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO question_package_counters (tenant_id, prefix, last_number)\n             VALUES ($1, $2, 1)\n             ON CONFLICT (tenant_id, prefix)\n             DO UPDATE SET last_number = question_package_counters.last_number + 1\n             RETURNING last_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "question_package_counters",
+            "name": "last_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ce37af2e7ed7c38c8073a85eba800cf030d7bfbf5cd0b5679b53dfedf31434a6"
+}

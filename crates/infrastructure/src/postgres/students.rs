@@ -83,7 +83,7 @@ impl TryFrom<StudentRow> for Student {
 }
 
 /// `%teks%` untuk `ILIKE`, dengan `\`, `%`, dan `_` di-escape.
-fn contains_pattern(text: &str) -> String {
+pub(crate) fn contains_pattern(text: &str) -> String {
     let mut pattern = String::with_capacity(text.len() + 2);
     pattern.push('%');
     for c in text.chars() {
