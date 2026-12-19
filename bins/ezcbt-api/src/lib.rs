@@ -16,6 +16,7 @@ use api::master::slots::SlotState;
 use api::master::students::StudentState;
 use api::master::{self, MasterState};
 use api::media::{self, MediaState};
+use api::passages::{self, PassageState};
 use api::photo_import::{self, PhotoImportState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::question_bank::{self, PackageState, QuestionState};
@@ -37,6 +38,7 @@ use application::media_url::MediaUrls;
 use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::question_bank::packages::ManagePackages;
+use application::question_bank::passages::ManagePassages;
 use application::question_bank::questions::ManageQuestions;
 use application::realtime::Realtime;
 use application::student_import::StartStudentImport;
@@ -56,10 +58,10 @@ use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses, PgExamTypes,
-    PgLoginAttempts, PgMediaAssets, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers,
-    PgPolicyModeStore, PgPool, PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms,
-    PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStudents, PgSubjects, PgTenantDirectory,
-    PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
+    PgLoginAttempts, PgMediaAssets, PgPassages, PgPlatformAuditLog, PgPlatformIdentity,
+    PgPlatformUsers, PgPolicyModeStore, PgPool, PgQuestionPackages, PgQuestions, PgRbacStore,
+    PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStudents, PgSubjects,
+    PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -291,6 +293,17 @@ pub fn app(deps: Deps<'_>) -> App {
             ),
             PgQuestions::new(pool.clone()),
         ),
+        media_urls.clone(),
+        auth.authenticator(),
+    );
+    let passage_state = PassageState::new(
+        ManagePassages::new(
+            ManagePackages::new(
+                PgQuestionPackages::new(pool.clone()),
+                Arc::clone(&authorizer),
+            ),
+            PgPassages::new(pool.clone()),
+        ),
         media_urls,
         auth.authenticator(),
     );
@@ -319,6 +332,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(media::routes(media_state))
         .merge(question_bank::routes(packages))
         .merge(question_bank::question_routes(questions))
+        .merge(passages::routes(passage_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();

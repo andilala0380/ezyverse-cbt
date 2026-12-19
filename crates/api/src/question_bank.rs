@@ -596,6 +596,8 @@ pub struct QuestionPairResponse {
 pub struct QuestionResponse {
     pub id: String,
     pub package_id: String,
+    /// Wacana paket yang sama (`/admin/passages`), `null` bila tanpa wacana.
+    pub passage_id: Option<String>,
     /// Posisi di antara soal paket yang belum dihapus, mulai 1; tetap saat soal disunting.
     #[schema(example = 1)]
     pub number: u32,
@@ -644,6 +646,7 @@ impl QuestionResponse {
         Self {
             id: question.id.to_string(),
             package_id: question.package_id.to_string(),
+            passage_id: body.passage_id.map(|id| id.to_string()),
             number: question.number,
             kind: question.kind.as_str().to_owned(),
             weight: body.weight.as_decimal(),
@@ -743,6 +746,9 @@ pub struct QuestionRequest {
     #[serde(default, rename = "type")]
     #[schema(example = "multiple_choice")]
     pub kind: Option<String>,
+    /// Wacana paket yang sama yang belum dihapus; `null` atau tidak dikirim = tanpa wacana.
+    #[serde(default)]
+    pub passage_id: Option<String>,
     /// Wajib, Markdown, 1–50.000 karakter setelah dipangkas.
     #[serde(default)]
     pub content: String,
@@ -767,6 +773,7 @@ impl From<QuestionRequest> for QuestionInput {
     fn from(body: QuestionRequest) -> Self {
         Self {
             kind: body.kind,
+            passage_id: body.passage_id,
             content: body.content,
             explanation: body.explanation,
             weight: body.weight,
@@ -852,7 +859,7 @@ where
     request_body = QuestionRequest,
     responses(
         (status = 201, description = "Soal dibuat.", body = QuestionResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn create_question<P, Q, A>(
@@ -929,7 +936,7 @@ where
     request_body = QuestionRequest,
     responses(
         (status = 200, description = "Soal diganti.", body = QuestionResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah dan `id` turunan yang bukan milik soal), `missing_answer_key` dan `duplicate_options` (`details.numbers`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn update_question<P, Q, A>(
