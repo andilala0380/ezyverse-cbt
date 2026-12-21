@@ -396,7 +396,7 @@ where
     params(("id" = String, Path, description = "ID paket soal.")),
     responses(
         (status = 204, description = "Paket dihapus."),
-        (status = "default", description = "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02), `validation_failed` (`in_use` untuk `id` bila masih dipakai ujian).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn delete_package<S, A>(
