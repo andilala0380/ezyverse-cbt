@@ -317,6 +317,43 @@ export interface paths {
         patch: operations["update_exam_type"];
         trace?: never;
     };
+    "/api/v1/admin/exams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ujian yang terlihat, satu halaman. */
+        get: operations["list_exams"];
+        put?: never;
+        /** Membuat ujian dengan token 6 digit dan daftar soal dari paket. */
+        post: operations["create_exam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exams/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Satu ujian yang terlihat. */
+        get: operations["get_exam"];
+        /** Mengganti field ujian; token dibuat ulang bila `regenerate_token`. */
+        put: operations["update_exam"];
+        post?: never;
+        /** Menghapus ujian (soft delete). */
+        delete: operations["delete_exam"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/media": {
         parameters: {
             query?: never;
@@ -1073,6 +1110,35 @@ export interface components {
              */
             name?: string;
         };
+        /** @description Body `POST /admin/exams`. */
+        CreateExamRequest: {
+            /**
+             * Format: int64
+             * @description Wajib, 1–1440 menit.
+             */
+            duration_minutes?: number | null;
+            /** @description Wajib; sama dengan jenis ujian paket. */
+            exam_type_id?: string | null;
+            /** @description Bawaan `false` (token tampil di daftar ujian siswa). */
+            hide_token?: boolean;
+            /**
+             * Format: int64
+             * @description Wajib, 0–100.
+             */
+            kkm?: number | null;
+            /** @description Wajib; paket yang belum dihapus dan terlihat oleh pelaku. */
+            package_id?: string | null;
+            /** @description Bawaan `false`. */
+            show_score?: boolean;
+            /** @description Bawaan `false`. */
+            shuffle_options?: boolean;
+            /** @description Bawaan `false`. */
+            shuffle_questions?: boolean;
+            /** @description Wajib; sama dengan mapel paket. */
+            subject_id?: string | null;
+            /** @description Wajib, 1–200 karakter setelah dipangkas. */
+            title?: string;
+        };
         /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
         CreatePackageRequest: {
             /**
@@ -1226,6 +1292,44 @@ export interface components {
             };
             /** @description Pesan sesuai `Accept-Language` (`id` | `en`). */
             message: string;
+        };
+        /** @description Satu ujian. */
+        ExamResponse: {
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /**
+             * Format: int32
+             * @description Menit.
+             */
+            duration_minutes: number;
+            exam_type_id: string;
+            /** @description `false` = token dikirim ke daftar ujian siswa (EXM-03). */
+            hide_token: boolean;
+            id: string;
+            /** Format: int32 */
+            kkm: number;
+            package_id: string;
+            /**
+             * Format: int32
+             * @description Jumlah soal ujian (soal paket yang belum dihapus).
+             */
+            question_count: number;
+            show_score: boolean;
+            shuffle_options: boolean;
+            shuffle_questions: boolean;
+            subject_id: string;
+            title: string;
+            /** @description 6 digit angka. */
+            token: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ExamsResponse: {
+            /** @description Ujian yang terlihat, urut waktu dibuat. */
+            items: components["schemas"]["ExamResponse"][];
+            /** @description `null` bila tidak ada halaman berikutnya. */
+            next_cursor?: string | null;
         };
         /** @description Admin pertama tenant baru. `password` hanya dikembalikan sekali di sini (Q-102). */
         FirstAdminResponse: {
@@ -1998,6 +2102,36 @@ export interface components {
             code?: string | null;
             /** @default null */
             name?: string | null;
+        };
+        /** @description Body `PUT /admin/exams/{id}`: mengganti semua field yang dapat diubah. */
+        UpdateExamRequest: {
+            /**
+             * Format: int64
+             * @description Wajib, 1–1440 menit.
+             */
+            duration_minutes?: number | null;
+            /** @description Wajib; sama dengan jenis ujian paket. */
+            exam_type_id?: string | null;
+            hide_token?: boolean;
+            /**
+             * Format: int64
+             * @description Wajib, 0–100.
+             */
+            kkm?: number | null;
+            /**
+             * @description Wajib; paket yang belum dihapus dan terlihat oleh pelaku. Mengganti paket mengisi ulang
+             *     daftar soal ujian.
+             */
+            package_id?: string | null;
+            /** @description `true` membuat token 6 digit baru. */
+            regenerate_token?: boolean;
+            show_score?: boolean;
+            shuffle_options?: boolean;
+            shuffle_questions?: boolean;
+            /** @description Wajib; sama dengan mapel paket. */
+            subject_id?: string | null;
+            /** @description Wajib, 1–200 karakter setelah dipangkas. */
+            title?: string;
         };
         /** @description Body `PATCH`. Hanya nama yang dapat diubah; field yang tidak dikirim tidak diubah. */
         UpdatePackageRequest: {
@@ -2887,6 +3021,171 @@ export interface operations {
             };
         };
     };
+    list_exams: {
+        parameters: {
+            query?: {
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ujian yang terlihat menurut cakupan grant `exams:view`, urut waktu dibuat. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:view`, `validation_failed` (`invalid` untuk `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExamRequest"];
+            };
+        };
+        responses: {
+            /** @description Ujian dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ujian. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:view`, `not_found` (`exam`) bila ujian tidak ada atau tidak terlihat. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateExamRequest"];
+            };
+        };
+        responses: {
+            /** @description Ujian diganti. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ujian dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:delete` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     upload_media: {
         parameters: {
             query?: never;
@@ -3207,7 +3506,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02). */
+            /** @description Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02), `validation_failed` (`in_use` untuk `id` bila masih dipakai ujian). */
             default: {
                 headers: {
                     [name: string]: unknown;
