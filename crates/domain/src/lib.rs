@@ -55,6 +55,7 @@ pub mod exam;
 pub mod identity;
 pub mod master;
 pub mod media;
+pub mod participant;
 pub mod photo_import;
 pub mod platform;
 pub mod question_bank;

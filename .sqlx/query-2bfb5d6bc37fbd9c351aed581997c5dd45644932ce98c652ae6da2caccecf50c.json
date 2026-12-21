@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id\n               FROM exam_participants p\n               JOIN exams e ON e.tenant_id = p.tenant_id AND e.id = p.exam_id\n               JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id\n              WHERE p.tenant_id = $1 AND p.exam_id = $2 AND p.student_id = $3\n                AND e.deleted_at IS NULL AND s.deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2bfb5d6bc37fbd9c351aed581997c5dd45644932ce98c652ae6da2caccecf50c"
+}

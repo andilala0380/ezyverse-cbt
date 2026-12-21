@@ -1136,3 +1136,29 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi sakelar SSD disimpan sebagai kolom `tenant_settings.ssd_package_author_proctor boolean DEFAULT false`, bukan baris `sod_constraints`.
   - (c) Jadwal dan kelas peserta lewat subrute terpisah (`PUT /admin/exams/{id}/session-windows`, `PUT /admin/exams/{id}/classes`), yang harus ditambahkan ke PRD 9 lewat PR dokumen lebih dulu.
 - Jawaban: (a) — pemilik produk, 2026-12-21.
+
+## Q-130 · ANSWERED · 2026-12-21
+- Tugas: F1-10.1; memengaruhi F1-11.1 (mulai), F1-12.2 (submit), F1-14.1 (blokir), F1-05.4 (paket terkunci setelah ada peserta), Live Monitoring (PRC-01, 05..08, 10, 12)
+- Dokumen: PRD EXM-11 dan 6.5 (diagram "mesin status peserta · 5 status, 8 perpindahan" hanya tertanam sebagai placeholder, daftar perpindahannya tidak tertulis; "Keluarkan dari `selesai` tidak diizinkan, `sudah_login` ditentukan oleh presence"); PRD PRC-01, 05, 06, 07, 08, 10, 12; PRD 8 (`exam_participants.status`, `started_at`, `finished_at`, `strike_reset_at`, indeks `(tenant_id, exam_id, status)`); BE §5.3, §7.2 (`invalid_transition` 409), §7.4 (Sudah Masuk = presence + `terjadwal`), §13.3, §13.5, §13.6
+- Pertanyaan: (1) Apa lima status dan delapan perpindahan diagram EXM-11, beserta nama event-nya? (2) Kolom `exam_participants` dan kapan barisnya dibuat? (3) Kolom `participant_status_history` dan bentuk pelaku? (4) Apa cakupan F1-10.1: apakah ada endpoint?
+- Dampak bila salah: perpindahan yang sah ditolak (atau yang terlarang diterima) di mulai, submit, blokir, buka blokir, buka kembali, dan keluarkan; jejak status tidak bisa dipakai untuk audit PRC-12; tugas F1-11.1, F1-12.2, F1-14.1 dibangun di atas mesin status yang keliru.
+- Opsi yang terlihat:
+  - (a)
+    - **Status** (`text` + CHECK): `terjadwal`, `berlangsung`, `diblokir`, `selesai` disimpan; status kelima `sudah_login` tidak disimpan, diturunkan dari presence + `terjadwal` (BE §7.4), sehingga tidak ada perpindahan ke/dari `sudah_login`.
+    - **Delapan perpindahan** `domain::participant::transition(from, event) -> Result<to, DomainError::InvalidTransition>`:
+      1. `terjadwal` → `berlangsung` — `start` (siswa mulai, F1-11.1)
+      2. `berlangsung` → `diblokir` — `block` (strike mencapai batas, sistem, F1-14.1)
+      3. `diblokir` → `berlangsung` — `unblock` (Buka blokir, staf, PRC-05)
+      4. `berlangsung` → `selesai` — `submit` (siswa), `force_submit` (staf, PRC-07), `auto_submit` (sistem waktu habis, PRC-10)
+      5. `diblokir` → `selesai` — `force_submit`, `auto_submit` (PRC-07, PRC-10)
+      6. `selesai` → `berlangsung` — `reopen` (Buka Kembali mode Lanjutkan, staf, PRC-06)
+      7. `berlangsung` → `terjadwal` — `kick` (Keluarkan, staf, PRC-08)
+      8. `diblokir` → `terjadwal` — `kick`
+      Selain itu `invalid_transition` (termasuk `kick` dari `selesai`, `submit` dari `diblokir`, dan event apa pun ke status yang sama).
+    - **`exam_participants(tenant_id, id, exam_id, student_id, status, started_at, finished_at, strike_reset_at, created_at, updated_at)`**: PK `(tenant_id, id)`, FK komposit ke `exams` dan `students`, UNIQUE `(tenant_id, exam_id, student_id)`, indeks `(tenant_id, exam_id, status)`, RLS. Bawaan `terjadwal`. `started_at` diisi saat `start` pertama dan tidak berubah oleh `kick`/`reopen`; `finished_at` diisi saat masuk `selesai` dan dikosongkan oleh `reopen`; `strike_reset_at` diisi `unblock` (dipakai F1-14.1).
+    - **Pembuatan baris**: belum ada tabel daftar peserta tersendiri; peserta = siswa aktif di `exam_classes` yang memenuhi `religion_filter` (Q-129). Baris `exam_participants` dibuat malas berstatus `terjadwal` saat pertama dibutuhkan (mulai di F1-11.1), dengan `INSERT … ON CONFLICT DO NOTHING`; siswa tanpa baris dianggap `terjadwal`.
+    - **`participant_status_history(tenant_id, id, participant_id, from_status, to_status, event, actor_type, actor_id, created_at)`**: PK `(tenant_id, id)`, FK komposit ke `exam_participants`, `actor_type` `user` | `system`, `actor_id` wajib untuk `user` dan NULL untuk `system` (CHECK), append-only (app hanya `SELECT, INSERT`), RLS. Pembuatan baris `terjadwal` tidak dicatat.
+    - **Cakupan F1-10.1**: tanpa endpoint baru. Domain (`ParticipantStatus`, `ParticipantEvent`, `transition`), port aplikasi `ParticipantStore { ensure(exam, student), transition(participant, event, actor) }` yang mengunci baris `FOR UPDATE`, memanggil `transition`, memperbarui kolom waktu, dan menulis jejak dalam satu transaksi; tes domain (semua 4×8 pasangan), tes infrastruktur (jejak + pelaku, penolakan tanpa perubahan), fixture isolasi. Endpoint dan event realtime `participant_status` ditambahkan oleh tugas pemakainya (F1-11.1, F1-12.2, F1-14.1, Live Monitoring).
+  - (b) Seperti (a), tetapi `sudah_login` disimpan sebagai status (perpindahan `login` `terjadwal` → `sudah_login` dan `sudah_login` → `berlangsung`), sehingga presence menulis ke PostgreSQL.
+  - (c) Seperti (a), tetapi baris `exam_participants` dibuat serentak untuk semua peserta saat ujian disimpan/diaktifkan dan disinkronkan ulang saat kelas atau filter agama berubah.
+- Jawaban: (a) — pemilik produk, 2026-12-21.

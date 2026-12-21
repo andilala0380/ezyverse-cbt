@@ -9,6 +9,7 @@ pub mod identity;
 pub mod job_runs;
 pub mod jobs;
 pub mod master;
+pub mod participants;
 pub mod passages;
 pub mod platform;
 pub mod question_packages;
