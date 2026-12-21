@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO exam_classes (tenant_id, exam_id, class_id)\n         SELECT $1, $2, c FROM UNNEST($3::uuid[]) AS c",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b2bb679a8dd6aeff0018c1811af5e60b049a2380443f2e0f17a94da7af8ecd37"
+}

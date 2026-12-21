@@ -274,6 +274,9 @@ pub async fn constraints(tx: &mut TenantTx<'_>) -> Result<Constraints, sqlx::Err
                 .map(role)
                 .collect::<Result<Vec<_>, _>>()?;
             members.sort_by(|a, b| a.key.cmp(&b.key));
+            let has_student = members
+                .iter()
+                .any(|member| member.key == UserRole::Siswa.as_str());
             Ok(SodConstraint {
                 id: row.id,
                 kind,
@@ -281,8 +284,8 @@ pub async fn constraints(tx: &mut TenantTx<'_>) -> Result<Constraints, sqlx::Err
                 max_count: to_u32(row.max_count, "sod_constraints.max_count")?,
                 enabled: row.enabled,
                 is_system: row.is_system,
-                // Baris tanpa nama Q-061 belum dapat dibuat di F0 (Q-097).
-                constraint: sod_constraint_code(kind, row.is_system)
+                // Baris tanpa nama Q-061 belum dapat dibuat (Q-097).
+                constraint: sod_constraint_code(kind, row.is_system, has_student)
                     .ok_or_else(|| decode("sod_constraints"))?,
             })
         })

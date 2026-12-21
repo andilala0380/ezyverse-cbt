@@ -110,7 +110,11 @@ pub fn validate_exam(
 }
 
 /// UUID wajib dari teks; yang kosong dicatat `required`, yang tidak sah `invalid`.
-fn uuid_at(fields: &mut Vec<(String, &'static str)>, field: String, text: Option<&str>) -> Option<Uuid> {
+fn uuid_at(
+    fields: &mut Vec<(String, &'static str)>,
+    field: String,
+    text: Option<&str>,
+) -> Option<Uuid> {
     match text.map(str::trim) {
         None | Some("") => {
             fields.push((field, "required"));
@@ -154,7 +158,11 @@ fn windows(fields: &mut Vec<(String, &'static str)>, drafts: &[WindowDraft]) -> 
     let mut seen = Vec::with_capacity(drafts.len());
     for (at, draft) in drafts.iter().enumerate() {
         let name = |part: &str| format!("session_windows[{at}].{part}");
-        let slot = uuid_at(fields, name("session_slot_id"), draft.session_slot_id.as_deref());
+        let slot = uuid_at(
+            fields,
+            name("session_slot_id"),
+            draft.session_slot_id.as_deref(),
+        );
         if let Some(slot) = slot {
             if seen.contains(&slot) {
                 fields.push((name("session_slot_id"), "duplicate"));
@@ -317,8 +325,16 @@ mod tests {
     fn jadwal_kelas_dan_agama_yang_sah() {
         let valid = validate(ExamDraft {
             session_windows: vec![
-                window(SLOT_2, "2027-01-11T10:00:00+07:00", "2027-01-11T11:30:00+07:00"),
-                window(SLOT_1, "2027-01-11T07:30:00+07:00", "2027-01-11T09:00:00+07:00"),
+                window(
+                    SLOT_2,
+                    "2027-01-11T10:00:00+07:00",
+                    "2027-01-11T11:30:00+07:00",
+                ),
+                window(
+                    SLOT_1,
+                    "2027-01-11T07:30:00+07:00",
+                    "2027-01-11T09:00:00+07:00",
+                ),
             ],
             class_ids: vec![format!(" {SLOT_1} "), SLOT_2.to_owned()],
             religion_filter: Some(" kong hu cu ".to_owned()),
@@ -329,7 +345,10 @@ mod tests {
         };
         assert_eq!(valid.session_windows.len(), 2);
         assert_eq!(
-            valid.session_windows[1].session_slot_id.as_uuid().to_string(),
+            valid.session_windows[1]
+                .session_slot_id
+                .as_uuid()
+                .to_string(),
             SLOT_1
         );
         assert_eq!(
@@ -338,7 +357,10 @@ mod tests {
         );
         assert_eq!(valid.class_ids.len(), 2);
         assert_eq!(valid.religion_filter.as_deref(), Some("Konghucu"));
-        assert_eq!(validate(draft("PSAT", 90, 75)).map(|v| v.religion_filter), Ok(None));
+        assert_eq!(
+            validate(draft("PSAT", 90, 75)).map(|v| v.religion_filter),
+            Ok(None)
+        );
     }
 
     #[test]
@@ -346,7 +368,11 @@ mod tests {
         assert_eq!(
             validate(ExamDraft {
                 session_windows: vec![
-                    window(SLOT_1, "2027-01-11T07:30:00+07:00", "2027-01-11T09:00:00+07:00"),
+                    window(
+                        SLOT_1,
+                        "2027-01-11T07:30:00+07:00",
+                        "2027-01-11T09:00:00+07:00"
+                    ),
                     window(SLOT_1, "2027-01-11 07:30", "2027-01-11T07:30:00+07:00"),
                     WindowDraft {
                         session_slot_id: Some("bukan-uuid".to_owned()),
@@ -355,7 +381,12 @@ mod tests {
                     },
                     WindowDraft::default(),
                 ],
-                class_ids: vec![SLOT_1.to_owned(), " ".to_owned(), SLOT_1.to_owned(), "x".to_owned()],
+                class_ids: vec![
+                    SLOT_1.to_owned(),
+                    " ".to_owned(),
+                    SLOT_1.to_owned(),
+                    "x".to_owned()
+                ],
                 religion_filter: Some("Sunda Wiwitan".to_owned()),
                 ..draft("PSAT", 90, 75)
             }),
@@ -390,7 +421,11 @@ mod tests {
             ("", None),
             ("Kepercayaan", None),
         ] {
-            assert_eq!(normalize_religion(text, &list).as_deref(), expected, "{text}");
+            assert_eq!(
+                normalize_religion(text, &list).as_deref(),
+                expected,
+                "{text}"
+            );
         }
         let short = vec!["Islam".to_owned(), "Kristen Protestan".to_owned()];
         assert_eq!(normalize_religion("Budha", &short), None);

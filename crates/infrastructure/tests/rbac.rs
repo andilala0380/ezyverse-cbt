@@ -200,7 +200,7 @@ async fn seed_idempoten_dan_izin_efektif_lewat_closure_sesuai_katalog() {
         SeedOutcome {
             roles_created: 8,
             assignments_created: 3,
-            constraints_created: 7,
+            constraints_created: 8,
         }
     );
     let second = store
@@ -273,8 +273,8 @@ async fn seed_idempoten_dan_izin_efektif_lewat_closure_sesuai_katalog() {
         )
         .await;
     // 7 peran akun + peran support (Q-101), 3 penugasan, 6 SSD Siswa ↔ staf, 1 kardinalitas Admin
-    // Sekolah.
-    assert_eq!(audited, 8 + 3 + 6 + 1);
+    // Sekolah, 1 SSD konflik kepentingan (Q-129).
+    assert_eq!(audited, 8 + 3 + 6 + 1 + 1);
 }
 
 #[tokio::test]
@@ -500,6 +500,107 @@ async fn assign(store: &PgRbacStore, admin: Uuid, a: NewAssignment) -> AssignOut
         .expect("assign_role")
 }
 
+/// Ujian dengan paket milik `owner`, satu sesi terjadwal, satu kelas peserta, dan satu siswa aktif
+/// beragama Islam di ruang `room` (Q-129).
+struct ExamFixture {
+    exam: Uuid,
+    slot: Uuid,
+    other_slot: Uuid,
+    room: Uuid,
+    other_room: Uuid,
+}
+
+async fn exam_fixture(db: &Db, owner: Uuid) -> ExamFixture {
+    let ids: [Uuid; 10] = std::array::from_fn(|_| Uuid::now_v7());
+    let [
+        subject,
+        exam_type,
+        package,
+        exam,
+        slot,
+        other_slot,
+        room,
+        other_room,
+        class,
+        student,
+    ] = ids;
+    let siswa = add_user(db, "siswa-ruang", "siswa").await;
+    let tenant = A.as_uuid();
+    let mut su = db.su().await;
+    let statements: [(&str, Vec<Uuid>); 9] = [
+        (
+            "INSERT INTO subjects (tenant_id, id, code, name) VALUES ($1, $2, 'IND', 'Indonesia')",
+            vec![subject],
+        ),
+        (
+            "INSERT INTO exam_types (tenant_id, id, code, name) VALUES ($1, $2, 'PSAT', 'PSAT')",
+            vec![exam_type],
+        ),
+        (
+            "INSERT INTO question_packages (tenant_id, id, code, name, subject_id, grade_level,
+                                            exam_type_id, owner_id)
+             VALUES ($1, $2, 'IND-X-PSAT-001', 'Paket', $3, 10, $4, $5)",
+            vec![package, subject, exam_type, owner],
+        ),
+        (
+            "INSERT INTO exams (tenant_id, id, title, subject_id, exam_type_id, package_id,
+                                duration_minutes, kkm, token, created_by)
+             VALUES ($1, $2, 'PSAT', $3, $4, $5, 90, 75, '123456', $6)",
+            vec![exam, subject, exam_type, package, owner],
+        ),
+        (
+            "INSERT INTO exam_session_slots (tenant_id, id, name)
+             VALUES ($1, $2, 'Sesi 1'), ($1, $3, 'Sesi 2')",
+            vec![slot, other_slot],
+        ),
+        (
+            "INSERT INTO rooms (tenant_id, id, name) VALUES ($1, $2, 'Ruang 1'), ($1, $3, 'Ruang 2')",
+            vec![room, other_room],
+        ),
+        (
+            "INSERT INTO classes (tenant_id, id, class_code, grade_level) VALUES ($1, $2, 'X-1', 10)",
+            vec![class],
+        ),
+        (
+            "INSERT INTO exam_session_windows (tenant_id, exam_id, session_slot_id, starts_at, ends_at)
+             VALUES ($1, $2, $3, now(), now() + interval '90 minutes')",
+            vec![exam, slot],
+        ),
+        (
+            "INSERT INTO exam_classes (tenant_id, exam_id, class_id) VALUES ($1, $2, $3)",
+            vec![exam, class],
+        ),
+    ];
+    for (sql, binds) in statements {
+        let mut query = sqlx::query(sql).bind(tenant);
+        for id in binds {
+            query = query.bind(id);
+        }
+        query.execute(&mut su).await.expect(sql);
+    }
+    sqlx::query(
+        "INSERT INTO students (tenant_id, id, user_id, name, religion, class_id, room_id,
+                               card_password_enc)
+         VALUES ($1, $2, $3, 'Siswa Sintetis', 'Islam', $4, $5, $6)",
+    )
+    .bind(tenant)
+    .bind(student)
+    .bind(siswa)
+    .bind(class)
+    .bind(room)
+    .bind(vec![0u8; 32])
+    .execute(&mut su)
+    .await
+    .expect("siswa");
+    ExamFixture {
+        exam,
+        slot,
+        other_slot,
+        room,
+        other_room,
+    }
+}
+
 /// ID penugasan peran `role_key` milik `user` (dari seed).
 async fn assignment_of(db: &Db, user: Uuid, role_key: &str) -> RoleAssignmentId {
     let id: Uuid = sqlx::query_scalar(
@@ -625,13 +726,14 @@ async fn prasyarat_cakupan_ruang_dan_sesi_hanya_untuk_staf_aktif() {
         .await
         .expect("nonaktifkan");
     let pengawas = db.role("pengawas").await;
+    let fixture = exam_fixture(&db, admin).await;
     let room = AssignmentScope::ExamRoom {
-        exam_id: Uuid::now_v7(),
-        room_id: Uuid::now_v7(),
+        exam_id: fixture.exam,
+        room_id: fixture.room,
     };
     let session = AssignmentScope::ExamSession {
-        exam_id: Uuid::now_v7(),
-        session_slot_id: Uuid::now_v7(),
+        exam_id: fixture.exam,
+        session_slot_id: fixture.slot,
     };
     for (user, scope) in [(nonaktif, room), (siswa, room), (nonaktif, session)] {
         let outcome = assign(&store, admin, assignment(user, pengawas, scope)).await;
@@ -643,7 +745,7 @@ async fn prasyarat_cakupan_ruang_dan_sesi_hanya_untuk_staf_aktif() {
     );
     // Cakupan lain tidak memerlukan staf aktif.
     let exam = AssignmentScope::Exam {
-        exam_id: Uuid::now_v7(),
+        exam_id: fixture.exam,
     };
     assert_eq!(
         assign(&store, admin, assignment(nonaktif, pengawas, exam)).await,
@@ -658,6 +760,104 @@ async fn prasyarat_cakupan_ruang_dan_sesi_hanya_untuk_staf_aktif() {
     assert_eq!(
         assign(&store, admin, assignment(aktif, no_role, exam)).await,
         AssignOutcome::RoleNotFound
+    );
+}
+
+#[tokio::test]
+async fn prasyarat_ujian_sesi_ruang_dan_ssd_konflik_kepentingan() {
+    let (db, store, admin) = seeded().await;
+    let pembuat = add_user(&db, "guru-pembuat", "guru").await;
+    let lain = add_user(&db, "guru-lain", "guru").await;
+    let pengawas = db.role("pengawas").await;
+    let guru = db.role("guru").await;
+    let fixture = exam_fixture(&db, pembuat).await;
+    let exam = fixture.exam;
+    let session = |slot| AssignmentScope::ExamSession {
+        exam_id: exam,
+        session_slot_id: slot,
+    };
+    let room = |room| AssignmentScope::ExamRoom {
+        exam_id: exam,
+        room_id: room,
+    };
+
+    // Ujian harus ada dan belum dihapus.
+    let missing = AssignmentScope::Exam {
+        exam_id: Uuid::now_v7(),
+    };
+    assert_eq!(
+        assign(&store, admin, assignment(lain, pengawas, missing)).await,
+        AssignOutcome::ExamNotFound
+    );
+    // Sesi harus ada di jadwal ujian; ruang harus ditempati siswa aktif di kelas peserta.
+    for scope in [session(fixture.other_slot), room(fixture.other_room)] {
+        assert_eq!(
+            assign(&store, admin, assignment(lain, pengawas, scope)).await,
+            AssignOutcome::PrerequisiteScope,
+            "{scope:?}"
+        );
+    }
+    for scope in [session(fixture.slot), room(fixture.room)] {
+        assert_eq!(
+            assign(&store, admin, assignment(lain, pengawas, scope)).await,
+            AssignOutcome::Assigned,
+            "{scope:?}"
+        );
+    }
+    // Siswa yang tidak memenuhi filter agama tidak dihitung menempati ruang.
+    let mut su = db.su().await;
+    sqlx::query("UPDATE exams SET religion_filter = 'Kristen' WHERE tenant_id = $1 AND id = $2")
+        .bind(A.as_uuid())
+        .bind(exam)
+        .execute(&mut su)
+        .await
+        .expect("filter agama");
+    assert_eq!(
+        assign(
+            &store,
+            admin,
+            assignment(lain, pengawas, room(fixture.room))
+        )
+        .await,
+        AssignOutcome::PrerequisiteScope
+    );
+
+    // SSD konflik kepentingan bawaan mati: pembuat paket boleh menjadi Pengawas ujiannya.
+    let as_exam = AssignmentScope::Exam { exam_id: exam };
+    assert_eq!(
+        assign(&store, admin, assignment(pembuat, pengawas, as_exam)).await,
+        AssignOutcome::Assigned
+    );
+    let rule: Uuid = sqlx::query_scalar(
+        "UPDATE sod_constraints c SET enabled = true
+          WHERE c.tenant_id = $1 AND c.is_system
+            AND NOT EXISTS (SELECT 1 FROM roles s WHERE s.tenant_id = c.tenant_id
+                                                     AND s.key = 'siswa' AND s.id = ANY(c.role_ids))
+         RETURNING c.id",
+    )
+    .bind(A.as_uuid())
+    .fetch_one(&mut su)
+    .await
+    .expect("nyalakan SSD");
+    assert_eq!(
+        assign(
+            &store,
+            admin,
+            assignment(pembuat, pengawas, session(fixture.slot))
+        )
+        .await,
+        AssignOutcome::ConflictOfInterest {
+            constraint_id: rule
+        }
+    );
+    // Hanya peran Pengawas pada ujian itu yang dibatasi.
+    assert_eq!(
+        assign(&store, admin, assignment(pembuat, guru, as_exam)).await,
+        AssignOutcome::Assigned
+    );
+    assert_eq!(
+        assign(&store, admin, assignment(lain, pengawas, as_exam)).await,
+        AssignOutcome::Assigned
     );
 }
 
@@ -821,6 +1021,18 @@ async fn seed_batasan_sistem_idempoten() {
         )
         .await;
     assert_eq!(ssd, 6);
+    // SSD konflik kepentingan (Q-129): satu baris sistem {guru, pengawas}, bawaan mati.
+    let conflict = db
+        .count(
+            "SELECT count(*) FROM sod_constraints c
+              WHERE c.tenant_id = $1 AND c.kind = 'ssd' AND c.is_system AND NOT c.enabled
+                AND c.max_count = 1
+                AND c.role_ids @> ARRAY(SELECT id FROM roles
+                                         WHERE tenant_id = $1 AND key IN ('guru', 'pengawas'))
+                AND cardinality(c.role_ids) = 2",
+        )
+        .await;
+    assert_eq!(conflict, 1);
     let admin_min = db
         .count(
             "SELECT min_active::bigint FROM role_cardinality c JOIN roles r
@@ -1128,14 +1340,25 @@ async fn katalog_batasan_dan_kebijakan() {
     let (db, _store, _) = seeded().await;
     let catalog = db.catalog().await;
     let constraints = catalog.constraints(A).await.expect("batasan");
-    assert_eq!(constraints.sod.len(), 6);
-    for sod in &constraints.sod {
+    assert_eq!(constraints.sod.len(), 7);
+    let (student_staff, conflict): (Vec<_>, Vec<_>) = constraints
+        .sod
+        .iter()
+        .partition(|sod| sod.roles.iter().any(|r| r.key == "siswa"));
+    assert_eq!(student_staff.len(), 6);
+    for sod in student_staff {
         assert_eq!(sod.kind, SodKind::Ssd);
         assert_eq!(sod.constraint, ConstraintCode::SsdStudentStaff);
         assert!(sod.is_system && sod.enabled);
         assert_eq!(sod.max_count, 1);
-        assert!(sod.roles.iter().any(|r| r.key == "siswa"), "{sod:?}");
     }
+    let [conflict] = conflict.as_slice() else {
+        panic!("satu SSD konflik kepentingan diharapkan: {conflict:?}");
+    };
+    assert_eq!(conflict.constraint, ConstraintCode::SsdPackageAuthorProctor);
+    assert!(conflict.is_system && !conflict.enabled);
+    let keys: Vec<&str> = conflict.roles.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(keys, ["guru", "pengawas"]);
     assert_eq!(constraints.cardinality.len(), 1);
     let admin = &constraints.cardinality[0];
     assert_eq!(

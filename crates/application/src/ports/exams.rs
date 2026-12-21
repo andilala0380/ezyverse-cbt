@@ -117,7 +117,9 @@ pub enum ExamSaved {
     },
     /// Paket baru milik Pengawas ujian ini dan SSD konflik kepentingan menyala (Q-129); ID baris
     /// `sod_constraints`.
-    ConflictOfInterest { constraint_id: Uuid },
+    ConflictOfInterest {
+        constraint_id: Uuid,
+    },
 }
 
 pub trait ExamStore: Send + Sync {

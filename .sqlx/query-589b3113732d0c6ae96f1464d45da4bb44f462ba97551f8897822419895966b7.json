@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.exam_id, w.session_slot_id, w.starts_at, w.ends_at, s.name\n               FROM exam_session_windows w\n               JOIN exam_session_slots s\n                 ON s.tenant_id = w.tenant_id AND s.id = w.session_slot_id\n              WHERE w.tenant_id = $1 AND w.exam_id = ANY($2)\n              ORDER BY w.exam_id, s.name COLLATE natural_sort, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exam_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "exam_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_slot_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "session_slot_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exam_session_slots",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "589b3113732d0c6ae96f1464d45da4bb44f462ba97551f8897822419895966b7"
+}

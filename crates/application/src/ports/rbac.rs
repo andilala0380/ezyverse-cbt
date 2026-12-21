@@ -113,7 +113,9 @@ pub enum AssignOutcome {
     PrerequisiteScope,
     /// SSD konflik kepentingan menyala dan pengguna pemilik paket ujian itu (Q-129); ID baris
     /// `sod_constraints`.
-    ConflictOfInterest { constraint_id: Uuid },
+    ConflictOfInterest {
+        constraint_id: Uuid,
+    },
 }
 
 /// Hasil [`RbacStore::revoke_role`].

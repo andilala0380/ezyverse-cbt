@@ -5,6 +5,8 @@
 //! huruf besar/kecil dijaga indeks unik parsial `<tabel>_name_key` atas `lower(name)`, sehingga
 //! pembuatan atau perubahan bersamaan dengan nama sama hanya berhasil sekali tanpa kunci tambahan.
 //! Daftar diurutkan dengan collation `natural_sort` (migrasi 0015): "Sesi 2" sebelum "Sesi 10".
+//! Sesi yang masih dijadwalkan di ujian belum terhapus tidak dapat dihapus (Q-129); ruang tidak
+//! dirujuk tabel ujian.
 
 use application::ports::master::{
     CreateSlotOutcome, DeleteSlotOutcome, MasterPortError, NewSlotRecord, SlotPatch, SlotRecord,
@@ -60,6 +62,7 @@ macro_rules! slot_store {
         list = $list:literal,
         insert = $insert:literal,
         update = $update:literal,
+        $(lock = $lock:literal, in_use = $in_use:literal,)?
         delete = $delete:literal $(,)?
     ) => {
         $(#[$doc])*
@@ -151,6 +154,24 @@ macro_rules! slot_store {
                 id: <$entity as MasterEntity>::Id,
             ) -> Result<DeleteSlotOutcome, MasterPortError> {
                 let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+                $(
+                    // Kunci baris lebih dulu: ujian yang sedang disimpan mengunci sesinya
+                    // `FOR SHARE`, sehingga salah satu melihat hasil yang lain (Q-129).
+                    let locked = sqlx::query_scalar!($lock, tenant.as_uuid(), id.as_uuid())
+                        .fetch_optional(tx.conn())
+                        .await
+                        .map_err(port)?;
+                    if locked.is_none() {
+                        return Ok(DeleteSlotOutcome::NotFound);
+                    }
+                    let in_use = sqlx::query_scalar!($in_use, tenant.as_uuid(), id.as_uuid())
+                        .fetch_one(tx.conn())
+                        .await
+                        .map_err(port)?;
+                    if in_use {
+                        return Ok(DeleteSlotOutcome::InUse);
+                    }
+                )?
                 let deleted = sqlx::query!($delete, tenant.as_uuid(), id.as_uuid())
                     .execute(tx.conn())
                     .await
@@ -185,6 +206,14 @@ slot_store!(
                      updated_at = now()
                WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
               RETURNING id, name, capacity, created_at, updated_at",
+    lock = "SELECT id FROM exam_session_slots
+             WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+               FOR UPDATE",
+    in_use = r#"SELECT EXISTS (SELECT 1 FROM exam_session_windows w
+                                 JOIN exams e ON e.tenant_id = w.tenant_id AND e.id = w.exam_id
+                                WHERE w.tenant_id = $1 AND w.session_slot_id = $2
+                                  AND e.deleted_at IS NULL)
+                AS "in_use!""#,
     delete = "UPDATE exam_session_slots SET deleted_at = now(), updated_at = now()
                WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
 );

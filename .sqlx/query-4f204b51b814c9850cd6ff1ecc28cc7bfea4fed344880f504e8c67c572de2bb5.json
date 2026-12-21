@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.id, e.title, e.subject_id, e.exam_type_id, e.package_id,\n                      e.duration_minutes, e.kkm, e.shuffle_questions, e.shuffle_options,\n                      e.show_score, e.hide_token, e.token, e.created_by, e.created_at,\n                      e.updated_at,\n                      (SELECT count(*) FROM exam_questions q\n                        WHERE q.tenant_id = e.tenant_id AND q.exam_id = e.id) AS \"question_count!\"\n                 FROM exams e\n                WHERE e.tenant_id = $1 AND e.deleted_at IS NULL\n                  AND ($2 OR e.id = ANY($3) OR e.subject_id = ANY($4))\n                  AND ($5::timestamptz IS NULL OR (e.created_at, e.id) > ($5, $6::uuid))\n                ORDER BY e.created_at, e.id\n                LIMIT $7",
+  "query": "SELECT e.id, e.title, e.subject_id, e.exam_type_id, e.package_id,\n                      e.duration_minutes, e.kkm, e.shuffle_questions, e.shuffle_options,\n                      e.show_score, e.hide_token, e.religion_filter, e.late_cut, e.token,\n                      e.created_by, e.created_at, e.updated_at,\n                      (SELECT count(*) FROM exam_questions q\n                        WHERE q.tenant_id = e.tenant_id AND q.exam_id = e.id) AS \"question_count!\"\n                 FROM exams e\n                WHERE e.tenant_id = $1 AND e.deleted_at IS NULL\n                  AND ($2 OR e.id = ANY($3) OR e.subject_id = ANY($4)\n                       OR EXISTS (SELECT 1 FROM exam_classes c\n                                   WHERE c.tenant_id = e.tenant_id AND c.exam_id = e.id\n                                     AND c.class_id = ANY($5)))\n                  AND ($6::timestamptz IS NULL OR (e.created_at, e.id) > ($6, $7::uuid))\n                ORDER BY e.created_at, e.id\n                LIMIT $8",
   "describe": {
     "columns": [
       {
@@ -126,6 +126,28 @@
       },
       {
         "ordinal": 11,
+        "name": "religion_filter",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "religion_filter"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "late_cut",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "late_cut"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
         "name": "token",
         "type_info": "Text",
         "origin": {
@@ -136,7 +158,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "created_by",
         "type_info": "Uuid",
         "origin": {
@@ -147,7 +169,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 15,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +180,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 16,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -169,7 +191,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 17,
         "name": "question_count!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -179,6 +201,7 @@
       "Left": [
         "Uuid",
         "Bool",
+        "UuidArray",
         "UuidArray",
         "UuidArray",
         "Timestamptz",
@@ -198,6 +221,8 @@
       false,
       false,
       false,
+      true,
+      false,
       false,
       false,
       false,
@@ -205,5 +230,5 @@
       null
     ]
   },
-  "hash": "bd5ead2e793260d4c0b43c0684c59c4286f88a9d25b2696017149c4b305829c6"
+  "hash": "4f204b51b814c9850cd6ff1ecc28cc7bfea4fed344880f504e8c67c572de2bb5"
 }
