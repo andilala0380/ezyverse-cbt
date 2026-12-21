@@ -1137,7 +1137,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Jadwal dan kelas peserta lewat subrute terpisah (`PUT /admin/exams/{id}/session-windows`, `PUT /admin/exams/{id}/classes`), yang harus ditambahkan ke PRD 9 lewat PR dokumen lebih dulu.
 - Jawaban: (a) — pemilik produk, 2026-12-21.
 
-## Q-130 · OPEN · 2026-12-21
+## Q-130 · ANSWERED · 2026-12-21
 - Tugas: F1-10.1; memengaruhi F1-11.1 (mulai), F1-12.2 (submit), F1-14.1 (blokir), F1-05.4 (paket terkunci setelah ada peserta), Live Monitoring (PRC-01, 05..08, 10, 12)
 - Dokumen: PRD EXM-11 dan 6.5 (diagram "mesin status peserta · 5 status, 8 perpindahan" hanya tertanam sebagai placeholder, daftar perpindahannya tidak tertulis; "Keluarkan dari `selesai` tidak diizinkan, `sudah_login` ditentukan oleh presence"); PRD PRC-01, 05, 06, 07, 08, 10, 12; PRD 8 (`exam_participants.status`, `started_at`, `finished_at`, `strike_reset_at`, indeks `(tenant_id, exam_id, status)`); BE §5.3, §7.2 (`invalid_transition` 409), §7.4 (Sudah Masuk = presence + `terjadwal`), §13.3, §13.5, §13.6
 - Pertanyaan: (1) Apa lima status dan delapan perpindahan diagram EXM-11, beserta nama event-nya? (2) Kolom `exam_participants` dan kapan barisnya dibuat? (3) Kolom `participant_status_history` dan bentuk pelaku? (4) Apa cakupan F1-10.1: apakah ada endpoint?
@@ -1161,3 +1161,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Cakupan F1-10.1**: tanpa endpoint baru. Domain (`ParticipantStatus`, `ParticipantEvent`, `transition`), port aplikasi `ParticipantStore { ensure(exam, student), transition(participant, event, actor) }` yang mengunci baris `FOR UPDATE`, memanggil `transition`, memperbarui kolom waktu, dan menulis jejak dalam satu transaksi; tes domain (semua 4×8 pasangan), tes infrastruktur (jejak + pelaku, penolakan tanpa perubahan), fixture isolasi. Endpoint dan event realtime `participant_status` ditambahkan oleh tugas pemakainya (F1-11.1, F1-12.2, F1-14.1, Live Monitoring).
   - (b) Seperti (a), tetapi `sudah_login` disimpan sebagai status (perpindahan `login` `terjadwal` → `sudah_login` dan `sudah_login` → `berlangsung`), sehingga presence menulis ke PostgreSQL.
   - (c) Seperti (a), tetapi baris `exam_participants` dibuat serentak untuk semua peserta saat ujian disimpan/diaktifkan dan disinkronkan ulang saat kelas atau filter agama berubah.
+- Jawaban: (a) — pemilik produk, 2026-12-21.
