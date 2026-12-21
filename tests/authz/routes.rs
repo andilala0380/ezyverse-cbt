@@ -352,6 +352,31 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/question-packages/{id}/questions/{question_id}",
         Expect::Perm("questions:delete"),
     ),
+    (
+        Verb::Get,
+        "/api/v1/admin/passages",
+        Expect::Perm("questions:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/passages",
+        Expect::Perm("questions:create"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/passages/{id}",
+        Expect::Perm("questions:view"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/passages/{id}",
+        Expect::Perm("questions:update"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/passages/{id}",
+        Expect::Perm("questions:delete"),
+    ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
@@ -993,6 +1018,47 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        // Wacana di paket milik pelaku (ABAC-02 dan aturan lihat paket).
+        (Verb::Get, "/api/v1/admin/passages") => {
+            let id = insert_package(env, who).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/passages?package_id={id}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/passages") => {
+            let id = insert_package(env, who).await;
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "package_id": id, "title": "Uji otorisasi", "content": "Bacalah." }),
+            ))
+            .await
+        }
+        (Verb::Get | Verb::Delete, "/api/v1/admin/passages/{id}") => {
+            let id = insert_package(env, who).await;
+            let passage = insert_passage(env, &id).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/passages/{passage}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Put, "/api/v1/admin/passages/{id}") => {
+            let id = insert_package(env, who).await;
+            let passage = insert_passage(env, &id).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/passages/{passage}"),
+                    access,
+                ),
+                &json!({ "title": "Uji otorisasi diubah", "content": "Bacalah lagi." }),
+            ))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -1136,6 +1202,23 @@ async fn insert_question(env: &Env, package: &str) -> String {
     .await
     .expect("opsi");
     question
+}
+
+/// Wacana baru di paket `package` tenant A, ditulis langsung sebagai superuser. Mengembalikan
+/// ID-nya.
+async fn insert_passage(env: &Env, package: &str) -> String {
+    sqlx::query_scalar(
+        "INSERT INTO passages (tenant_id, id, package_id, title, content, created_by)
+         SELECT $1::uuid, gen_random_uuid(), p.id, 'Uji otorisasi', 'Bacalah.', p.owner_id
+           FROM question_packages p
+          WHERE p.tenant_id = $1::uuid AND p.id = $2::uuid
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(package)
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("wacana")
 }
 
 /// Nama sesi atau ruang yang belum dipakai di lingkungan uji (`Uji Otorisasi 1`, …).

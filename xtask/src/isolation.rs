@@ -306,6 +306,7 @@ mod tests {
                 "login_attempts",
                 "login_logs",
                 "media_assets",
+                "passages",
                 "platform_audit_logs",
                 "question_options",
                 "question_package_counters",

@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
 use super::master::classes::tenant_grade_levels;
-use super::questions::copy_questions;
+use super::questions::copy_contents;
 use super::students::contains_pattern;
 use super::{PgTenantUnitOfWork, TenantTx};
 
@@ -264,7 +264,7 @@ impl QuestionPackageStore for PgQuestionPackages {
         .await
         .map_err(port)?;
         if let Some(source) = new.copy_from {
-            copy_questions(&mut tx, source, new.id, new.owner_id)
+            copy_contents(&mut tx, source, new.id, new.owner_id)
                 .await
                 .map_err(port)?;
         }

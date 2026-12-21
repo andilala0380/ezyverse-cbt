@@ -333,6 +333,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/passages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Wacana satu paket yang terlihat, satu halaman. */
+        get: operations["list_passages"];
+        put?: never;
+        /** Membuat wacana di paket. */
+        post: operations["create_passage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/passages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Satu wacana di paket yang terlihat. */
+        get: operations["get_passage"];
+        /** Mengganti judul dan konten wacana. */
+        put: operations["update_passage"];
+        post?: never;
+        /** Menghapus wacana (soft delete); wacana yang masih dipakai soal ditolak. */
+        delete: operations["delete_passage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/question-packages": {
         parameters: {
             query?: never;
@@ -1062,6 +1099,15 @@ export interface components {
              */
             subject_id?: string;
         };
+        /** @description Body `POST /admin/passages`. */
+        CreatePassageRequest: {
+            /** @description Wajib, Markdown, 1–50.000 karakter setelah dipangkas. */
+            content?: string;
+            /** @description Wajib: paket pemilik wacana; tidak dapat dipindah. */
+            package_id?: string | null;
+            /** @description Wajib, 1–200 karakter setelah dipangkas. */
+            title?: string;
+        };
         /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
         CreateSlotItemRequest: {
             /**
@@ -1346,6 +1392,15 @@ export interface components {
              */
             url_expires_at: string;
         };
+        /** @description Jumlah media unik yang dirujuk wacana per jenis. */
+        MediaStatsResponse: {
+            /** Format: int32 */
+            audio: number;
+            /** Format: int32 */
+            image: number;
+            /** Format: int32 */
+            video: number;
+        };
         /** @description Body `multipart/form-data`. */
         MediaUploadForm: {
             /**
@@ -1409,6 +1464,29 @@ export interface components {
         PackagesResponse: {
             /** @description Paket yang terlihat, urut `code`. */
             items: components["schemas"]["PackageResponse"][];
+            /** @description `null` bila tidak ada halaman berikutnya. */
+            next_cursor?: string | null;
+        };
+        /** @description Satu wacana. */
+        PassageResponse: {
+            /** @description Markdown; media dirujuk sebagai `media:{media_id}`, lebar gambar `![alt|lebar](media:{id})`. */
+            content: string;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            /** @description URL bertanda tangan (berlaku 60 menit) per `media_id` yang dirujuk dan masih ada (BE §14). */
+            media: {
+                [key: string]: string;
+            };
+            media_stats: components["schemas"]["MediaStatsResponse"];
+            package_id: string;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PassagesResponse: {
+            /** @description Wacana paket, urut waktu dibuat. */
+            items: components["schemas"]["PassageResponse"][];
             /** @description `null` bila tidak ada halaman berikutnya. */
             next_cursor?: string | null;
         };
@@ -1550,6 +1628,8 @@ export interface components {
             options?: components["schemas"]["QuestionOptionRequest"][];
             /** @description Menjodohkan: 2–20 pasangan. */
             pairs?: components["schemas"]["QuestionPairRequest"][];
+            /** @description Wacana paket yang sama yang belum dihapus; `null` atau tidak dikirim = tanpa wacana. */
+            passage_id?: string | null;
             /** @description Benar/Salah Majemuk: 1–20 pernyataan. */
             statements?: components["schemas"]["QuestionStatementRequest"][];
             /**
@@ -1587,6 +1667,8 @@ export interface components {
             package_id: string;
             /** @description Kosong kecuali Menjodohkan. */
             pairs: components["schemas"]["QuestionPairResponse"][];
+            /** @description Wacana paket yang sama (`/admin/passages`), `null` bila tanpa wacana. */
+            passage_id?: string | null;
             /** @description Kosong kecuali Benar/Salah Majemuk. */
             statements: components["schemas"]["QuestionStatementResponse"][];
             /**
@@ -1921,6 +2003,13 @@ export interface components {
         UpdatePackageRequest: {
             /** @default null */
             name?: string | null;
+        };
+        /** @description Body `PUT /admin/passages/{id}`: mengganti judul dan konten. */
+        UpdatePassageRequest: {
+            /** @description Wajib, Markdown, 1–50.000 karakter setelah dipangkas. */
+            content?: string;
+            /** @description Wajib, 1–200 karakter setelah dipangkas. */
+            title?: string;
         };
         /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah. */
         UpdateSlotItemRequest: {
@@ -2831,6 +2920,173 @@ export interface operations {
             };
         };
     };
+    list_passages: {
+        parameters: {
+            query?: {
+                /** @description Wajib: paket yang wacananya didaftar. */
+                package_id?: string;
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wacana paket, urut waktu dibuat. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassagesResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `invalid` untuk `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_passage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePassageRequest"];
+            };
+        };
+        responses: {
+            /** @description Wacana dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_passage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID wacana. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wacana. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`passage`) bila wacana tidak ada atau paketnya tidak terlihat. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_passage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID wacana. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePassageRequest"];
+            };
+        };
+        responses: {
+            /** @description Wacana diganti. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_passage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID wacana. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wacana dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     list_packages: {
         parameters: {
             query?: {
@@ -3092,7 +3348,7 @@ export interface operations {
                     "application/json": components["schemas"]["QuestionResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3164,7 +3420,7 @@ export interface operations {
                     "application/json": components["schemas"]["QuestionResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah dan `id` turunan yang bukan milik soal), `missing_answer_key` dan `duplicate_options` (`details.numbers`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`). */
             default: {
                 headers: {
                     [name: string]: unknown;

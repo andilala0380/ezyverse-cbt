@@ -7,7 +7,7 @@ use std::future::Future;
 use domain::identity::UserId;
 use domain::media::MediaAssetId;
 use domain::question_bank::{
-    QuestionId, QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight,
+    PassageId, QuestionId, QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight,
 };
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
@@ -52,6 +52,8 @@ pub struct QuestionPair {
 /// Isi soal yang sudah divalidasi; turunan urut `sort_order` (urutan kirim).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestionBody {
+    /// Wacana paket yang sama (Q-127), opsional.
+    pub passage_id: Option<PassageId>,
     pub content: String,
     pub explanation: Option<String>,
     pub weight: QuestionWeight,
@@ -93,6 +95,16 @@ pub struct NewQuestion {
     pub created_by: UserId,
 }
 
+/// Hasil [`QuestionStore::create`] dan [`QuestionStore::update`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuestionSaved {
+    Saved(Box<Question>),
+    /// Paket (saat membuat) atau soal (saat menyunting) sudah tidak ada.
+    NotFound,
+    /// Wacana yang dirujuk sudah dihapus atau bukan milik paket ini saat disimpan.
+    PassageUnavailable,
+}
+
 pub trait QuestionStore: Send + Sync {
     fn list(
         &self,
@@ -123,18 +135,27 @@ pub trait QuestionStore: Send + Sync {
         ids: &[MediaAssetId],
     ) -> impl Future<Output = Result<Vec<MediaAssetId>, QuestionPortError>> + Send;
 
-    /// Dalam satu transaksi: paket dikunci `FOR UPDATE`, soal disisipkan dengan `sort_order`
-    /// maksimum paket + 1, lalu `audit` dicatat. `None` bila paket sudah tidak ada.
+    /// Wacana `passage` milik `package` dan belum dihapus.
+    fn passage_usable(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+        passage: PassageId,
+    ) -> impl Future<Output = Result<bool, QuestionPortError>> + Send;
+
+    /// Dalam satu transaksi: paket dikunci `FOR UPDATE`, wacana yang dirujuk dikunci `FOR SHARE`
+    /// (agar tidak terhapus bersamaan), soal disisipkan dengan `sort_order` maksimum paket + 1,
+    /// lalu `audit` dicatat.
     fn create(
         &self,
         tenant: TenantId,
         question: &NewQuestion,
         audit: &AuditEntry,
-    ) -> impl Future<Output = Result<Option<Question>, QuestionPortError>> + Send;
+    ) -> impl Future<Output = Result<QuestionSaved, QuestionPortError>> + Send;
 
-    /// Dalam satu transaksi: soal dikunci, isinya diganti, turunan yang ID-nya ada dipertahankan
-    /// dan diperbarui, yang baru disisipkan, yang tidak tercantum dihapus, lalu `audit` dicatat.
-    /// `sort_order` tidak berubah. `None` bila soal sudah tidak ada.
+    /// Dalam satu transaksi: wacana yang dirujuk dikunci `FOR SHARE`, soal dikunci, isinya diganti,
+    /// turunan yang ID-nya ada dipertahankan dan diperbarui, yang baru disisipkan, yang tidak
+    /// tercantum dihapus, lalu `audit` dicatat. `sort_order` tidak berubah.
     fn update(
         &self,
         tenant: TenantId,
@@ -142,7 +163,7 @@ pub trait QuestionStore: Send + Sync {
         id: QuestionId,
         body: &QuestionBody,
         audit: &AuditEntry,
-    ) -> impl Future<Output = Result<Option<Question>, QuestionPortError>> + Send;
+    ) -> impl Future<Output = Result<QuestionSaved, QuestionPortError>> + Send;
 
     /// Soft delete beserta `audit` dalam satu transaksi; `false` bila soal sudah tidak ada.
     fn delete(

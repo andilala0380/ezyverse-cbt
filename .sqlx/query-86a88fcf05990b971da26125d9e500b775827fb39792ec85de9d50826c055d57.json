@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passages (tenant_id, id, package_id, title, content, created_by)\n         SELECT p.tenant_id, m.new_id, $2, p.title, p.content, $3\n           FROM passages p\n           JOIN unnest($4::uuid[], $5::uuid[]) WITH ORDINALITY AS m(old_id, new_id, at)\n             ON m.old_id = p.id\n          WHERE p.tenant_id = $1\n          ORDER BY m.at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86a88fcf05990b971da26125d9e500b775827fb39792ec85de9d50826c055d57"
+}
