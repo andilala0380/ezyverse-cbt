@@ -1,0 +1,204 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.title, e.subject_id, e.exam_type_id, e.package_id, e.duration_minutes,\n                  e.kkm, e.shuffle_questions, e.shuffle_options, e.show_score, e.hide_token,\n                  e.token, e.created_by, e.created_at, e.updated_at,\n                  (SELECT count(*) FROM exam_questions q\n                    WHERE q.tenant_id = e.tenant_id AND q.exam_id = e.id) AS \"question_count!\"\n             FROM exams e\n            WHERE e.tenant_id = $1 AND e.id = $2 AND e.deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "subject_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "subject_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "exam_type_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "exam_type_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "package_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "package_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "duration_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "duration_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "kkm",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "kkm"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "shuffle_questions",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "shuffle_questions"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "shuffle_options",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "shuffle_options"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "show_score",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "show_score"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "hide_token",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "hide_token"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "token",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "token"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "question_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3c80cb01fa9b75dc3bc6350622dfdbe36bb944aa56dec73691a409a05f94861b"
+}

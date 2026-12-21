@@ -11,6 +11,10 @@
 //! - **Wacana:** wacana yang dirujuk dikunci `FOR SHARE` saat soal disimpan, sehingga tidak dapat
 //!   dihapus bersamaan (penghapusan wacana mengunci `FOR UPDATE`, Q-127); FK komposit
 //!   `questions_passage_fkey` memastikan wacana milik paket yang sama.
+//! - **Ujian:** soal baru masuk `exam_questions` semua ujian yang memakai paketnya, dan soal yang
+//!   dihapus dikeluarkan, dalam transaksi yang sama (Q-128). Membuat dan menghapus soal mengunci
+//!   baris paket `FOR UPDATE`, sedangkan membuat ujian atau mengganti paketnya mengunci `FOR
+//!   SHARE`, sehingga daftar soal ujian tidak tertinggal.
 
 use std::collections::{HashMap, HashSet};
 
@@ -629,6 +633,19 @@ impl QuestionStore for PgQuestions {
         .await
         .map_err(port)?;
         sync_parts(&mut tx, question.id, body).await?;
+        sqlx::query!(
+            "INSERT INTO exam_questions (tenant_id, exam_id, question_id, sort_order)
+             SELECT e.tenant_id, e.id, q.id, q.sort_order
+               FROM exams e
+               JOIN questions q ON q.tenant_id = e.tenant_id AND q.id = $3
+              WHERE e.tenant_id = $1 AND e.package_id = $2 AND e.deleted_at IS NULL",
+            tenant.as_uuid(),
+            question.package_id.as_uuid(),
+            question.id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
         insert_audit_entry(&mut tx, audit).await.map_err(port)?;
         let created = fetch_question(&mut tx, question.package_id, question.id)
             .await?
@@ -685,6 +702,14 @@ impl QuestionStore for PgQuestions {
         audit: &AuditEntry,
     ) -> Result<bool, QuestionPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        sqlx::query!(
+            "SELECT id FROM question_packages WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            tenant.as_uuid(),
+            package.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
         let deleted = sqlx::query!(
             "UPDATE questions SET deleted_at = now(), updated_at = now()
               WHERE tenant_id = $1 AND package_id = $2 AND id = $3 AND deleted_at IS NULL",
@@ -698,6 +723,14 @@ impl QuestionStore for PgQuestions {
         if deleted.rows_affected() == 0 {
             return Ok(false);
         }
+        sqlx::query!(
+            "DELETE FROM exam_questions WHERE tenant_id = $1 AND question_id = $2",
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
         insert_audit_entry(&mut tx, audit).await.map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(true)

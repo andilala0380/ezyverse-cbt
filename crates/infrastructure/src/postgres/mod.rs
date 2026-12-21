@@ -5,6 +5,7 @@ pub mod access;
 pub mod audit;
 pub mod authz;
 pub mod authz_review;
+pub mod exams;
 pub mod identity;
 pub mod job_runs;
 pub mod jobs;
@@ -28,6 +29,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 pub use audit::{PgAuditLog, PgPlatformAuditLog};
 pub use authz::{PgAuthzEpochs, PgPolicyModeStore};
+pub use exams::PgExams;
 pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use job_runs::PgTenantJobs;
 pub use jobs::{PgJobQueue, PgPartitionMaintenance};
