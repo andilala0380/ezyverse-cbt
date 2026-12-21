@@ -174,12 +174,13 @@ where
         }
     }
 
-    /// Soft delete (BE §10.5).
+    /// Soft delete (BE §10.5); yang masih menjadi kelas peserta ujian ditolak `in_use` (Q-129).
     pub async fn delete(&self, who: &Principal, id: ClassId) -> Result<(), AppError> {
         self.permit(who, perm::MASTER_MANAGE).await?;
         match self.store.delete(who.tenant, id).await? {
             DeleteClassOutcome::Deleted => Ok(()),
             DeleteClassOutcome::NotFound => Err(AppError::not_found("class")),
+            DeleteClassOutcome::InUse => Err(field("id", "in_use")),
         }
     }
 }

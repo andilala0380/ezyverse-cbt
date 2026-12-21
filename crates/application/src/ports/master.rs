@@ -155,6 +155,8 @@ pub enum UpdateClassOutcome {
 pub enum DeleteClassOutcome {
     Deleted,
     NotFound,
+    /// Kelas masih menjadi kelas peserta ujian yang belum dihapus (Q-129).
+    InUse,
 }
 
 /// Kelas tenant. Keunikan kode dijaga store, sehingga pembuatan bersamaan dengan kode sama hanya
@@ -315,6 +317,8 @@ pub enum UpdateSlotOutcome<E: MasterEntity> {
 pub enum DeleteSlotOutcome {
     Deleted,
     NotFound,
+    /// Sesi masih dijadwalkan di ujian yang belum dihapus (Q-129); ruang tidak pernah.
+    InUse,
 }
 
 /// Sesi atau ruang ujian tenant. Keunikan nama dijaga store, sehingga pembuatan bersamaan dengan

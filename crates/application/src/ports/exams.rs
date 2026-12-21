@@ -1,14 +1,15 @@
-//! Ujian (PRD EXM-01..03; Q-128 opsi a). Implementasi di `infrastructure`.
+//! Ujian (PRD EXM-01..03, 05..08; Q-128, Q-129 opsi a). Implementasi di `infrastructure`.
 
 use std::error::Error as StdError;
 use std::future::Future;
 
-use domain::exam::{ExamId, ExamToken};
+use domain::exam::{ExamId, ExamToken, SessionWindow};
 use domain::identity::UserId;
-use domain::master::{ExamTypeId, SubjectId};
+use domain::master::{ClassId, ExamTypeId, SubjectId};
 use domain::question_bank::QuestionPackageId;
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::ports::audit::AuditEntry;
 
@@ -37,6 +38,14 @@ pub struct ExamBody {
     pub show_score: bool,
     /// `false` = token dikirim ke daftar ujian siswa (EXM-03).
     pub hide_token: bool,
+    /// Jadwal per sesi (EXM-06). Store mengembalikannya urut alami nama sesi.
+    pub session_windows: Vec<SessionWindow>,
+    /// Kelas peserta (EXM-05).
+    pub class_ids: Vec<ClassId>,
+    /// Agama peserta berejaan daftar tenant; `None` = semua agama (EXM-08).
+    pub religion_filter: Option<String>,
+    /// Potong waktu keterlambatan (EXM-07).
+    pub late_cut: bool,
 }
 
 /// Satu ujian yang belum dihapus.
@@ -47,6 +56,8 @@ pub struct Exam {
     pub token: ExamToken,
     /// Jumlah baris `exam_questions` ujian ini.
     pub question_count: u32,
+    /// Nama sesi untuk setiap `body.session_windows`, urutan sama.
+    pub session_slot_names: Vec<String>,
     pub created_by: UserId,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
@@ -61,11 +72,16 @@ pub struct ExamScope {
     pub exams: Vec<ExamId>,
     /// Grant bercakupan `subject`.
     pub subjects: Vec<SubjectId>,
+    /// Grant bercakupan `class`: ujian yang memuat kelas itu (Q-129).
+    pub classes: Vec<ClassId>,
 }
 
 impl ExamScope {
     pub fn contains(&self, exam: &Exam) -> bool {
-        self.all || self.exams.contains(&exam.id) || self.subjects.contains(&exam.body.subject_id)
+        self.all
+            || self.exams.contains(&exam.id)
+            || self.subjects.contains(&exam.body.subject_id)
+            || exam.body.class_ids.iter().any(|c| self.classes.contains(c))
     }
 }
 
@@ -93,9 +109,24 @@ pub enum ExamSaved {
     NotFound,
     /// Paket sudah dihapus sebelum ujian tersimpan.
     PackageUnavailable,
+    /// Posisi di `body.session_windows` dan `body.class_ids` yang sesi atau kelasnya tidak ada
+    /// atau sudah dihapus.
+    UnknownRefs {
+        sessions: Vec<usize>,
+        classes: Vec<usize>,
+    },
+    /// Paket baru milik Pengawas ujian ini dan SSD konflik kepentingan menyala (Q-129); ID baris
+    /// `sod_constraints`.
+    ConflictOfInterest { constraint_id: Uuid },
 }
 
 pub trait ExamStore: Send + Sync {
+    /// Daftar agama tenant (`tenant_settings.religions`).
+    fn religions(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<String>, ExamPortError>> + Send;
+
     fn list(
         &self,
         tenant: TenantId,
@@ -109,9 +140,9 @@ pub trait ExamStore: Send + Sync {
         id: ExamId,
     ) -> impl Future<Output = Result<Option<Exam>, ExamPortError>> + Send;
 
-    /// Dalam satu transaksi: paket dikunci `FOR SHARE`, ujian disisipkan dengan token baru,
-    /// `exam_questions` diisi seluruh soal paket yang belum dihapus menurut urutan paket, lalu
-    /// `audit`.
+    /// Dalam satu transaksi: paket, sesi, dan kelas dikunci `FOR SHARE` dan harus belum dihapus,
+    /// ujian disisipkan dengan token baru, `exam_questions` diisi seluruh soal paket yang belum
+    /// dihapus menurut urutan paket, jadwal dan kelas peserta disimpan, lalu `audit`.
     fn create(
         &self,
         tenant: TenantId,
@@ -119,8 +150,10 @@ pub trait ExamStore: Send + Sync {
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<ExamSaved, ExamPortError>> + Send;
 
-    /// Dalam satu transaksi: field diganti, token dibangkitkan ulang bila `regenerate_token`,
-    /// `exam_questions` diisi ulang bila paket berganti, lalu `audit`.
+    /// Dalam satu transaksi: field, jadwal, dan kelas peserta diganti, token dibangkitkan ulang bila
+    /// `regenerate_token`, `exam_questions` diisi ulang bila paket berganti, lalu `audit`. Bila
+    /// paket berganti, batasan RBAC tenant dikunci dan SSD konflik kepentingan dicek terhadap
+    /// Pengawas ujian ini.
     fn update(
         &self,
         tenant: TenantId,

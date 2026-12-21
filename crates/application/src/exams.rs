@@ -1,9 +1,13 @@
-//! Ujian (PRD EXM-01..03; Q-128 opsi a).
+//! Ujian (PRD EXM-01..03, 05..08; Q-128, Q-129 opsi a).
 //!
 //! - **Lihat:** mengikuti cakupan grant `exams:view`: cakupan tenant melihat semua ujian, cakupan
-//!   `exam`/`exam_session`/`exam_room` ujian itu, cakupan `subject` ujian bermapel itu; cakupan
-//!   `class` menunggu `exam_classes` (F1-08.2). Ujian yang tidak ada atau tidak terlihat dijawab
+//!   `exam`/`exam_session`/`exam_room` ujian itu, cakupan `subject` ujian bermapel itu, cakupan
+//!   `class` ujian yang memuat kelas itu. Ujian yang tidak ada atau tidak terlihat dijawab
 //!   `not_found` (`exam`).
+//! - **Jadwal, kelas, agama:** sesi dan kelas harus ada dan belum dihapus; agama dicocokkan dengan
+//!   daftar tenant, termasuk ejaan lain (Q-129).
+//! - **SSD konflik kepentingan:** mengganti paket ke paket milik Pengawas ujian ini ditolak
+//!   `constraint_violation` `ssd_package_author_proctor` bila batasannya menyala.
 //! - **Buat:** `exams:create` pada tenant; paket harus terlihat oleh pelaku (aturan lihat paket
 //!   Q-125) dan bermapel serta berjenis ujian sama dengan ujian.
 //! - **Ubah, hapus:** `exams:update` / `exams:delete` pada ujian (ABAC-02: pemilik dan cabang
@@ -13,9 +17,10 @@
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::catalog::perm;
-use domain::authz::constraints::AssignmentScope;
+use domain::authz::constraints::{AssignmentScope, ConstraintCode};
+pub use domain::exam::WindowDraft;
 use domain::exam::{DRAFT_STATUS, ExamDraft, ExamId, validate_exam};
-use domain::master::{ExamTypeId, SubjectId};
+use domain::master::{ClassId, ExamTypeId, SubjectId};
 use domain::question_bank::QuestionPackageId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -32,6 +37,7 @@ use crate::ports::exams::{
 };
 use crate::ports::question_packages::QuestionPackageStore;
 use crate::question_bank::packages::ManagePackages;
+use crate::rbac::violation;
 
 impl From<ExamPortError> for AppError {
     fn from(err: ExamPortError) -> Self {
@@ -65,6 +71,37 @@ pub struct ExamInput {
     pub shuffle_options: bool,
     pub show_score: bool,
     pub hide_token: bool,
+    pub session_windows: Vec<WindowDraft>,
+    pub class_ids: Vec<String>,
+    /// `None` = semua agama.
+    pub religion_filter: Option<String>,
+    pub late_cut: bool,
+}
+
+/// Hasil store yang bukan `Saved`/`NotFound` menjadi galat untuk pengguna.
+fn rejected(saved: ExamSaved) -> AppError {
+    match saved {
+        ExamSaved::Saved(_) => AppError::internal("ujian tersimpan dilaporkan ditolak"),
+        ExamSaved::NotFound => AppError::not_found(ENTITY),
+        ExamSaved::PackageUnavailable => field("package_id", "invalid"),
+        ExamSaved::UnknownRefs { sessions, classes } => {
+            let mut fields = Fields::default();
+            for at in sessions {
+                fields.push(&format!("session_windows[{at}].session_slot_id"), "invalid");
+            }
+            for at in classes {
+                fields.push(&format!("class_ids[{at}]"), "invalid");
+            }
+            match fields.finish() {
+                Err(err) => err,
+                Ok(()) => AppError::internal("rujukan ujian ditolak tanpa posisi"),
+            }
+        }
+        ExamSaved::ConflictOfInterest { constraint_id } => violation(
+            ConstraintCode::SsdPackageAuthorProctor,
+            Some(("constraint_id", json!(constraint_id.to_string()))),
+        ),
+    }
 }
 
 /// Kunci cursor daftar ujian: waktu dibuat (nanodetik Unix) dan ID.
@@ -166,7 +203,9 @@ where
                 AssignmentScope::Subject { subject_id } => {
                     scope.subjects.push(SubjectId::from_uuid(subject_id));
                 }
-                AssignmentScope::Class { .. } => {}
+                AssignmentScope::Class { class_id } => {
+                    scope.classes.push(ClassId::from_uuid(class_id));
+                }
             }
         }
         if !granted {
@@ -179,6 +218,8 @@ where
         scope.exams.dedup();
         scope.subjects.sort();
         scope.subjects.dedup();
+        scope.classes.sort();
+        scope.classes.dedup();
         Ok(scope)
     }
 
@@ -193,14 +234,24 @@ where
     }
 
     /// Field ujian tervalidasi; paket harus terlihat oleh pelaku dan bermapel serta berjenis
-    /// ujian sama dengan ujian.
+    /// ujian sama dengan ujian. Keberadaan sesi dan kelas dicek store saat menyimpan.
     async fn prepare(&self, who: &Principal, input: ExamInput) -> Result<ExamBody, AppError> {
         let mut fields = Fields::default();
-        let valid = validate_exam(ExamDraft {
-            title: input.title,
-            duration_minutes: input.duration_minutes,
-            kkm: input.kkm,
-        });
+        let religions = match input.religion_filter {
+            Some(_) => self.store.religions(who.tenant).await?,
+            None => Vec::new(),
+        };
+        let valid = validate_exam(
+            ExamDraft {
+                title: input.title,
+                duration_minutes: input.duration_minutes,
+                kkm: input.kkm,
+                session_windows: input.session_windows,
+                class_ids: input.class_ids,
+                religion_filter: input.religion_filter,
+            },
+            &religions,
+        );
         if let Err(issues) = &valid {
             for (name, code) in issues {
                 fields.push(name, code);
@@ -244,6 +295,10 @@ where
             shuffle_options: input.shuffle_options,
             show_score: input.show_score,
             hide_token: input.hide_token,
+            session_windows: valid.session_windows,
+            class_ids: valid.class_ids,
+            religion_filter: valid.religion_filter,
+            late_cut: input.late_cut,
         })
     }
 
@@ -302,8 +357,8 @@ where
         };
         match self.store.create(who.tenant, &exam, &entry).await? {
             ExamSaved::Saved(exam) => Ok(*exam),
-            ExamSaved::PackageUnavailable => Err(field("package_id", "invalid")),
             ExamSaved::NotFound => Err(AppError::internal("ujian baru dilaporkan tidak ada")),
+            other => Err(rejected(other)),
         }
     }
 
@@ -333,8 +388,7 @@ where
             .await?
         {
             ExamSaved::Saved(exam) => Ok(*exam),
-            ExamSaved::NotFound => Err(AppError::not_found(ENTITY)),
-            ExamSaved::PackageUnavailable => Err(field("package_id", "invalid")),
+            other => Err(rejected(other)),
         }
     }
 
@@ -446,6 +500,8 @@ mod tests {
     struct Store {
         existing: Option<Exam>,
         unavailable: bool,
+        /// Hasil `create`/`update` selain `Saved`.
+        refusal: Option<ExamSaved>,
         deleted: bool,
         scopes: Mutex<Vec<ExamScope>>,
         created: Mutex<Vec<(NewExam, AuditEntry)>>,
@@ -465,8 +521,15 @@ mod tests {
             shuffle_options: false,
             show_score: false,
             hide_token: false,
+            session_windows: Vec::new(),
+            class_ids: Vec::new(),
+            religion_filter: None,
+            late_cut: false,
         }
     }
+
+    const CLASS: Uuid = Uuid::from_u128(60);
+    const SLOT: &str = "00000000-0000-0000-0000-000000000061";
 
     fn stored(owner: UserId) -> Exam {
         Exam {
@@ -474,6 +537,7 @@ mod tests {
             body: body(),
             token: ExamToken::from_number(123_456),
             question_count: 3,
+            session_slot_names: Vec::new(),
             created_by: owner,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
@@ -481,6 +545,10 @@ mod tests {
     }
 
     impl ExamStore for &Store {
+        async fn religions(&self, _: TenantId) -> Result<Vec<String>, ExamPortError> {
+            Ok(["Islam", "Kristen", "Buddha"].map(str::to_owned).to_vec())
+        }
+
         async fn list(
             &self,
             _: TenantId,
@@ -508,6 +576,9 @@ mod tests {
             if self.unavailable {
                 return Ok(ExamSaved::PackageUnavailable);
             }
+            if let Some(refusal) = &self.refusal {
+                return Ok(refusal.clone());
+            }
             Ok(ExamSaved::Saved(Box::new(Exam {
                 id: exam.id,
                 body: exam.body.clone(),
@@ -527,6 +598,9 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((body.clone(), regenerate_token, audit.clone()));
+            if let Some(refusal) = &self.refusal {
+                return Ok(refusal.clone());
+            }
             Ok(match &self.existing {
                 Some(exam) => ExamSaved::Saved(Box::new(Exam {
                     body: body.clone(),
@@ -627,8 +701,10 @@ mod tests {
     #[tokio::test]
     async fn lihat_mengikuti_cakupan_grant() {
         let fake = guru(None);
+        let mut exam = stored(OTHER);
+        exam.body.class_ids = vec![ClassId::from_uuid(CLASS)];
         let store = Store {
-            existing: Some(stored(OTHER)),
+            existing: Some(exam),
             ..Store::default()
         };
         let who = principal(GURU);
@@ -659,6 +735,7 @@ mod tests {
                 }],
                 false,
             ),
+            (vec![AssignmentScope::Class { class_id: CLASS }], true),
         ] {
             let auth = exam_auth(scopes.clone());
             let uc = ManageExams::new(ManagePackages::new(&fake, &auth), &store);
@@ -671,9 +748,13 @@ mod tests {
                 );
             }
         }
-        let auth = exam_auth(vec![AssignmentScope::Subject {
-            subject_id: subject,
-        }]);
+        let auth = exam_auth(vec![
+            AssignmentScope::Subject {
+                subject_id: subject,
+            },
+            AssignmentScope::Class { class_id: CLASS },
+            AssignmentScope::Class { class_id: CLASS },
+        ]);
         let uc = ManageExams::new(ManagePackages::new(&fake, &auth), &store);
         uc.list(&who, ListExamsInput::default()).await.unwrap();
         assert_eq!(
@@ -682,6 +763,7 @@ mod tests {
                 all: false,
                 exams: Vec::new(),
                 subjects: vec![SubjectId::from_uuid(subject)],
+                classes: vec![ClassId::from_uuid(CLASS)],
             })
         );
 
@@ -722,5 +804,83 @@ mod tests {
         let err = uc.update(&who, EXAM, input(), false).await.unwrap_err();
         assert_eq!(err.code(), ErrorCode::Forbidden);
         assert_eq!(store.updated.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn jadwal_kelas_dan_agama_diteruskan_ke_store() {
+        let fake = guru(Some(package(GURU, Vec::new())));
+        let auth = exam_auth(vec![AssignmentScope::Tenant]);
+        let store = Store::default();
+        let uc = ManageExams::new(ManagePackages::new(&fake, &auth), &store);
+        let filled = ExamInput {
+            session_windows: vec![WindowDraft {
+                session_slot_id: Some(SLOT.to_owned()),
+                starts_at: Some("2027-01-11T07:30:00+07:00".to_owned()),
+                ends_at: Some("2027-01-11T09:00:00+07:00".to_owned()),
+            }],
+            class_ids: vec![CLASS.to_string()],
+            religion_filter: Some(" budha ".to_owned()),
+            late_cut: true,
+            ..input()
+        };
+        let exam = uc.create(&principal(GURU), filled).await.unwrap();
+        assert_eq!(exam.body.religion_filter.as_deref(), Some("Buddha"));
+        assert!(exam.body.late_cut);
+        assert_eq!(exam.body.class_ids, [ClassId::from_uuid(CLASS)]);
+        assert_eq!(
+            exam.body.session_windows[0].session_slot_id.to_string(),
+            SLOT
+        );
+
+        let err = uc
+            .create(
+                &principal(GURU),
+                ExamInput {
+                    religion_filter: Some("Hindu".to_owned()),
+                    ..input()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(fields(&err), pairs(&[("religion_filter", "invalid")]));
+    }
+
+    #[tokio::test]
+    async fn rujukan_tidak_dikenal_dan_konflik_kepentingan_menjadi_galat() {
+        let fake = guru(Some(package(GURU, Vec::new())));
+        let auth = exam_auth(vec![AssignmentScope::Tenant]);
+        let who = principal(GURU);
+        let unknown = Store {
+            refusal: Some(ExamSaved::UnknownRefs {
+                sessions: vec![0],
+                classes: vec![1, 2],
+            }),
+            ..Store::default()
+        };
+        let uc = ManageExams::new(ManagePackages::new(&fake, &auth), &unknown);
+        let err = uc.create(&who, input()).await.unwrap_err();
+        assert_eq!(
+            fields(&err),
+            pairs(&[
+                ("session_windows[0].session_slot_id", "invalid"),
+                ("class_ids[1]", "invalid"),
+                ("class_ids[2]", "invalid"),
+            ])
+        );
+
+        let constraint_id = Uuid::from_u128(70);
+        let conflict = Store {
+            existing: Some(stored(GURU)),
+            refusal: Some(ExamSaved::ConflictOfInterest { constraint_id }),
+            ..Store::default()
+        };
+        let uc = ManageExams::new(ManagePackages::new(&fake, &auth), &conflict);
+        let err = uc.update(&who, EXAM, input(), false).await.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::ConstraintViolation);
+        let AppError::Conflict { details, .. } = err else {
+            panic!("bukan konflik: {err:?}");
+        };
+        assert_eq!(details["constraint"], json!("ssd_package_author_proctor"));
+        assert_eq!(details["constraint_id"], json!(constraint_id.to_string()));
     }
 }

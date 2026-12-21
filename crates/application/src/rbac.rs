@@ -137,7 +137,8 @@ pub struct AssignRoleCmd {
 }
 
 /// Menugaskan peran ke pengguna dengan pemeriksaan batasan PRD 3.4 (BE §9.5): SSD, `max_active`,
-/// dan prasyarat akun staf aktif. Pelanggaran menjadi `constraint_violation` (Q-061).
+/// prasyarat akun staf aktif, prasyarat ruang/sesi yang dipakai ujian, dan SSD konflik kepentingan
+/// (Q-129). Pelanggaran menjadi `constraint_violation` (Q-061).
 #[derive(Clone)]
 pub struct AssignRole<S, P> {
     store: S,
@@ -182,14 +183,22 @@ impl<S: RbacStore, P: EventPublisher> AssignRole<S, P> {
             AssignOutcome::NotActiveStaff => {
                 Err(violation(ConstraintCode::PrerequisiteActiveStaff, None))
             }
-            // Satu-satunya SSD di F0-13 adalah SSD sistem Siswa ↔ staf (Q-060); SSD pembuat paket
-            // soal ↔ Pengawas menyusul di F1-08 dengan kodenya sendiri.
+            // SSD peran yang dihitung adalah SSD sistem Siswa ↔ staf (Q-060); SSD konflik
+            // kepentingan punya hasilnya sendiri (Q-129).
             AssignOutcome::Ssd { constraint_id } => Err(violation(
                 ConstraintCode::SsdStudentStaff,
                 Some(("constraint_id", json!(constraint_id.to_string()))),
             )),
             AssignOutcome::MaxActive => Err(violation(ConstraintCode::CardinalityMaxActive, None)),
             AssignOutcome::PlatformRole => platform_role(),
+            AssignOutcome::ExamNotFound => Err(AppError::not_found("exam")),
+            AssignOutcome::PrerequisiteScope => {
+                Err(violation(ConstraintCode::PrerequisiteScope, None))
+            }
+            AssignOutcome::ConflictOfInterest { constraint_id } => Err(violation(
+                ConstraintCode::SsdPackageAuthorProctor,
+                Some(("constraint_id", json!(constraint_id.to_string()))),
+            )),
         }
     }
 }
@@ -630,6 +639,18 @@ mod tests {
                 AssignOutcome::NotActiveStaff,
                 constraint("prerequisite_active_staff"),
             ),
+            (
+                AssignOutcome::PrerequisiteScope,
+                constraint("prerequisite_scope"),
+            ),
+            (
+                AssignOutcome::ConflictOfInterest { constraint_id },
+                Some((
+                    ErrorCode::ConstraintViolation,
+                    json!({ "constraint": "ssd_package_author_proctor",
+                            "constraint_id": constraint_id.to_string() }),
+                )),
+            ),
         ];
         for (outcome, expected) in cases {
             let fake = FakeStore {
@@ -642,7 +663,11 @@ mod tests {
             assert_eq!(error(result), expected, "{outcome:?}");
             assert!(taken(&fake.events.0).is_empty(), "{outcome:?}");
         }
-        for outcome in [AssignOutcome::UserNotFound, AssignOutcome::RoleNotFound] {
+        for outcome in [
+            AssignOutcome::UserNotFound,
+            AssignOutcome::RoleNotFound,
+            AssignOutcome::ExamNotFound,
+        ] {
             let fake = FakeStore {
                 assign: Some(outcome),
                 ..FakeStore::default()

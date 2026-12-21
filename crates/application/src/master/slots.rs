@@ -144,12 +144,13 @@ where
         }
     }
 
-    /// Soft delete (BE §10.5).
+    /// Soft delete (BE §10.5); sesi yang masih dijadwalkan di ujian ditolak `in_use` (Q-129).
     pub async fn delete(&self, who: &Principal, id: E::Id) -> Result<(), AppError> {
         self.permit(who, perm::MASTER_MANAGE).await?;
         match self.store.delete(who.tenant, id).await? {
             DeleteSlotOutcome::Deleted => Ok(()),
             DeleteSlotOutcome::NotFound => Err(AppError::not_found(E::ENTITY)),
+            DeleteSlotOutcome::InUse => Err(field("id", "in_use")),
         }
     }
 }
