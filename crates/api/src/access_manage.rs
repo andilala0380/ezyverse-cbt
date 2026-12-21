@@ -594,7 +594,7 @@ where
     request_body = AssignRequest,
     responses(
         (status = 201, description = "Penugasan dibuat.", body = ManagedAssignmentResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user`, `role`, `exam` bila cakupan ujian merujuk ujian yang tidak ada atau terhapus), `constraint_violation` (Q-061; `prerequisite_scope` bila sesi tidak ada di jadwal ujian atau ruang tidak ditempati siswa aktif peserta ujian, `ssd_package_author_proctor` bila Pengawas ujian adalah pemilik paketnya dan batasan menyala), `validation_failed` (`user_id`, `role_id`, `scope`, `valid_from`, `valid_until`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user`, `role`), `constraint_violation` (Q-061), `validation_failed` (`user_id`, `role_id`, `scope`, `valid_from`, `valid_until`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn assign<C, S, M, P, A>(
