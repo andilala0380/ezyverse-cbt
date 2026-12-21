@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use application::ports::audit::AuditEntry;
 use application::ports::question_packages::{
-    CreatePackageOutcome, NewPackage, PackageQuery, PackageShare, QuestionPackage,
+    CreatePackageOutcome, NewPackage, PackageDeleted, PackageQuery, PackageShare, QuestionPackage,
     QuestionPackagePortError, QuestionPackageStore,
 };
 use domain::identity::UserId;
@@ -311,24 +311,48 @@ impl QuestionPackageStore for PgQuestionPackages {
         tenant: TenantId,
         id: QuestionPackageId,
         audit: &AuditEntry,
-    ) -> Result<bool, QuestionPackagePortError> {
+    ) -> Result<PackageDeleted, QuestionPackagePortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let deleted = sqlx::query!(
+        // Dikunci `FOR UPDATE` agar tidak berpacu dengan ujian baru yang mengunci paket `FOR SHARE`.
+        let locked = sqlx::query_scalar!(
+            "SELECT id FROM question_packages
+              WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+                FOR UPDATE",
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        if locked.is_none() {
+            return Ok(PackageDeleted::NotFound);
+        }
+        let in_use = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM exams
+                    WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL
+               ) AS "in_use!""#,
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        if in_use {
+            return Ok(PackageDeleted::InUse);
+        }
+        sqlx::query!(
             "UPDATE question_packages SET deleted_at = now(), updated_at = now()
-              WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+              WHERE tenant_id = $1 AND id = $2",
             tenant.as_uuid(),
             id.as_uuid()
         )
         .execute(tx.conn())
         .await
-        .map_err(port)?
-        .rows_affected();
-        if deleted == 0 {
-            return Ok(false);
-        }
+        .map_err(port)?;
         insert_audit_entry(&mut tx, audit).await.map_err(port)?;
         tx.commit().await.map_err(port)?;
-        Ok(true)
+        Ok(PackageDeleted::Deleted)
     }
 
     async fn eligible_recipients(

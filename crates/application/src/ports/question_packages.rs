@@ -29,6 +29,15 @@ pub struct PackageShare {
     pub mode: ShareMode,
 }
 
+/// Hasil [`QuestionPackageStore::delete`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageDeleted {
+    Deleted,
+    NotFound,
+    /// Masih dipakai ujian yang belum dihapus (Q-128).
+    InUse,
+}
+
 /// Satu paket soal yang belum dihapus.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestionPackage {
@@ -140,13 +149,14 @@ pub trait QuestionPackageStore: Send + Sync {
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<Option<QuestionPackage>, QuestionPackagePortError>> + Send;
 
-    /// Soft delete (BE §10.5); `false` bila paket tidak ada atau sudah dihapus.
+    /// Dalam satu transaksi: paket dikunci `FOR UPDATE`, ditolak bila masih dipakai ujian yang
+    /// belum dihapus (Q-128), selain itu soft delete (BE §10.5) beserta `audit`.
     fn delete(
         &self,
         tenant: TenantId,
         id: QuestionPackageId,
         audit: &AuditEntry,
-    ) -> impl Future<Output = Result<bool, QuestionPackagePortError>> + Send;
+    ) -> impl Future<Output = Result<PackageDeleted, QuestionPackagePortError>> + Send;
 
     /// Dari `users`, yang boleh menerima berbagi: akun aktif berperan `guru` (Q-125).
     fn eligible_recipients(

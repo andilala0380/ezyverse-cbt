@@ -51,6 +51,7 @@ macro_rules! text_enum {
 pub mod archive;
 pub mod audit;
 pub mod authz;
+pub mod exam;
 pub mod identity;
 pub mod master;
 pub mod media;

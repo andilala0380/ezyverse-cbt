@@ -25,11 +25,11 @@ use shared::error::{AppError, DenyReason};
 use shared::pagination::{Page, decode_cursor, page_limit};
 use uuid::Uuid;
 
-use crate::master::Fields;
+use crate::master::{Fields, field};
 use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Action, Authorizer, Principal, QuestionPackageRef, Resource, Target};
 use crate::ports::question_packages::{
-    CreatePackageOutcome, NewPackage, PackageQuery, PackageShare, QuestionPackage,
+    CreatePackageOutcome, NewPackage, PackageDeleted, PackageQuery, PackageShare, QuestionPackage,
     QuestionPackagePortError, QuestionPackageStore,
 };
 
@@ -365,10 +365,10 @@ where
     pub async fn delete(&self, who: &Principal, id: QuestionPackageId) -> Result<(), AppError> {
         self.permitted(who, id, perm::QUESTIONS_DELETE).await?;
         let entry = audit(who, AuditAction::QuestionPackageDelete, id);
-        if self.store.delete(who.tenant, id, &entry).await? {
-            Ok(())
-        } else {
-            Err(AppError::not_found(ENTITY))
+        match self.store.delete(who.tenant, id, &entry).await? {
+            PackageDeleted::Deleted => Ok(()),
+            PackageDeleted::NotFound => Err(AppError::not_found(ENTITY)),
+            PackageDeleted::InUse => Err(field("id", "in_use")),
         }
     }
 
@@ -645,9 +645,9 @@ pub(crate) mod tests {
             _: TenantId,
             _: QuestionPackageId,
             audit: &AuditEntry,
-        ) -> Result<bool, QuestionPackagePortError> {
+        ) -> Result<PackageDeleted, QuestionPackagePortError> {
             self.audits.lock().unwrap().push(audit.clone());
-            Ok(true)
+            Ok(PackageDeleted::Deleted)
         }
 
         async fn eligible_recipients(

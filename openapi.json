@@ -1183,6 +1183,246 @@
         ]
       }
     },
+    "/api/v1/admin/exams": {
+      "get": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Ujian yang terlihat, satu halaman.",
+        "operationId": "list_exams",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ujian yang terlihat menurut cakupan grant `exams:view`, urut waktu dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:view`, `validation_failed` (`invalid` untuk `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Membuat ujian dengan token 6 digit dan daftar soal dari paket.",
+        "operationId": "create_exam",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Ujian dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}": {
+      "get": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Satu ujian yang terlihat.",
+        "operationId": "get_exam",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ujian.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:view`, `not_found` (`exam`) bila ujian tidak ada atau tidak terlihat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Mengganti field ujian; token dibuat ulang bila `regenerate_token`.",
+        "operationId": "update_exam",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ujian diganti.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Menghapus ujian (soft delete).",
+        "operationId": "delete_exam",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ujian dihapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:delete` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/media": {
       "post": {
         "tags": [
@@ -1654,7 +1894,7 @@
             "description": "Paket dihapus."
           },
           "default": {
-            "description": "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02).",
+            "description": "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:delete` atau bila bukan pemilik (ABAC-02), `validation_failed` (`in_use` untuk `id` bila masih dipakai ujian).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4080,6 +4320,69 @@
           }
         }
       },
+      "CreateExamRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/exams`.",
+        "properties": {
+          "duration_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Wajib, 1–1440 menit."
+          },
+          "exam_type_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib; sama dengan jenis ujian paket."
+          },
+          "hide_token": {
+            "type": "boolean",
+            "description": "Bawaan `false` (token tampil di daftar ujian siswa)."
+          },
+          "kkm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Wajib, 0–100."
+          },
+          "package_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib; paket yang belum dihapus dan terlihat oleh pelaku."
+          },
+          "show_score": {
+            "type": "boolean",
+            "description": "Bawaan `false`."
+          },
+          "shuffle_options": {
+            "type": "boolean",
+            "description": "Bawaan `false`."
+          },
+          "shuffle_questions": {
+            "type": "boolean",
+            "description": "Bawaan `false`."
+          },
+          "subject_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib; sama dengan mapel paket."
+          },
+          "title": {
+            "type": "string",
+            "description": "Wajib, 1–200 karakter setelah dipangkas."
+          }
+        }
+      },
       "CreatePackageRequest": {
         "type": "object",
         "description": "Body `POST`. Field yang tidak dikirim dianggap kosong.",
@@ -4409,6 +4712,110 @@
           "message": {
             "type": "string",
             "description": "Pesan sesuai `Accept-Language` (`id` | `en`)."
+          }
+        }
+      },
+      "ExamResponse": {
+        "type": "object",
+        "description": "Satu ujian.",
+        "required": [
+          "id",
+          "title",
+          "subject_id",
+          "exam_type_id",
+          "package_id",
+          "duration_minutes",
+          "kkm",
+          "shuffle_questions",
+          "shuffle_options",
+          "show_score",
+          "hide_token",
+          "token",
+          "question_count",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Menit."
+          },
+          "exam_type_id": {
+            "type": "string"
+          },
+          "hide_token": {
+            "type": "boolean",
+            "description": "`false` = token dikirim ke daftar ujian siswa (EXM-03)."
+          },
+          "id": {
+            "type": "string"
+          },
+          "kkm": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "question_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Jumlah soal ujian (soal paket yang belum dihapus).",
+            "minimum": 0
+          },
+          "show_score": {
+            "type": "boolean"
+          },
+          "shuffle_options": {
+            "type": "boolean"
+          },
+          "shuffle_questions": {
+            "type": "boolean"
+          },
+          "subject_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string",
+            "description": "6 digit angka."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ExamsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExamResponse"
+            },
+            "description": "Ujian yang terlihat, urut waktu dibuat."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila tidak ada halaman berikutnya."
           }
         }
       },
@@ -6446,6 +6853,69 @@
               "null"
             ],
             "default": null
+          }
+        }
+      },
+      "UpdateExamRequest": {
+        "type": "object",
+        "description": "Body `PUT /admin/exams/{id}`: mengganti semua field yang dapat diubah.",
+        "properties": {
+          "duration_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Wajib, 1–1440 menit."
+          },
+          "exam_type_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib; sama dengan jenis ujian paket."
+          },
+          "hide_token": {
+            "type": "boolean"
+          },
+          "kkm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Wajib, 0–100."
+          },
+          "package_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib; paket yang belum dihapus dan terlihat oleh pelaku. Mengganti paket mengisi ulang\ndaftar soal ujian."
+          },
+          "regenerate_token": {
+            "type": "boolean",
+            "description": "`true` membuat token 6 digit baru."
+          },
+          "show_score": {
+            "type": "boolean"
+          },
+          "shuffle_options": {
+            "type": "boolean"
+          },
+          "shuffle_questions": {
+            "type": "boolean"
+          },
+          "subject_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib; sama dengan mapel paket."
+          },
+          "title": {
+            "type": "string",
+            "description": "Wajib, 1–200 karakter setelah dipangkas."
           }
         }
       },

@@ -43,6 +43,9 @@ text_enum!(AuditError;
         PassageCreate => "passage:create",
         PassageUpdate => "passage:update",
         PassageDelete => "passage:delete",
+        ExamCreate => "exam:create",
+        ExamUpdate => "exam:update",
+        ExamDelete => "exam:delete",
     }
 );
 

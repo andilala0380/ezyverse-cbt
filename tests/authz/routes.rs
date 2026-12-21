@@ -377,6 +377,27 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/passages/{id}",
         Expect::Perm("questions:delete"),
     ),
+    (Verb::Get, "/api/v1/admin/exams", Expect::Perm("exams:view")),
+    (
+        Verb::Post,
+        "/api/v1/admin/exams",
+        Expect::Perm("exams:create"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/exams/{id}",
+        Expect::Perm("exams:view"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/exams/{id}",
+        Expect::Perm("exams:update"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/exams/{id}",
+        Expect::Perm("exams:delete"),
+    ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
@@ -1059,6 +1080,34 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        // Ujian dengan paket milik pelaku (paket harus terlihat; ABAC-02 pada ujian miliknya).
+        (Verb::Post, "/api/v1/admin/exams") => {
+            let id = insert_package(env, who).await;
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &exam_body(env, &id).await,
+            ))
+            .await
+        }
+        (Verb::Get | Verb::Delete, "/api/v1/admin/exams/{id}") => {
+            let id = insert_package(env, who).await;
+            let exam = insert_exam(env, &id).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exams/{exam}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Put, "/api/v1/admin/exams/{id}") => {
+            let id = insert_package(env, who).await;
+            let exam = insert_exam(env, &id).await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/exams/{exam}"), access),
+                &exam_body(env, &id).await,
+            ))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -1219,6 +1268,45 @@ async fn insert_passage(env: &Env, package: &str) -> String {
     .fetch_one(&mut env.superuser().await)
     .await
     .expect("wacana")
+}
+
+/// Body ujian yang sah untuk paket `package` (mapel dan jenis ujian paket).
+async fn exam_body(env: &Env, package: &str) -> Value {
+    let (subject, exam_type): (String, String) = sqlx::query_as(
+        "SELECT subject_id::text, exam_type_id::text FROM question_packages
+          WHERE tenant_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(A)
+    .bind(package)
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("mapel paket");
+    json!({
+        "title": "Uji otorisasi",
+        "subject_id": subject,
+        "exam_type_id": exam_type,
+        "package_id": package,
+        "duration_minutes": 60,
+        "kkm": 70,
+    })
+}
+
+/// Ujian di paket `package` milik pemilik paket, ditulis langsung sebagai superuser.
+async fn insert_exam(env: &Env, package: &str) -> String {
+    sqlx::query_scalar(
+        "INSERT INTO exams (tenant_id, id, title, subject_id, exam_type_id, package_id,
+                            duration_minutes, kkm, token, created_by)
+         SELECT $1::uuid, gen_random_uuid(), 'Uji otorisasi', p.subject_id, p.exam_type_id, p.id,
+                60, 70, '123456', p.owner_id
+           FROM question_packages p
+          WHERE p.tenant_id = $1::uuid AND p.id = $2::uuid
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(package)
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("ujian")
 }
 
 /// Nama sesi atau ruang yang belum dipakai di lingkungan uji (`Uji Otorisasi 1`, …).

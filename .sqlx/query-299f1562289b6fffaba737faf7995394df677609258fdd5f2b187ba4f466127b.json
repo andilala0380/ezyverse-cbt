@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exams\n                SET title = $3, subject_id = $4, exam_type_id = $5, package_id = $6,\n                    duration_minutes = $7, kkm = $8, shuffle_questions = $9,\n                    shuffle_options = $10, show_score = $11, hide_token = $12,\n                    token = COALESCE($13, token), updated_at = now()\n              WHERE tenant_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int2",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "299f1562289b6fffaba737faf7995394df677609258fdd5f2b187ba4f466127b"
+}

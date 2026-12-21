@@ -9,6 +9,7 @@ use api::access_manage::{self, ManageState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
+use api::exams::{self, ExamState};
 use api::jobs::{self, JobState};
 use api::master::classes::ClassState;
 use api::master::coded::CodedState;
@@ -26,6 +27,7 @@ use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
+use application::exams::ManageExams;
 use application::identity::{EndStudentSessions, RevocationNotice};
 use application::job_runs::GetJobRun;
 use application::master::ManageAcademicYears;
@@ -58,7 +60,7 @@ use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses, PgExamTypes,
-    PgLoginAttempts, PgMediaAssets, PgPassages, PgPlatformAuditLog, PgPlatformIdentity,
+    PgExams, PgLoginAttempts, PgMediaAssets, PgPassages, PgPlatformAuditLog, PgPlatformIdentity,
     PgPlatformUsers, PgPolicyModeStore, PgPool, PgQuestionPackages, PgQuestions, PgRbacStore,
     PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStudents, PgSubjects,
     PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
@@ -307,6 +309,16 @@ pub fn app(deps: Deps<'_>) -> App {
         media_urls,
         auth.authenticator(),
     );
+    let exam_state = ExamState::new(
+        ManageExams::new(
+            ManagePackages::new(
+                PgQuestionPackages::new(pool.clone()),
+                Arc::clone(&authorizer),
+            ),
+            PgExams::new(pool.clone()),
+        ),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -333,6 +345,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(question_bank::routes(packages))
         .merge(question_bank::question_routes(questions))
         .merge(passages::routes(passage_state))
+        .merge(exams::routes(exam_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();

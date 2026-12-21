@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM exam_questions WHERE tenant_id = $1 AND question_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ef6b40cb19fd2ea7183dc9f51f3324fbeb4e03998822e2291e8f04652e800c1"
+}

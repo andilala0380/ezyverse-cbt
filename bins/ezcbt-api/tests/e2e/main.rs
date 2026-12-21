@@ -10,6 +10,7 @@ mod authz;
 mod bootstrap;
 mod classes;
 mod coded_master;
+mod exams;
 mod media;
 mod media_download;
 mod passages;
