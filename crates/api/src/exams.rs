@@ -1,11 +1,12 @@
-//! F1-08.1: `/api/v1/admin/exams` (PRD EXM-01..03, 9; Q-128 opsi a). Rute dideklarasikan dengan
+//! F1-08.1, F1-08.2: `/api/v1/admin/exams` (PRD EXM-01..03, 05..08, 9; Q-128, Q-129 opsi a). Jadwal
+//! per sesi, kelas peserta, filter agama, dan potong keterlambatan ikut di isian ujian. Rute dideklarasikan dengan
 //! izin `exams:*` (BE §9.9); use case memutuskan lewat `Authorizer` pada ujian (ABAC-02) dan
 //! menyaring ujian menurut cakupan grant `exams:view`. Token dikembalikan kepada staf yang boleh
 //! melihat ujian; endpoint siswa yang memakai `hide_token` dibuat F1-11.1.
 
 use std::sync::Arc;
 
-use application::exams::{ExamInput, ListExamsInput, ManageExams};
+use application::exams::{ExamInput, ListExamsInput, ManageExams, WindowDraft};
 use application::ports::authz::Authorizer;
 use application::ports::exams::{Exam, ExamStore};
 use application::ports::question_packages::QuestionPackageStore;
@@ -102,6 +103,44 @@ fn exam_id(text: &str) -> ExamId {
     ExamId::from_uuid(Uuid::parse_str(text).unwrap_or_default())
 }
 
+/// Jendela waktu satu sesi ujian.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SessionWindowResponse {
+    pub session_slot_id: String,
+    pub session_slot_name: String,
+    #[schema(format = DateTime)]
+    pub starts_at: String,
+    #[schema(format = DateTime)]
+    pub ends_at: String,
+}
+
+/// Jendela waktu satu sesi ujian yang dikirim.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct SessionWindowRequest {
+    /// Wajib; sesi ujian yang belum dihapus, tidak boleh ganda dalam satu ujian.
+    #[serde(default)]
+    pub session_slot_id: Option<String>,
+    /// Wajib, RFC 3339 dengan offset.
+    #[serde(default)]
+    #[schema(format = DateTime)]
+    pub starts_at: Option<String>,
+    /// Wajib, RFC 3339 dengan offset, sesudah `starts_at`.
+    #[serde(default)]
+    #[schema(format = DateTime)]
+    pub ends_at: Option<String>,
+}
+
+fn window_drafts(windows: Vec<SessionWindowRequest>) -> Vec<WindowDraft> {
+    windows
+        .into_iter()
+        .map(|w| WindowDraft {
+            session_slot_id: w.session_slot_id,
+            starts_at: w.starts_at,
+            ends_at: w.ends_at,
+        })
+        .collect()
+}
+
 /// Satu ujian.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ExamResponse {
@@ -122,6 +161,14 @@ pub struct ExamResponse {
     pub token: String,
     /// Jumlah soal ujian (soal paket yang belum dihapus).
     pub question_count: u32,
+    /// Jadwal per sesi, urut alami nama sesi (Sesi 1, 2, … 10).
+    pub session_windows: Vec<SessionWindowResponse>,
+    /// Kelas peserta, urut alami kode kelas.
+    pub class_ids: Vec<String>,
+    /// Agama peserta berejaan daftar tenant; `null` = semua agama.
+    pub religion_filter: Option<String>,
+    /// Potong waktu keterlambatan sejak sesi dimulai.
+    pub late_cut: bool,
     pub created_by: String,
     #[schema(format = DateTime)]
     pub created_at: String,
@@ -146,6 +193,20 @@ impl From<Exam> for ExamResponse {
             hide_token: body.hide_token,
             token: exam.token.as_str().to_owned(),
             question_count: exam.question_count,
+            session_windows: body
+                .session_windows
+                .iter()
+                .zip(exam.session_slot_names)
+                .map(|(window, name)| SessionWindowResponse {
+                    session_slot_id: window.session_slot_id.to_string(),
+                    session_slot_name: name,
+                    starts_at: timestamp(window.starts_at),
+                    ends_at: timestamp(window.ends_at),
+                })
+                .collect(),
+            class_ids: body.class_ids.iter().map(ToString::to_string).collect(),
+            religion_filter: body.religion_filter,
+            late_cut: body.late_cut,
             created_by: exam.created_by.to_string(),
             created_at: timestamp(exam.created_at),
             updated_at: timestamp(exam.updated_at),
@@ -205,6 +266,19 @@ pub struct CreateExamRequest {
     /// Bawaan `false` (token tampil di daftar ujian siswa).
     #[serde(default)]
     pub hide_token: bool,
+    /// Jadwal per sesi; boleh kosong.
+    #[serde(default)]
+    pub session_windows: Vec<SessionWindowRequest>,
+    /// Kelas peserta yang belum dihapus, tanpa ganda; boleh kosong.
+    #[serde(default)]
+    pub class_ids: Vec<String>,
+    /// `null` = semua agama; selain itu salah satu daftar agama tenant (ejaan lain seperti Budha,
+    /// Kong Hu Cu, Protestan dikenali).
+    #[serde(default)]
+    pub religion_filter: Option<String>,
+    /// Bawaan `false`.
+    #[serde(default)]
+    pub late_cut: bool,
 }
 
 /// Body `PUT /admin/exams/{id}`: mengganti semua field yang dapat diubah.
@@ -237,6 +311,19 @@ pub struct UpdateExamRequest {
     pub show_score: bool,
     #[serde(default)]
     pub hide_token: bool,
+    /// Jadwal per sesi; boleh kosong.
+    #[serde(default)]
+    pub session_windows: Vec<SessionWindowRequest>,
+    /// Kelas peserta yang belum dihapus, tanpa ganda; boleh kosong.
+    #[serde(default)]
+    pub class_ids: Vec<String>,
+    /// `null` = semua agama; selain itu salah satu daftar agama tenant (ejaan lain seperti Budha,
+    /// Kong Hu Cu, Protestan dikenali).
+    #[serde(default)]
+    pub religion_filter: Option<String>,
+    /// Bawaan `false`.
+    #[serde(default)]
+    pub late_cut: bool,
     /// `true` membuat token 6 digit baru.
     #[serde(default)]
     pub regenerate_token: bool,
@@ -255,6 +342,10 @@ impl From<CreateExamRequest> for ExamInput {
             shuffle_options: body.shuffle_options,
             show_score: body.show_score,
             hide_token: body.hide_token,
+            session_windows: window_drafts(body.session_windows),
+            class_ids: body.class_ids,
+            religion_filter: body.religion_filter,
+            late_cut: body.late_cut,
         }
     }
 }
@@ -303,7 +394,7 @@ where
     request_body = CreateExamRequest,
     responses(
         (status = 201, description = "Ujian dibuat.", body = ExamResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket; `required`/`invalid`/`duplicate` untuk `session_windows[i].session_slot_id` (sesi tidak ada atau terhapus = `invalid`), `required`/`invalid` untuk `session_windows[i].starts_at` dan `session_windows[i].ends_at` (`ends_at` tidak sesudah `starts_at` = `invalid`), `required`/`invalid`/`duplicate` untuk `class_ids[i]` (kelas tidak ada atau terhapus = `invalid`), `invalid` untuk `religion_filter` di luar daftar agama tenant).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn create_exam<P, S, A>(
@@ -360,7 +451,7 @@ where
     request_body = UpdateExamRequest,
     responses(
         (status = 200, description = "Ujian diganti.", body = ExamResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket; `required`/`invalid`/`duplicate` untuk `session_windows[i].session_slot_id` (sesi tidak ada atau terhapus = `invalid`), `required`/`invalid` untuk `session_windows[i].starts_at` dan `session_windows[i].ends_at` (`ends_at` tidak sesudah `starts_at` = `invalid`), `required`/`invalid`/`duplicate` untuk `class_ids[i]` (kelas tidak ada atau terhapus = `invalid`), `invalid` untuk `religion_filter` di luar daftar agama tenant), `constraint_violation` (`ssd_package_author_proctor`, dengan `constraint_id`) bila paket baru milik Pengawas ujian ini dan batasan konflik kepentingan menyala.", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn update_exam<P, S, A>(
@@ -388,6 +479,10 @@ where
         shuffle_options: body.shuffle_options,
         show_score: body.show_score,
         hide_token: body.hide_token,
+        session_windows: window_drafts(body.session_windows),
+        class_ids: body.class_ids,
+        religion_filter: body.religion_filter,
+        late_cut: body.late_cut,
     };
     let exam = state
         .exams
