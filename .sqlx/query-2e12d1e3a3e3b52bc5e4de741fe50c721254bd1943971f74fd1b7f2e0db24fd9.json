@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM exam_session_windows\n                               WHERE tenant_id = $1 AND exam_id = $2 AND session_slot_id = $3)\n               AS \"scheduled!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scheduled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2e12d1e3a3e3b52bc5e4de741fe50c721254bd1943971f74fd1b7f2e0db24fd9"
+}

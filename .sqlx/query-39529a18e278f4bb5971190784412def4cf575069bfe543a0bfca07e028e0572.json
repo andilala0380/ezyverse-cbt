@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.id, e.title, e.subject_id, e.exam_type_id, e.package_id, e.duration_minutes,\n                  e.kkm, e.shuffle_questions, e.shuffle_options, e.show_score, e.hide_token,\n                  e.token, e.created_by, e.created_at, e.updated_at,\n                  (SELECT count(*) FROM exam_questions q\n                    WHERE q.tenant_id = e.tenant_id AND q.exam_id = e.id) AS \"question_count!\"\n             FROM exams e\n            WHERE e.tenant_id = $1 AND e.id = $2 AND e.deleted_at IS NULL",
+  "query": "SELECT e.id, e.title, e.subject_id, e.exam_type_id, e.package_id, e.duration_minutes,\n                  e.kkm, e.shuffle_questions, e.shuffle_options, e.show_score, e.hide_token,\n                  e.religion_filter, e.late_cut, e.token, e.created_by, e.created_at,\n                  e.updated_at,\n                  (SELECT count(*) FROM exam_questions q\n                    WHERE q.tenant_id = e.tenant_id AND q.exam_id = e.id) AS \"question_count!\"\n             FROM exams e\n            WHERE e.tenant_id = $1 AND e.id = $2 AND e.deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -126,6 +126,28 @@
       },
       {
         "ordinal": 11,
+        "name": "religion_filter",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "religion_filter"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "late_cut",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "late_cut"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
         "name": "token",
         "type_info": "Text",
         "origin": {
@@ -136,7 +158,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "created_by",
         "type_info": "Uuid",
         "origin": {
@@ -147,7 +169,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 15,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +180,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 16,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -169,7 +191,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 17,
         "name": "question_count!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -193,6 +215,8 @@
       false,
       false,
       false,
+      true,
+      false,
       false,
       false,
       false,
@@ -200,5 +224,5 @@
       null
     ]
   },
-  "hash": "3c80cb01fa9b75dc3bc6350622dfdbe36bb944aa56dec73691a409a05f94861b"
+  "hash": "39529a18e278f4bb5971190784412def4cf575069bfe543a0bfca07e028e0572"
 }

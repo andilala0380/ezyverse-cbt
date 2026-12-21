@@ -217,6 +217,42 @@ async fn insert_assignment(
     .expect("penugasan");
 }
 
+/// Ujian nyata berpaket milik `owner`: penugasan bercakupan ujian mensyaratkannya (Q-129).
+async fn exam_of(db: &Db, owner: UserId) -> Uuid {
+    let [subject, exam_type, package, exam] = std::array::from_fn(|_| Uuid::now_v7());
+    let statements: [(&str, Vec<Uuid>); 4] = [
+        (
+            "INSERT INTO subjects (tenant_id, id, code, name) VALUES ($1, $2, 'IND', 'Indonesia')",
+            vec![subject],
+        ),
+        (
+            "INSERT INTO exam_types (tenant_id, id, code, name) VALUES ($1, $2, 'PSAT', 'PSAT')",
+            vec![exam_type],
+        ),
+        (
+            "INSERT INTO question_packages (tenant_id, id, code, name, subject_id, grade_level,
+                                            exam_type_id, owner_id)
+             VALUES ($1, $2, 'IND-X-PSAT-001', 'Paket', $3, 10, $4, $5)",
+            vec![package, subject, exam_type, owner.as_uuid()],
+        ),
+        (
+            "INSERT INTO exams (tenant_id, id, title, subject_id, exam_type_id, package_id,
+                                duration_minutes, kkm, token, created_by)
+             VALUES ($1, $2, 'PSAT', $3, $4, $5, 90, 75, '123456', $6)",
+            vec![exam, subject, exam_type, package, owner.as_uuid()],
+        ),
+    ];
+    let mut su = db.su().await;
+    for (sql, ids) in statements {
+        let mut query = sqlx::query(sql).bind(A.as_uuid());
+        for id in ids {
+            query = query.bind(id);
+        }
+        query.execute(&mut su).await.expect("ujian");
+    }
+    exam
+}
+
 #[tokio::test]
 async fn izin_efektif_membawa_cakupan_dan_cabang_peran() {
     let db = postgres().await;
@@ -224,7 +260,7 @@ async fn izin_efektif_membawa_cakupan_dan_cabang_peran() {
     let koordinator = add_user(&db, "koord-1", "koordinator_kurikulum").await;
     let operator = add_user(&db, "operator-1", "operator").await;
     seed(&db).await;
-    let exam = Uuid::now_v7();
+    let exam = exam_of(&db, koordinator).await;
     let pengawas = db.role("pengawas").await;
     let assigned = PgRbacStore::new(db.app().await)
         .assign_role(

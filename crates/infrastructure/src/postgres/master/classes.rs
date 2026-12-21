@@ -187,6 +187,36 @@ impl ClassStore for PgClasses {
         id: ClassId,
     ) -> Result<DeleteClassOutcome, MasterPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        // Kunci baris lebih dulu: ujian yang sedang disimpan mengunci kelasnya `FOR SHARE`, sehingga
+        // salah satu melihat hasil yang lain (Q-129).
+        let locked = sqlx::query_scalar!(
+            "SELECT id FROM classes
+              WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+                FOR UPDATE",
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        if locked.is_none() {
+            return Ok(DeleteClassOutcome::NotFound);
+        }
+        let in_use = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM exam_classes c
+                                JOIN exams e ON e.tenant_id = c.tenant_id AND e.id = c.exam_id
+                               WHERE c.tenant_id = $1 AND c.class_id = $2
+                                 AND e.deleted_at IS NULL)
+               AS "in_use!""#,
+            tenant.as_uuid(),
+            id.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        if in_use {
+            return Ok(DeleteClassOutcome::InUse);
+        }
         let deleted = sqlx::query!(
             "UPDATE classes SET deleted_at = now(), updated_at = now()
               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",

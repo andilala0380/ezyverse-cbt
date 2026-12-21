@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM students s\n                     JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id\n                     JOIN exam_classes c ON c.tenant_id = s.tenant_id AND c.class_id = s.class_id\n                     JOIN exams e ON e.tenant_id = c.tenant_id AND e.id = c.exam_id\n                    WHERE s.tenant_id = $1 AND c.exam_id = $2 AND s.room_id = $3\n                      AND s.deleted_at IS NULL AND u.status = 'active'\n                      AND (e.religion_filter IS NULL OR s.religion = e.religion_filter)\n               ) AS \"occupied!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "occupied!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e5e8c2bafeffdfbf4c0c6a1ce3bfcb1997402fbc4a8e1376adf480d5e7d5f64d"
+}

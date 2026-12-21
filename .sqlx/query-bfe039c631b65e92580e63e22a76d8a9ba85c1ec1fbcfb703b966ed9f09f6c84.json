@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH pair AS (\n               SELECT a.id AS author_id, p.id AS proctor_id\n                 FROM roles a\n                 JOIN roles p ON p.tenant_id = a.tenant_id AND p.key = $3 AND p.is_system\n                WHERE a.tenant_id = $1 AND a.key = $2 AND a.is_system\n           ), created AS (\n               INSERT INTO sod_constraints (tenant_id, id, kind, role_ids, max_count, enabled,\n                                            is_system)\n               SELECT $1, uuidv7(), 'ssd', ARRAY[p.author_id, p.proctor_id], $4::int, false, true\n                 FROM pair p\n                WHERE NOT EXISTS (\n                          SELECT 1 FROM sod_constraints c\n                           WHERE c.tenant_id = $1 AND c.kind = 'ssd' AND c.is_system\n                             AND NOT EXISTS (SELECT 1 FROM roles s\n                                              WHERE s.tenant_id = c.tenant_id AND s.is_system\n                                                AND s.key = $5 AND s.id = ANY(c.role_ids)))\n               RETURNING id, role_ids, max_count, enabled\n           ), audited AS (\n               INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action, resource_type,\n                                       resource_id, details)\n               SELECT $1, uuidv7(), $6, $7, $8, 'sod_constraint', c.id::text,\n                      jsonb_build_object('kind', 'ssd', 'role_ids', c.role_ids,\n                                         'max_count', c.max_count, 'enabled', c.enabled)\n                 FROM created c\n           )\n           SELECT count(*) AS \"count!\" FROM created",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bfe039c631b65e92580e63e22a76d8a9ba85c1ec1fbcfb703b966ed9f09f6c84"
+}

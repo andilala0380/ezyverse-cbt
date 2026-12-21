@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, role_ids, max_count FROM sod_constraints\n          WHERE tenant_id = $1 AND enabled AND kind = 'ssd' AND $2 = ANY(role_ids)",
+  "query": "SELECT c.id, c.role_ids, c.max_count FROM sod_constraints c\n          WHERE c.tenant_id = $1 AND c.enabled AND c.kind = 'ssd' AND $2 = ANY(c.role_ids)\n            AND (NOT c.is_system\n                 OR EXISTS (SELECT 1 FROM roles s\n                             WHERE s.tenant_id = c.tenant_id AND s.is_system AND s.key = $3\n                               AND s.id = ANY(c.role_ids)))",
   "describe": {
     "columns": [
       {
@@ -40,7 +40,8 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
@@ -49,5 +50,5 @@
       false
     ]
   },
-  "hash": "d26eb76e782ab80c9e5b4457cae31d93425eceb7ae38e387c1d21d3b8735284b"
+  "hash": "435fe39a8eccd00fa7652704985ab6ac1a465ab850b468ff05fac8bdfa0c923d"
 }

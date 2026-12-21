@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ec.exam_id, ec.class_id\n               FROM exam_classes ec\n               JOIN classes c ON c.tenant_id = ec.tenant_id AND c.id = ec.class_id\n              WHERE ec.tenant_id = $1 AND ec.exam_id = ANY($2)\n              ORDER BY ec.exam_id, c.class_code COLLATE natural_sort, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exam_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_classes",
+            "name": "exam_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "class_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_classes",
+            "name": "class_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "98b52c33765c96636310ada57103829ad34b3420bd32ed4f19b03a6773126af4"
+}

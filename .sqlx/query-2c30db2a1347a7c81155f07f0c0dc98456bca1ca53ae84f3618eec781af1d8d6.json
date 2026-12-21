@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO exam_session_windows (tenant_id, exam_id, session_slot_id, starts_at, ends_at)\n         SELECT $1, $2, w.slot, w.starts_at, w.ends_at\n           FROM UNNEST($3::uuid[], $4::timestamptz[], $5::timestamptz[])\n                AS w (slot, starts_at, ends_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "TimestamptzArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c30db2a1347a7c81155f07f0c0dc98456bca1ca53ae84f3618eec781af1d8d6"
+}

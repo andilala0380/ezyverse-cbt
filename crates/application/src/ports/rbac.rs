@@ -107,6 +107,15 @@ pub enum AssignOutcome {
     MaxActive,
     /// Peran Support tidak dapat ditugaskan ke pengguna tenant (PRD 3.4, Q-101).
     PlatformRole,
+    /// Cakupan `exam`/`exam_session`/`exam_room` merujuk ujian yang tidak ada atau sudah dihapus.
+    ExamNotFound,
+    /// Sesi atau ruang tidak dipakai ujian itu (PRD 3.4; Q-129).
+    PrerequisiteScope,
+    /// SSD konflik kepentingan menyala dan pengguna pemilik paket ujian itu (Q-129); ID baris
+    /// `sod_constraints`.
+    ConflictOfInterest {
+        constraint_id: Uuid,
+    },
 }
 
 /// Hasil [`RbacStore::revoke_role`].

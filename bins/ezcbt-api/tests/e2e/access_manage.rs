@@ -363,13 +363,24 @@ async fn batasan_dan_mode_kebijakan() {
     let constraints = call(&env, Method::GET, "constraints", &admin, None).await;
     assert_eq!(constraints.status, StatusCode::OK, "{}", constraints.body);
     let sod = constraints.body["sod"].as_array().expect("sod");
-    assert_eq!(sod.len(), 6);
+    assert_eq!(sod.len(), 7);
     for row in sod {
         assert_eq!(row["kind"], "ssd");
-        assert_eq!(row["constraint"], "ssd_student_staff");
         assert_eq!(row["max_count"], 1);
         assert_eq!(row["is_system"], true);
     }
+    let conflict: Vec<_> = sod
+        .iter()
+        .filter(|row| row["constraint"] == "ssd_package_author_proctor")
+        .collect();
+    assert_eq!(conflict.len(), 1, "{sod:?}");
+    assert_eq!(conflict[0]["enabled"], false);
+    assert_eq!(
+        sod.iter()
+            .filter(|row| row["constraint"] == "ssd_student_staff" && row["enabled"] == true)
+            .count(),
+        6
+    );
     assert_eq!(
         constraints.body["cardinality"],
         json!([{

@@ -23,8 +23,8 @@ use domain::authz::catalog::{
     SUPPORT_ROLE_KEY, SUPPORT_ROLE_NAME, SystemRoleDef, locked_change, support_permissions,
 };
 use domain::authz::constraints::{
-    CardinalityRule, SYSTEM_CARDINALITY, SYSTEM_SSD_MAX_COUNT, SodKind, SodRule, ssd_violation,
-    system_ssd_pairs,
+    CONFLICT_OF_INTEREST_ROLES, CardinalityRule, SYSTEM_CARDINALITY, SYSTEM_SSD_MAX_COUNT, SodKind,
+    SodRule, ssd_violation, system_ssd_pairs,
 };
 use domain::authz::{RoleAssignmentId, RoleId};
 use domain::identity::UserRole;
@@ -52,7 +52,7 @@ impl PgRbacStore {
 }
 
 /// Mengunci perubahan RBAC tenant `tx` sampai transaksi selesai.
-async fn lock_tenant_rbac(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Error> {
+pub(super) async fn lock_tenant_rbac(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Error> {
     let key = format!("rbac:{}", tx.tenant_id());
     sqlx::query!(
         r#"SELECT 1 AS "locked!" FROM pg_advisory_xact_lock(hashtextextended($1, 0))"#,
@@ -504,7 +504,72 @@ async fn seed_system_constraints(tx: &mut TenantTx<'_>, actor: Actor) -> Result<
         .fetch_one(tx.conn())
         .await?;
     }
+    created += seed_conflict_of_interest(tx, actor).await?;
     Ok(created)
+}
+
+/// Baris SSD sistem konflik kepentingan (Q-129): satu per tenant, `enabled = false`, dikenali
+/// sebagai SSD sistem tanpa peran Siswa. Mengembalikan jumlah baris baru (0 atau 1).
+async fn seed_conflict_of_interest(
+    tx: &mut TenantTx<'_>,
+    actor: Actor,
+) -> Result<i64, sqlx::Error> {
+    let (author, proctor) = CONFLICT_OF_INTEREST_ROLES;
+    sqlx::query_scalar!(
+        r#"WITH pair AS (
+               SELECT a.id AS author_id, p.id AS proctor_id
+                 FROM roles a
+                 JOIN roles p ON p.tenant_id = a.tenant_id AND p.key = $3 AND p.is_system
+                WHERE a.tenant_id = $1 AND a.key = $2 AND a.is_system
+           ), created AS (
+               INSERT INTO sod_constraints (tenant_id, id, kind, role_ids, max_count, enabled,
+                                            is_system)
+               SELECT $1, uuidv7(), 'ssd', ARRAY[p.author_id, p.proctor_id], $4::int, false, true
+                 FROM pair p
+                WHERE NOT EXISTS (
+                          SELECT 1 FROM sod_constraints c
+                           WHERE c.tenant_id = $1 AND c.kind = 'ssd' AND c.is_system
+                             AND NOT EXISTS (SELECT 1 FROM roles s
+                                              WHERE s.tenant_id = c.tenant_id AND s.is_system
+                                                AND s.key = $5 AND s.id = ANY(c.role_ids)))
+               RETURNING id, role_ids, max_count, enabled
+           ), audited AS (
+               INSERT INTO audit_logs (tenant_id, id, actor_kind, actor_id, action, resource_type,
+                                       resource_id, details)
+               SELECT $1, uuidv7(), $6, $7, $8, 'sod_constraint', c.id::text,
+                      jsonb_build_object('kind', 'ssd', 'role_ids', c.role_ids,
+                                         'max_count', c.max_count, 'enabled', c.enabled)
+                 FROM created c
+           )
+           SELECT count(*) AS "count!" FROM created"#,
+        tx.tenant_id().as_uuid(),
+        author.as_str(),
+        proctor.as_str(),
+        to_i32(SYSTEM_SSD_MAX_COUNT)?,
+        UserRole::Siswa.as_str(),
+        actor.kind(),
+        actor.id(),
+        AuditAction::AccessManage.as_str()
+    )
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// ID baris SSD konflik kepentingan yang menyala (Q-129), bila ada.
+pub(super) async fn conflict_rule(tx: &mut TenantTx<'_>) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT c.id FROM sod_constraints c
+          WHERE c.tenant_id = $1 AND c.kind = 'ssd' AND c.is_system AND c.enabled
+            AND NOT EXISTS (SELECT 1 FROM roles s
+                             WHERE s.tenant_id = c.tenant_id AND s.is_system AND s.key = $2
+                               AND s.id = ANY(c.role_ids))
+          ORDER BY c.id
+          LIMIT 1",
+        tx.tenant_id().as_uuid(),
+        UserRole::Siswa.as_str()
+    )
+    .fetch_optional(tx.conn())
+    .await
 }
 
 fn to_i32(value: u32) -> Result<i32, sqlx::Error> {
@@ -564,16 +629,22 @@ pub(super) async fn count_active(
     u64::try_from(count).map_err(|err| sqlx::Error::Decode(Box::new(err)))
 }
 
-/// SSD aktif yang memuat peran `role`.
+/// SSD peran aktif yang memuat peran `role`. Baris konflik kepentingan (SSD sistem tanpa peran
+/// Siswa, Q-129) bukan SSD peran dan tidak ikut.
 pub(super) async fn ssd_rules(
     tx: &mut TenantTx<'_>,
     role: Uuid,
 ) -> Result<Vec<SodRule>, sqlx::Error> {
     let rows = sqlx::query!(
-        "SELECT id, role_ids, max_count FROM sod_constraints
-          WHERE tenant_id = $1 AND enabled AND kind = 'ssd' AND $2 = ANY(role_ids)",
+        "SELECT c.id, c.role_ids, c.max_count FROM sod_constraints c
+          WHERE c.tenant_id = $1 AND c.enabled AND c.kind = 'ssd' AND $2 = ANY(c.role_ids)
+            AND (NOT c.is_system
+                 OR EXISTS (SELECT 1 FROM roles s
+                             WHERE s.tenant_id = c.tenant_id AND s.is_system AND s.key = $3
+                               AND s.id = ANY(c.role_ids)))",
         tx.tenant_id().as_uuid(),
-        role
+        role,
+        UserRole::Siswa.as_str()
     )
     .fetch_all(tx.conn())
     .await?;
@@ -587,6 +658,90 @@ pub(super) async fn ssd_rules(
             })
         })
         .collect()
+}
+
+/// `true` bila peran `role` adalah peran sistem Pengawas.
+async fn is_proctor_role(tx: &mut TenantTx<'_>, role: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM roles
+                           WHERE tenant_id = $1 AND id = $2 AND is_system AND key = $3)
+           AS "proctor!""#,
+        tx.tenant_id().as_uuid(),
+        role,
+        CONFLICT_OF_INTEREST_ROLES.1.as_str()
+    )
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// Pemeriksaan penugasan bercakupan ujian (PRD 3.4; Q-129): ujian ada dan belum dihapus; cakupan
+/// sesi hanya untuk sesi di jadwal ujian; cakupan ruang hanya untuk ruang yang ditempati siswa aktif
+/// di kelas peserta yang memenuhi `religion_filter`; Pengawas bukan pemilik paket ujian
+/// bila SSD konflik kepentingan menyala. Ujian dibaca tanpa kunci baris: perubahan paket ujian
+/// memegang kunci RBAC tenant yang sama, sehingga salah satu melihat hasil yang lain.
+async fn exam_scope_check(
+    tx: &mut TenantTx<'_>,
+    a: &NewAssignment,
+) -> Result<Option<AssignOutcome>, sqlx::Error> {
+    let Some(exam) = a.scope.exam_id() else {
+        return Ok(None);
+    };
+    let tenant = tx.tenant_id().as_uuid();
+    let Some(owner) = sqlx::query_scalar!(
+        "SELECT p.owner_id FROM exams e
+           JOIN question_packages p ON p.tenant_id = e.tenant_id AND p.id = e.package_id
+          WHERE e.tenant_id = $1 AND e.id = $2 AND e.deleted_at IS NULL",
+        tenant,
+        exam
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    else {
+        return Ok(Some(AssignOutcome::ExamNotFound));
+    };
+    if let Some(slot) = a.scope.session_slot_id() {
+        let scheduled = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM exam_session_windows
+                               WHERE tenant_id = $1 AND exam_id = $2 AND session_slot_id = $3)
+               AS "scheduled!""#,
+            tenant,
+            exam,
+            slot
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if !scheduled {
+            return Ok(Some(AssignOutcome::PrerequisiteScope));
+        }
+    }
+    if let Some(room) = a.scope.room_id() {
+        let occupied = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM students s
+                     JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+                     JOIN exam_classes c ON c.tenant_id = s.tenant_id AND c.class_id = s.class_id
+                     JOIN exams e ON e.tenant_id = c.tenant_id AND e.id = c.exam_id
+                    WHERE s.tenant_id = $1 AND c.exam_id = $2 AND s.room_id = $3
+                      AND s.deleted_at IS NULL AND u.status = 'active'
+                      AND (e.religion_filter IS NULL OR s.religion = e.religion_filter)
+               ) AS "occupied!""#,
+            tenant,
+            exam,
+            room
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if !occupied {
+            return Ok(Some(AssignOutcome::PrerequisiteScope));
+        }
+    }
+    if owner == a.user_id.as_uuid()
+        && is_proctor_role(tx, a.role_id.as_uuid()).await?
+        && let Some(constraint_id) = conflict_rule(tx).await?
+    {
+        return Ok(Some(AssignOutcome::ConflictOfInterest { constraint_id }));
+    }
+    Ok(None)
 }
 
 async fn assign_in(
@@ -625,6 +780,9 @@ async fn assign_in(
         && (account.status != "active" || account.role == UserRole::Siswa.as_str())
     {
         return Ok(AssignOutcome::NotActiveStaff);
+    }
+    if let Some(outcome) = exam_scope_check(tx, a).await? {
+        return Ok(outcome);
     }
     // SSD: peran berbeda dari penugasan yang belum kedaluwarsa (Q-060).
     let held: BTreeSet<RoleId> = sqlx::query_scalar!(

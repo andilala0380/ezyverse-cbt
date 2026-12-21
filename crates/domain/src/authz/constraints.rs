@@ -243,11 +243,24 @@ pub fn system_ssd_pairs() -> impl Iterator<Item = (UserRole, UserRole)> {
         .map(|staff| (UserRole::Siswa, staff))
 }
 
-/// Nama batasan (Q-061) sebuah baris `sod_constraints`. Di F0 satu-satunya baris adalah SSD sistem
-/// Siswa ↔ staf (Q-060); tugas yang menambah jenis lain (F0-18, F1-08, P1) menambah pemetaannya.
-pub fn sod_constraint_code(kind: SodKind, is_system: bool) -> Option<ConstraintCode> {
-    match (kind, is_system) {
-        (SodKind::Ssd, true) => Some(ConstraintCode::SsdStudentStaff),
+/// Peran baris SSD sistem konflik kepentingan "pembuat paket soal suatu ujian tidak dapat
+/// ditugaskan sebagai Pengawas ujian itu" (PRD 3.4; BE §9.5; Q-129). Baris ini satu per tenant,
+/// bawaan `enabled = false`, dan dikenali sebagai SSD sistem tanpa peran Siswa. Ia tidak dihitung
+/// sebagai SSD peran biasa: bila menyala, penugasan peran Pengawas bercakupan ujian kepada pemilik
+/// paket ujian itu ditolak.
+pub const CONFLICT_OF_INTEREST_ROLES: (UserRole, UserRole) = (UserRole::Guru, UserRole::Pengawas);
+
+/// Nama batasan (Q-061) sebuah baris `sod_constraints`; `has_student` = `role_ids` memuat peran
+/// Siswa. SSD sistem dengan Siswa adalah Siswa ↔ staf (Q-060), tanpa Siswa konflik kepentingan
+/// (Q-129); tugas yang menambah jenis lain (P1) menambah pemetaannya.
+pub fn sod_constraint_code(
+    kind: SodKind,
+    is_system: bool,
+    has_student: bool,
+) -> Option<ConstraintCode> {
+    match (kind, is_system, has_student) {
+        (SodKind::Ssd, true, true) => Some(ConstraintCode::SsdStudentStaff),
+        (SodKind::Ssd, true, false) => Some(ConstraintCode::SsdPackageAuthorProctor),
         _ => None,
     }
 }
