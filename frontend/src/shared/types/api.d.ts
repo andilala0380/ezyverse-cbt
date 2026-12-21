@@ -1112,6 +1112,8 @@ export interface components {
         };
         /** @description Body `POST /admin/exams`. */
         CreateExamRequest: {
+            /** @description Kelas peserta yang belum dihapus, tanpa ganda; boleh kosong. */
+            class_ids?: string[];
             /**
              * Format: int64
              * @description Wajib, 1–1440 menit.
@@ -1126,8 +1128,17 @@ export interface components {
              * @description Wajib, 0–100.
              */
             kkm?: number | null;
+            /** @description Bawaan `false`. */
+            late_cut?: boolean;
             /** @description Wajib; paket yang belum dihapus dan terlihat oleh pelaku. */
             package_id?: string | null;
+            /**
+             * @description `null` = semua agama; selain itu salah satu daftar agama tenant (ejaan lain seperti Budha,
+             *     Kong Hu Cu, Protestan dikenali).
+             */
+            religion_filter?: string | null;
+            /** @description Jadwal per sesi; boleh kosong. */
+            session_windows?: components["schemas"]["SessionWindowRequest"][];
             /** @description Bawaan `false`. */
             show_score?: boolean;
             /** @description Bawaan `false`. */
@@ -1295,6 +1306,8 @@ export interface components {
         };
         /** @description Satu ujian. */
         ExamResponse: {
+            /** @description Kelas peserta, urut alami kode kelas. */
+            class_ids: string[];
             /** Format: date-time */
             created_at: string;
             created_by: string;
@@ -1309,12 +1322,18 @@ export interface components {
             id: string;
             /** Format: int32 */
             kkm: number;
+            /** @description Potong waktu keterlambatan sejak sesi dimulai. */
+            late_cut: boolean;
             package_id: string;
             /**
              * Format: int32
              * @description Jumlah soal ujian (soal paket yang belum dihapus).
              */
             question_count: number;
+            /** @description Agama peserta berejaan daftar tenant; `null` = semua agama. */
+            religion_filter?: string | null;
+            /** @description Jadwal per sesi, urut alami nama sesi (Sesi 1, 2, … 10). */
+            session_windows: components["schemas"]["SessionWindowResponse"][];
             show_score: boolean;
             shuffle_options: boolean;
             shuffle_questions: boolean;
@@ -1876,6 +1895,30 @@ export interface components {
             role_switch_required: boolean;
             roles: components["schemas"]["SessionRoleResponse"][];
         };
+        /** @description Jendela waktu satu sesi ujian yang dikirim. */
+        SessionWindowRequest: {
+            /**
+             * Format: date-time
+             * @description Wajib, RFC 3339 dengan offset, sesudah `starts_at`.
+             */
+            ends_at?: string | null;
+            /** @description Wajib; sesi ujian yang belum dihapus, tidak boleh ganda dalam satu ujian. */
+            session_slot_id?: string | null;
+            /**
+             * Format: date-time
+             * @description Wajib, RFC 3339 dengan offset.
+             */
+            starts_at?: string | null;
+        };
+        /** @description Jendela waktu satu sesi ujian. */
+        SessionWindowResponse: {
+            /** Format: date-time */
+            ends_at: string;
+            session_slot_id: string;
+            session_slot_name: string;
+            /** Format: date-time */
+            starts_at: string;
+        };
         /** @description Body `PUT .../shares`: daftar penerima pengganti seluruh daftar lama. */
         SetPackageSharesRequest: {
             /** @description Kosong atau tidak dikirim = tidak dibagikan ke siapa pun. */
@@ -2105,6 +2148,8 @@ export interface components {
         };
         /** @description Body `PUT /admin/exams/{id}`: mengganti semua field yang dapat diubah. */
         UpdateExamRequest: {
+            /** @description Kelas peserta yang belum dihapus, tanpa ganda; boleh kosong. */
+            class_ids?: string[];
             /**
              * Format: int64
              * @description Wajib, 1–1440 menit.
@@ -2118,6 +2163,8 @@ export interface components {
              * @description Wajib, 0–100.
              */
             kkm?: number | null;
+            /** @description Bawaan `false`. */
+            late_cut?: boolean;
             /**
              * @description Wajib; paket yang belum dihapus dan terlihat oleh pelaku. Mengganti paket mengisi ulang
              *     daftar soal ujian.
@@ -2125,6 +2172,13 @@ export interface components {
             package_id?: string | null;
             /** @description `true` membuat token 6 digit baru. */
             regenerate_token?: boolean;
+            /**
+             * @description `null` = semua agama; selain itu salah satu daftar agama tenant (ejaan lain seperti Budha,
+             *     Kong Hu Cu, Protestan dikenali).
+             */
+            religion_filter?: string | null;
+            /** @description Jadwal per sesi; boleh kosong. */
+            session_windows?: components["schemas"]["SessionWindowRequest"][];
             show_score?: boolean;
             shuffle_options?: boolean;
             shuffle_questions?: boolean;
@@ -3077,7 +3131,7 @@ export interface operations {
                     "application/json": components["schemas"]["ExamResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket; `required`/`invalid`/`duplicate` untuk `session_windows[i].session_slot_id` (sesi tidak ada atau terhapus = `invalid`), `required`/`invalid` untuk `session_windows[i].starts_at` dan `session_windows[i].ends_at` (`ends_at` tidak sesudah `starts_at` = `invalid`), `required`/`invalid`/`duplicate` untuk `class_ids[i]` (kelas tidak ada atau terhapus = `invalid`), `invalid` untuk `religion_filter` di luar daftar agama tenant). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3145,7 +3199,7 @@ export interface operations {
                     "application/json": components["schemas"]["ExamResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket; `required`/`invalid`/`duplicate` untuk `session_windows[i].session_slot_id` (sesi tidak ada atau terhapus = `invalid`), `required`/`invalid` untuk `session_windows[i].starts_at` dan `session_windows[i].ends_at` (`ends_at` tidak sesudah `starts_at` = `invalid`), `required`/`invalid`/`duplicate` untuk `class_ids[i]` (kelas tidak ada atau terhapus = `invalid`), `invalid` untuk `religion_filter` di luar daftar agama tenant), `constraint_violation` (`ssd_package_author_proctor`, dengan `constraint_id`) bila paket baru milik Pengawas ujian ini dan batasan konflik kepentingan menyala. */
             default: {
                 headers: {
                     [name: string]: unknown;

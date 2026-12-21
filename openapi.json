@@ -1266,7 +1266,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:create`, `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket; `required`/`invalid`/`duplicate` untuk `session_windows[i].session_slot_id` (sesi tidak ada atau terhapus = `invalid`), `required`/`invalid` untuk `session_windows[i].starts_at` dan `session_windows[i].ends_at` (`ends_at` tidak sesudah `starts_at` = `invalid`), `required`/`invalid`/`duplicate` untuk `class_ids[i]` (kelas tidak ada atau terhapus = `invalid`), `invalid` untuk `religion_filter` di luar daftar agama tenant).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1368,7 +1368,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:update` atau bila bukan pemilik ujian (ABAC-02), `not_found` (`exam`), `validation_failed` (`required`/`invalid` untuk `title`, `subject_id`, `exam_type_id`, `package_id`, `duration_minutes`, `kkm`; `package_id` tidak sah bila paket tidak terlihat atau sudah dihapus; `subject_id`/`exam_type_id` tidak sah bila berbeda dengan paket; `required`/`invalid`/`duplicate` untuk `session_windows[i].session_slot_id` (sesi tidak ada atau terhapus = `invalid`), `required`/`invalid` untuk `session_windows[i].starts_at` dan `session_windows[i].ends_at` (`ends_at` tidak sesudah `starts_at` = `invalid`), `required`/`invalid`/`duplicate` untuk `class_ids[i]` (kelas tidak ada atau terhapus = `invalid`), `invalid` untuk `religion_filter` di luar daftar agama tenant), `constraint_violation` (`ssd_package_author_proctor`, dengan `constraint_id`) bila paket baru milik Pengawas ujian ini dan batasan konflik kepentingan menyala.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4324,6 +4324,13 @@
         "type": "object",
         "description": "Body `POST /admin/exams`.",
         "properties": {
+          "class_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Kelas peserta yang belum dihapus, tanpa ganda; boleh kosong."
+          },
           "duration_minutes": {
             "type": [
               "integer",
@@ -4351,12 +4358,30 @@
             "format": "int64",
             "description": "Wajib, 0–100."
           },
+          "late_cut": {
+            "type": "boolean",
+            "description": "Bawaan `false`."
+          },
           "package_id": {
             "type": [
               "string",
               "null"
             ],
             "description": "Wajib; paket yang belum dihapus dan terlihat oleh pelaku."
+          },
+          "religion_filter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` = semua agama; selain itu salah satu daftar agama tenant (ejaan lain seperti Budha,\nKong Hu Cu, Protestan dikenali)."
+          },
+          "session_windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionWindowRequest"
+            },
+            "description": "Jadwal per sesi; boleh kosong."
           },
           "show_score": {
             "type": "boolean",
@@ -4732,11 +4757,21 @@
           "hide_token",
           "token",
           "question_count",
+          "session_windows",
+          "class_ids",
+          "late_cut",
           "created_by",
           "created_at",
           "updated_at"
         ],
         "properties": {
+          "class_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Kelas peserta, urut alami kode kelas."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -4763,6 +4798,10 @@
             "type": "integer",
             "format": "int32"
           },
+          "late_cut": {
+            "type": "boolean",
+            "description": "Potong waktu keterlambatan sejak sesi dimulai."
+          },
           "package_id": {
             "type": "string"
           },
@@ -4771,6 +4810,20 @@
             "format": "int32",
             "description": "Jumlah soal ujian (soal paket yang belum dihapus).",
             "minimum": 0
+          },
+          "religion_filter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Agama peserta berejaan daftar tenant; `null` = semua agama."
+          },
+          "session_windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionWindowResponse"
+            },
+            "description": "Jadwal per sesi, urut alami nama sesi (Sesi 1, 2, … 10)."
           },
           "show_score": {
             "type": "boolean"
@@ -6271,6 +6324,61 @@
           }
         }
       },
+      "SessionWindowRequest": {
+        "type": "object",
+        "description": "Jendela waktu satu sesi ujian yang dikirim.",
+        "properties": {
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Wajib, RFC 3339 dengan offset, sesudah `starts_at`."
+          },
+          "session_slot_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib; sesi ujian yang belum dihapus, tidak boleh ganda dalam satu ujian."
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Wajib, RFC 3339 dengan offset."
+          }
+        }
+      },
+      "SessionWindowResponse": {
+        "type": "object",
+        "description": "Jendela waktu satu sesi ujian.",
+        "required": [
+          "session_slot_id",
+          "session_slot_name",
+          "starts_at",
+          "ends_at"
+        ],
+        "properties": {
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session_slot_id": {
+            "type": "string"
+          },
+          "session_slot_name": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SetPackageSharesRequest": {
         "type": "object",
         "description": "Body `PUT .../shares`: daftar penerima pengganti seluruh daftar lama.",
@@ -6860,6 +6968,13 @@
         "type": "object",
         "description": "Body `PUT /admin/exams/{id}`: mengganti semua field yang dapat diubah.",
         "properties": {
+          "class_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Kelas peserta yang belum dihapus, tanpa ganda; boleh kosong."
+          },
           "duration_minutes": {
             "type": [
               "integer",
@@ -6886,6 +7001,10 @@
             "format": "int64",
             "description": "Wajib, 0–100."
           },
+          "late_cut": {
+            "type": "boolean",
+            "description": "Bawaan `false`."
+          },
           "package_id": {
             "type": [
               "string",
@@ -6896,6 +7015,20 @@
           "regenerate_token": {
             "type": "boolean",
             "description": "`true` membuat token 6 digit baru."
+          },
+          "religion_filter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` = semua agama; selain itu salah satu daftar agama tenant (ejaan lain seperti Budha,\nKong Hu Cu, Protestan dikenali)."
+          },
+          "session_windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionWindowRequest"
+            },
+            "description": "Jadwal per sesi; boleh kosong."
           },
           "show_score": {
             "type": "boolean"
