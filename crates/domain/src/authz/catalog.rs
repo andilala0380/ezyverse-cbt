@@ -51,7 +51,10 @@ pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 /// Izin yang dirujuk deklarasi rute `.perm(…)` (BE §9.9). Setiap izin didefinisikan sekali di sini
 /// dan dipakai juga di [`PERMISSIONS`], sehingga kunci tidak tersalin dan tidak dicari saat runtime.
 pub mod perm {
-    use super::{AUTHORING, Locked, Normal, PermissionDef, QuestionPackage, TENANT, TenantRes, p};
+    use super::{
+        AUTHORING, EXAM_OWNED, EXAM_READ, ExamRes, Locked, Normal, PermissionDef, QuestionPackage,
+        TENANT, TenantRes, p,
+    };
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
     pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, TenantRes);
@@ -66,6 +69,11 @@ pub mod perm {
         &p("questions:update", Normal, AUTHORING, QuestionPackage);
     pub const QUESTIONS_DELETE: &PermissionDef =
         &p("questions:delete", Normal, AUTHORING, QuestionPackage);
+    pub const EXAMS_VIEW: &PermissionDef = &p("exams:view", Normal, EXAM_READ, ExamRes);
+    /// Sumber dayanya tenant, karena ujian yang dibuat belum ada.
+    pub const EXAMS_CREATE: &PermissionDef = &p("exams:create", Normal, AUTHORING, TenantRes);
+    pub const EXAMS_UPDATE: &PermissionDef = &p("exams:update", Normal, EXAM_OWNED, ExamRes);
+    pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ExamRes);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -76,10 +84,10 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     *perm::QUESTIONS_UPDATE,
     *perm::QUESTIONS_DELETE,
     // Ujian.
-    p("exams:view", Normal, EXAM_READ, ExamRes),
-    p("exams:create", Normal, AUTHORING, TenantRes),
-    p("exams:update", Normal, EXAM_OWNED, ExamRes),
-    p("exams:delete", Normal, EXAM_OWNED, ExamRes),
+    *perm::EXAMS_VIEW,
+    *perm::EXAMS_CREATE,
+    *perm::EXAMS_UPDATE,
+    *perm::EXAMS_DELETE,
     // Pengawasan dan administrasi ujian.
     p("exams:monitor", Normal, PROCTORING, ExamRes),
     p("participants:warn", Normal, PROCTORING, Participant),

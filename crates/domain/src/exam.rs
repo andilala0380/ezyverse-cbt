@@ -17,12 +17,12 @@ pub const KKM: std::ops::RangeInclusive<i64> = 0..=100;
 /// peserta (Q-128); belum ada kebijakan yang memakainya.
 pub const DRAFT_STATUS: &str = "draft";
 
-/// Isi ujian yang dikirim pengguna, sebelum divalidasi.
+/// Isi ujian yang dikirim pengguna, sebelum divalidasi; angka yang tidak dikirim bernilai `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExamDraft {
     pub title: String,
-    pub duration_minutes: i64,
-    pub kkm: i64,
+    pub duration_minutes: Option<i64>,
+    pub kkm: Option<i64>,
 }
 
 /// Isi ujian yang sah: judul dipangkas, durasi dan KKM dalam rentang.
@@ -62,9 +62,13 @@ pub fn validate_exam(draft: ExamDraft) -> Result<ValidExam, Vec<(String, &'stati
 fn in_range<T: TryFrom<i64>>(
     fields: &mut Vec<(String, &'static str)>,
     field: &str,
-    value: i64,
+    value: Option<i64>,
     range: std::ops::RangeInclusive<i64>,
 ) -> Option<T> {
+    let Some(value) = value else {
+        fields.push((field.to_owned(), "required"));
+        return None;
+    };
     let converted = range
         .contains(&value)
         .then(|| T::try_from(value).ok())
@@ -113,8 +117,8 @@ mod tests {
     fn draft(title: &str, duration_minutes: i64, kkm: i64) -> ExamDraft {
         ExamDraft {
             title: title.to_owned(),
-            duration_minutes,
-            kkm,
+            duration_minutes: Some(duration_minutes),
+            kkm: Some(kkm),
         }
     }
 
@@ -154,6 +158,17 @@ mod tests {
                 ("title".to_owned(), "invalid"),
                 ("duration_minutes".to_owned(), "invalid"),
                 ("kkm".to_owned(), "invalid"),
+            ])
+        );
+        assert_eq!(
+            validate_exam(ExamDraft {
+                title: "PSAT".to_owned(),
+                duration_minutes: None,
+                kkm: None,
+            }),
+            Err(vec![
+                ("duration_minutes".to_owned(), "required"),
+                ("kkm".to_owned(), "required"),
             ])
         );
     }
