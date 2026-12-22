@@ -903,6 +903,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/exams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar ujian siswa. */
+        get: operations["list_student_exams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/exams/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mulai atau melanjutkan ujian dengan token. Mulai pertama membuat urutan soal dan opsi peserta. */
+        post: operations["start_exam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ws/ticket": {
         parameters: {
             query?: never;
@@ -2006,6 +2040,73 @@ export interface components {
             /** Format: int32 */
             max_count: number;
             roles: components["schemas"]["RoleResponse"][];
+        };
+        /** @description Body `POST /student/exams/{id}/start`. */
+        StartExamRequest: {
+            /** @description Token 6 digit; spasi tepi diabaikan. */
+            token?: string;
+        };
+        StartExamResponse: {
+            participant_id: string;
+            /**
+             * Format: date-time
+             * @description Waktu server saat respons dibuat.
+             */
+            server_now: string;
+            /**
+             * Format: date-time
+             * @description Saat peserta pertama kali mulai.
+             */
+            started_at: string;
+            /** @description Selalu `berlangsung`. */
+            status: string;
+        };
+        /** @description Satu ujian tempat siswa menjadi peserta (STU-01). */
+        StudentExamResponse: {
+            /**
+             * Format: int32
+             * @description Menit.
+             */
+            duration_minutes: number;
+            /**
+             * Format: date-time
+             * @description Akhir jendela sesi siswa.
+             */
+            ends_at: string;
+            exam_type_name: string;
+            id: string;
+            /**
+             * Format: int32
+             * @description Jumlah soal ujian.
+             */
+            question_count: number;
+            /** @description Agama peserta; `null` = semua agama. */
+            religion_filter?: string | null;
+            /** @description Sesi siswa. */
+            session_slot_name: string;
+            /**
+             * Format: date-time
+             * @description Awal jendela sesi siswa.
+             */
+            starts_at: string;
+            /** @description Status peserta: `terjadwal`, `berlangsung`, `diblokir`, atau `selesai`. */
+            status: string;
+            subject_name: string;
+            title: string;
+            /** @description 6 digit angka bila *Tampil Token* menyala (`hide_token` mati); selain itu `null`. */
+            token?: string | null;
+        };
+        StudentExamsResponse: {
+            /**
+             * @description Semua ujian siswa, urut awal jendela lalu judul. Tab dashboard dibagi klien dari `status`,
+             *     `starts_at`, `ends_at`, dan `server_now`.
+             */
+            items: components["schemas"]["StudentExamResponse"][];
+            /**
+             * Format: date-time
+             * @description Waktu server saat respons dibuat.
+             */
+            server_now: string;
         };
         /** @description Body `multipart/form-data`. */
         StudentImportForm: {
@@ -4900,6 +5001,71 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden`, `not_found`, `validation_failed` (`reason`: `required`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_student_exams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Semua ujian tempat siswa menjadi peserta: kelasnya terdaftar, agamanya memenuhi filter, dan sesinya dijadwalkan. `token` hanya bila *Tampil Token* menyala. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentExamsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartExamRequest"];
+            };
+        };
+        responses: {
+            /** @description Peserta berstatus `berlangsung`, baru dimulai atau dilanjutkan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartExamResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `token_rate_limited` (429, `Retry-After` sisa detik) setelah 5 kali token salah, selama 15 menit; `exam_not_open` di luar jendela sesi; `token_invalid` (422) bila token salah; `invalid_transition` bila peserta diblokir atau sudah selesai. */
             default: {
                 headers: {
                     [name: string]: unknown;
