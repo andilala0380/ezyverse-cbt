@@ -281,7 +281,10 @@ mod tests {
     }
 
     fn ids(order: &[QuestionOrder]) -> Vec<u128> {
-        order.iter().map(|o| o.question_id.as_uuid().as_u128()).collect()
+        order
+            .iter()
+            .map(|o| o.question_id.as_uuid().as_u128())
+            .collect()
     }
 
     fn parts(ids: &[QuestionPartId]) -> Vec<u128> {
