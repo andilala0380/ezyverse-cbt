@@ -398,6 +398,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/admin/exams/{id}",
         Expect::Perm("exams:delete"),
     ),
+    (
+        Verb::Get,
+        "/api/v1/student/exams",
+        Expect::Perm("exams:take"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/student/exams/{id}/start",
+        Expect::Perm("exams:take"),
+    ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
@@ -1108,6 +1118,18 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        (Verb::Post, "/api/v1/student/exams/{id}/start") => {
+            let exam = open_exam(env, who).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/student/exams/{exam}/start"),
+                    access,
+                ),
+                &json!({ "token": "123456" }),
+            ))
+            .await
+        }
         // Rute lain tanpa parameter path dan tanpa body.
         _ => env.send(empty(request(route.verb, route.path, access))).await,
     };
@@ -1307,6 +1329,59 @@ async fn insert_exam(env: &Env, package: &str) -> String {
     .fetch_one(&mut env.superuser().await)
     .await
     .expect("ujian")
+}
+
+/// Ujian bertoken `123456` yang jendelanya sedang buka bagi `who` sebagai siswa: akun `who` diberi
+/// baris siswa (sekali), lalu ujian baru memuat kelas dan sesinya. Tanpa `who`, ujian yang tidak
+/// diikuti siapa pun.
+async fn open_exam(env: &Env, who: Option<&Login>) -> String {
+    let package = insert_package(env, None).await;
+    let exam = insert_exam(env, &package).await;
+    let Some(login) = who else {
+        return exam;
+    };
+    let class = insert_class(env).await;
+    let slot = insert_slot(env, "exam_session_slots").await;
+    let mut su = env.superuser().await;
+    sqlx::query(
+        "INSERT INTO students (tenant_id, id, user_id, name, class_id, session_slot_id,
+                               card_password_enc)
+         VALUES ($1::uuid, gen_random_uuid(), $2::uuid, 'Uji Otorisasi', $3::uuid, $4::uuid,
+                 decode(repeat('01', 40), 'hex'))
+         ON CONFLICT (tenant_id, user_id) DO NOTHING",
+    )
+    .bind(A)
+    .bind(&login.user)
+    .bind(class)
+    .bind(slot)
+    .execute(&mut su)
+    .await
+    .expect("siswa");
+    sqlx::query(
+        "INSERT INTO exam_classes (tenant_id, exam_id, class_id)
+         SELECT $1::uuid, $2::uuid, class_id FROM students
+          WHERE tenant_id = $1::uuid AND user_id = $3::uuid",
+    )
+    .bind(A)
+    .bind(&exam)
+    .bind(&login.user)
+    .execute(&mut su)
+    .await
+    .expect("kelas ujian");
+    sqlx::query(
+        "INSERT INTO exam_session_windows (tenant_id, exam_id, session_slot_id, starts_at, ends_at)
+         SELECT $1::uuid, $2::uuid, session_slot_id, now() - interval '1 hour',
+                now() + interval '1 hour'
+           FROM students
+          WHERE tenant_id = $1::uuid AND user_id = $3::uuid",
+    )
+    .bind(A)
+    .bind(&exam)
+    .bind(&login.user)
+    .execute(&mut su)
+    .await
+    .expect("jendela ujian");
+    exam
 }
 
 /// Nama sesi atau ruang yang belum dipakai di lingkungan uji (`Uji Otorisasi 1`, …).
