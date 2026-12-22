@@ -4,7 +4,10 @@
 use std::future::Future;
 use std::time::Duration;
 
+use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
+use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::student::StudentId;
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -64,6 +67,13 @@ pub enum Event {
         processed: u32,
         total: u32,
     },
+    /// Status peserta berubah, untuk staf ujian (PRD 7.3; Q-131).
+    ParticipantStatus {
+        exam: ExamId,
+        participant: ParticipantId,
+        student: StudentId,
+        status: ParticipantStatus,
+    },
 }
 
 impl Event {
@@ -73,6 +83,7 @@ impl Event {
             Self::ForceLogout { .. } => "force_logout",
             Self::AuthzChanged(_) => "authz_changed",
             Self::JobProgress { .. } => "job_progress",
+            Self::ParticipantStatus { .. } => "participant_status",
         }
     }
 
@@ -84,6 +95,7 @@ impl Event {
             Self::AuthzChanged(AuthzAudience::Internal) => "internal".to_owned(),
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
             Self::JobProgress { user, .. } => format!("user:{user}"),
+            Self::ParticipantStatus { exam, .. } => format!("exam:{exam}:staff"),
         }
     }
 
@@ -105,6 +117,17 @@ impl Event {
                 "status": status,
                 "processed": processed,
                 "total": total,
+            }),
+            Self::ParticipantStatus {
+                exam,
+                participant,
+                student,
+                status,
+            } => json!({
+                "participant_id": participant.to_string(),
+                "exam_id": exam.to_string(),
+                "student_id": student.to_string(),
+                "status": status.as_str(),
             }),
         }
     }

@@ -311,6 +311,7 @@ mod tests {
                 "login_attempts",
                 "login_logs",
                 "media_assets",
+                "participant_question_orders",
                 "participant_status_history",
                 "passages",
                 "platform_audit_logs",

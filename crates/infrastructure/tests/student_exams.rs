@@ -1,0 +1,538 @@
+//! Daftar dan mulai ujian siswa (PRD STU-01, 04, EXM-03..08; Q-131 opsi a) dengan PostgreSQL asli:
+//! siapa peserta (kelas, agama, sesi terjadwal, akun aktif, ujian belum dihapus), isi dan urutan
+//! daftar, isolasi tenant, serta urutan soal dan opsi peserta yang dibuat sekali pada mulai pertama
+//! dan tidak dibuat ulang oleh Keluarkan atau Buka Kembali. Data sintetis.
+
+use std::collections::BTreeSet;
+
+use application::ports::participants::{ParticipantStore, StartOutcome};
+use application::ports::student_exams::StudentExamStore;
+use domain::exam::ExamId;
+use domain::identity::UserId;
+use domain::participant::{ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus};
+use domain::student::StudentId;
+use domain::tenant::TenantId;
+use infrastructure::postgres::{PgParticipants, PgStudentExams, connect_pool};
+use sqlx::{Connection, PgConnection, PgPool};
+use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::runners::AsyncRunner;
+use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use uuid::Uuid;
+
+const BOOTSTRAP_SQL: &str = include_str!("../../migrator/sql/bootstrap.sql");
+const SEED_TENANTS: &str = include_str!("../../../dev/seed/001-tenants.sql");
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+const A: TenantId = TenantId::from_uuid(Uuid::from_u128(0x0193a000_0000_7000_8000_00000000a001));
+const B: TenantId = TenantId::from_uuid(Uuid::from_u128(0x0193a000_0000_7000_8000_00000000b001));
+
+/// ID sintetis yang mudah dibaca di pesan galat.
+const fn id(n: u128) -> Uuid {
+    Uuid::from_u128(0x0193b000_0000_7000_8000_000000000000 + n)
+}
+
+const GURU: Uuid = id(1);
+/// Pengguna siswa ke-n (1–6).
+const fn user(n: u128) -> Uuid {
+    id(10 + n)
+}
+/// Siswa ke-n (1–6).
+const fn student(n: u128) -> Uuid {
+    id(20 + n)
+}
+const KELAS_1: Uuid = id(31);
+const KELAS_2: Uuid = id(32);
+const SESI_1: Uuid = id(41);
+const SESI_2: Uuid = id(42);
+/// Agama Islam; acak soal dan opsi; token tampil; 5 soal (1 dihapus).
+const UJIAN_1: Uuid = id(51);
+/// Semua agama; token disembunyikan; dua kelas; tanpa soal; jendela lebih awal.
+const UJIAN_2: Uuid = id(52);
+/// Sudah dihapus.
+const UJIAN_3: Uuid = id(53);
+const PG: Uuid = id(61);
+const BS: Uuid = id(62);
+const JODOH: Uuid = id(63);
+const URAIAN: Uuid = id(64);
+const PG_DIHAPUS: Uuid = id(65);
+
+struct Db {
+    _container: ContainerAsync<GenericImage>,
+    base: String,
+}
+
+impl Db {
+    fn url(&self, user: &str) -> String {
+        format!("postgres://{user}:uji-{user}@{}/ezcbt", self.base)
+    }
+
+    async fn su(&self) -> PgConnection {
+        PgConnection::connect(&self.url("postgres"))
+            .await
+            .expect("koneksi")
+    }
+
+    async fn exec(&self, sql: &str) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(&mut self.su().await)
+            .await
+            .expect("sql");
+    }
+
+    async fn pool(&self) -> PgPool {
+        connect_pool(&self.url("ezcbt_app"), 4, 0)
+            .await
+            .expect("pool")
+    }
+}
+
+async fn postgres() -> Db {
+    let container = GenericImage::new("postgres", "18.7")
+        .with_exposed_port(5432.tcp())
+        .with_wait_for(WaitFor::message_on_stderr(
+            "database system is ready to accept connections",
+        ))
+        .with_wait_for(WaitFor::message_on_stdout(
+            "database system is ready to accept connections",
+        ))
+        .with_env_var("POSTGRES_PASSWORD", "uji-postgres")
+        .with_env_var("POSTGRES_DB", "ezcbt")
+        .start()
+        .await
+        .expect("kontainer postgres");
+    let host = container.get_host().await.expect("host");
+    let port = container.get_host_port_ipv4(5432).await.expect("port");
+    let db = Db {
+        _container: container,
+        base: format!("{host}:{port}"),
+    };
+    db.exec(BOOTSTRAP_SQL).await;
+    db.exec(
+        "ALTER ROLE ezcbt_migrator PASSWORD 'uji-ezcbt_migrator';
+         ALTER ROLE ezcbt_app PASSWORD 'uji-ezcbt_app';",
+    )
+    .await;
+    let migrator = connect_pool(&db.url("ezcbt_migrator"), 1, 0)
+        .await
+        .expect("pool migrator");
+    MIGRATOR.run(&migrator).await.expect("migrasi");
+    db.exec(SEED_TENANTS).await;
+    db
+}
+
+/// Tiga ujian, enam siswa, dan soal ujian 1 di tenant A.
+///
+/// | Siswa | Kelas | Agama   | Sesi | Akun     | Ujian yang diikuti |
+/// |-------|-------|---------|------|----------|--------------------|
+/// | 1     | 1     | Islam   | 1    | aktif    | 2, 1               |
+/// | 2     | 2     | Islam   | 1    | aktif    | 2                  |
+/// | 3     | 1     | Kristen | 1    | aktif    | 2                  |
+/// | 4     | 1     | Islam   | 2    | aktif    | —  (sesi 2 tidak dijadwalkan) |
+/// | 5     | 1     | Islam   | —    | aktif    | —                  |
+/// | 6     | 1     | Islam   | 1    | nonaktif | —                  |
+async fn seed(db: &Db) {
+    let a = A.as_uuid();
+    let mut sql = format!(
+        "INSERT INTO users (tenant_id, id, username, password_hash, role)
+         VALUES ('{a}', '{GURU}', 'guru-1', NULL, 'guru');
+         INSERT INTO subjects (tenant_id, id, code, name) VALUES ('{a}', '{s}', 'MTK', 'Matematika');
+         INSERT INTO exam_types (tenant_id, id, code, name) VALUES ('{a}', '{t}', 'PAS', 'PAS');
+         INSERT INTO question_packages (tenant_id, id, code, name, subject_id, grade_level,
+                                        exam_type_id, owner_id)
+         VALUES ('{a}', '{p}', 'MTK-X-PAS-001', 'Paket', '{s}', 10, '{t}', '{GURU}');
+         INSERT INTO classes (tenant_id, id, class_code, grade_level)
+         VALUES ('{a}', '{KELAS_1}', 'X-1', 10), ('{a}', '{KELAS_2}', 'X-2', 10);
+         INSERT INTO exam_session_slots (tenant_id, id, name)
+         VALUES ('{a}', '{SESI_1}', 'Sesi 1'), ('{a}', '{SESI_2}', 'Sesi 2');
+         INSERT INTO exams (tenant_id, id, title, subject_id, exam_type_id, package_id,
+                            duration_minutes, kkm, token, created_by, religion_filter,
+                            shuffle_questions, shuffle_options, hide_token, deleted_at)
+         VALUES ('{a}', '{UJIAN_1}', 'PAS Matematika', '{s}', '{t}', '{p}', 90, 75, '123456',
+                 '{GURU}', 'Islam', true, true, false, NULL),
+                ('{a}', '{UJIAN_2}', 'Asesmen Semua', '{s}', '{t}', '{p}', 60, 70, '654321',
+                 '{GURU}', NULL, false, false, true, NULL),
+                ('{a}', '{UJIAN_3}', 'Terhapus', '{s}', '{t}', '{p}', 60, 70, '111111',
+                 '{GURU}', NULL, false, false, false, now());
+         INSERT INTO exam_classes (tenant_id, exam_id, class_id)
+         VALUES ('{a}', '{UJIAN_1}', '{KELAS_1}'), ('{a}', '{UJIAN_2}', '{KELAS_1}'),
+                ('{a}', '{UJIAN_2}', '{KELAS_2}'), ('{a}', '{UJIAN_3}', '{KELAS_1}');
+         INSERT INTO exam_session_windows (tenant_id, exam_id, session_slot_id, starts_at, ends_at)
+         VALUES ('{a}', '{UJIAN_1}', '{SESI_1}', '2026-12-22 08:00Z', '2026-12-22 10:00Z'),
+                ('{a}', '{UJIAN_2}', '{SESI_1}', '2026-12-22 07:00Z', '2026-12-22 08:00Z'),
+                ('{a}', '{UJIAN_3}', '{SESI_1}', '2026-12-22 06:00Z', '2026-12-22 07:00Z');
+         INSERT INTO questions (tenant_id, id, package_id, type, content, sort_order, created_by,
+                                deleted_at)
+         VALUES ('{a}', '{PG}', '{p}', 'multiple_choice', 'PG', 1, '{GURU}', NULL),
+                ('{a}', '{BS}', '{p}', 'true_false', 'BS', 2, '{GURU}', NULL),
+                ('{a}', '{JODOH}', '{p}', 'matching', 'Jodoh', 3, '{GURU}', NULL),
+                ('{a}', '{URAIAN}', '{p}', 'essay', 'Uraian', 4, '{GURU}', NULL),
+                ('{a}', '{PG_DIHAPUS}', '{p}', 'multiple_choice', 'Dihapus', 5, '{GURU}', now());
+         INSERT INTO question_options (tenant_id, id, question_id, sort_order, content, is_correct)
+         VALUES ('{a}', '{o11}', '{PG}', 1, 'A', true), ('{a}', '{o12}', '{PG}', 2, 'B', false),
+                ('{a}', '{o13}', '{PG}', 3, 'C', false), ('{a}', '{o21}', '{BS}', 1, 'Benar', true),
+                ('{a}', '{o22}', '{BS}', 2, 'Salah', false);
+         INSERT INTO question_pairs (tenant_id, id, question_id, sort_order, left_content,
+                                     right_content)
+         VALUES ('{a}', '{p31}', '{JODOH}', 1, 'a', '1'), ('{a}', '{p32}', '{JODOH}', 2, 'b', '2'),
+                ('{a}', '{p33}', '{JODOH}', 3, 'c', '3');
+         INSERT INTO exam_questions (tenant_id, exam_id, question_id, sort_order)
+         VALUES ('{a}', '{UJIAN_1}', '{PG}', 1), ('{a}', '{UJIAN_1}', '{BS}', 2),
+                ('{a}', '{UJIAN_1}', '{JODOH}', 3), ('{a}', '{UJIAN_1}', '{URAIAN}', 4),
+                ('{a}', '{UJIAN_1}', '{PG_DIHAPUS}', 5);",
+        s = id(2),
+        t = id(3),
+        p = id(4),
+        o11 = id(611),
+        o12 = id(612),
+        o13 = id(613),
+        o21 = id(621),
+        o22 = id(622),
+        p31 = id(631),
+        p32 = id(632),
+        p33 = id(633),
+    );
+    let students: [(u128, Uuid, &str, Option<Uuid>, &str); 6] = [
+        (1, KELAS_1, "Islam", Some(SESI_1), "active"),
+        (2, KELAS_2, "Islam", Some(SESI_1), "active"),
+        (3, KELAS_1, "Kristen", Some(SESI_1), "active"),
+        (4, KELAS_1, "Islam", Some(SESI_2), "active"),
+        (5, KELAS_1, "Islam", None, "active"),
+        (6, KELAS_1, "Islam", Some(SESI_1), "inactive"),
+    ];
+    for (n, class, religion, slot, status) in students {
+        let slot = slot.map_or("NULL".to_owned(), |slot| format!("'{slot}'"));
+        sql.push_str(&format!(
+            "INSERT INTO users (tenant_id, id, username, password_hash, role, status)
+             VALUES ('{a}', '{u}', 'siswa-{n}', NULL, 'siswa', '{status}');
+             INSERT INTO students (tenant_id, id, user_id, name, religion, class_id,
+                                   session_slot_id, card_password_enc)
+             VALUES ('{a}', '{st}', '{u}', 'Siswa Sintetis {n}', '{religion}', '{class}', {slot},
+                     decode(repeat('00', 32), 'hex'));",
+            u = user(n),
+            st = student(n),
+        ));
+    }
+    db.exec(&sql).await;
+}
+
+fn uid(n: u128) -> UserId {
+    UserId::from_uuid(user(n))
+}
+
+async fn titles(store: &PgStudentExams, tenant: TenantId, n: u128) -> Vec<String> {
+    store
+        .list(tenant, uid(n))
+        .await
+        .expect("daftar")
+        .into_iter()
+        .map(|exam| exam.title)
+        .collect()
+}
+
+#[tokio::test]
+async fn peserta_menurut_kelas_agama_sesi_akun_aktif_dan_ujian_belum_dihapus() {
+    let db = postgres().await;
+    seed(&db).await;
+    let store = PgStudentExams::new(db.pool().await);
+
+    let exams = store.list(A, uid(1)).await.expect("daftar");
+    assert_eq!(
+        exams.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(),
+        vec!["Asesmen Semua", "PAS Matematika"],
+        "urut awal jendela"
+    );
+    let pas = &exams[1];
+    assert_eq!(pas.id, ExamId::from_uuid(UJIAN_1));
+    assert_eq!(pas.student, StudentId::from_uuid(student(1)));
+    assert_eq!(
+        (pas.subject_name.as_str(), pas.exam_type_name.as_str()),
+        ("Matematika", "PAS")
+    );
+    assert_eq!(pas.duration_minutes, 90);
+    assert_eq!(pas.question_count, 4, "soal terhapus tidak dihitung");
+    assert_eq!(pas.religion_filter.as_deref(), Some("Islam"));
+    assert_eq!(pas.session_slot_name, "Sesi 1");
+    assert_eq!(pas.starts_at.hour(), 8);
+    assert_eq!(pas.ends_at.hour(), 10);
+    assert_eq!(pas.status, ParticipantStatus::Terjadwal);
+    assert!(!pas.hide_token);
+    assert_eq!(pas.token.as_str(), "123456");
+    assert_eq!(pas.created_by, UserId::from_uuid(GURU));
+    assert!(exams[0].hide_token);
+    assert_eq!(exams[0].question_count, 0);
+
+    assert_eq!(
+        titles(&store, A, 2).await,
+        vec!["Asesmen Semua"],
+        "kelas lain"
+    );
+    assert_eq!(
+        titles(&store, A, 3).await,
+        vec!["Asesmen Semua"],
+        "agama lain"
+    );
+    for n in [4, 5, 6] {
+        assert!(titles(&store, A, n).await.is_empty(), "siswa {n}");
+    }
+    assert!(titles(&store, B, 1).await.is_empty(), "tenant lain");
+
+    let found = |n, exam| {
+        let store = store.clone();
+        async move {
+            store
+                .find(A, uid(n), ExamId::from_uuid(exam))
+                .await
+                .expect("cari")
+                .map(|e| e.id.as_uuid())
+        }
+    };
+    assert_eq!(found(1, UJIAN_1).await, Some(UJIAN_1));
+    assert_eq!(found(2, UJIAN_1).await, None);
+    assert_eq!(found(1, UJIAN_3).await, None, "ujian terhapus");
+
+    // Status mengikuti baris peserta setelah ada.
+    let participants = PgParticipants::new(db.pool().await);
+    let participant = participants
+        .ensure(
+            A,
+            ExamId::from_uuid(UJIAN_1),
+            StudentId::from_uuid(student(1)),
+        )
+        .await
+        .expect("ensure")
+        .expect("peserta");
+    participants
+        .start(A, participant, uid(1))
+        .await
+        .expect("mulai");
+    let exams = store.list(A, uid(1)).await.expect("daftar");
+    assert_eq!(exams[1].status, ParticipantStatus::Berlangsung);
+    assert_eq!(exams[0].status, ParticipantStatus::Terjadwal);
+}
+
+/// (soal, posisi, opsi, pasangan) urut posisi.
+type OrderRow = (Uuid, i32, Vec<Uuid>, Vec<Uuid>);
+
+async fn orders(db: &Db, participant: ParticipantId) -> Vec<OrderRow> {
+    sqlx::query_as(
+        "SELECT question_id, position, option_ids, pair_ids
+           FROM participant_question_orders
+          WHERE tenant_id = $1 AND participant_id = $2 ORDER BY position",
+    )
+    .bind(A.as_uuid())
+    .bind(participant.as_uuid())
+    .fetch_all(&mut db.su().await)
+    .await
+    .expect("urutan")
+}
+
+fn sorted(ids: &[Uuid]) -> Vec<Uuid> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids
+}
+
+async fn history_len(db: &Db, participant: ParticipantId) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM participant_status_history
+          WHERE tenant_id = $1 AND participant_id = $2",
+    )
+    .bind(A.as_uuid())
+    .bind(participant.as_uuid())
+    .fetch_one(&mut db.su().await)
+    .await
+    .expect("jejak")
+}
+
+#[tokio::test]
+async fn urutan_dibuat_sekali_pada_mulai_pertama_dan_tidak_dibuat_ulang() {
+    let db = postgres().await;
+    seed(&db).await;
+    let participants = PgParticipants::new(db.pool().await);
+    let exam = ExamId::from_uuid(UJIAN_1);
+    let participant = participants
+        .ensure(A, exam, StudentId::from_uuid(student(1)))
+        .await
+        .expect("ensure")
+        .expect("peserta");
+
+    let StartOutcome::Started { started_at } = participants
+        .start(A, participant, uid(1))
+        .await
+        .expect("mulai")
+    else {
+        panic!("mulai pertama berpindah");
+    };
+    let first = orders(&db, participant).await;
+    assert_eq!(
+        first.iter().map(|o| o.1).collect::<Vec<_>>(),
+        vec![1, 2, 3, 4]
+    );
+    assert_eq!(
+        first.iter().map(|o| o.0).collect::<BTreeSet<_>>(),
+        BTreeSet::from([PG, BS, JODOH, URAIAN]),
+        "soal terhapus tidak masuk"
+    );
+    for (question, _, options, pairs) in &first {
+        match *question {
+            PG => {
+                assert_eq!(sorted(options), vec![id(611), id(612), id(613)]);
+                assert!(pairs.is_empty());
+            }
+            BS => {
+                assert_eq!(options, &vec![id(621), id(622)], "Benar-Salah tetap urut");
+                assert!(pairs.is_empty());
+            }
+            JODOH => {
+                assert!(options.is_empty());
+                assert_eq!(sorted(pairs), vec![id(631), id(632), id(633)]);
+            }
+            _ => assert!(options.is_empty() && pairs.is_empty()),
+        }
+    }
+    let history: Vec<(String, String, String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT from_status, to_status, event, actor_type, actor_id
+           FROM participant_status_history WHERE tenant_id = $1 AND participant_id = $2",
+    )
+    .bind(A.as_uuid())
+    .bind(participant.as_uuid())
+    .fetch_all(&mut db.su().await)
+    .await
+    .expect("jejak");
+    assert_eq!(
+        history,
+        vec![(
+            "terjadwal".to_owned(),
+            "berlangsung".to_owned(),
+            "start".to_owned(),
+            "user".to_owned(),
+            Some(user(1))
+        )]
+    );
+
+    // Memuat ulang: dilanjutkan tanpa perpindahan.
+    assert_eq!(
+        participants
+            .start(A, participant, uid(1))
+            .await
+            .expect("lanjut"),
+        StartOutcome::Resumed { started_at }
+    );
+    assert_eq!(history_len(&db, participant).await, 1);
+
+    // Keluarkan lalu mulai lagi: berpindah, `started_at` tetap, urutan tidak dibuat ulang.
+    let guru = ParticipantActor::User(UserId::from_uuid(GURU));
+    participants
+        .transition(A, participant, ParticipantEvent::Kick, guru)
+        .await
+        .expect("keluarkan");
+    assert_eq!(
+        participants
+            .start(A, participant, uid(1))
+            .await
+            .expect("mulai lagi"),
+        StartOutcome::Started { started_at }
+    );
+    // Selesai lalu Buka Kembali: urutan tetap.
+    participants
+        .transition(A, participant, ParticipantEvent::ForceSubmit, guru)
+        .await
+        .expect("paksa kumpul");
+    assert_eq!(
+        participants
+            .start(A, participant, uid(1))
+            .await
+            .expect("selesai"),
+        StartOutcome::Invalid {
+            from: ParticipantStatus::Selesai
+        }
+    );
+    participants
+        .transition(A, participant, ParticipantEvent::Reopen, guru)
+        .await
+        .expect("buka kembali");
+    assert_eq!(
+        participants
+            .start(A, participant, uid(1))
+            .await
+            .expect("lanjut"),
+        StartOutcome::Resumed { started_at }
+    );
+    assert_eq!(
+        orders(&db, participant).await,
+        first,
+        "urutan sama di mana pun"
+    );
+    assert_eq!(history_len(&db, participant).await, 5);
+
+    assert_eq!(
+        participants
+            .start(A, ParticipantId::from_uuid(id(999)), uid(1))
+            .await
+            .expect("tidak ada"),
+        StartOutcome::NotFound
+    );
+    assert_eq!(
+        participants
+            .start(B, participant, uid(1))
+            .await
+            .expect("tenant lain"),
+        StartOutcome::NotFound
+    );
+}
+
+#[tokio::test]
+async fn tanpa_acak_urutan_mengikuti_ujian_dan_app_tidak_dapat_mengubah_urutan() {
+    let db = postgres().await;
+    seed(&db).await;
+    db.exec(&format!(
+        "UPDATE exams SET shuffle_questions = false, shuffle_options = false WHERE id = '{UJIAN_1}'"
+    ))
+    .await;
+    let participants = PgParticipants::new(db.pool().await);
+    let participant = participants
+        .ensure(
+            A,
+            ExamId::from_uuid(UJIAN_1),
+            StudentId::from_uuid(student(3)),
+        )
+        .await
+        .expect("ensure")
+        .expect("peserta");
+    participants
+        .start(A, participant, uid(3))
+        .await
+        .expect("mulai");
+    let rows = orders(&db, participant).await;
+    assert_eq!(
+        rows.iter().map(|o| o.0).collect::<Vec<_>>(),
+        vec![PG, BS, JODOH, URAIAN]
+    );
+    assert_eq!(rows[0].2, vec![id(611), id(612), id(613)]);
+    assert_eq!(sorted(&rows[2].3), vec![id(631), id(632), id(633)]);
+
+    // Urutan tidak pernah diubah atau dihapus oleh app.
+    let mut conn = PgConnection::connect(&db.url("ezcbt_app"))
+        .await
+        .expect("koneksi app");
+    for sql in [
+        "UPDATE participant_question_orders SET position = position
+          WHERE tenant_id = $1 AND participant_id = $2",
+        "DELETE FROM participant_question_orders WHERE tenant_id = $1 AND participant_id = $2",
+    ] {
+        let mut tx = conn.begin().await.expect("transaksi");
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(A.as_uuid().to_string())
+            .execute(&mut *tx)
+            .await
+            .expect("tenant");
+        let err = sqlx::query(sql)
+            .bind(A.as_uuid())
+            .bind(participant.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .expect_err("ditolak")
+            .to_string();
+        assert!(err.contains("permission denied"), "{err}");
+    }
+}

@@ -2,6 +2,8 @@
 //! token 6 digit (EXM-01..03; Q-128 opsi a). F1-08.2: jadwal per sesi, kelas peserta, filter agama,
 //! dan potong keterlambatan (EXM-05..08; Q-129 opsi a). Remedial/Susulan di F3-07.
 
+use std::time::Duration;
+
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
@@ -256,6 +258,12 @@ fn in_range<T: TryFrom<i64>>(
     converted
 }
 
+/// Token salah per peserta sebelum percobaan token diblokir (PRD EXM-04; BE §8.5).
+pub const TOKEN_MAX_FAILURES: u32 = 5;
+/// Jendela hitung token salah sejak gagal pertama, sekaligus lama blokir sejak gagal ke-
+/// [`TOKEN_MAX_FAILURES`] (PRD EXM-04; Q-131).
+pub const TOKEN_LOCK: Duration = Duration::from_secs(15 * 60);
+
 /// Token ujian: tepat 6 digit angka (EXM-03).
 #[derive(Clone, PartialEq, Eq)]
 pub struct ExamToken(String);
@@ -277,6 +285,18 @@ impl ExamToken {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Token isian siswa cocok, setelah spasi tepinya dipangkas (Q-131). Waktu perbandingan tidak
+    /// bergantung pada posisi digit yang berbeda.
+    pub fn matches(&self, input: &str) -> bool {
+        let input = input.trim().as_bytes();
+        let stored = self.0.as_bytes();
+        let mut diff = u8::from(input.len() != stored.len());
+        for (i, byte) in stored.iter().enumerate() {
+            diff |= byte ^ input.get(i).copied().unwrap_or(0);
+        }
+        diff == 0
     }
 }
 
@@ -503,5 +523,15 @@ mod tests {
             format!("{:?}", ExamToken::from_number(7)),
             "ExamToken(******)"
         );
+    }
+
+    #[test]
+    fn token_dicocokkan_setelah_spasi_tepi_dipangkas() {
+        let token = ExamToken::from_number(12_345);
+        assert!(token.matches("012345"));
+        assert!(token.matches("  012345\n"));
+        for wrong in ["", "12345", "012346", "0123456", "112345", "0123 45"] {
+            assert!(!token.matches(wrong), "{wrong:?}");
+        }
     }
 }

@@ -3858,6 +3858,99 @@
         ]
       }
     },
+    "/api/v1/student/exams": {
+      "get": {
+        "tags": [
+          "student"
+        ],
+        "summary": "Daftar ujian siswa.",
+        "operationId": "list_student_exams",
+        "responses": {
+          "200": {
+            "description": "Semua ujian tempat siswa menjadi peserta: kelasnya terdaftar, agamanya memenuhi filter, dan sesinya dijadwalkan. `token` hanya bila *Tampil Token* menyala.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentExamsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:take`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/student/exams/{id}/start": {
+      "post": {
+        "tags": [
+          "student"
+        ],
+        "summary": "Mulai atau melanjutkan ujian dengan token. Mulai pertama membuat urutan soal dan opsi peserta.",
+        "operationId": "start_exam",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartExamRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Peserta berstatus `berlangsung`, baru dimulai atau dilanjutkan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartExamResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `token_rate_limited` (429, `Retry-After` sisa detik) setelah 5 kali token salah, selama 15 menit; `exam_not_open` di luar jendela sesi; `token_invalid` (422) bila token salah; `invalid_transition` bila peserta diblokir atau sudah selesai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/ws/ticket": {
       "post": {
         "tags": [
@@ -6599,6 +6692,138 @@
             "items": {
               "$ref": "#/components/schemas/RoleResponse"
             }
+          }
+        }
+      },
+      "StartExamRequest": {
+        "type": "object",
+        "description": "Body `POST /student/exams/{id}/start`.",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Token 6 digit; spasi tepi diabaikan."
+          }
+        }
+      },
+      "StartExamResponse": {
+        "type": "object",
+        "required": [
+          "participant_id",
+          "status",
+          "started_at",
+          "server_now"
+        ],
+        "properties": {
+          "participant_id": {
+            "type": "string"
+          },
+          "server_now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu server saat respons dibuat."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Saat peserta pertama kali mulai."
+          },
+          "status": {
+            "type": "string",
+            "description": "Selalu `berlangsung`."
+          }
+        }
+      },
+      "StudentExamResponse": {
+        "type": "object",
+        "description": "Satu ujian tempat siswa menjadi peserta (STU-01).",
+        "required": [
+          "id",
+          "title",
+          "subject_name",
+          "exam_type_name",
+          "duration_minutes",
+          "question_count",
+          "session_slot_name",
+          "starts_at",
+          "ends_at",
+          "status"
+        ],
+        "properties": {
+          "duration_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Menit."
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Akhir jendela sesi siswa."
+          },
+          "exam_type_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "question_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Jumlah soal ujian.",
+            "minimum": 0
+          },
+          "religion_filter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Agama peserta; `null` = semua agama."
+          },
+          "session_slot_name": {
+            "type": "string",
+            "description": "Sesi siswa."
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Awal jendela sesi siswa."
+          },
+          "status": {
+            "type": "string",
+            "description": "Status peserta: `terjadwal`, `berlangsung`, `diblokir`, atau `selesai`."
+          },
+          "subject_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "6 digit angka bila *Tampil Token* menyala (`hide_token` mati); selain itu `null`."
+          }
+        }
+      },
+      "StudentExamsResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "server_now"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentExamResponse"
+            },
+            "description": "Semua ujian siswa, urut awal jendela lalu judul. Tab dashboard dibagi klien dari `status`,\n`starts_at`, `ends_at`, dan `server_now`."
+          },
+          "server_now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu server saat respons dibuat."
           }
         }
       },

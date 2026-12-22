@@ -22,6 +22,7 @@ mod realtime;
 mod session_registry;
 mod session_roles;
 mod session_slots_rooms;
+mod student_exams;
 mod student_import;
 mod students;
 mod support;

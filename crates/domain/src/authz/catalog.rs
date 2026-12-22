@@ -74,6 +74,8 @@ pub mod perm {
     pub const EXAMS_CREATE: &PermissionDef = &p("exams:create", Normal, AUTHORING, TenantRes);
     pub const EXAMS_UPDATE: &PermissionDef = &p("exams:update", Normal, EXAM_OWNED, ExamRes);
     pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ExamRes);
+    /// Siswa mengikuti ujian (daftar dan mulai).
+    pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ExamRes);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -128,7 +130,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     *perm::ACCESS_MANAGE,
     p("audit:view", Normal, TENANT, TenantRes),
     // Siswa.
-    p("exams:take", Normal, TENANT, ExamRes),
+    *perm::EXAMS_TAKE,
     p("answers:save", Normal, TENANT, Participant),
     p("exams:submit", Normal, TENANT, Participant),
 ];

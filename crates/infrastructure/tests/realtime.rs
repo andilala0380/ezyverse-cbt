@@ -1,6 +1,7 @@
 //! F0-11 dan F0-19: `DragonflySessionRegistry`, `DragonflyPublisher`, `DragonflyWsTickets`, dan
-//! subscriber per node dengan Dragonfly asli lewat testcontainers (BE §8.4, §11; ADR-0007). Tenant,
-//! pengguna, dan sesi sintetis.
+//! subscriber per node dengan Dragonfly asli lewat testcontainers (BE §8.4, §11; ADR-0007), serta
+//! penghitung token salah per peserta F1-11.1 (BE §8.5, EXM-04). Tenant, pengguna, dan sesi
+//! sintetis.
 
 use std::time::Duration;
 
@@ -8,7 +9,10 @@ use application::ports::identity::{ClaimMode, Claimed, SessionRegistry};
 use application::ports::realtime::{
     BusMessage, BusReceiver, Event, EventPublisher, TicketHolder, TopicBus, WsTickets,
 };
+use application::ports::student_exams::TokenAttempts;
+use domain::exam::TOKEN_LOCK;
 use domain::identity::{SessionId, UserId};
+use domain::participant::ParticipantId;
 use domain::tenant::TenantId;
 use fred::clients::Client;
 use fred::cmd;
@@ -17,7 +21,7 @@ use fred::interfaces::{
     LuaInterface as _, PubsubInterface as _,
 };
 use infrastructure::dragonfly::{
-    self, DragonflyPublisher, DragonflySessionRegistry, DragonflyWsTickets,
+    self, DragonflyPublisher, DragonflySessionRegistry, DragonflyTokenAttempts, DragonflyWsTickets,
 };
 use serde_json::Value;
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -309,6 +313,60 @@ async fn dragonfly_mati_claim_gagal() {
     tokio::time::timeout(Duration::from_secs(30), registry.extend(A, USER, sid(1)))
         .await
         .expect("tidak menggantung");
+}
+
+#[tokio::test]
+async fn token_salah_kelima_memblokir_15_menit_per_peserta_dan_tenant() {
+    let (container, _, client) = dragonfly().await;
+    let attempts = DragonflyTokenAttempts::new(client.clone());
+    let peserta = ParticipantId::from_uuid(Uuid::from_u128(0x7001));
+    let lain = ParticipantId::from_uuid(Uuid::from_u128(0x7002));
+    let key = format!("t:{A}:rl:token:{peserta}");
+    for n in 1..=4 {
+        attempts.record_failure(A, peserta).await.expect("gagal");
+        assert_eq!(
+            attempts.locked_for(A, peserta).await.expect("cek"),
+            None,
+            "{n}"
+        );
+    }
+    let window = ttl(&client, key.clone()).await;
+    assert!(
+        (1..=900).contains(&window),
+        "jendela sejak gagal pertama: {window}"
+    );
+    // Jendela hampir habis; gagal kelima memblokir 15 menit penuh sejak saat itu (EXM-04).
+    let _: i64 = client.expire(&key, 100, None).await.expect("expire");
+    attempts
+        .record_failure(A, peserta)
+        .await
+        .expect("gagal kelima");
+    let left = attempts
+        .locked_for(A, peserta)
+        .await
+        .expect("cek")
+        .expect("terblokir");
+    assert!(
+        left > TOKEN_LOCK - Duration::from_secs(10) && left <= TOKEN_LOCK,
+        "{left:?}"
+    );
+    assert_eq!(attempts.locked_for(A, lain).await.expect("lain"), None);
+    assert_eq!(
+        attempts.locked_for(B, peserta).await.expect("tenant lain"),
+        None
+    );
+
+    attempts.clear(A, peserta).await.expect("hapus");
+    assert_eq!(attempts.locked_for(A, peserta).await.expect("cek"), None);
+    let exists: i64 = client.exists(&key).await.expect("exists");
+    assert_eq!(exists, 0);
+
+    // Tanpa cadangan: galat Dragonfly diteruskan agar mulai ditolak (gagal tertutup).
+    container.stop().await.expect("hentikan dragonfly");
+    let result = tokio::time::timeout(Duration::from_secs(30), attempts.locked_for(A, peserta))
+        .await
+        .expect("tidak menggantung");
+    assert!(result.is_err());
 }
 
 #[tokio::test]

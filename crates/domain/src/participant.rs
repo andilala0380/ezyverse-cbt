@@ -3,6 +3,7 @@
 //! `terjadwal` (BE §7.4), sehingga tidak ada perpindahan ke atau darinya.
 
 use crate::identity::UserId;
+use crate::question_bank::{QuestionId, QuestionPartId, QuestionType};
 
 id_type!(
     /// ID peserta ujian (`exam_participants.id`).
@@ -78,6 +79,99 @@ pub fn transition(
     }
 }
 
+/// Hasil siswa menekan Mulai (Q-131).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Begin {
+    /// Perpindahan `start` dari `terjadwal`.
+    Start,
+    /// Sudah `berlangsung`: melanjutkan tanpa perpindahan (misalnya setelah memuat ulang).
+    Resume,
+}
+
+/// Mulai dari `from`: `berlangsung` melanjutkan; selain itu perpindahan `start`, yang menolak
+/// `diblokir` dan `selesai` (Q-131).
+pub fn begin(from: ParticipantStatus) -> Result<Begin, InvalidTransition> {
+    match from {
+        ParticipantStatus::Berlangsung => Ok(Begin::Resume),
+        _ => transition(from, ParticipantEvent::Start).map(|_| Begin::Start),
+    }
+}
+
+/// Satu soal ujian sebagai bahan urutan peserta: opsi dan pasangan urut `sort_order`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderSource {
+    pub question_id: QuestionId,
+    pub kind: QuestionType,
+    pub option_ids: Vec<QuestionPartId>,
+    pub pair_ids: Vec<QuestionPartId>,
+}
+
+/// Satu baris `participant_question_orders` (PRD 8; Q-131).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionOrder {
+    pub question_id: QuestionId,
+    /// Mulai dari 1.
+    pub position: u32,
+    /// Opsi PG dan PG Kompleks (diacak bila `shuffle_options`) atau Benar-Salah (urut
+    /// `sort_order`); kosong untuk tipe lain.
+    pub option_ids: Vec<QuestionPartId>,
+    /// Urutan sisi kanan menjodohkan, selalu diacak; kosong untuk tipe lain.
+    pub pair_ids: Vec<QuestionPartId>,
+}
+
+/// Fisher–Yates; `below(n)` memberi bilangan acak seragam `0..n`.
+fn shuffle<T>(items: &mut [T], below: &mut impl FnMut(usize) -> usize) {
+    for i in (1..items.len()).rev() {
+        items.swap(i, below(i + 1));
+    }
+}
+
+/// Urutan soal dan opsi peserta dari soal ujian urut `exam_questions.sort_order` (Q-131). Acak
+/// diambil dari `below` (CSPRNG di adapter). Pernyataan `multiple_true_false` tetap urut
+/// `sort_order` dan tidak disimpan.
+pub fn build_order(
+    mut questions: Vec<OrderSource>,
+    shuffle_questions: bool,
+    shuffle_options: bool,
+    below: &mut impl FnMut(usize) -> usize,
+) -> Vec<QuestionOrder> {
+    if shuffle_questions {
+        shuffle(&mut questions, below);
+    }
+    questions
+        .into_iter()
+        .zip(1..)
+        .map(|(source, position)| {
+            let option_ids = match source.kind {
+                QuestionType::MultipleChoice | QuestionType::ComplexMultipleChoice => {
+                    let mut ids = source.option_ids;
+                    if shuffle_options {
+                        shuffle(&mut ids, below);
+                    }
+                    ids
+                }
+                QuestionType::TrueFalse => source.option_ids,
+                QuestionType::MultipleTrueFalse | QuestionType::Matching | QuestionType::Essay => {
+                    Vec::new()
+                }
+            };
+            let pair_ids = if source.kind == QuestionType::Matching {
+                let mut ids = source.pair_ids;
+                shuffle(&mut ids, below);
+                ids
+            } else {
+                Vec::new()
+            };
+            QuestionOrder {
+                question_id: source.question_id,
+                position,
+                option_ids,
+                pair_ids,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +238,116 @@ mod tests {
                 transition(from, event),
                 Err(InvalidTransition { from, event })
             );
+        }
+    }
+
+    #[test]
+    fn mulai_dari_berlangsung_melanjutkan_dan_dari_diblokir_atau_selesai_ditolak() {
+        use ParticipantStatus as S;
+        assert_eq!(begin(S::Terjadwal), Ok(Begin::Start));
+        assert_eq!(begin(S::Berlangsung), Ok(Begin::Resume));
+        for from in [S::Diblokir, S::Selesai] {
+            assert_eq!(
+                begin(from),
+                Err(InvalidTransition {
+                    from,
+                    event: ParticipantEvent::Start
+                })
+            );
+        }
+    }
+
+    fn part(n: u128) -> QuestionPartId {
+        QuestionPartId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    fn source(n: u128, kind: QuestionType, options: &[u128], pairs: &[u128]) -> OrderSource {
+        OrderSource {
+            question_id: QuestionId::from_uuid(uuid::Uuid::from_u128(n)),
+            kind,
+            option_ids: options.iter().copied().map(part).collect(),
+            pair_ids: pairs.iter().copied().map(part).collect(),
+        }
+    }
+
+    fn sources() -> Vec<OrderSource> {
+        vec![
+            source(1, QuestionType::MultipleChoice, &[11, 12, 13], &[]),
+            source(2, QuestionType::TrueFalse, &[21, 22], &[]),
+            source(3, QuestionType::Matching, &[], &[31, 32, 33]),
+            source(4, QuestionType::MultipleTrueFalse, &[], &[]),
+            source(5, QuestionType::Essay, &[], &[]),
+        ]
+    }
+
+    fn ids(order: &[QuestionOrder]) -> Vec<u128> {
+        order
+            .iter()
+            .map(|o| o.question_id.as_uuid().as_u128())
+            .collect()
+    }
+
+    fn parts(ids: &[QuestionPartId]) -> Vec<u128> {
+        ids.iter().map(|id| id.as_uuid().as_u128()).collect()
+    }
+
+    #[test]
+    fn tanpa_acak_soal_dan_opsi_hanya_sisi_kanan_menjodohkan_diacak() {
+        // `below` selalu 0: Fisher–Yates menjadi rotasi kiri yang dapat diperiksa.
+        let mut calls = Vec::new();
+        let order = build_order(sources(), false, false, &mut |n| {
+            calls.push(n);
+            0
+        });
+        assert_eq!(ids(&order), vec![1, 2, 3, 4, 5]);
+        assert_eq!(
+            order.iter().map(|o| o.position).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5]
+        );
+        assert_eq!(parts(&order[0].option_ids), vec![11, 12, 13]);
+        assert_eq!(parts(&order[1].option_ids), vec![21, 22]);
+        assert_eq!(parts(&order[2].pair_ids), vec![32, 33, 31]);
+        for o in [&order[2], &order[3], &order[4]] {
+            assert!(o.option_ids.is_empty());
+        }
+        for o in [&order[0], &order[1], &order[3], &order[4]] {
+            assert!(o.pair_ids.is_empty());
+        }
+        assert_eq!(calls, vec![3, 2], "hanya pasangan menjodohkan");
+    }
+
+    #[test]
+    fn acak_soal_dan_opsi_pg_tetapi_benar_salah_tetap() {
+        let order = build_order(sources(), true, true, &mut |_| 0);
+        assert_eq!(ids(&order), vec![2, 3, 4, 5, 1]);
+        assert_eq!(
+            order.iter().map(|o| o.position).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5]
+        );
+        assert_eq!(parts(&order[0].option_ids), vec![21, 22]);
+        assert_eq!(parts(&order[4].option_ids), vec![12, 13, 11]);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn urutan_selalu_permutasi_dari_soal_dan_opsi(seed in proptest::collection::vec(0usize..1000, 64)) {
+            let mut next = seed.into_iter().cycle();
+            let order = build_order(sources(), true, true, &mut |n| next.next().unwrap_or(0) % n);
+            let mut got = ids(&order);
+            got.sort_unstable();
+            proptest::prop_assert_eq!(got, vec![1, 2, 3, 4, 5]);
+            for o in &order {
+                let mut options = parts(&o.option_ids);
+                options.sort_unstable();
+                let mut pairs = parts(&o.pair_ids);
+                pairs.sort_unstable();
+                match o.question_id.as_uuid().as_u128() {
+                    1 => proptest::prop_assert_eq!(options, vec![11, 12, 13]),
+                    2 => proptest::prop_assert_eq!(options, vec![21, 22]),
+                    3 => proptest::prop_assert_eq!(pairs, vec![31, 32, 33]),
+                    _ => proptest::prop_assert!(options.is_empty() && pairs.is_empty()),
+                }
+            }
         }
     }
 

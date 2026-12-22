@@ -99,11 +99,11 @@ async fn master_row(env: &Env, admin: &Login, path: &str, body: Value) -> String
     id(&reply.body)
 }
 
-async fn slot(env: &Env, admin: &Login, name: &str) -> String {
+pub(crate) async fn slot(env: &Env, admin: &Login, name: &str) -> String {
     master_row(env, admin, SLOTS, json!({ "name": name })).await
 }
 
-async fn class(env: &Env, admin: &Login, code: &str) -> String {
+pub(crate) async fn class(env: &Env, admin: &Login, code: &str) -> String {
     master_row(
         env,
         admin,
@@ -113,7 +113,7 @@ async fn class(env: &Env, admin: &Login, code: &str) -> String {
     .await
 }
 
-fn window(slot: &str, starts_at: &str, ends_at: &str) -> Value {
+pub(crate) fn window(slot: &str, starts_at: &str, ends_at: &str) -> Value {
     json!({ "session_slot_id": slot, "starts_at": starts_at, "ends_at": ends_at })
 }
 
