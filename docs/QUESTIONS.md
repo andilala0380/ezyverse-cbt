@@ -1163,7 +1163,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi baris `exam_participants` dibuat serentak untuk semua peserta saat ujian disimpan/diaktifkan dan disinkronkan ulang saat kelas atau filter agama berubah.
 - Jawaban: (a) — pemilik produk, 2026-12-21.
 
-## Q-131 · OPEN · 2026-12-22
+## Q-131 · ANSWERED · 2026-12-22
 - Tugas: F1-11.1; memengaruhi F1-11.2 (paper/state), F1-12.1 (simpan jawaban), F1-13.1 (dashboard siswa), F1-05.4 (paket terkunci setelah peserta mulai), F1-09 (`exam_time`)
 - Dokumen: PRD 9 (`GET /student/exams`, `POST /student/exams/:id/start` (token)), STU-01 (tab Akan Datang/Tersedia, Berlangsung, Selesai, Semua; token bila diizinkan; lencana *Diblokir*), STU-04, EXM-03, EXM-04, EXM-05..08, 8 (`participant_question_orders`); BE §6.4 (DTO siswa di `api::student::dto`), §7.1 (`token_invalid` 422, `token_rate_limited` 429, `exam_not_open` 409, `invalid_transition` 409), §7.3 (`participant_status`), §8.5 (`t:{tid}:rl:token:{participant}` 5 gagal → 15 menit), §13.1, §13.2 (batas jendela, Q-001); FE §11.1; katalog izin (`exams:take`); Q-129, Q-130
 - Pertanyaan: (1) Siapa peserta ujian dan jendela waktu mana yang berlaku baginya? (2) Isi respons `GET /student/exams`? (3) Urutan pemeriksaan dan kode galat `POST …/start`, termasuk saat status sudah `berlangsung`, `diblokir`, atau `selesai`? (4) Bentuk `participant_question_orders` dan apa saja yang diacak? (5) Respons `start` dan event realtime?
@@ -1187,3 +1187,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Respons `start`** 200 `{participant_id, status, started_at, server_now}`; paper dan tenggat di `GET …/paper` dan `GET …/state` (F1-11.2, F1-09). Perpindahan `start` menyiarkan `participant_status` `{participant_id, exam_id, student_id, status}` ke `t:{tid}:exam:{eid}:staff` sesudah commit (gagal siar tidak membatalkan mulai). Tanpa audit baru (jejak di `participant_status_history`).
   - (b) Seperti (a), tetapi `start` dari `berlangsung` juga ditolak `invalid_transition` (melanjutkan hanya lewat `GET …/state`).
   - (c) Seperti (a), tetapi `participant_question_orders` menyimpan satu baris per peserta berisi `jsonb` (urutan soal, opsi, dan seed acak pasangan kanan) alih-alih baris per soal.
+- Jawaban: (a) — pemilik produk, 2026-12-22.
