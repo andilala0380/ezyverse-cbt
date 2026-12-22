@@ -87,6 +87,15 @@ mod tests {
                 Err(_) => TransitionOutcome::Invalid { from },
             })
         }
+
+        async fn start(
+            &self,
+            _: TenantId,
+            _: ParticipantId,
+            _: domain::identity::UserId,
+        ) -> Result<crate::ports::participants::StartOutcome, ParticipantPortError> {
+            unreachable!("tidak dipakai tes perpindahan")
+        }
     }
 
     fn store(status: Option<ParticipantStatus>) -> Store {

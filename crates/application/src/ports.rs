@@ -18,5 +18,6 @@ pub mod rbac;
 pub mod realtime;
 pub mod review;
 pub mod storage;
+pub mod student_exams;
 pub mod students;
 pub mod tenancy;
