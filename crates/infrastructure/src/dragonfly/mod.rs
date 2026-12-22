@@ -9,6 +9,7 @@ mod registry;
 mod script;
 mod subscriber;
 mod tickets;
+mod token_attempts;
 
 use std::time::Duration;
 
@@ -31,6 +32,7 @@ pub use publisher::DragonflyPublisher;
 pub use registry::DragonflySessionRegistry;
 pub use subscriber::{DragonflyMessages, DragonflySubscriber, subscriber};
 pub use tickets::DragonflyWsTickets;
+pub use token_attempts::DragonflyTokenAttempts;
 
 /// Klien bersama. Tersambung ulang otomatis bila koneksi putus (kebijakan bawaan `fred`).
 ///
@@ -195,22 +197,14 @@ impl DragonflyLoginCounter {
         tenant: TenantId,
         username: &str,
     ) -> Result<(), DragonflyError> {
-        let key = Self::key(tenant, username);
-        let client = self.client.with_options(&fail_fast());
-        let () = client
-            .set(
-                &key,
-                0,
-                Some(Expiration::EX(seconds(LOGIN_FAILURE_WINDOW))),
-                Some(SetOptions::NX),
-                false,
-            )
-            .await?;
-        let failures: i64 = client.incr(&key).await?;
-        if failures == i64::from(LOGIN_MAX_FAILURES) {
-            let _: i64 = client.expire(&key, seconds(LOGIN_LOCK), None).await?;
-        }
-        Ok(())
+        count_failure(
+            &self.client,
+            &Self::key(tenant, username),
+            LOGIN_FAILURE_WINDOW,
+            LOGIN_MAX_FAILURES,
+            LOGIN_LOCK,
+        )
+        .await
     }
 
     pub async fn clear(&self, tenant: TenantId, username: &str) -> Result<(), DragonflyError> {
@@ -225,6 +219,32 @@ impl DragonflyLoginCounter {
 
 fn seconds(duration: Duration) -> i64 {
     i64::try_from(duration.as_secs()).unwrap_or(i64::MAX).max(1)
+}
+
+/// Satu kegagalan pada penghitung `key`: kunci dibuat dengan TTL `window`, lalu `INCR` (yang
+/// mempertahankan TTL); kegagalan ke-`max` memperpanjang TTL menjadi `lock`.
+async fn count_failure(
+    client: &Client,
+    key: &str,
+    window: Duration,
+    max: u32,
+    lock: Duration,
+) -> Result<(), DragonflyError> {
+    let client = client.with_options(&fail_fast());
+    let () = client
+        .set(
+            key,
+            0,
+            Some(Expiration::EX(seconds(window))),
+            Some(SetOptions::NX),
+            false,
+        )
+        .await?;
+    let failures: i64 = client.incr(key).await?;
+    if failures == i64::from(max) {
+        let _: i64 = client.expire(key, seconds(lock), None).await?;
+    }
+    Ok(())
 }
 
 /// Kunci pencabutan sesi `t:{tid}:revoked:{sid}` (BE §8.3).

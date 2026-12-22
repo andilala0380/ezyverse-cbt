@@ -7,15 +7,24 @@
 //!   BE §13.3), memeriksa diagram lewat `domain::participant::transition`, memperbarui kolom waktu,
 //!   lalu menulis jejak dengan pelakunya dalam transaksi yang sama. Perpindahan yang ditolak tidak
 //!   mengubah apa pun.
+//! - **Mulai** (Q-131) memakai kunci dan perpindahan yang sama, lalu membuat
+//!   `participant_question_orders` sekali per peserta dari `exam_questions` saat itu. Acak dari
+//!   CSPRNG (`rand::random_range` memakai `ThreadRng`, ChaCha yang di-seed sistem operasi).
 
-use application::ports::participants::{ParticipantPortError, ParticipantStore, TransitionOutcome};
-use domain::exam::ExamId;
-use domain::participant::{
-    ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus, transition,
+use application::ports::participants::{
+    ParticipantPortError, ParticipantStore, StartOutcome, TransitionOutcome,
 };
+use domain::exam::ExamId;
+use domain::identity::UserId;
+use domain::participant::{
+    Begin, OrderSource, ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus,
+    begin, build_order, transition,
+};
+use domain::question_bank::{QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::PgTenantUnitOfWork;
@@ -86,60 +95,248 @@ impl ParticipantStore for PgParticipants {
         actor: ParticipantActor,
     ) -> Result<TransitionOutcome, ParticipantPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let Some(current) = sqlx::query_scalar!(
-            "SELECT status FROM exam_participants WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
-            tenant.as_uuid(),
-            participant.as_uuid(),
-        )
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(port)?
-        else {
+        let Some(locked) = lock(tx.conn(), tenant, participant).await? else {
             return Ok(TransitionOutcome::NotFound);
         };
-        let from = ParticipantStatus::parse(&current).map_err(port)?;
+        let from = locked.status;
         let Ok(to) = transition(from, event) else {
             return Ok(TransitionOutcome::Invalid { from });
         };
-        sqlx::query!(
-            "UPDATE exam_participants
-                SET status = $3,
-                    started_at = CASE WHEN $4 = 'start' THEN COALESCE(started_at, now())
-                                      ELSE started_at END,
-                    finished_at = CASE WHEN $3 = 'selesai' THEN now() END,
-                    strike_reset_at = CASE WHEN $4 = 'unblock' THEN now()
-                                           ELSE strike_reset_at END,
-                    updated_at = now()
-              WHERE tenant_id = $1 AND id = $2",
-            tenant.as_uuid(),
-            participant.as_uuid(),
-            to.as_str(),
-            event.as_str(),
-        )
-        .execute(tx.conn())
-        .await
-        .map_err(port)?;
-        let (actor_type, actor_id) = match actor {
-            ParticipantActor::User(user) => ("user", Some(user.as_uuid())),
-            ParticipantActor::System => ("system", None),
-        };
-        sqlx::query!(
-            "INSERT INTO participant_status_history
-                 (tenant_id, id, participant_id, from_status, to_status, event, actor_type, actor_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            tenant.as_uuid(),
-            Uuid::now_v7(),
-            participant.as_uuid(),
-            from.as_str(),
-            to.as_str(),
-            event.as_str(),
-            actor_type,
-            actor_id,
-        )
-        .execute(tx.conn())
-        .await
-        .map_err(port)?;
+        apply(tx.conn(), tenant, participant, from, to, event, actor).await?;
         tx.commit().await.map_err(port)?;
         Ok(TransitionOutcome::Changed { from, to })
     }
+
+    async fn start(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        actor: UserId,
+    ) -> Result<StartOutcome, ParticipantPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let Some(locked) = lock(tx.conn(), tenant, participant).await? else {
+            return Ok(StartOutcome::NotFound);
+        };
+        let from = locked.status;
+        let outcome = match begin(from) {
+            Err(_) => return Ok(StartOutcome::Invalid { from }),
+            Ok(Begin::Resume) => StartOutcome::Resumed {
+                started_at: locked
+                    .started_at
+                    .ok_or_else(|| port("peserta berlangsung tanpa started_at"))?,
+            },
+            Ok(Begin::Start) => {
+                let event = ParticipantEvent::Start;
+                let to = ParticipantStatus::Berlangsung;
+                let started_at = apply(
+                    tx.conn(),
+                    tenant,
+                    participant,
+                    from,
+                    to,
+                    event,
+                    ParticipantActor::User(actor),
+                )
+                .await?
+                .ok_or_else(|| port("start tanpa started_at"))?;
+                StartOutcome::Started { started_at }
+            }
+        };
+        create_orders(tx.conn(), tenant, participant, locked.exam).await?;
+        tx.commit().await.map_err(port)?;
+        Ok(outcome)
+    }
+}
+
+/// Baris peserta yang dikunci `FOR UPDATE`.
+struct Locked {
+    status: ParticipantStatus,
+    started_at: Option<OffsetDateTime>,
+    exam: Uuid,
+}
+
+async fn lock(
+    conn: &mut PgConnection,
+    tenant: TenantId,
+    participant: ParticipantId,
+) -> Result<Option<Locked>, ParticipantPortError> {
+    let Some(row) = sqlx::query!(
+        "SELECT status, started_at, exam_id
+           FROM exam_participants
+          WHERE tenant_id = $1 AND id = $2
+            FOR UPDATE",
+        tenant.as_uuid(),
+        participant.as_uuid(),
+    )
+    .fetch_optional(conn)
+    .await
+    .map_err(port)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Locked {
+        status: ParticipantStatus::parse(&row.status).map_err(port)?,
+        started_at: row.started_at,
+        exam: row.exam_id,
+    }))
+}
+
+/// Menulis perpindahan `from` → `to` beserta kolom waktu dan jejaknya; mengembalikan
+/// `started_at` sesudahnya.
+async fn apply(
+    conn: &mut PgConnection,
+    tenant: TenantId,
+    participant: ParticipantId,
+    from: ParticipantStatus,
+    to: ParticipantStatus,
+    event: ParticipantEvent,
+    actor: ParticipantActor,
+) -> Result<Option<OffsetDateTime>, ParticipantPortError> {
+    let started_at = sqlx::query_scalar!(
+        "UPDATE exam_participants
+            SET status = $3,
+                started_at = CASE WHEN $4 = 'start' THEN COALESCE(started_at, now())
+                                  ELSE started_at END,
+                finished_at = CASE WHEN $3 = 'selesai' THEN now() END,
+                strike_reset_at = CASE WHEN $4 = 'unblock' THEN now()
+                                       ELSE strike_reset_at END,
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2
+         RETURNING started_at",
+        tenant.as_uuid(),
+        participant.as_uuid(),
+        to.as_str(),
+        event.as_str(),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(port)?;
+    let (actor_type, actor_id) = match actor {
+        ParticipantActor::User(user) => ("user", Some(user.as_uuid())),
+        ParticipantActor::System => ("system", None),
+    };
+    sqlx::query!(
+        "INSERT INTO participant_status_history
+             (tenant_id, id, participant_id, from_status, to_status, event, actor_type, actor_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        tenant.as_uuid(),
+        Uuid::now_v7(),
+        participant.as_uuid(),
+        from.as_str(),
+        to.as_str(),
+        event.as_str(),
+        actor_type,
+        actor_id,
+    )
+    .execute(conn)
+    .await
+    .map_err(port)?;
+    Ok(started_at)
+}
+
+/// Urutan soal dan opsi peserta, bila belum ada (Q-131). Dipanggil dengan baris peserta terkunci,
+/// sehingga mulai bersamaan tidak membuatnya dua kali.
+async fn create_orders(
+    conn: &mut PgConnection,
+    tenant: TenantId,
+    participant: ParticipantId,
+    exam: Uuid,
+) -> Result<(), ParticipantPortError> {
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM participant_question_orders
+                WHERE tenant_id = $1 AND participant_id = $2
+           ) AS "exists!""#,
+        tenant.as_uuid(),
+        participant.as_uuid(),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(port)?;
+    if exists {
+        return Ok(());
+    }
+    let flags = sqlx::query!(
+        "SELECT shuffle_questions, shuffle_options FROM exams WHERE tenant_id = $1 AND id = $2",
+        tenant.as_uuid(),
+        exam,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(port)?;
+    let rows = sqlx::query!(
+        r#"SELECT q.id, q.type AS kind,
+                  ARRAY(SELECT o.id FROM question_options o
+                         WHERE o.tenant_id = q.tenant_id AND o.question_id = q.id
+                         ORDER BY o.sort_order) AS "option_ids!",
+                  ARRAY(SELECT p.id FROM question_pairs p
+                         WHERE p.tenant_id = q.tenant_id AND p.question_id = q.id
+                         ORDER BY p.sort_order) AS "pair_ids!"
+             FROM exam_questions eq
+             JOIN questions q ON q.tenant_id = eq.tenant_id AND q.id = eq.question_id
+            WHERE eq.tenant_id = $1 AND eq.exam_id = $2 AND q.deleted_at IS NULL
+            ORDER BY eq.sort_order, q.id"#,
+        tenant.as_uuid(),
+        exam,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(port)?;
+    let mut sources = Vec::with_capacity(rows.len());
+    for row in rows {
+        sources.push(OrderSource {
+            question_id: QuestionId::from_uuid(row.id),
+            kind: QuestionType::parse(&row.kind).map_err(port)?,
+            option_ids: row
+                .option_ids
+                .into_iter()
+                .map(QuestionPartId::from_uuid)
+                .collect(),
+            pair_ids: row
+                .pair_ids
+                .into_iter()
+                .map(QuestionPartId::from_uuid)
+                .collect(),
+        });
+    }
+    let orders = build_order(
+        sources,
+        flags.shuffle_questions,
+        flags.shuffle_options,
+        &mut |n| rand::random_range(0..n),
+    );
+    // Satu pernyataan untuk semua soal; larik per soal dikirim sebagai literal larik teks.
+    let mut question_ids = Vec::with_capacity(orders.len());
+    let mut positions = Vec::with_capacity(orders.len());
+    let mut option_ids = Vec::with_capacity(orders.len());
+    let mut pair_ids = Vec::with_capacity(orders.len());
+    for order in orders {
+        question_ids.push(order.question_id.as_uuid());
+        positions.push(i32::try_from(order.position).map_err(port)?);
+        option_ids.push(array_literal(&order.option_ids));
+        pair_ids.push(array_literal(&order.pair_ids));
+    }
+    sqlx::query!(
+        "INSERT INTO participant_question_orders
+             (tenant_id, participant_id, question_id, position, option_ids, pair_ids)
+         SELECT $1, $2, x.question_id, x.position, x.option_ids::uuid[], x.pair_ids::uuid[]
+           FROM UNNEST($3::uuid[], $4::int4[], $5::text[], $6::text[])
+             AS x (question_id, position, option_ids, pair_ids)",
+        tenant.as_uuid(),
+        participant.as_uuid(),
+        &question_ids,
+        &positions,
+        &option_ids,
+        &pair_ids,
+    )
+    .execute(conn)
+    .await
+    .map_err(port)?;
+    Ok(())
+}
+
+/// Literal larik PostgreSQL `{a,b}` dari UUID (tanpa karakter yang perlu di-escape).
+fn array_literal(ids: &[QuestionPartId]) -> String {
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    format!("{{{}}}", ids.join(","))
 }
