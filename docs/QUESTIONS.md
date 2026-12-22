@@ -1162,3 +1162,28 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi `sudah_login` disimpan sebagai status (perpindahan `login` `terjadwal` → `sudah_login` dan `sudah_login` → `berlangsung`), sehingga presence menulis ke PostgreSQL.
   - (c) Seperti (a), tetapi baris `exam_participants` dibuat serentak untuk semua peserta saat ujian disimpan/diaktifkan dan disinkronkan ulang saat kelas atau filter agama berubah.
 - Jawaban: (a) — pemilik produk, 2026-12-21.
+
+## Q-131 · OPEN · 2026-12-22
+- Tugas: F1-11.1; memengaruhi F1-11.2 (paper/state), F1-12.1 (simpan jawaban), F1-13.1 (dashboard siswa), F1-05.4 (paket terkunci setelah peserta mulai), F1-09 (`exam_time`)
+- Dokumen: PRD 9 (`GET /student/exams`, `POST /student/exams/:id/start` (token)), STU-01 (tab Akan Datang/Tersedia, Berlangsung, Selesai, Semua; token bila diizinkan; lencana *Diblokir*), STU-04, EXM-03, EXM-04, EXM-05..08, 8 (`participant_question_orders`); BE §6.4 (DTO siswa di `api::student::dto`), §7.1 (`token_invalid` 422, `token_rate_limited` 429, `exam_not_open` 409, `invalid_transition` 409), §7.3 (`participant_status`), §8.5 (`t:{tid}:rl:token:{participant}` 5 gagal → 15 menit), §13.1, §13.2 (batas jendela, Q-001); FE §11.1; katalog izin (`exams:take`); Q-129, Q-130
+- Pertanyaan: (1) Siapa peserta ujian dan jendela waktu mana yang berlaku baginya? (2) Isi respons `GET /student/exams`? (3) Urutan pemeriksaan dan kode galat `POST …/start`, termasuk saat status sudah `berlangsung`, `diblokir`, atau `selesai`? (4) Bentuk `participant_question_orders` dan apa saja yang diacak? (5) Respons `start` dan event realtime?
+- Dampak bila salah: siswa melihat ujian yang bukan miliknya atau tidak melihat ujiannya, token terbuka saat `hide_token` menyala, percobaan token tidak terbatas, urutan soal berbeda antarperangkat, atau F1-11.2/F1-12.1 dibangun di atas bentuk urutan yang keliru.
+- Opsi yang terlihat:
+  - (a)
+    - **Peserta** = siswa dengan akun aktif (`users.status = 'active'`, `students.deleted_at IS NULL`) yang kelasnya ada di `exam_classes`, agamanya memenuhi `religion_filter` (NULL = semua), dan sesinya (`students.session_slot_id`) punya baris di `exam_session_windows` ujian itu; ujian belum dihapus. Jendela peserta = jendela sesinya. Siswa tanpa sesi atau yang sesinya tidak dijadwalkan bukan peserta.
+    - **`GET /student/exams`** (izin `exams:take`): semua ujian tempat siswa menjadi peserta, tanpa paginasi (daftar kecil), urut `starts_at` lalu judul: `{items: [{id, title, subject_name, exam_type_name, duration_minutes, question_count, religion_filter, session_slot_name, starts_at, ends_at, status, token}], server_now}`. `status` = status `exam_participants` atau `terjadwal` bila belum ada baris; `token` hanya bila `hide_token = false`, selain itu `null` (EXM-03). Pembagian tab dilakukan klien dari `status`, `starts_at`, `ends_at`, dan `server_now`.
+    - **`POST /student/exams/{id}/start`** body `{token}`, urutan pemeriksaan:
+      1. bukan peserta (atau ujian tidak ada/terhapus) → 404 `exam`;
+      2. baris peserta dibuat (`ensure`, Q-130);
+      3. `t:{tid}:rl:token:{participant}` sudah 5 → 429 `token_rate_limited` dengan `Retry-After` sisa waktu;
+      4. di luar jendela sesi (`now < starts_at` atau `now > ends_at`; tambahan waktu ke batas jendela menunggu Q-001/F1-09) → 409 `exam_not_open`;
+      5. token salah (dibandingkan waktu konstan, spasi tepi dipangkas) → penghitung naik (`INCR`, `EXPIRE 900` pada gagal pertama) → 422 `token_invalid`; gagal ke-5 sudah 429 pada percobaan berikutnya; token benar menghapus penghitung;
+      6. status `terjadwal` → perpindahan `start` (pelaku siswa); `berlangsung` → 200 tanpa perpindahan (melanjutkan, misalnya setelah memuat ulang); `diblokir` dan `selesai` → 409 `invalid_transition`.
+      Bila Dragonfly tidak tersedia, `start` ditolak 503 seperti login siswa (Q-040), agar batas EXM-04 tidak terlewati.
+    - **`participant_question_orders(tenant_id, participant_id, question_id, position, option_ids uuid[], pair_ids uuid[])`**: PK `(tenant_id, participant_id, question_id)`, UNIQUE `(tenant_id, participant_id, position)`, FK komposit ke `exam_participants` dan `questions`, RLS, app `SELECT, INSERT`. Dibuat sekali pada `start` pertama dalam transaksi yang sama dengan perpindahan, dari `exam_questions` saat itu; tidak dibuat ulang oleh Keluarkan/Buka Kembali. CSPRNG (`rand` dengan `ThreadRng`):
+      - urutan soal diacak bila `shuffle_questions`, selain itu `exam_questions.sort_order`;
+      - `option_ids` = opsi `multiple_choice` dan `complex_multiple_choice`, diacak bila `shuffle_options`; opsi `true_false` dan pernyataan `multiple_true_false` tetap urut `sort_order` (`option_ids` kosong untuk tipe selain PG/PG Kompleks/Benar-Salah, dan urut `sort_order` untuk Benar-Salah);
+      - `pair_ids` = urutan sisi kanan `matching`, selalu diacak (pengganti "seed rahasia" BE §13.1 dalam bentuk permutasi tersimpan yang tidak pernah dikirim sebagai kunci); kosong untuk tipe lain.
+    - **Respons `start`** 200 `{participant_id, status, started_at, server_now}`; paper dan tenggat di `GET …/paper` dan `GET …/state` (F1-11.2, F1-09). Perpindahan `start` menyiarkan `participant_status` `{participant_id, exam_id, student_id, status}` ke `t:{tid}:exam:{eid}:staff` sesudah commit (gagal siar tidak membatalkan mulai). Tanpa audit baru (jejak di `participant_status_history`).
+  - (b) Seperti (a), tetapi `start` dari `berlangsung` juga ditolak `invalid_transition` (melanjutkan hanya lewat `GET …/state`).
+  - (c) Seperti (a), tetapi `participant_question_orders` menyimpan satu baris per peserta berisi `jsonb` (urutan soal, opsi, dan seed acak pasangan kanan) alih-alih baris per soal.
