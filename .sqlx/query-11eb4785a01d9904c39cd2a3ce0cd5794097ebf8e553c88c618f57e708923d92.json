@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT shuffle_questions, shuffle_options FROM exams WHERE tenant_id = $1 AND id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "shuffle_questions",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "shuffle_questions"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "shuffle_options",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "shuffle_options"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "11eb4785a01d9904c39cd2a3ce0cd5794097ebf8e553c88c618f57e708923d92"
+}

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exam_participants\n            SET status = $3,\n                started_at = CASE WHEN $4 = 'start' THEN COALESCE(started_at, now())\n                                  ELSE started_at END,\n                finished_at = CASE WHEN $3 = 'selesai' THEN now() END,\n                strike_reset_at = CASE WHEN $4 = 'unblock' THEN now()\n                                       ELSE strike_reset_at END,\n                updated_at = now()\n          WHERE tenant_id = $1 AND id = $2\n         RETURNING started_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "02c41054cb609ef48a89c98d7c263e1587d39b04df370d5bb00618e065db8f5d"
+}

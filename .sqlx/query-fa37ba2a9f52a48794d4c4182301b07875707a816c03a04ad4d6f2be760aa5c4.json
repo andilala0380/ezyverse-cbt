@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO participant_question_orders\n             (tenant_id, participant_id, question_id, position, option_ids, pair_ids)\n         SELECT $1, $2, x.question_id, x.position, x.option_ids::uuid[], x.pair_ids::uuid[]\n           FROM UNNEST($3::uuid[], $4::int4[], $5::text[], $6::text[])\n             AS x (question_id, position, option_ids, pair_ids)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Int4Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa37ba2a9f52a48794d4c4182301b07875707a816c03a04ad4d6f2be760aa5c4"
+}
