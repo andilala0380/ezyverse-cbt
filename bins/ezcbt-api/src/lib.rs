@@ -23,6 +23,7 @@ use api::platform::{self, PlatformConsole, PlatformState};
 use api::question_bank::{self, PackageState, QuestionState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
+use api::student::{self, StudentExamState};
 use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
@@ -43,6 +44,7 @@ use application::question_bank::packages::ManagePackages;
 use application::question_bank::passages::ManagePassages;
 use application::question_bank::questions::ManageQuestions;
 use application::realtime::Realtime;
+use application::student_exams::TakeExams;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use axum::Router;
@@ -54,16 +56,17 @@ use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly::{
     DragonflyClient, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter,
     DragonflyMessages, DragonflyPublisher, DragonflyRevocations, DragonflySessionRegistry,
-    DragonflySubscriber, DragonflyWsTickets,
+    DragonflySubscriber, DragonflyTokenAttempts, DragonflyWsTickets,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses, PgExamTypes,
-    PgExams, PgLoginAttempts, PgMediaAssets, PgPassages, PgPlatformAuditLog, PgPlatformIdentity,
-    PgPlatformUsers, PgPolicyModeStore, PgPool, PgQuestionPackages, PgQuestions, PgRbacStore,
-    PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStudents, PgSubjects,
-    PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
+    PgExams, PgLoginAttempts, PgMediaAssets, PgParticipants, PgPassages, PgPlatformAuditLog,
+    PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgQuestionPackages,
+    PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore,
+    PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner,
+    PgTenantRegistry,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -319,6 +322,16 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let student_exam_state = StudentExamState::new(
+        TakeExams::new(
+            PgStudentExams::new(pool.clone()),
+            PgParticipants::new(pool.clone()),
+            DragonflyTokenAttempts::new(dragonfly.clone()),
+            DragonflyPublisher::new(dragonfly.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let review = AccessState::new(
         CedarAccessReview::new(pool.clone(), policies),
         authorizer,
@@ -346,6 +359,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(question_bank::question_routes(questions))
         .merge(passages::routes(passage_state))
         .merge(exams::routes(exam_state))
+        .merge(student::routes(student_exam_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
     let route_list = table.routes().to_vec();
