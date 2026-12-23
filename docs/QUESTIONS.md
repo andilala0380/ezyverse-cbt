@@ -1210,7 +1210,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi sisi kanan menjodohkan dirujuk ID buram per peserta (HMAC atas peserta dan ID pasangan) alih-alih `index`.
 - Jawaban: (a) — pemilik produk, 2026-12-23.
 
-## Q-133 · OPEN · 2026-12-23
+## Q-133 · ANSWERED · 2026-12-23
 - Tugas: F1-13.1; memengaruhi F1-13.2 (halaman pengerjaan, tujuan setelah mulai), F1-14.2 (layar penuh saat mulai)
 - Dokumen: PRD STU-01 (tab Akan Datang/Tersedia (bawaan), Berlangsung, Selesai, Semua; kartu ujian dengan token bila diizinkan; lencana *Diblokir*), STU-02 (isian token monospace dan peringatan tata tertib sebelum mulai), EXM-03, EXM-04; FE §4 (anggaran `/exam` < 250 KB), §11.1 ("konfirmasi + token → layar penuh + peringatan tata tertib → halaman pengerjaan"), §11.5, §14 (zona waktu tenant); Q-131 (a) (isi `GET /student/exams`, galat `POST …/start`)
 - Pertanyaan: (1) Ujian mana masuk tab mana, termasuk ujian `diblokir` dan ujian yang jendelanya lewat tanpa dimulai? (2) Isi kartu dan kapan tombol aksi aktif? (3) Rute dan isi halaman konfirmasi, termasuk teks tata tertib yang tidak tertulis di dokumen mana pun? (4) Ke mana siswa diarahkan setelah mulai berhasil, padahal halaman pengerjaan (F1-13.2) belum ada, dan apakah layar penuh diminta di F1-13.1? (5) Bagaimana galat mulai ditampilkan? (6) Kapan daftar dimuat ulang?
@@ -1236,4 +1236,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - Semua di `features/student-exams/` tanpa dependensi baru; anggaran `/exam` < 250 KB tetap diperiksa `size-check`.
   - (b) Seperti (a), tetapi *Lanjutkan* untuk `berlangsung` langsung ke `/exam/{id}/kerjakan` tanpa konfirmasi dan tanpa token (melanjutkan lewat `/state`, bukan `start`).
   - (c) Seperti (a), tetapi tata tertib diambil dari pengaturan tenant (butuh endpoint dan kolom baru, di luar F1-13.1), dan F1-13.1 menunggu sampai itu ada.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-23.
