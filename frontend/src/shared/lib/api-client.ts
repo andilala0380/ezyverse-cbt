@@ -2,7 +2,8 @@
 // - Menyisipkan `Authorization`, `Accept-Language`, dan `X-Client-Version` (FE §12).
 // - 401 `token_expired` → refresh sekali (single-flight) lalu request diulang. Saat impersonasi
 //   tidak ada refresh token (Q-101): 401 berarti sesi impersonasi selesai (Q-107).
-// - Respons galat diubah menjadi `ApiError` dari amplop `{code, message, details}` (BE §7.1).
+// - Respons galat diubah menjadi `ApiError` dari amplop `{code, message, details}` (BE §7.1),
+//   beserta `Retry-After` (detik) untuk galat 429.
 // `Idempotency-Key` menyusul saat OpenAPI menandai operasi idempoten.
 import createClient from "openapi-fetch";
 
@@ -19,14 +20,23 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: ErrorCode;
   readonly details: Record<string, unknown>;
+  /** Detik dari header `Retry-After`, atau `null` bila tidak ada atau bukan angka. */
+  readonly retryAfter: number | null;
 
-  constructor(status: number, envelope: ErrorEnvelope) {
+  constructor(status: number, envelope: ErrorEnvelope, retryAfter: number | null = null) {
     super(envelope.message);
     this.name = "ApiError";
     this.status = status;
     this.code = envelope.code;
     this.details = envelope.details;
+    this.retryAfter = retryAfter;
   }
+}
+
+function retryAfterSeconds(response: Response): number | null {
+  const value = response.headers.get("Retry-After");
+  if (value === null || !/^\d+$/.test(value.trim())) return null;
+  return Number(value.trim());
 }
 
 function isEnvelope(value: unknown): value is ErrorEnvelope {
@@ -106,7 +116,13 @@ export function authFetch(fetchImpl: Fetch = (r) => fetch(r)): Fetch {
         response = await fetchImpl(withHeaders(retry));
       }
     }
-    if (!response.ok) throw new ApiError(response.status, await readEnvelope(response));
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        await readEnvelope(response),
+        retryAfterSeconds(response),
+      );
+    }
     return response;
   };
 }

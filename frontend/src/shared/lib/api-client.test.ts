@@ -118,6 +118,22 @@ describe("api-client", () => {
     expect(errorMessage(error)).toBe("Data tidak valid.");
   });
 
+  it("Retry-After dibaca sebagai detik pada ApiError", async () => {
+    const limited = { code: "token_rate_limited", message: "Terlalu banyak.", details: {} };
+    const api = createApiClient(
+      async () =>
+        new Response(JSON.stringify(limited), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "120" },
+        }),
+    );
+    const error = await api.GET("/api/v1/bootstrap").catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 429, code: "token_rate_limited", retryAfter: 120 });
+    const plain = createApiClient(async () => json(422, limited));
+    const other = await plain.GET("/api/v1/bootstrap").catch((e: unknown) => e);
+    expect(other).toMatchObject({ retryAfter: null });
+  });
+
   it("respons tanpa amplop menjadi internal_error dengan teks katalog", async () => {
     const api = createApiClient(async () => new Response("Bad Gateway", { status: 502 }));
     const error = await api.GET("/api/v1/bootstrap").catch((e: unknown) => e);
