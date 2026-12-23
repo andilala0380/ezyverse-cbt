@@ -3,7 +3,7 @@
 Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
 jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
 
-Jumlah rute: 86 (publik 5, terautentikasi 6, berizin 70, platform 5). Setiap rute punya kasus positif dan negatif.
+Jumlah rute: 88 (publik 5, terautentikasi 6, berizin 72, platform 5). Setiap rute punya kasus positif dan negatif.
 
 | Metode | Path | Akses | Positif (2xx) | Negatif |
 | --- | --- | --- | --- | --- |
@@ -87,6 +87,8 @@ Jumlah rute: 86 (publik 5, terautentikasi 6, berizin 70, platform 5). Setiap rut
 | POST | `/api/v1/student/exams/{id}/start` | izin `exams:take` | `siswa` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/student/exams/{id}/paper` | izin `exams:take` | `siswa` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/student/exams/{id}/state` | izin `exams:take` | `siswa` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah`: 403 `forbidden` + `authz_decision_logs` |
+| POST | `/api/v1/student/exams/{id}/violations` | izin `exams:take` | `siswa` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah`: 403 `forbidden` + `authz_decision_logs` |
+| POST | `/api/v1/student/exams/{id}/indicators` | izin `exams:take` | `siswa` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/jobs/{id}` | terautentikasi | token sah | tanpa token: 401 `token_expired` |
 | GET | `/api/v1/platform/plans` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |
 | GET | `/api/v1/platform/tenants` | platform `super_admin_platform` | `super_admin_platform` | tanpa token: 401; host tenant: 404; `support_platform`: 403 `forbidden` + `platform_audit_logs` |

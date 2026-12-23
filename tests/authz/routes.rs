@@ -418,6 +418,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/student/exams/{id}/state",
         Expect::Perm("exams:take"),
     ),
+    (
+        Verb::Post,
+        "/api/v1/student/exams/{id}/violations",
+        Expect::Perm("exams:take"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/student/exams/{id}/indicators",
+        Expect::Perm("exams:take"),
+    ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
@@ -1141,23 +1151,7 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             .await
         }
         (Verb::Get, "/api/v1/student/exams/{id}/paper") => {
-            // Paper hanya untuk peserta yang sudah mulai: baris peserta `berlangsung` ditulis
-            // langsung, agar kasus ini tetap satu request (satu log penolakan bagi bukan pemegang).
-            let exam = open_exam(env, who).await;
-            if let Some(login) = who {
-                sqlx::query(
-                    "INSERT INTO exam_participants (tenant_id, id, exam_id, student_id, status,
-                                                    started_at)
-                     SELECT $1::uuid, gen_random_uuid(), $2::uuid, id, 'berlangsung', now()
-                       FROM students WHERE tenant_id = $1::uuid AND user_id = $3::uuid",
-                )
-                .bind(A)
-                .bind(&exam)
-                .bind(&login.user)
-                .execute(&mut env.superuser().await)
-                .await
-                .expect("peserta berlangsung");
-            }
+            let exam = running_exam(env, who).await;
             env.send(empty(request(
                 route.verb,
                 &format!("/api/v1/student/exams/{exam}/paper"),
@@ -1172,6 +1166,28 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 &format!("/api/v1/student/exams/{exam}/state"),
                 access,
             )))
+            .await
+        }
+        (Verb::Post, "/api/v1/student/exams/{id}/violations")
+        | (Verb::Post, "/api/v1/student/exams/{id}/indicators") => {
+            let exam = running_exam(env, who).await;
+            let (kind, report) = if route.path.ends_with("/violations") {
+                ("violations", "tab_hidden")
+            } else {
+                ("indicators", "render_stalled")
+            };
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/student/exams/{exam}/{kind}"),
+                    access,
+                ),
+                &json!({
+                    "client_event_id": "0193a000-0000-7000-8000-000000000e01",
+                    "type": report,
+                    "occurred_at": "2026-12-23T08:00:00Z",
+                }),
+            ))
             .await
         }
         // Rute lain tanpa parameter path dan tanpa body.
@@ -1378,6 +1394,27 @@ async fn insert_exam(env: &Env, package: &str) -> String {
 /// Ujian bertoken `123456` yang jendelanya sedang buka bagi `who` sebagai siswa: akun `who` diberi
 /// baris siswa (sekali), lalu ujian baru memuat kelas dan sesinya. Tanpa `who`, ujian yang tidak
 /// diikuti siapa pun.
+/// Ujian terbuka dengan pelaku sebagai peserta `berlangsung`. Baris peserta ditulis langsung, agar
+/// kasus tetap satu request (satu log penolakan bagi bukan pemegang).
+async fn running_exam(env: &Env, who: Option<&Login>) -> String {
+    let exam = open_exam(env, who).await;
+    if let Some(login) = who {
+        sqlx::query(
+            "INSERT INTO exam_participants (tenant_id, id, exam_id, student_id, status,
+                                            started_at)
+             SELECT $1::uuid, gen_random_uuid(), $2::uuid, id, 'berlangsung', now()
+               FROM students WHERE tenant_id = $1::uuid AND user_id = $3::uuid",
+        )
+        .bind(A)
+        .bind(&exam)
+        .bind(&login.user)
+        .execute(&mut env.superuser().await)
+        .await
+        .expect("peserta berlangsung");
+    }
+    exam
+}
+
 async fn open_exam(env: &Env, who: Option<&Login>) -> String {
     let package = insert_package(env, None).await;
     let exam = insert_exam(env, &package).await;

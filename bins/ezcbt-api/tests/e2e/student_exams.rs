@@ -7,6 +7,11 @@
 //! percobaan peserta itu dengan `Retry-After`, mulai lalu melanjutkan, urutan soal dibuat sekali,
 //! bukan peserta 404, dan peserta yang selesai tidak dapat memulai lagi. Siapa peserta diuji rinci
 //! di `crates/infrastructure/tests/student_exams.rs`; akses per izin di suite `tests/authz`.
+//!
+//! F1-14.1 (Q-134 opsi a): pelanggaran ke-5 memblokir peserta, kiriman ulang `client_event_id`
+//! tidak menambah strike, laporan hanya dari peserta yang sedang mengerjakan, body divalidasi dan
+//! dibatasi 4 KB, dan laporan ke-61 dalam 60 detik ditolak `quota_exceeded`. Hitungan strike,
+//! batas 100 indikasi, dan buka blokir diuji rinci di `crates/infrastructure/tests/anticheat.rs`.
 
 use application::ports::rbac::RbacStore as _;
 use axum::http::header::RETRY_AFTER;
@@ -516,4 +521,228 @@ async fn paper_dan_state_tanpa_kunci_jawaban() {
         let reply = call(env, Method::GET, path, &luar, None).await;
         assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
     }
+}
+
+/// Laporan anti-cheat `kind` (`violations` atau `indicators`).
+async fn report(env: &Env, who: &Login, exam: &str, kind: &str, body: Value) -> Reply {
+    call(
+        env,
+        Method::POST,
+        &format!("{STUDENT_EXAMS}/{exam}/{kind}"),
+        who,
+        Some(body),
+    )
+    .await
+}
+
+fn event(id: Uuid, kind: &str) -> Value {
+    json!({
+        "client_event_id": id.to_string(),
+        "type": kind,
+        "occurred_at": at(time::Duration::ZERO),
+    })
+}
+
+#[tokio::test]
+async fn pelanggaran_memblokir_indikasi_dan_rate_limit_laporan() {
+    let users = prepared().await;
+    let env = &users.env;
+    let master = bing_psat(&users).await;
+    let kelas = class(env, &users.admin, "X-1").await;
+    let other_class = class(env, &users.admin, "X-2").await;
+    let sesi = slot(env, &users.admin, "Sesi 1").await;
+    let open = exam(
+        &users,
+        &master,
+        "PSAT anti-cheat",
+        (at(-time::Duration::hours(1)), at(time::Duration::hours(1))),
+        (&kelas, &sesi),
+        false,
+        &essays(),
+    )
+    .await;
+    let exam_id = id(&open);
+    let token = open["token"].as_str().expect("token").to_owned();
+    let siswa = student(env, "siswa-strike", &kelas, &sesi).await;
+
+    // Bukan peserta: 404; belum mulai: 409 dengan status.
+    let outsider = student(env, "siswa-luar", &other_class, &sesi).await;
+    let reply = report(
+        env,
+        &outsider,
+        &exam_id,
+        "violations",
+        event(Uuid::now_v7(), "tab_hidden"),
+    )
+    .await;
+    assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
+    let reply = report(
+        env,
+        &siswa,
+        &exam_id,
+        "violations",
+        event(Uuid::now_v7(), "tab_hidden"),
+    )
+    .await;
+    assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+    assert_eq!(reply.body["details"]["status"], "terjadwal");
+    let reply = start(env, &siswa, &exam_id, &token).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // Body divalidasi per field, dan dibatasi 4 KB.
+    let reply = report(
+        env,
+        &siswa,
+        &exam_id,
+        "violations",
+        json!({ "client_event_id": "bukan-uuid", "type": "focus_api_spoofed" }),
+    )
+    .await;
+    assert_code(
+        &reply,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation_failed",
+    );
+    assert_eq!(
+        reply.body["details"]["fields"],
+        json!([
+            { "field": "client_event_id", "code": "invalid" },
+            { "field": "type", "code": "invalid" },
+            { "field": "occurred_at", "code": "required" },
+        ])
+    );
+    let mut large = event(Uuid::now_v7(), "tab_hidden");
+    large["padding"] = json!("x".repeat(5 * 1024));
+    let reply = report(env, &siswa, &exam_id, "violations", large).await;
+    assert_code(
+        &reply,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation_failed",
+    );
+
+    // Strike 1–4, kiriman ulang tidak dihitung, strike ke-5 memblokir (batas bawaan 5).
+    let first = Uuid::now_v7();
+    for n in 1..=4 {
+        let id = if n == 1 { first } else { Uuid::now_v7() };
+        let reply = report(
+            env,
+            &siswa,
+            &exam_id,
+            "violations",
+            event(id, "window_blur"),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({ "recorded": true, "strikes": n, "strike_limit": 5, "status": "berlangsung" })
+        );
+    }
+    let reply = report(
+        env,
+        &siswa,
+        &exam_id,
+        "violations",
+        event(first, "window_blur"),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        json!({ "recorded": false, "strikes": 4, "strike_limit": 5, "status": "berlangsung" })
+    );
+    let reply = report(
+        env,
+        &siswa,
+        &exam_id,
+        "violations",
+        event(Uuid::now_v7(), "fullscreen_exit"),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        json!({ "recorded": true, "strikes": 5, "strike_limit": 5, "status": "diblokir" })
+    );
+    let reply = call(
+        env,
+        Method::GET,
+        &format!("{STUDENT_EXAMS}/{exam_id}/state"),
+        &siswa,
+        None,
+    )
+    .await;
+    assert_eq!(reply.body["status"], "diblokir", "{}", reply.body);
+    for kind in ["violations", "indicators"] {
+        let body = event(
+            Uuid::now_v7(),
+            if kind == "violations" {
+                "tab_hidden"
+            } else {
+                "render_stalled"
+            },
+        );
+        let reply = report(env, &siswa, &exam_id, kind, body).await;
+        assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+        assert_eq!(reply.body["details"]["status"], "diblokir");
+    }
+
+    // Indikasi fokus bukan strike; satu rate limit untuk kedua jenis laporan.
+    let kedua = student(env, "siswa-indikasi", &kelas, &sesi).await;
+    let reply = start(env, &kedua, &exam_id, &token).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let indicator = Uuid::now_v7();
+    let reply = report(
+        env,
+        &kedua,
+        &exam_id,
+        "indicators",
+        event(indicator, "focus_lost_without_blur"),
+    )
+    .await;
+    assert_eq!(reply.body, json!({ "recorded": true, "count": 1 }));
+    let reply = report(
+        env,
+        &kedua,
+        &exam_id,
+        "indicators",
+        event(indicator, "focus_lost_without_blur"),
+    )
+    .await;
+    assert_eq!(reply.body, json!({ "recorded": false, "count": 1 }));
+    let reply = report(
+        env,
+        &kedua,
+        &exam_id,
+        "violations",
+        event(Uuid::now_v7(), "tab_hidden"),
+    )
+    .await;
+    assert_eq!(reply.body["strikes"], 1, "{}", reply.body);
+    for _ in 4..=60 {
+        let reply = report(
+            env,
+            &kedua,
+            &exam_id,
+            "indicators",
+            event(Uuid::now_v7(), "render_stalled"),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
+    let reply = report(
+        env,
+        &kedua,
+        &exam_id,
+        "violations",
+        event(Uuid::now_v7(), "tab_hidden"),
+    )
+    .await;
+    assert_code(&reply, StatusCode::TOO_MANY_REQUESTS, "quota_exceeded");
+    assert_eq!(reply.body["details"], json!({ "scope": "violation" }));
+    let retry: u32 = reply
+        .headers
+        .get(RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .expect("Retry-After");
+    assert!((1..=60).contains(&retry), "{retry}");
 }
