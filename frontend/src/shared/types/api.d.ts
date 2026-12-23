@@ -920,6 +920,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/exams/{id}/indicators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Melaporkan indikasi fokus untuk pengawas; bukan strike. */
+        post: operations["report_indicator"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/student/exams/{id}/paper": {
         parameters: {
             query?: never;
@@ -965,6 +982,23 @@ export interface paths {
         get: operations["exam_state"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/exams/{id}/violations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Melaporkan pelanggaran (keluar layar penuh, tab tersembunyi, jendela kehilangan fokus). */
+        post: operations["report_violation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1490,6 +1524,37 @@ export interface components {
         ImpersonationResponse: {
             /** @description RFC 3339. */
             ends_at: string;
+        };
+        /** @description Laporan indikasi fokus (Q-134). */
+        IndicatorRequest: {
+            /**
+             * @description UUID buatan klien; laporan dengan ID yang sudah tercatat tidak dicatat ulang.
+             * @default
+             */
+            client_event_id?: string;
+            /**
+             * Format: date-time
+             * @description Waktu perangkat saat kejadian (RFC 3339), hanya informasi.
+             * @default
+             */
+            occurred_at?: string;
+            /**
+             * @description `focus_api_spoofed`, `focus_lost_without_blur`, atau `render_stalled`.
+             * @default
+             */
+            type?: string;
+        };
+        IndicatorResponse: {
+            /**
+             * Format: int64
+             * @description Indikasi tersimpan peserta.
+             */
+            count: number;
+            /**
+             * @description `false` bila `client_event_id` sudah tercatat atau sudah 100 indikasi; tidak ada yang
+             *     berubah.
+             */
+            recorded: boolean;
         };
         /** @description Job import yang dibuat. Progresnya dikirim event `job_progress` ke pembuatnya. */
         JobAccepted: {
@@ -2492,6 +2557,41 @@ export interface components {
             /** @description Kode peran `users.role` (Q-037). */
             role: string;
             username: string;
+        };
+        /** @description Laporan pelanggaran (Q-134). */
+        ViolationRequest: {
+            /**
+             * @description UUID buatan klien; laporan dengan ID yang sudah tercatat tidak dicatat ulang.
+             * @default
+             */
+            client_event_id?: string;
+            /**
+             * Format: date-time
+             * @description Waktu perangkat saat kejadian (RFC 3339), hanya informasi.
+             * @default
+             */
+            occurred_at?: string;
+            /**
+             * @description `fullscreen_exit`, `tab_hidden` (termasuk minimize), atau `window_blur`.
+             * @default
+             */
+            type?: string;
+        };
+        ViolationResponse: {
+            /** @description `false` bila `client_event_id` sudah tercatat; tidak ada yang berubah. */
+            recorded: boolean;
+            /** @description Status peserta sesudahnya; `diblokir` bila strike mencapai batas. */
+            status: string;
+            /**
+             * Format: int64
+             * @description Batas strike sekolah.
+             */
+            strike_limit: number;
+            /**
+             * Format: int64
+             * @description Pelanggaran sejak blokir terakhir dibuka.
+             */
+            strikes: number;
         };
     };
     responses: never;
@@ -5176,6 +5276,42 @@ export interface operations {
             };
         };
     };
+    report_indicator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IndicatorRequest"];
+            };
+        };
+        responses: {
+            /** @description Indikasi tercatat, atau `recorded: false` bila `client_event_id` sudah tercatat atau peserta sudah punya 100 indikasi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndicatorResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `validation_failed` bila body tidak valid atau lebih dari 4 KB; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `quota_exceeded` (429, `Retry-After`, `details.scope` = `violation`) setelah 60 laporan pelanggaran dan indikasi dalam 60 detik. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     exam_paper: {
         parameters: {
             query?: never;
@@ -5266,6 +5402,42 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    report_violation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationRequest"];
+            };
+        };
+        responses: {
+            /** @description Pelanggaran tercatat sebagai strike, atau `recorded: false` bila `client_event_id` sudah tercatat. Strike mencapai batas sekolah memblokir peserta dalam transaksi yang sama (`status` = `diblokir`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `validation_failed` bila body tidak valid atau lebih dari 4 KB; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `quota_exceeded` (429, `Retry-After`, `details.scope` = `violation`) setelah 60 laporan pelanggaran dan indikasi dalam 60 detik. */
             default: {
                 headers: {
                     [name: string]: unknown;
