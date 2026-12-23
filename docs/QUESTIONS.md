@@ -1238,7 +1238,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi tata tertib diambil dari pengaturan tenant (butuh endpoint dan kolom baru, di luar F1-13.1), dan F1-13.1 menunggu sampai itu ada.
 - Jawaban: (a) — pemilik produk, 2026-12-23.
 
-## Q-134 · OPEN · 2026-12-23
+## Q-134 · ANSWERED · 2026-12-23
 - Tugas: F1-14.1; memengaruhi F1-14.2 (anti-cheat klien, outbox `violation`/`indicator`), PRC-05 (buka blokir), laporan `GET /admin/exams/:id/violations` dan `/focus-indicators`
 - Dokumen: PRD AC-02 (strike di server, batas tenant bawaan 5, mencapai batas → `diblokir`), AC-03 (riwayat tidak dihapus; `resolved_at/by`, `unblocked_at/by`; strike dihitung ulang sejak buka blokir), AC-04 (indikasi fokus: API fokus dipalsukan, fokus hilang tanpa *blur*, halaman tak dirender > 5 detik; bukan strike; maks. 100 per peserta), AC-06 (batas body dan rate limit per peserta), 7.3 (`violation` ke exam staff + staff, `focus_indicator` ke exam staff, `participant_status`), 8 (tabel `exam_violations`, `exam_focus_indicators`), 9 (`POST /student/exams/:id/violations`, `/indicators`); BE §8.5 (`t:{tid}:rl:violation:{participant}`, batas "Konfigurasi"), §7.2 (katalog galat tanpa kode rate limit umum), §10.4 (partisi bulanan `exam_violations`, `exam_focus_indicators`), §13.6 (`client_event_id` idempoten, strike sejak `strike_reset_at`, blokir dalam transaksi yang sama); FE §11.5 (`fullscreen_exit`, `visibilitychange` hidden, `blur`); `tenant_settings.strike_limit` (migrasi 0002); Q-130 (perpindahan `block`, pelaku sistem)
 - Pertanyaan: (1) Jenis pelanggaran dan jenis indikasi fokus apa saja (nilai teks)? (2) Body dan respons kedua endpoint, termasuk pengiriman ulang `client_event_id` yang sama? (3) Status peserta mana yang boleh mengirim? (4) Bagaimana idempotensi dijamin, padahal tabel dipartisi per `created_at` sehingga UNIQUE harus memuat kolom partisi? (5) Indikasi ke-101 dan seterusnya: galat atau diabaikan? (6) Angka batas body dan rate limit, kode galat saat rate limit terlampaui (katalog hanya punya `token_rate_limited` dan `quota_exceeded`), dan perilaku saat Dragonfly mati? (7) Isi `data` event `violation` dan `focus_indicator`?
@@ -1257,4 +1257,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - Partisi kedua tabel ikut dibuat `ensure_monthly_partitions` (job `partition_maintenance`).
   - (b) Seperti (a), tetapi rate limit memakai kode galat baru `violation_rate_limited` (429) lewat ADR yang menambah katalog BE §7.2, dan Dragonfly mati → 500 seperti mulai ujian.
   - (c) Seperti (a), tetapi idempotensi lewat tabel tak berpartisi `exam_event_ids` (`participant_id`, `client_event_id` UNIQUE) yang diisi bersama sisipan pelanggaran/indikasi.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-23.
