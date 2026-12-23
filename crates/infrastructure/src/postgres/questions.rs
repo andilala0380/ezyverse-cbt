@@ -15,13 +15,20 @@
 //!   dihapus dikeluarkan, dalam transaksi yang sama (Q-128). Membuat dan menghapus soal mengunci
 //!   baris paket `FOR UPDATE`, sedangkan membuat ujian atau mengganti paketnya mengunci `FOR
 //!   SHARE`, sehingga daftar soal ujian tidak tertinggal.
+//! - **Kunci paket (QB-12, Q-135):** membuat, menyunting, dan menghapus soal lebih dulu mengunci
+//!   baris paket lewat [`guard_package`] dan ditolak bila paket sudah dikerjakan peserta. Paket
+//!   selalu dikunci sebelum wacana, sama seperti adapter wacana.
+//! - **Saringan (QB-11):** `type` dan `missing_key` disaring di luar `row_number()`, sehingga
+//!   nomor soal tetap nomor di paket. *Tanpa kunci* di SQL mengikuti [`Question::missing_key`]:
+//!   tipe berkunci opsi (`QuestionType::keyed_by_options`) tanpa satu pun opsi `is_correct`.
 
 use std::collections::{HashMap, HashSet};
 
 use application::ports::audit::AuditEntry;
 use application::ports::questions::{
-    NewQuestion, Question, QuestionBody, QuestionOption, QuestionPair, QuestionPortError,
-    QuestionQuery, QuestionSaved, QuestionStatement, QuestionStore,
+    NewQuestion, Question, QuestionBody, QuestionDeleted, QuestionOption, QuestionPair,
+    QuestionPortError, QuestionQuery, QuestionSaved, QuestionStatement, QuestionStore,
+    QuestionSummary,
 };
 use domain::identity::UserId;
 use domain::media::MediaAssetId;
@@ -34,6 +41,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
+use super::question_packages::{PackageGuard, guard_package};
 use super::{PgTenantUnitOfWork, TenantTx};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> QuestionPortError {
@@ -489,16 +497,25 @@ impl QuestionStore for PgQuestions {
                  FROM (SELECT id, package_id, passage_id, type AS kind, content, explanation,
                               (weight * 100)::integer AS weight, sort_order,
                               row_number() OVER (ORDER BY sort_order) AS number,
-                              created_at, updated_at
+                              created_at, updated_at,
+                              type IN ('multiple_choice', 'complex_multiple_choice', 'true_false')
+                              AND NOT EXISTS (SELECT 1 FROM question_options o
+                                               WHERE o.tenant_id = questions.tenant_id
+                                                 AND o.question_id = questions.id
+                                                 AND o.is_correct) AS missing_key
                          FROM questions
                         WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL) q
-                WHERE $3::integer IS NULL OR sort_order > $3
+                WHERE ($3::integer IS NULL OR sort_order > $3)
+                  AND ($5::text IS NULL OR kind = $5)
+                  AND ($6::boolean IS NULL OR missing_key = $6)
                 ORDER BY sort_order
                 LIMIT $4"#,
             tenant.as_uuid(),
             package.as_uuid(),
             query.after,
-            i64::from(query.fetch)
+            i64::from(query.fetch),
+            query.kind.map(|kind| kind.as_str()),
+            query.missing_key
         )
         .fetch_all(tx.conn())
         .await
@@ -506,6 +523,50 @@ impl QuestionStore for PgQuestions {
         let questions = with_parts(&mut tx, rows).await?;
         tx.commit().await.map_err(port)?;
         Ok(questions)
+    }
+
+    async fn summary(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+    ) -> Result<QuestionSummary, QuestionPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let rows = sqlx::query!(
+            r#"SELECT type AS "kind!", count(*) AS "total!",
+                      count(*) FILTER (
+                          WHERE type IN ('multiple_choice', 'complex_multiple_choice', 'true_false')
+                            AND NOT EXISTS (SELECT 1 FROM question_options o
+                                             WHERE o.tenant_id = q.tenant_id
+                                               AND o.question_id = q.id
+                                               AND o.is_correct)
+                      ) AS "missing_key!"
+                 FROM questions q
+                WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL
+                GROUP BY type"#,
+            tenant.as_uuid(),
+            package.as_uuid()
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        let mut summary = QuestionSummary {
+            total: 0,
+            missing_key: 0,
+            by_type: QuestionType::ALL.into_iter().map(|kind| (kind, 0)).collect(),
+        };
+        for row in rows {
+            let kind = QuestionType::parse(&row.kind).map_err(port)?;
+            let total = u32::try_from(row.total).map_err(port)?;
+            summary.total = summary.total.saturating_add(total);
+            summary.missing_key = summary
+                .missing_key
+                .saturating_add(u32::try_from(row.missing_key).map_err(port)?);
+            if let Some(slot) = summary.by_type.iter_mut().find(|(k, _)| *k == kind) {
+                slot.1 = total;
+            }
+        }
+        Ok(summary)
     }
 
     async fn find(
@@ -595,18 +656,13 @@ impl QuestionStore for PgQuestions {
         audit: &AuditEntry,
     ) -> Result<QuestionSaved, QuestionPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let package = sqlx::query_scalar!(
-            "SELECT id FROM question_packages
-              WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
-                FOR UPDATE",
-            tenant.as_uuid(),
-            question.package_id.as_uuid()
-        )
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(port)?;
-        if package.is_none() {
-            return Ok(QuestionSaved::NotFound);
+        match guard_package(&mut tx, question.package_id)
+            .await
+            .map_err(port)?
+        {
+            PackageGuard::Missing => return Ok(QuestionSaved::NotFound),
+            PackageGuard::Locked => return Ok(QuestionSaved::Locked),
+            PackageGuard::Open => {}
         }
         let body = &question.body;
         if !lock_passage(&mut tx, question.package_id, body.passage_id).await? {
@@ -663,6 +719,11 @@ impl QuestionStore for PgQuestions {
         audit: &AuditEntry,
     ) -> Result<QuestionSaved, QuestionPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        match guard_package(&mut tx, package).await.map_err(port)? {
+            PackageGuard::Missing => return Ok(QuestionSaved::NotFound),
+            PackageGuard::Locked => return Ok(QuestionSaved::Locked),
+            PackageGuard::Open => {}
+        }
         if !lock_passage(&mut tx, package, body.passage_id).await? {
             return Ok(QuestionSaved::PassageUnavailable);
         }
@@ -700,16 +761,13 @@ impl QuestionStore for PgQuestions {
         package: QuestionPackageId,
         id: QuestionId,
         audit: &AuditEntry,
-    ) -> Result<bool, QuestionPortError> {
+    ) -> Result<QuestionDeleted, QuestionPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        sqlx::query!(
-            "SELECT id FROM question_packages WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
-            tenant.as_uuid(),
-            package.as_uuid()
-        )
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(port)?;
+        match guard_package(&mut tx, package).await.map_err(port)? {
+            PackageGuard::Missing => return Ok(QuestionDeleted::NotFound),
+            PackageGuard::Locked => return Ok(QuestionDeleted::Locked),
+            PackageGuard::Open => {}
+        }
         let deleted = sqlx::query!(
             "UPDATE questions SET deleted_at = now(), updated_at = now()
               WHERE tenant_id = $1 AND package_id = $2 AND id = $3 AND deleted_at IS NULL",
@@ -721,7 +779,7 @@ impl QuestionStore for PgQuestions {
         .await
         .map_err(port)?;
         if deleted.rows_affected() == 0 {
-            return Ok(false);
+            return Ok(QuestionDeleted::NotFound);
         }
         sqlx::query!(
             "DELETE FROM exam_questions WHERE tenant_id = $1 AND question_id = $2",
@@ -733,6 +791,6 @@ impl QuestionStore for PgQuestions {
         .map_err(port)?;
         insert_audit_entry(&mut tx, audit).await.map_err(port)?;
         tx.commit().await.map_err(port)?;
-        Ok(true)
+        Ok(QuestionDeleted::Deleted)
     }
 }
