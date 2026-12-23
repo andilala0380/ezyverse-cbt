@@ -148,6 +148,8 @@ impl Modify for BearerAuth {
         crate::student::start_exam,
         crate::student::exam_paper,
         crate::student::exam_state,
+        crate::student::report_violation,
+        crate::student::report_indicator,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,

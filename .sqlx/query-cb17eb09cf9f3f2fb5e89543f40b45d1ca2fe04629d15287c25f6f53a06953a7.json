@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\"\n                 FROM exam_violations\n                WHERE tenant_id = $1 AND participant_id = $2\n                  AND ($3::timestamptz IS NULL OR created_at >= $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "cb17eb09cf9f3f2fb5e89543f40b45d1ca2fe04629d15287c25f6f53a06953a7"
+}

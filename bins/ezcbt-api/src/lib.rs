@@ -55,8 +55,8 @@ use infrastructure::cedar::{
 use infrastructure::crypto::KeyRing;
 use infrastructure::dragonfly::{
     DragonflyClient, DragonflyGrantCache, DragonflyHostCache, DragonflyLoginCounter,
-    DragonflyMessages, DragonflyPublisher, DragonflyRevocations, DragonflySessionRegistry,
-    DragonflySubscriber, DragonflyTokenAttempts, DragonflyWsTickets,
+    DragonflyMessages, DragonflyPublisher, DragonflyReportRateLimiter, DragonflyRevocations,
+    DragonflySessionRegistry, DragonflySubscriber, DragonflyTokenAttempts, DragonflyWsTickets,
 };
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
@@ -327,6 +327,7 @@ pub fn app(deps: Deps<'_>) -> App {
             PgStudentExams::new(pool.clone()),
             PgParticipants::new(pool.clone()),
             DragonflyTokenAttempts::new(dragonfly.clone()),
+            DragonflyReportRateLimiter::new(dragonfly.clone()),
             DragonflyPublisher::new(dragonfly.clone()),
             Arc::clone(&authorizer),
         ),
