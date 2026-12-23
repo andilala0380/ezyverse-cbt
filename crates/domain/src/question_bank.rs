@@ -139,6 +139,16 @@ text_enum!(QuestionBankError;
 );
 
 impl QuestionType {
+    /// Keenam tipe, urut tampil filter Jenis Soal (QB-03, QB-11).
+    pub const ALL: [Self; 6] = [
+        Self::MultipleChoice,
+        Self::ComplexMultipleChoice,
+        Self::TrueFalse,
+        Self::MultipleTrueFalse,
+        Self::Matching,
+        Self::Essay,
+    ];
+
     /// Tipe yang kuncinya ditandai di opsi, sehingga soal tanpa opsi benar ditolak
     /// `missing_answer_key` (QB-07).
     pub const fn keyed_by_options(self) -> bool {
@@ -574,6 +584,27 @@ mod passage_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn semua_tipe_soal_sekali_dan_tiga_berkunci_opsi() {
+        let names: BTreeSet<&str> = QuestionType::ALL.iter().map(|kind| kind.as_str()).collect();
+        assert_eq!(names.len(), QuestionType::ALL.len());
+        for kind in QuestionType::ALL {
+            assert_eq!(QuestionType::parse(kind.as_str()), Ok(kind));
+        }
+        let keyed: Vec<QuestionType> = QuestionType::ALL
+            .into_iter()
+            .filter(|kind| kind.keyed_by_options())
+            .collect();
+        assert_eq!(
+            keyed,
+            [
+                QuestionType::MultipleChoice,
+                QuestionType::ComplexMultipleChoice,
+                QuestionType::TrueFalse
+            ]
+        );
+    }
 
     #[test]
     fn nama_dipangkas_dan_dibatasi() {
