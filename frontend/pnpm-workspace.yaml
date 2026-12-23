@@ -14,3 +14,5 @@ overrides:
   "css-what@>=3.0.0 <8.1.0": "^8.1.0"
   # parse5 8 (GHSA-wp8c-jm64-5g84) lewat cheerio i18next-parser; API parse/serialize yang dipakai cheerio tetap.
   "parse5@>=7.0.0 <8.1.1": "^8.1.1"
+  # domutils 4.1 (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, dkk.) lewat cheerio i18next-parser; ESM, dimuat Node >= 20.19.
+  "domutils@>=1.0.0 <4.1.0": "^4.1.2"
