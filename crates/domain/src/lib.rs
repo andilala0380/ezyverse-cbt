@@ -48,6 +48,7 @@ macro_rules! text_enum {
     };
 }
 
+pub mod anticheat;
 pub mod archive;
 pub mod audit;
 pub mod authz;
