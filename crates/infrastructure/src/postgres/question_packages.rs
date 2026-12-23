@@ -44,6 +44,7 @@ struct PackageRow {
     exam_type_id: Uuid,
     owner_id: Uuid,
     owner_username: String,
+    locked: bool,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
 }
@@ -69,6 +70,7 @@ fn package(
         owner_id: UserId::from_uuid(row.owner_id),
         owner_username: row.owner_username,
         shares,
+        locked: row.locked,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })
@@ -119,11 +121,13 @@ async fn fetch_package(
 ) -> Result<Option<QuestionPackage>, QuestionPackagePortError> {
     let row = sqlx::query_as!(
         PackageRow,
-        "SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,
-                u.username AS owner_username, p.created_at, p.updated_at
-           FROM question_packages p
-           JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
-          WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL",
+        r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,
+                  u.username AS owner_username,
+                  question_package_locked(p.tenant_id, p.id) AS "locked!",
+                  p.created_at, p.updated_at
+             FROM question_packages p
+             JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
+            WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL"#,
         tx.tenant_id().as_uuid(),
         id.as_uuid()
     )
@@ -131,6 +135,54 @@ async fn fetch_package(
     .await
     .map_err(port)?;
     Ok(with_shares(tx, row.into_iter().collect()).await?.pop())
+}
+
+/// Hasil [`guard_package`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PackageGuard {
+    /// Paket tidak ada atau sudah dihapus.
+    Missing,
+    /// Sudah dikerjakan peserta (QB-12, Q-135).
+    Locked,
+    /// Boleh diubah isinya; baris paket terkunci `FOR UPDATE` sampai transaksi selesai.
+    Open,
+}
+
+/// Mengunci baris paket `FOR UPDATE` lalu memeriksa kunci QB-12, sebelum soal atau wacananya
+/// diubah. Mulai ujian mengunci baris yang sama `FOR SHARE` sebelum mengisi `started_at`,
+/// sehingga keduanya berurutan.
+///
+/// Pemeriksaan sengaja pernyataan terpisah: di READ COMMITTED, subquery dalam pernyataan yang
+/// menunggu kunci baris memakai snapshot dari sebelum menunggu dan tidak melihat `started_at`
+/// yang baru di-commit; pernyataan berikutnya memakai snapshot baru.
+pub(crate) async fn guard_package(
+    tx: &mut TenantTx<'_>,
+    package: QuestionPackageId,
+) -> Result<PackageGuard, sqlx::Error> {
+    let found = sqlx::query_scalar!(
+        "SELECT id FROM question_packages
+          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+            FOR UPDATE",
+        tx.tenant_id().as_uuid(),
+        package.as_uuid()
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    if found.is_none() {
+        return Ok(PackageGuard::Missing);
+    }
+    let locked = sqlx::query_scalar!(
+        r#"SELECT question_package_locked($1, $2) AS "locked!""#,
+        tx.tenant_id().as_uuid(),
+        package.as_uuid()
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(if locked {
+        PackageGuard::Locked
+    } else {
+        PackageGuard::Open
+    })
 }
 
 #[derive(Clone)]
@@ -163,7 +215,9 @@ impl QuestionPackageStore for PgQuestionPackages {
         let rows = sqlx::query_as!(
             PackageRow,
             r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id,
-                      p.owner_id, u.username AS owner_username, p.created_at, p.updated_at
+                      p.owner_id, u.username AS owner_username,
+                      question_package_locked(p.tenant_id, p.id) AS "locked!",
+                      p.created_at, p.updated_at
                  FROM question_packages p
                  JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
                 WHERE p.tenant_id = $1 AND p.deleted_at IS NULL

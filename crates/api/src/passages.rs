@@ -264,7 +264,7 @@ where
     request_body = CreatePassageRequest,
     responses(
         (status = 201, description = "Wacana dibuat.", body = PassageResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn create_passage<P, S, A>(
@@ -332,7 +332,7 @@ where
     request_body = UpdatePassageRequest,
     responses(
         (status = 200, description = "Wacana diganti.", body = PassageResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn update_passage<P, S, A>(
@@ -370,7 +370,7 @@ where
     params(("id" = String, Path, description = "ID wacana.")),
     responses(
         (status = 204, description = "Wacana dihapus."),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn delete_passage<P, S, A>(

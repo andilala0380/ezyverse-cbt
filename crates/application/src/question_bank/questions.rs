@@ -12,6 +12,10 @@
 //! - **Wacana:** `passage_id` opsional harus wacana paket yang sama yang belum dihapus (Q-127).
 //! - **Urutan:** `sort_order` ditetapkan adapter saat soal dibuat dan tidak pernah berubah; menyunting
 //!   mempertahankan ID opsi, pernyataan, dan pasangan yang dikirim kembali.
+//! - **Saringan (QB-11, Q-135):** `type` dan `missing_key`; nomor soal tetap nomor di paket dan
+//!   `summary` menghitung seluruh soal paket tanpa saringan.
+//! - **Kunci paket (QB-12, Q-135):** buat, ubah, dan hapus soal pada paket yang sudah dikerjakan
+//!   peserta ditolak `package_locked`, setelah izin, `not_found`, dan validasi body.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -29,14 +33,16 @@ use shared::error::{AppError, ValidationCode};
 use shared::pagination::{Page, decode_cursor, page_limit};
 use uuid::Uuid;
 
+use super::package_locked;
 use super::packages::ManagePackages;
 use crate::master::Fields;
 use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Authorizer, Principal, Resource};
 use crate::ports::question_packages::QuestionPackageStore;
 use crate::ports::questions::{
-    NewQuestion, Question, QuestionBody, QuestionOption, QuestionPair, QuestionPortError,
-    QuestionQuery, QuestionSaved, QuestionStatement, QuestionStore,
+    NewQuestion, Question, QuestionBody, QuestionDeleted, QuestionOption, QuestionPair,
+    QuestionPortError, QuestionQuery, QuestionSaved, QuestionStatement, QuestionStore,
+    QuestionSummary,
 };
 
 impl From<QuestionPortError> for AppError {
@@ -56,6 +62,17 @@ const RESOURCE_TYPE: &str = "question";
 pub struct ListQuestionsInput {
     pub cursor: Option<String>,
     pub limit: Option<u32>,
+    /// Salah satu dari enam tipe soal.
+    pub kind: Option<String>,
+    /// `true` atau `false`.
+    pub missing_key: Option<String>,
+}
+
+/// Satu halaman soal beserta jumlah soal paket tanpa saringan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionList {
+    pub page: Page<Question>,
+    pub summary: QuestionSummary,
 }
 
 /// Satu opsi di body; `id` = opsi lama yang dipertahankan saat menyunting.
@@ -329,6 +346,7 @@ fn saved(outcome: QuestionSaved, missing: &'static str) -> Result<Question, AppE
         QuestionSaved::Saved(question) => Ok(*question),
         QuestionSaved::NotFound => Err(AppError::not_found(missing)),
         QuestionSaved::PassageUnavailable => Err(crate::master::field("passage_id", "invalid")),
+        QuestionSaved::Locked => Err(package_locked()),
     }
 }
 
@@ -422,13 +440,13 @@ where
         }
     }
 
-    /// Satu halaman soal paket yang terlihat oleh pelaku, urut `sort_order`.
+    /// Satu halaman soal paket yang terlihat oleh pelaku, urut `sort_order`, beserta jumlahnya.
     pub async fn list(
         &self,
         who: &Principal,
         package: QuestionPackageId,
         input: ListQuestionsInput,
-    ) -> Result<Page<Question>, AppError> {
+    ) -> Result<QuestionList, AppError> {
         self.packages.visible(who, package).await?;
         let mut fields = Fields::default();
         let after = match input.cursor.as_deref() {
@@ -445,18 +463,45 @@ where
         if limit.is_none() {
             fields.push("limit", "invalid");
         }
+        let kind = match input.kind.as_deref() {
+            None => Some(None),
+            Some(kind) => match QuestionType::parse(kind) {
+                Ok(kind) => Some(Some(kind)),
+                Err(_) => {
+                    fields.push("type", "invalid");
+                    None
+                }
+            },
+        };
+        let missing_key = match input.missing_key.as_deref() {
+            None => Some(None),
+            Some("true") => Some(Some(true)),
+            Some("false") => Some(Some(false)),
+            Some(_) => {
+                fields.push("missing_key", "invalid");
+                None
+            }
+        };
         fields.finish()?;
-        let (Some(after), Some(limit)) = (after, limit) else {
+        let (Some(after), Some(limit), Some(kind), Some(missing_key)) =
+            (after, limit, kind, missing_key)
+        else {
             return Err(AppError::internal("saringan soal tidak lengkap"));
         };
         let query = QuestionQuery {
             after,
             fetch: limit.saturating_add(1),
+            kind,
+            missing_key,
         };
         let rows = self.store.list(who.tenant, package, &query).await?;
-        Ok(Page::from_rows(rows, limit, |question| QuestionCursor {
-            sort_order: question.sort_order,
-        }))
+        let summary = self.store.summary(who.tenant, package).await?;
+        Ok(QuestionList {
+            page: Page::from_rows(rows, limit, |question| QuestionCursor {
+                sort_order: question.sort_order,
+            }),
+            summary,
+        })
     }
 
     /// Satu soal di paket yang terlihat oleh pelaku.
@@ -543,10 +588,10 @@ where
             .permitted(who, package, perm::QUESTIONS_DELETE)
             .await?;
         let entry = audit(who, AuditAction::QuestionDelete, package, id);
-        if self.store.delete(who.tenant, package, id, &entry).await? {
-            Ok(())
-        } else {
-            Err(AppError::not_found(ENTITY))
+        match self.store.delete(who.tenant, package, id, &entry).await? {
+            QuestionDeleted::Deleted => Ok(()),
+            QuestionDeleted::NotFound => Err(AppError::not_found(ENTITY)),
+            QuestionDeleted::Locked => Err(package_locked()),
         }
     }
 }
@@ -578,7 +623,10 @@ mod tests {
         passage_gone: bool,
         created: Mutex<Vec<(NewQuestion, AuditEntry)>>,
         updated: Mutex<Vec<QuestionBody>>,
-        deleted: bool,
+        deleted: Option<QuestionDeleted>,
+        /// Paket sudah dikerjakan peserta: buat dan ubah dijawab `Locked`.
+        locked: bool,
+        queries: Mutex<Vec<QuestionQuery>>,
     }
 
     impl QuestionStore for &Store {
@@ -586,9 +634,25 @@ mod tests {
             &self,
             _: TenantId,
             _: QuestionPackageId,
-            _: &QuestionQuery,
+            query: &QuestionQuery,
         ) -> Result<Vec<Question>, QuestionPortError> {
+            self.queries.lock().unwrap().push(*query);
             Ok(self.existing.clone().into_iter().collect())
+        }
+
+        async fn summary(
+            &self,
+            _: TenantId,
+            _: QuestionPackageId,
+        ) -> Result<QuestionSummary, QuestionPortError> {
+            Ok(QuestionSummary {
+                total: 3,
+                missing_key: 1,
+                by_type: QuestionType::ALL
+                    .into_iter()
+                    .map(|kind| (kind, 0))
+                    .collect(),
+            })
         }
 
         async fn find(
@@ -635,6 +699,9 @@ mod tests {
             new: &NewQuestion,
             audit: &AuditEntry,
         ) -> Result<QuestionSaved, QuestionPortError> {
+            if self.locked {
+                return Ok(QuestionSaved::Locked);
+            }
             if self.passage_gone {
                 return Ok(QuestionSaved::PassageUnavailable);
             }
@@ -656,6 +723,9 @@ mod tests {
             body: &QuestionBody,
             _: &AuditEntry,
         ) -> Result<QuestionSaved, QuestionPortError> {
+            if self.locked {
+                return Ok(QuestionSaved::Locked);
+            }
             self.updated.lock().unwrap().push(body.clone());
             Ok(self.existing.clone().map_or(QuestionSaved::NotFound, |q| {
                 QuestionSaved::Saved(Box::new(q))
@@ -668,8 +738,8 @@ mod tests {
             _: QuestionPackageId,
             _: QuestionId,
             _: &AuditEntry,
-        ) -> Result<bool, QuestionPortError> {
-            Ok(self.deleted)
+        ) -> Result<QuestionDeleted, QuestionPortError> {
+            Ok(self.deleted.unwrap_or(QuestionDeleted::NotFound))
         }
     }
 
@@ -973,14 +1043,113 @@ mod tests {
                 ListQuestionsInput {
                     cursor: Some("zz".to_owned()),
                     limit: Some(0),
+                    kind: Some("pilihan_ganda".to_owned()),
+                    missing_key: Some("1".to_owned()),
                 },
             )
             .await
             .unwrap_err();
         assert_eq!(
             fields(&err),
-            pairs(&[("cursor", "invalid"), ("limit", "invalid")])
+            pairs(&[
+                ("cursor", "invalid"),
+                ("limit", "invalid"),
+                ("type", "invalid"),
+                ("missing_key", "invalid"),
+            ])
         );
+    }
+
+    #[tokio::test]
+    async fn saringan_tipe_dan_tanpa_kunci_beserta_ringkasan() {
+        let fake = owned();
+        let store = Store {
+            existing: Some(stored_choice()),
+            ..Store::default()
+        };
+        let uc = ManageQuestions::new(ManagePackages::new(&fake, &fake), &store);
+        let list = uc
+            .list(
+                &principal(GURU),
+                PACKAGE,
+                ListQuestionsInput {
+                    kind: Some("true_false".to_owned()),
+                    missing_key: Some("true".to_owned()),
+                    ..ListQuestionsInput::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(list.page.items.len(), 1);
+        assert_eq!((list.summary.total, list.summary.missing_key), (3, 1));
+        let query = store.queries.lock().unwrap()[0];
+        assert_eq!(query.kind, Some(QuestionType::TrueFalse));
+        assert_eq!(query.missing_key, Some(true));
+        uc.list(
+            &principal(GURU),
+            PACKAGE,
+            ListQuestionsInput {
+                missing_key: Some("false".to_owned()),
+                ..ListQuestionsInput::default()
+            },
+        )
+        .await
+        .unwrap();
+        let query = store.queries.lock().unwrap()[1];
+        assert_eq!((query.kind, query.missing_key), (None, Some(false)));
+    }
+
+    #[test]
+    fn tanpa_kunci_hanya_tipe_berkunci_opsi_tanpa_opsi_benar() {
+        let mut choice = stored_choice();
+        assert!(!choice.missing_key());
+        for option in &mut choice.body.options {
+            option.is_correct = false;
+        }
+        assert!(choice.missing_key());
+        let essay = question(
+            QuestionType::Essay,
+            QuestionBody {
+                options: Vec::new(),
+                ..choice.body.clone()
+            },
+        );
+        assert!(!essay.missing_key());
+    }
+
+    #[tokio::test]
+    async fn paket_terkunci_menolak_buat_ubah_hapus() {
+        let fake = owned();
+        let store = Store {
+            existing: Some(stored_choice()),
+            deleted: Some(QuestionDeleted::Locked),
+            locked: true,
+            next: 3,
+            ..Store::default()
+        };
+        let uc = ManageQuestions::new(ManagePackages::new(&fake, &fake), &store);
+        let who = principal(GURU);
+        let valid = || {
+            choice(
+                "multiple_choice",
+                vec![opt(None, "A", true), opt(None, "B", false)],
+            )
+        };
+        let err = uc.create(&who, PACKAGE, valid()).await.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::PackageLocked);
+        let err = uc
+            .update(&who, PACKAGE, QUESTION, valid())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::PackageLocked);
+        let err = uc.delete(&who, PACKAGE, QUESTION).await.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::PackageLocked);
+        // Body tidak sah tetap dijawab lebih dulu.
+        let err = uc
+            .create(&who, PACKAGE, choice("multiple_choice", Vec::new()))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::ValidationFailed);
     }
 
     #[tokio::test]

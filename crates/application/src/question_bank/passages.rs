@@ -6,6 +6,8 @@
 //!   seperti soal.
 //! - **Ubah, hapus:** `questions:update` / `questions:delete` pada paket induk; penerima berbagi
 //!   hanya melihat. Wacana yang masih dipakai soal ditolak `in_use`.
+//! - **Kunci paket (QB-12, Q-135):** buat, ubah, dan hapus wacana pada paket yang sudah dikerjakan
+//!   peserta ditolak `package_locked`, setelah izin, `not_found`, dan validasi body.
 //! - **Media:** gambar, audio, dan video dirujuk `media:{media_id}` (BE §14); rujukan ke media yang
 //!   tidak ada, sudah dihapus, atau bukan media soal membuat `content` tidak sah. Statistik media
 //!   dihitung dari rujukan yang ada saat dibaca.
@@ -25,12 +27,13 @@ use shared::pagination::{Page, decode_cursor, page_limit};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::package_locked;
 use super::packages::ManagePackages;
 use crate::master::{Fields, field};
 use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Authorizer, Principal, Resource};
 use crate::ports::passages::{
-    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageStore,
+    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageSaved, PassageStore,
 };
 use crate::ports::question_packages::QuestionPackageStore;
 
@@ -151,6 +154,15 @@ fn package_id(fields: &mut Fields, text: Option<&str>) -> Option<QuestionPackage
             }
             id
         }
+    }
+}
+
+/// Wacana tersimpan, atau galatnya: `not_found` (`missing`) atau `package_locked`.
+fn saved(outcome: PassageSaved, missing: &'static str) -> Result<Passage, AppError> {
+    match outcome {
+        PassageSaved::Saved(passage) => Ok(passage),
+        PassageSaved::NotFound => Err(AppError::not_found(missing)),
+        PassageSaved::Locked => Err(package_locked()),
     }
 }
 
@@ -331,11 +343,10 @@ where
             created_by: who.user,
         };
         let entry = audit(who, AuditAction::PassageCreate, package, id);
-        let created = self
-            .store
-            .create(who.tenant, &passage, &entry)
-            .await?
-            .ok_or(AppError::not_found("question_package"))?;
+        let created = saved(
+            self.store.create(who.tenant, &passage, &entry).await?,
+            "question_package",
+        )?;
         self.view(who, created).await
     }
 
@@ -359,11 +370,12 @@ where
             return Err(AppError::internal("wacana tidak lengkap setelah validasi"));
         };
         let entry = audit(who, AuditAction::PassageUpdate, existing.package_id, id);
-        let updated = self
-            .store
-            .update(who.tenant, id, &title, &content, &entry)
-            .await?
-            .ok_or(AppError::not_found(ENTITY))?;
+        let updated = saved(
+            self.store
+                .update(who.tenant, id, &title, &content, &entry)
+                .await?,
+            ENTITY,
+        )?;
         self.view(who, updated).await
     }
 
@@ -378,6 +390,7 @@ where
             PassageDeleted::Deleted => Ok(()),
             PassageDeleted::NotFound => Err(AppError::not_found(ENTITY)),
             PassageDeleted::InUse => Err(field("id", "in_use")),
+            PassageDeleted::Locked => Err(package_locked()),
         }
     }
 }
@@ -409,6 +422,8 @@ mod tests {
     struct Store {
         existing: Option<Passage>,
         deleted: Option<PassageDeleted>,
+        /// Paket sudah dikerjakan peserta: buat dan ubah dijawab `Locked`.
+        locked: bool,
         created: Mutex<Vec<(NewPassage, AuditEntry)>>,
         updated: Mutex<Vec<(String, String)>>,
     }
@@ -462,12 +477,15 @@ mod tests {
             _: TenantId,
             new: &NewPassage,
             audit: &AuditEntry,
-        ) -> Result<Option<Passage>, PassagePortError> {
+        ) -> Result<PassageSaved, PassagePortError> {
+            if self.locked {
+                return Ok(PassageSaved::Locked);
+            }
             self.created
                 .lock()
                 .unwrap()
                 .push((new.clone(), audit.clone()));
-            Ok(Some(Passage {
+            Ok(PassageSaved::Saved(Passage {
                 id: new.id,
                 title: new.title.clone(),
                 ..stored(&new.content)
@@ -481,15 +499,20 @@ mod tests {
             title: &str,
             content: &str,
             _: &AuditEntry,
-        ) -> Result<Option<Passage>, PassagePortError> {
+        ) -> Result<PassageSaved, PassagePortError> {
+            if self.locked {
+                return Ok(PassageSaved::Locked);
+            }
             self.updated
                 .lock()
                 .unwrap()
                 .push((title.to_owned(), content.to_owned()));
-            Ok(self.existing.clone().map(|p| Passage {
-                title: title.to_owned(),
-                content: content.to_owned(),
-                ..p
+            Ok(self.existing.clone().map_or(PassageSaved::NotFound, |p| {
+                PassageSaved::Saved(Passage {
+                    title: title.to_owned(),
+                    content: content.to_owned(),
+                    ..p
+                })
             }))
         }
 
@@ -643,6 +666,32 @@ mod tests {
         let uc = ManagePassages::new(ManagePackages::new(&fake, &fake), &missing);
         let err = uc.delete(&principal(GURU), PASSAGE).await.unwrap_err();
         assert_eq!(err.code(), ErrorCode::NotFound);
+    }
+
+    #[tokio::test]
+    async fn paket_terkunci_menolak_buat_ubah_hapus_setelah_validasi() {
+        let fake = guru(Some(package(GURU, Vec::new())));
+        let store = Store {
+            existing: Some(stored("Teks")),
+            deleted: Some(PassageDeleted::Locked),
+            locked: true,
+            ..Store::default()
+        };
+        let uc = ManagePassages::new(ManagePackages::new(&fake, &fake), &store);
+        let who = principal(GURU);
+        let err = uc.create(&who, input("Teks baru")).await.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::PackageLocked);
+        let edit = UpdatePassageInput {
+            title: "Judul".to_owned(),
+            content: "Isi".to_owned(),
+        };
+        let err = uc.update(&who, PASSAGE, edit).await.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::PackageLocked);
+        let err = uc.delete(&who, PASSAGE).await.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::PackageLocked);
+        // Body tidak sah tetap dijawab `validation_failed` lebih dulu.
+        let err = uc.create(&who, input("")).await.unwrap_err();
+        assert_eq!(err.code(), ErrorCode::ValidationFailed);
     }
 
     #[tokio::test]

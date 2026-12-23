@@ -1258,3 +1258,21 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi rate limit memakai kode galat baru `violation_rate_limited` (429) lewat ADR yang menambah katalog BE §7.2, dan Dragonfly mati → 500 seperti mulai ujian.
   - (c) Seperti (a), tetapi idempotensi lewat tabel tak berpartisi `exam_event_ids` (`participant_id`, `client_event_id` UNIQUE) yang diisi bersama sisipan pelanggaran/indikasi.
 - Jawaban: (a) — pemilik produk, 2026-12-23.
+
+## Q-135 · ANSWERED · 2026-12-23
+- Tugas: F1-05.4; memengaruhi F1-06.1 (import massal ke paket terkunci), F1-15.3 (badge *Tanpa Kunci*, banner jumlah), dan mulai ujian (F1-11.1)
+- Dokumen: PRD QB-07 (PG, PG Kompleks, Benar/Salah tanpa kunci ditolak saat simpan, edit, dan import), QB-11 (filter Jenis Soal dan Tanpa Kunci Jawaban, badge *Tanpa Kunci*, banner jumlah), QB-12 (paket terkunci setelah ada peserta mulai/selesai; urutan soal stabil); BE §7.2 (`package_locked` 409), LOGIC-007; Q-126 (a) (rute soal, `sort_order`, kunci per tipe); Q-128 (`exam_questions` disinkron langsung dari paket saat soal ditambah atau dihapus); migrasi 0025 (`exam_participants.started_at` diisi `start` pertama dan tidak dikosongkan Keluarkan)
+- Pertanyaan: (1) Kapan tepatnya paket terkunci: peserta mana (status atau `started_at`), ujian yang sudah dihapus ikut dihitung atau tidak, dan apakah kunci bisa lepas? (2) Operasi apa saja yang ditolak `package_locked`: soal (buat, ubah, hapus), wacana paket, ubah data paket, hapus paket, berbagi, salin? (3) Bagaimana mencegah balapan antara siswa mulai dan guru menyunting soal? (4) Soal mana yang dianggap *Tanpa Kunci*, padahal QB-07 sudah menolak PG, PG Kompleks, dan Benar/Salah tanpa kunci saat simpan? (5) Nama parameter filter dan bentuk jumlah untuk banner?
+- Dampak bila salah: soal berubah di tengah ujian (paper peserta ikut berubah karena `exam_questions` disinkron dari paket) sehingga nilai tidak sah, guru terkunci dari paket yang sebenarnya boleh disunting, atau F1-15.3 dibangun di atas bentuk respons yang berubah.
+- Opsi yang terlihat:
+  - (a)
+    - **Kapan terkunci**: ada ujian dengan `package_id` = paket itu (termasuk ujian yang sudah dihapus) yang punya peserta dengan `started_at` terisi, yaitu pernah mulai, termasuk yang kemudian dikeluarkan atau selesai. Kunci permanen; untuk mengubah soal, guru menyalin paket (salinan tidak terkunci).
+    - **Ditolak 409 `package_locked`** (setelah pemeriksaan izin dan `not_found`): buat, ubah, hapus soal paket itu; buat, ubah, hapus wacana paket itu; import massal (F1-06.1 memakai pemeriksaan yang sama). Ubah nama/data paket, berbagi, dan salin tetap boleh; hapus paket mengikuti aturan `in_use` yang sudah ada.
+    - **Balapan**: mutasi soal dan wacana mengunci baris `question_packages` `FOR UPDATE` lalu memeriksa kunci; mulai ujian mengunci baris paket ujian itu `FOR SHARE` sebelum mengisi `started_at`, dalam transaksi yang sama. Salah satu menunggu yang lain, sehingga tidak ada soal yang berubah setelah peserta pertama mulai.
+    - **DTO paket** (`GET` daftar dan detail) mendapat `locked: bool`.
+    - **Tanpa Kunci**: soal PG, PG Kompleks, atau Benar/Salah yang tidak punya satu pun opsi `is_correct` (data lama atau hasil migrasi; soal baru sudah ditolak QB-07). B/S Majemuk, Menjodohkan, dan Uraian tidak pernah dianggap tanpa kunci. DTO soal mendapat `missing_key: bool` untuk badge.
+    - **Filter** `GET /admin/question-packages/{id}/questions?type=<tipe>&missing_key=true`: `type` salah satu dari enam nilai tipe soal (selain itu `validation_failed` `invalid`), `missing_key` hanya `true`/`false`. Cursor tetap berlaku dalam filter yang sama.
+    - **Jumlah**: respons daftar mendapat `summary: {total, missing_key, by_type: {multiple_choice: n, …}}` untuk seluruh soal paket yang belum dihapus, tanpa terpengaruh filter dan halaman.
+  - (b) Seperti (a), tetapi kunci dihitung hanya dari ujian yang belum dihapus, sehingga menghapus ujian melepas kunci paket.
+  - (c) Seperti (a), tetapi ubah nama/data paket juga ditolak `package_locked`.
+- Jawaban: (a) — pemilik produk, 2026-12-23.

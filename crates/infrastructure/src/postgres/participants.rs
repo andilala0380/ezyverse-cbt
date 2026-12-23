@@ -10,6 +10,9 @@
 //! - **Mulai** (Q-131) memakai kunci dan perpindahan yang sama, lalu membuat
 //!   `participant_question_orders` sekali per peserta dari `exam_questions` saat itu. Acak dari
 //!   CSPRNG (`rand::random_range` memakai `ThreadRng`, ChaCha yang di-seed sistem operasi).
+//!   Sebelum `started_at` diisi, baris paket ujian dikunci `FOR SHARE` (QB-12, Q-135): mutasi soal
+//!   dan wacana mengunci baris yang sama `FOR UPDATE` lalu memeriksa kunci paket, sehingga tidak
+//!   ada soal yang berubah setelah peserta pertama mulai.
 //! - **Pelanggaran dan indikasi fokus** (Q-134) memakai kunci yang sama: `client_event_id` yang
 //!   sudah ada tidak dicatat ulang (tabel berpartisi tidak bisa UNIQUE tanpa `created_at`), lalu
 //!   peserta harus `berlangsung`. `created_at` diisi `clock_timestamp()` sesudah kunci didapat,
@@ -135,6 +138,17 @@ impl ParticipantStore for PgParticipants {
                     .ok_or_else(|| port("peserta berlangsung tanpa started_at"))?,
             },
             Ok(Begin::Start) => {
+                sqlx::query!(
+                    "SELECT q.id FROM question_packages q
+                       JOIN exams e ON e.tenant_id = q.tenant_id AND e.package_id = q.id
+                      WHERE e.tenant_id = $1 AND e.id = $2
+                        FOR SHARE OF q",
+                    tenant.as_uuid(),
+                    locked.exam
+                )
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(port)?;
                 let event = ParticipantEvent::Start;
                 let to = ParticipantStatus::Berlangsung;
                 let started_at = apply(

@@ -505,6 +505,7 @@ pub(crate) mod tests {
 
     pub(crate) fn package(owner: UserId, shares: Vec<PackageShare>) -> QuestionPackage {
         QuestionPackage {
+            locked: false,
             id: PACKAGE,
             code: "BING-X-PSAT-001".to_owned(),
             name: "PSAT Bahasa Inggris".to_owned(),

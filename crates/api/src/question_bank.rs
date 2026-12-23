@@ -10,7 +10,7 @@ use std::sync::Arc;
 use application::media_url::MediaUrls;
 use application::ports::authz::Authorizer;
 use application::ports::question_packages::{QuestionPackage, QuestionPackageStore};
-use application::ports::questions::{Question, QuestionStore};
+use application::ports::questions::{Question, QuestionStore, QuestionSummary};
 use application::question_bank::packages::{
     CreatePackageInput, ListPackagesInput, ManagePackages, ShareInput, UpdatePackageInput,
 };
@@ -23,7 +23,7 @@ use axum::http::StatusCode;
 use domain::authz::catalog::perm::{
     QUESTIONS_CREATE, QUESTIONS_DELETE, QUESTIONS_UPDATE, QUESTIONS_VIEW,
 };
-use domain::question_bank::{QuestionId, QuestionPackageId, media_refs};
+use domain::question_bank::{QuestionId, QuestionPackageId, QuestionType, media_refs};
 use domain::tenant::TenantId;
 use serde::{Deserialize, Serialize};
 use shared::pagination::Page;
@@ -151,6 +151,10 @@ pub struct PackageResponse {
     pub owner_username: String,
     /// Urut `user_id`.
     pub shares: Vec<PackageShareResponse>,
+    /// `true` bila paket sudah dikerjakan peserta (ada peserta yang pernah mulai ujian dengan paket
+    /// ini, termasuk ujian yang sudah dihapus): soal dan wacananya tidak dapat diubah lagi dan
+    /// mutasinya ditolak `package_locked`. Permanen; salin paket untuk menyunting.
+    pub locked: bool,
     #[schema(format = DateTime)]
     pub created_at: String,
     #[schema(format = DateTime)]
@@ -176,6 +180,7 @@ impl From<QuestionPackage> for PackageResponse {
                     mode: share.mode.as_str().to_owned(),
                 })
                 .collect(),
+            locked: package.locked,
             created_at: timestamp(package.created_at),
             updated_at: timestamp(package.updated_at),
         }
@@ -619,6 +624,9 @@ pub struct QuestionResponse {
     pub statements: Vec<QuestionStatementResponse>,
     /// Kosong kecuali Menjodohkan.
     pub pairs: Vec<QuestionPairResponse>,
+    /// `true` untuk PG, PG Kompleks, atau Benar/Salah tanpa satu pun opsi benar (badge *Tanpa
+    /// Kunci*; hanya data lama atau hasil migrasi).
+    pub missing_key: bool,
     /// URL bertanda tangan (berlaku 60 menit) per `media_id` yang dirujuk isi soal (BE §14).
     pub media: BTreeMap<String, String>,
     #[schema(format = DateTime)]
@@ -629,6 +637,7 @@ pub struct QuestionResponse {
 
 impl QuestionResponse {
     fn new(question: Question, urls: &MediaUrls, tenant: TenantId, now: OffsetDateTime) -> Self {
+        let missing_key = question.missing_key();
         let body = question.body;
         let texts = std::iter::once(body.content.as_str())
             .chain(body.explanation.as_deref())
@@ -677,6 +686,7 @@ impl QuestionResponse {
                     right_content: p.right_content,
                 })
                 .collect(),
+            missing_key,
             content: body.content,
             explanation: body.explanation,
             media,
@@ -692,6 +702,50 @@ pub struct QuestionsResponse {
     pub items: Vec<QuestionResponse>,
     /// `null` bila tidak ada halaman berikutnya.
     pub next_cursor: Option<String>,
+    /// Jumlah seluruh soal paket yang belum dihapus, tanpa saringan dan halaman.
+    pub summary: QuestionSummaryResponse,
+}
+
+/// Jumlah soal paket untuk banner (QB-11).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QuestionSummaryResponse {
+    pub total: u32,
+    /// Soal *Tanpa Kunci* (lihat `missing_key` soal).
+    pub missing_key: u32,
+    pub by_type: QuestionTypeCountsResponse,
+}
+
+/// Jumlah soal per tipe, termasuk yang nol.
+#[derive(Debug, Default, Serialize, ToSchema)]
+pub struct QuestionTypeCountsResponse {
+    pub multiple_choice: u32,
+    pub complex_multiple_choice: u32,
+    pub true_false: u32,
+    pub multiple_true_false: u32,
+    pub matching: u32,
+    pub essay: u32,
+}
+
+impl From<QuestionSummary> for QuestionSummaryResponse {
+    fn from(summary: QuestionSummary) -> Self {
+        let mut by_type = QuestionTypeCountsResponse::default();
+        for (kind, count) in summary.by_type {
+            let slot = match kind {
+                QuestionType::MultipleChoice => &mut by_type.multiple_choice,
+                QuestionType::ComplexMultipleChoice => &mut by_type.complex_multiple_choice,
+                QuestionType::TrueFalse => &mut by_type.true_false,
+                QuestionType::MultipleTrueFalse => &mut by_type.multiple_true_false,
+                QuestionType::Matching => &mut by_type.matching,
+                QuestionType::Essay => &mut by_type.essay,
+            };
+            *slot = count;
+        }
+        Self {
+            total: summary.total,
+            missing_key: summary.missing_key,
+            by_type,
+        }
+    }
 }
 
 /// Saringan `GET .../questions`.
@@ -703,6 +757,12 @@ pub struct QuestionListQuery {
     pub cursor: Option<String>,
     /// 1 s.d. 200, bawaan 50.
     pub limit: Option<String>,
+    /// Hanya soal tipe ini: `multiple_choice`, `complex_multiple_choice`, `true_false`,
+    /// `multiple_true_false`, `matching`, atau `essay`.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    /// `true`: hanya soal *Tanpa Kunci*; `false`: hanya yang berkunci.
+    pub missing_key: Option<String>,
 }
 
 /// Satu opsi di body. Saat menyunting, kirim `id` opsi lama agar ID-nya tetap.
@@ -817,7 +877,7 @@ impl From<QuestionRequest> for QuestionInput {
     params(("id" = String, Path, description = "ID paket soal."), QuestionListQuery),
     responses(
         (status = 200, description = "Soal paket, urut nomor.", body = QuestionsResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`, `type`, `missing_key`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn list_questions<P, Q, A>(
@@ -836,16 +896,20 @@ where
     let input = ListQuestionsInput {
         cursor: query.cursor,
         limit: parse_limit(query.limit.as_deref())?,
+        kind: query.kind,
+        missing_key: query.missing_key,
     };
-    let page = state.questions.list(&who, package_id(&id), input).await?;
+    let list = state.questions.list(&who, package_id(&id), input).await?;
     let now = OffsetDateTime::now_utc();
     Ok(Json(QuestionsResponse {
-        items: page
+        items: list
+            .page
             .items
             .into_iter()
             .map(|question| QuestionResponse::new(question, &state.urls, who.tenant, now))
             .collect(),
-        next_cursor: page.next_cursor,
+        next_cursor: list.page.next_cursor,
+        summary: list.summary.into(),
     }))
 }
 
@@ -859,7 +923,7 @@ where
     request_body = QuestionRequest,
     responses(
         (status = 201, description = "Soal dibuat.", body = QuestionResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn create_question<P, Q, A>(
@@ -936,7 +1000,7 @@ where
     request_body = QuestionRequest,
     responses(
         (status = 200, description = "Soal diganti.", body = QuestionResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn update_question<P, Q, A>(
@@ -976,7 +1040,7 @@ where
     ),
     responses(
         (status = 204, description = "Soal dihapus."),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn delete_question<P, Q, A>(

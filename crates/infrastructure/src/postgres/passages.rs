@@ -3,10 +3,14 @@
 //! Wacana yang masih dipakai soal tidak dihapus: baris wacana dikunci `FOR UPDATE` lebih dulu,
 //! sedangkan penyimpanan soal yang merujuknya mengunci `FOR SHARE`, sehingga pemeriksaan
 //! pemakaian dan soft delete tidak berpacu dengan soal yang baru merujuknya.
+//!
+//! Membuat, menyunting, dan menghapus wacana lebih dulu mengunci baris paketnya lewat
+//! [`guard_package`] dan ditolak bila paket sudah dikerjakan peserta (QB-12, Q-135). Paket selalu
+//! dikunci sebelum wacana, sama seperti adapter soal, sehingga urutan kuncinya tidak saling menunggu.
 
 use application::ports::audit::AuditEntry;
 use application::ports::passages::{
-    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageStore,
+    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageSaved, PassageStore,
 };
 use domain::media::{MediaAssetId, MediaKind};
 use domain::question_bank::{PassageId, QuestionPackageId};
@@ -16,10 +20,34 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
+use super::question_packages::{PackageGuard, guard_package};
 use super::{PgTenantUnitOfWork, TenantTx};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> PassagePortError {
     PassagePortError::new(err)
+}
+
+/// Paket wacana `id` yang belum dihapus, dikunci lewat [`guard_package`]; `Missing` bila wacana
+/// sudah tidak ada. `package_id` wacana tidak pernah berubah, jadi aman dibaca sebelum dikunci.
+async fn guard_passage_package(
+    tx: &mut TenantTx<'_>,
+    id: PassageId,
+) -> Result<PackageGuard, PassagePortError> {
+    let package = sqlx::query_scalar!(
+        "SELECT package_id FROM passages
+          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+        tx.tenant_id().as_uuid(),
+        id.as_uuid()
+    )
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(port)?;
+    match package {
+        None => Ok(PackageGuard::Missing),
+        Some(package) => guard_package(tx, QuestionPackageId::from_uuid(package))
+            .await
+            .map_err(port),
+    }
 }
 
 struct PassageRow {
@@ -150,20 +178,15 @@ impl PassageStore for PgPassages {
         tenant: TenantId,
         passage: &NewPassage,
         audit: &AuditEntry,
-    ) -> Result<Option<Passage>, PassagePortError> {
+    ) -> Result<PassageSaved, PassagePortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let package = sqlx::query_scalar!(
-            "SELECT id FROM question_packages
-              WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
-                FOR SHARE",
-            tenant.as_uuid(),
-            passage.package_id.as_uuid()
-        )
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(port)?;
-        if package.is_none() {
-            return Ok(None);
+        match guard_package(&mut tx, passage.package_id)
+            .await
+            .map_err(port)?
+        {
+            PackageGuard::Missing => return Ok(PassageSaved::NotFound),
+            PackageGuard::Locked => return Ok(PassageSaved::Locked),
+            PackageGuard::Open => {}
         }
         sqlx::query!(
             "INSERT INTO passages (tenant_id, id, package_id, title, content, created_by)
@@ -183,7 +206,7 @@ impl PassageStore for PgPassages {
             .await?
             .ok_or_else(|| port("wacana yang baru dibuat tidak terbaca"))?;
         tx.commit().await.map_err(port)?;
-        Ok(Some(created))
+        Ok(PassageSaved::Saved(created))
     }
 
     async fn update(
@@ -193,8 +216,13 @@ impl PassageStore for PgPassages {
         title: &str,
         content: &str,
         audit: &AuditEntry,
-    ) -> Result<Option<Passage>, PassagePortError> {
+    ) -> Result<PassageSaved, PassagePortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        match guard_passage_package(&mut tx, id).await? {
+            PackageGuard::Missing => return Ok(PassageSaved::NotFound),
+            PackageGuard::Locked => return Ok(PassageSaved::Locked),
+            PackageGuard::Open => {}
+        }
         let updated = sqlx::query!(
             "UPDATE passages SET title = $3, content = $4, updated_at = now()
               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
@@ -207,14 +235,14 @@ impl PassageStore for PgPassages {
         .await
         .map_err(port)?;
         if updated.rows_affected() == 0 {
-            return Ok(None);
+            return Ok(PassageSaved::NotFound);
         }
         insert_audit_entry(&mut tx, audit).await.map_err(port)?;
         let passage = fetch_passage(&mut tx, id)
             .await?
             .ok_or_else(|| port("wacana yang baru disunting tidak terbaca"))?;
         tx.commit().await.map_err(port)?;
-        Ok(Some(passage))
+        Ok(PassageSaved::Saved(passage))
     }
 
     async fn delete(
@@ -224,6 +252,11 @@ impl PassageStore for PgPassages {
         audit: &AuditEntry,
     ) -> Result<PassageDeleted, PassagePortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        match guard_passage_package(&mut tx, id).await? {
+            PackageGuard::Missing => return Ok(PassageDeleted::NotFound),
+            PackageGuard::Locked => return Ok(PassageDeleted::Locked),
+            PackageGuard::Open => {}
+        }
         let locked = sqlx::query_scalar!(
             "SELECT id FROM passages
               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
