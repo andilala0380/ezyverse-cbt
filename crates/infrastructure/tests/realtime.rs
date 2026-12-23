@@ -9,7 +9,8 @@ use application::ports::identity::{ClaimMode, Claimed, SessionRegistry};
 use application::ports::realtime::{
     BusMessage, BusReceiver, Event, EventPublisher, TicketHolder, TopicBus, WsTickets,
 };
-use application::ports::student_exams::TokenAttempts;
+use application::ports::student_exams::{ReportRateLimiter, TokenAttempts};
+use domain::anticheat::{REPORT_RATE_LIMIT, REPORT_RATE_WINDOW};
 use domain::exam::TOKEN_LOCK;
 use domain::identity::{SessionId, UserId};
 use domain::participant::ParticipantId;
@@ -21,7 +22,8 @@ use fred::interfaces::{
     LuaInterface as _, PubsubInterface as _,
 };
 use infrastructure::dragonfly::{
-    self, DragonflyPublisher, DragonflySessionRegistry, DragonflyTokenAttempts, DragonflyWsTickets,
+    self, DragonflyPublisher, DragonflyReportRateLimiter, DragonflySessionRegistry,
+    DragonflyTokenAttempts, DragonflyWsTickets,
 };
 use serde_json::Value;
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -364,6 +366,45 @@ async fn token_salah_kelima_memblokir_15_menit_per_peserta_dan_tenant() {
     // Tanpa cadangan: galat Dragonfly diteruskan agar mulai ditolak (gagal tertutup).
     container.stop().await.expect("hentikan dragonfly");
     let result = tokio::time::timeout(Duration::from_secs(30), attempts.locked_for(A, peserta))
+        .await
+        .expect("tidak menggantung");
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn laporan_ke_61_dalam_jendela_ditolak_per_peserta_dan_tenant() {
+    let (container, _, client) = dragonfly().await;
+    let limiter = DragonflyReportRateLimiter::new(client.clone());
+    let peserta = ParticipantId::from_uuid(Uuid::from_u128(0x7101));
+    let lain = ParticipantId::from_uuid(Uuid::from_u128(0x7102));
+    let key = format!("t:{A}:rl:violation:{peserta}");
+    for n in 1..=REPORT_RATE_LIMIT {
+        assert_eq!(limiter.hit(A, peserta).await.expect("hit"), None, "{n}");
+    }
+    let window = ttl(&client, key.clone()).await;
+    assert!(
+        (1..=60).contains(&window),
+        "jendela sejak laporan pertama: {window}"
+    );
+    let left = limiter
+        .hit(A, peserta)
+        .await
+        .expect("hit")
+        .expect("terlampaui");
+    assert!(
+        left > Duration::ZERO && left <= REPORT_RATE_WINDOW,
+        "{left:?}"
+    );
+    assert_eq!(limiter.hit(A, lain).await.expect("lain"), None);
+    assert_eq!(limiter.hit(B, peserta).await.expect("tenant lain"), None);
+
+    // Jendela habis: penghitung mulai dari awal.
+    let _: i64 = client.del(&key).await.expect("del");
+    assert_eq!(limiter.hit(A, peserta).await.expect("hit"), None);
+
+    // Galat Dragonfly diteruskan; use case yang melewatinya (gagal terbuka).
+    container.stop().await.expect("hentikan dragonfly");
+    let result = tokio::time::timeout(Duration::from_secs(30), limiter.hit(A, peserta))
         .await
         .expect("tidak menggantung");
     assert!(result.is_err());

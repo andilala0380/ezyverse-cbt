@@ -52,6 +52,7 @@ pub(super) mod tests {
                 .map(|&code| AppError::RateLimited {
                     code,
                     retry_after: 60,
+                    details: serde_json::Value::Null,
                 }),
         );
         all.extend(

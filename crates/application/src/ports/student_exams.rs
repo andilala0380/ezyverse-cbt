@@ -153,3 +153,17 @@ pub trait TokenAttempts: Send + Sync {
         participant: ParticipantId,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
 }
+
+/// Rate limit laporan anti-cheat per peserta `t:{tid}:rl:violation:{participant}`, satu
+/// penghitung untuk pelanggaran dan indikasi (AC-06; Q-134). Bila Dragonfly gagal, pemanggil
+/// melewati rate limit agar pelanggaran tidak hilang (gagal terbuka).
+pub trait ReportRateLimiter: Send + Sync {
+    /// Satu laporan; jendela [`domain::anticheat::REPORT_RATE_WINDOW`] dibuka laporan pertama.
+    /// Laporan setelah ke-[`domain::anticheat::REPORT_RATE_LIMIT`] dalam jendela itu ditolak dengan
+    /// sisa jendelanya.
+    fn hit(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+    ) -> impl Future<Output = Result<Option<Duration>, PortError>> + Send;
+}

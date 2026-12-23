@@ -58,6 +58,7 @@ mod tests {
                     Err::<(), _>(ApiError::from(AppError::RateLimited {
                         code: RateLimitCode::TokenRateLimited,
                         retry_after: 900,
+                        details: serde_json::Value::Null,
                     }))
                 }),
             )

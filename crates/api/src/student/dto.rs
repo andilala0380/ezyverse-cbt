@@ -7,14 +7,21 @@
 use std::collections::BTreeMap;
 
 use application::media_url::MediaUrls;
+use application::ports::participants::Report;
 use application::ports::student_exams::{PaperPart, PaperPassage, PaperQuestion};
-use application::student_exams::{ExamState, ListedExam, ParticipantPaper, Started};
+use application::student_exams::{
+    ExamState, IndicatorReceipt, ListedExam, ParticipantPaper, Started, ViolationReceipt,
+};
+use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::participant::PAPER_MEDIA_GRACE;
 use domain::question_bank::{QuestionType, media_refs};
 use domain::tenant::TenantId;
 use serde::{Deserialize, Serialize};
+use shared::error::{AppError, FieldError};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use crate::access::timestamp;
 
@@ -321,6 +328,149 @@ impl PaperResponse {
                 .map(PaperPassageResponse::from)
                 .collect(),
             media,
+        }
+    }
+}
+
+/// Laporan pelanggaran (Q-134).
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ViolationRequest {
+    /// UUID buatan klien; laporan dengan ID yang sudah tercatat tidak dicatat ulang.
+    pub client_event_id: String,
+    /// `fullscreen_exit`, `tab_hidden` (termasuk minimize), atau `window_blur`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Waktu perangkat saat kejadian (RFC 3339), hanya informasi.
+    #[schema(format = DateTime)]
+    pub occurred_at: String,
+}
+
+impl ViolationRequest {
+    pub fn report(&self) -> Result<Report<ViolationKind>, AppError> {
+        report(
+            &self.client_event_id,
+            &self.kind,
+            &self.occurred_at,
+            |kind| ViolationKind::parse(kind).ok(),
+        )
+    }
+}
+
+/// Laporan indikasi fokus (Q-134).
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct IndicatorRequest {
+    /// UUID buatan klien; laporan dengan ID yang sudah tercatat tidak dicatat ulang.
+    pub client_event_id: String,
+    /// `focus_api_spoofed`, `focus_lost_without_blur`, atau `render_stalled`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Waktu perangkat saat kejadian (RFC 3339), hanya informasi.
+    #[schema(format = DateTime)]
+    pub occurred_at: String,
+}
+
+impl IndicatorRequest {
+    pub fn report(&self) -> Result<Report<IndicatorKind>, AppError> {
+        report(
+            &self.client_event_id,
+            &self.kind,
+            &self.occurred_at,
+            |kind| IndicatorKind::parse(kind).ok(),
+        )
+    }
+}
+
+/// Laporan tervalidasi; field kosong `required`, yang tidak terbaca `invalid`.
+fn report<K>(
+    client_event_id: &str,
+    kind: &str,
+    occurred_at: &str,
+    parse: impl Fn(&str) -> Option<K>,
+) -> Result<Report<K>, AppError> {
+    let mut fields = Vec::new();
+    let id = checked(
+        &mut fields,
+        "client_event_id",
+        client_event_id,
+        Uuid::parse_str(client_event_id.trim()).ok(),
+    );
+    let kind = checked(&mut fields, "type", kind, parse(kind.trim()));
+    let at = checked(
+        &mut fields,
+        "occurred_at",
+        occurred_at,
+        OffsetDateTime::parse(occurred_at.trim(), &Rfc3339).ok(),
+    );
+    match (id, kind, at) {
+        (Some(client_event_id), Some(kind), Some(occurred_at)) => Ok(Report {
+            client_event_id,
+            kind,
+            occurred_at,
+        }),
+        _ => Err(AppError::validation(fields)),
+    }
+}
+
+/// `value` hasil membaca `text`; bila `None`, galat field dicatat.
+fn checked<T>(
+    fields: &mut Vec<FieldError>,
+    field: &str,
+    text: &str,
+    value: Option<T>,
+) -> Option<T> {
+    if value.is_none() {
+        let code = if text.trim().is_empty() {
+            "required"
+        } else {
+            "invalid"
+        };
+        fields.push(FieldError {
+            field: field.to_owned(),
+            code: code.to_owned(),
+        });
+    }
+    value
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ViolationResponse {
+    /// `false` bila `client_event_id` sudah tercatat; tidak ada yang berubah.
+    pub recorded: bool,
+    /// Pelanggaran sejak blokir terakhir dibuka.
+    pub strikes: i64,
+    /// Batas strike sekolah.
+    pub strike_limit: i64,
+    /// Status peserta sesudahnya; `diblokir` bila strike mencapai batas.
+    pub status: String,
+}
+
+impl From<ViolationReceipt> for ViolationResponse {
+    fn from(receipt: ViolationReceipt) -> Self {
+        Self {
+            recorded: receipt.recorded,
+            strikes: receipt.strikes,
+            strike_limit: receipt.strike_limit,
+            status: receipt.status.as_str().to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IndicatorResponse {
+    /// `false` bila `client_event_id` sudah tercatat atau sudah 100 indikasi; tidak ada yang
+    /// berubah.
+    pub recorded: bool,
+    /// Indikasi tersimpan peserta.
+    pub count: i64,
+}
+
+impl From<IndicatorReceipt> for IndicatorResponse {
+    fn from(receipt: IndicatorReceipt) -> Self {
+        Self {
+            recorded: receipt.recorded,
+            count: receipt.count,
         }
     }
 }
