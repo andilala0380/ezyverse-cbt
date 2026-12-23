@@ -1,0 +1,59 @@
+{
+  "card": {
+    "duration": "Duration",
+    "minutes": "{total, plural, one {# minute} other {# minutes}}",
+    "minutes_one": "",
+    "opens_at": "Opens {time}",
+    "question_count": "{total, plural, one {# question} other {# questions}}",
+    "question_count_one": "",
+    "questions": "Questions",
+    "resume": "Continue",
+    "session": "Session",
+    "start": "Start",
+    "token": "Token",
+    "window": "Time"
+  },
+  "confirm": {
+    "agree": "I have read and agree to the exam rules.",
+    "back": "Back to list",
+    "not_found": "Exam not found.",
+    "rate_limited": "{seconds, plural, one {Too many wrong tokens. Try again in # second.} other {Too many wrong tokens. Try again in # seconds.}}",
+    "start": "Start exam",
+    "starting": "Starting…",
+    "token": "Exam token"
+  },
+  "empty": {
+    "all": "You have no exams yet.",
+    "available": "No upcoming exams yet.",
+    "finished": "No finished exams yet.",
+    "ongoing": "No exams in progress."
+  },
+  "list": {
+    "retry": "Try again",
+    "title": "Exams"
+  },
+  "rules": {
+    "autosave": "Answers are saved automatically.",
+    "blocked": "Reaching the school's violation limit blocks the exam, and only a proctor can unblock it.",
+    "fullscreen": "The exam runs in full screen.",
+    "timer": "Time is kept by the server and keeps running even if the page is closed.",
+    "title": "Exam rules",
+    "violations": "Leaving full screen, switching tabs or windows, or minimizing the browser is recorded as a violation."
+  },
+  "status": {
+    "berlangsung": "In progress",
+    "diblokir": "Blocked",
+    "missed": "Missed",
+    "selesai": "Finished",
+    "terjadwal": "Scheduled"
+  },
+  "tabs": {
+    "all": "All",
+    "available": "Upcoming/Available",
+    "finished": "Finished",
+    "ongoing": "In progress"
+  },
+  "work": {
+    "title": "Taking the exam"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "card": {
+    "duration": "Durasi",
+    "minutes": "{total, plural, other {# menit}}",
+    "opens_at": "Dibuka {time}",
+    "question_count": "{total, plural, other {# soal}}",
+    "questions": "Soal",
+    "resume": "Lanjutkan",
+    "session": "Sesi",
+    "start": "Mulai",
+    "token": "Token",
+    "window": "Waktu"
+  },
+  "confirm": {
+    "agree": "Saya telah membaca dan menyetujui tata tertib ujian.",
+    "back": "Kembali ke daftar",
+    "not_found": "Ujian tidak ditemukan.",
+    "rate_limited": "{seconds, plural, other {Terlalu banyak token salah. Coba lagi dalam # detik.}}",
+    "start": "Mulai Ujian",
+    "starting": "Memulai…",
+    "token": "Token ujian"
+  },
+  "empty": {
+    "all": "Belum ada ujian untuk Anda.",
+    "available": "Belum ada ujian yang akan datang.",
+    "finished": "Belum ada ujian yang selesai.",
+    "ongoing": "Tidak ada ujian yang sedang berlangsung."
+  },
+  "list": {
+    "retry": "Coba lagi",
+    "title": "Daftar ujian"
+  },
+  "rules": {
+    "autosave": "Jawaban tersimpan otomatis.",
+    "blocked": "Pelanggaran yang mencapai batas sekolah membuat ujian diblokir, dan hanya pengawas yang dapat membukanya kembali.",
+    "fullscreen": "Ujian berjalan dalam layar penuh.",
+    "timer": "Waktu dihitung oleh server dan tetap berjalan meskipun halaman ditutup.",
+    "title": "Tata tertib ujian",
+    "violations": "Keluar dari layar penuh, berpindah tab atau jendela, atau meminimalkan browser dicatat sebagai pelanggaran."
+  },
+  "status": {
+    "berlangsung": "Berlangsung",
+    "diblokir": "Diblokir",
+    "missed": "Terlewat",
+    "selesai": "Selesai",
+    "terjadwal": "Terjadwal"
+  },
+  "tabs": {
+    "all": "Semua",
+    "available": "Akan Datang/Tersedia",
+    "finished": "Selesai",
+    "ongoing": "Berlangsung"
+  },
+  "work": {
+    "title": "Pengerjaan ujian"
+  }
+}
