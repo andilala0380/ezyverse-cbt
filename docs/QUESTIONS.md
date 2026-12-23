@@ -1188,3 +1188,24 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi `start` dari `berlangsung` juga ditolak `invalid_transition` (melanjutkan hanya lewat `GET …/state`).
   - (c) Seperti (a), tetapi `participant_question_orders` menyimpan satu baris per peserta berisi `jsonb` (urutan soal, opsi, dan seed acak pasangan kanan) alih-alih baris per soal.
 - Jawaban: (a) — pemilik produk, 2026-12-22.
+
+## Q-132 · OPEN · 2026-12-23
+- Tugas: F1-11.2; memengaruhi F1-12.1 (simpan jawaban, termasuk bentuk jawaban menjodohkan), F1-13.2 (halaman pengerjaan), F1-09.1 (`exam_time`)
+- Dokumen: PRD 9 (`GET /student/exams/:id/paper`, `GET /student/exams/:id/state`; paper "tanpa `is_correct` dan tanpa pasangan kunci menjodohkan"), 6.4 (SEC-001), STU-04, 10.2 (p95 `/paper` < 500 ms untuk 50 soal); BE §13.1 ("versi jawaban terakhir per soal disertakan"), §13.2 (rumus tenggat), §14 (URL media paper berlaku sampai tenggat peserta + 60 menit); FE §11.2 (`server_now`, `deadline` dari server); TASKLIST F1-11.2
+- Pertanyaan: (1) Status peserta mana yang boleh membuka `/paper`, dan galatnya? (2) Isi respons `/paper`: field soal, wacana, media, dan apa yang tidak dikirim? (3) Bagaimana sisi kanan menjodohkan disajikan dan dirujuk jawaban tanpa membocorkan pasangan (ID pasangan kiri = ID pasangan kanan)? (4) Nilai `deadline` dan masa berlaku URL media selama `domain::exam_time` (F1-09.1) masih BLOCKED oleh Q-004/Q-001? (5) "Versi jawaban terakhir per soal" padahal tabel `answers` baru dibuat F1-12.1 (bergantung pada F1-11.2)? (6) Isi respons `/state`?
+- Dampak bila salah: kunci jawaban bocor ke siswa (SEC-001), siswa yang diblokir atau sudah selesai tetap melihat soal, media kedaluwarsa di tengah ujian, tenggat klien berbeda dari server, atau F1-12.1/F1-13.2 dibangun di atas bentuk yang keliru.
+- Opsi yang terlihat:
+  - (a)
+    - **Akses** (izin `exams:take`, otorisasi seperti `start`): bukan peserta (aturan Q-131) atau ujian tidak ada → 404 `exam`. `/paper` hanya untuk status `berlangsung`; `terjadwal` (belum mulai atau dikeluarkan), `diblokir`, `selesai` → 409 `invalid_transition` dengan `details.status`. `/state` untuk semua status (cara klien tahu ia diblokir atau selesai).
+    - **`GET /student/exams/{id}/paper`** 200: `{participant_id, exam_id, title, started_at, deadline, server_now, questions: [...], passages: [...], media: {media_id: url}}`.
+      - `questions` urut `participant_question_orders.position`: `{id, number (= position), type, content, passage_id, options: [{id, content}], statements: [{id, content}], matching: {left: [{id, content}], right: [{index, content}]} | null}`. Opsi PG/PG Kompleks/Benar-Salah urut `option_ids` tersimpan; pernyataan urut `sort_order`.
+      - `passages`: wacana yang dirujuk soal di paper, tanpa duplikat, `{id, title, content}`.
+      - `media`: URL bertanda tangan untuk setiap `media:{id}` di isi soal, opsi, pernyataan, sisi kiri/kanan, dan wacana.
+      - **Tidak dikirim**: `is_correct`, `is_true`, pasangan kiri–kanan, `explanation` (pembahasan/rubrik memuat jawaban), `weight`, `package_id`. Tes kontrak memeriksa kunci-kunci ini tidak muncul di JSON, dan DTO berada di `api::student::dto` tanpa mengimpor DTO staf.
+    - **Menjodohkan**: `left` = pasangan urut `sort_order` dengan ID pasangan; `right` = isi kanan dalam urutan `pair_ids` peserta, dirujuk dengan `index` (0, 1, …) di urutan itu, tanpa ID. Jawaban F1-12.1 berbentuk `{left_id: right_index}` dan server menerjemahkannya lewat `pair_ids` tersimpan, sehingga kunci tidak pernah dikirim.
+    - **`deadline`** = rumus BE §13.2 tanpa tambahan waktu (fitur Tambah Waktu belum ada, Σ extensions = 0): `started_at + duration − (late_cut ? max(0, started_at − session.starts_at) : 0)`, dihitung fungsi domain murni yang nanti diserap `domain::exam_time` (F1-09.1, termasuk paritas v1.6). URL media berlaku sampai `deadline + 60 menit`.
+    - **Versi jawaban**: belum dikirim; F1-12.1 menambahkan `version` per soal ke `/paper` (dan jawaban tersimpan ke `/state`) bersama tabel `answers`.
+    - **`GET /student/exams/{id}/state`** 200: `{participant_id, status, started_at, deadline, server_now}`; `participant_id`, `started_at`, `deadline` = `null` bila belum pernah mulai (status `terjadwal`).
+  - (b) Seperti (a), tetapi `deadline` = `null` sampai F1-09.1, dan URL media berlaku sampai `started_at + duration + 60 menit`.
+  - (c) Seperti (a), tetapi sisi kanan menjodohkan dirujuk ID buram per peserta (HMAC atas peserta dan ID pasangan) alih-alih `index`.
+- Jawaban: (diisi pemilik produk)
