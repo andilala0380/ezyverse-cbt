@@ -6,6 +6,7 @@
 mod authz_cache;
 mod publisher;
 mod registry;
+mod report_rate;
 mod script;
 mod subscriber;
 mod tickets;
@@ -30,6 +31,7 @@ pub use fred::clients::Client as DragonflyClient;
 pub use fred::error::Error as DragonflyError;
 pub use publisher::DragonflyPublisher;
 pub use registry::DragonflySessionRegistry;
+pub use report_rate::DragonflyReportRateLimiter;
 pub use subscriber::{DragonflyMessages, DragonflySubscriber, subscriber};
 pub use tickets::DragonflyWsTickets;
 pub use token_attempts::DragonflyTokenAttempts;

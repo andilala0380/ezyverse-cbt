@@ -10,9 +10,18 @@
 //! - **Mulai** (Q-131) memakai kunci dan perpindahan yang sama, lalu membuat
 //!   `participant_question_orders` sekali per peserta dari `exam_questions` saat itu. Acak dari
 //!   CSPRNG (`rand::random_range` memakai `ThreadRng`, ChaCha yang di-seed sistem operasi).
+//! - **Pelanggaran dan indikasi fokus** (Q-134) memakai kunci yang sama: `client_event_id` yang
+//!   sudah ada tidak dicatat ulang (tabel berpartisi tidak bisa UNIQUE tanpa `created_at`), lalu
+//!   peserta harus `berlangsung`. `created_at` diisi `clock_timestamp()` sesudah kunci didapat,
+//!   sehingga laporan yang menunggu di belakang Buka blokir tercatat sesudah `strike_reset_at`.
+//!   Strike mencapai batas tenant → `block` oleh sistem dalam transaksi yang sama.
 
 use application::ports::participants::{
-    ParticipantPortError, ParticipantStore, StartOutcome, TransitionOutcome,
+    IndicatorOutcome, ParticipantPortError, ParticipantStore, Report, StartOutcome,
+    TransitionOutcome, ViolationOutcome,
+};
+use domain::anticheat::{
+    DEFAULT_STRIKE_LIMIT, FOCUS_INDICATOR_LIMIT, IndicatorKind, ViolationKind, reaches_limit,
 };
 use domain::exam::ExamId;
 use domain::identity::UserId;
@@ -146,12 +155,159 @@ impl ParticipantStore for PgParticipants {
         tx.commit().await.map_err(port)?;
         Ok(outcome)
     }
+
+    async fn record_violation(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        report: Report<ViolationKind>,
+    ) -> Result<ViolationOutcome, ParticipantPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let Some(locked) = lock(tx.conn(), tenant, participant).await? else {
+            return Ok(ViolationOutcome::NotFound);
+        };
+        let duplicate = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM exam_violations
+                    WHERE tenant_id = $1 AND participant_id = $2 AND client_event_id = $3
+               ) AS "exists!""#,
+            tenant.as_uuid(),
+            participant.as_uuid(),
+            report.client_event_id,
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        if !duplicate && locked.status != ParticipantStatus::Berlangsung {
+            return Ok(ViolationOutcome::Invalid {
+                from: locked.status,
+            });
+        }
+        if !duplicate {
+            sqlx::query!(
+                "INSERT INTO exam_violations
+                     (tenant_id, id, created_at, exam_id, participant_id, client_event_id, type,
+                      occurred_at)
+                 VALUES ($1, $2, clock_timestamp(), $3, $4, $5, $6, $7)",
+                tenant.as_uuid(),
+                Uuid::now_v7(),
+                locked.exam,
+                participant.as_uuid(),
+                report.client_event_id,
+                report.kind.as_str(),
+                report.occurred_at,
+            )
+            .execute(tx.conn())
+            .await
+            .map_err(port)?;
+        }
+        let strikes = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!"
+                 FROM exam_violations
+                WHERE tenant_id = $1 AND participant_id = $2
+                  AND ($3::timestamptz IS NULL OR created_at >= $3)"#,
+            tenant.as_uuid(),
+            participant.as_uuid(),
+            locked.strike_reset_at,
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        let strike_limit = sqlx::query_scalar!(
+            "SELECT strike_limit FROM tenant_settings WHERE tenant_id = $1",
+            tenant.as_uuid(),
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?
+        .map_or(DEFAULT_STRIKE_LIMIT, i64::from);
+        let mut status = locked.status;
+        if !duplicate && reaches_limit(strikes, strike_limit) {
+            let event = ParticipantEvent::Block;
+            let to = transition(status, event).map_err(port)?;
+            apply(
+                tx.conn(),
+                tenant,
+                participant,
+                status,
+                to,
+                event,
+                ParticipantActor::System,
+            )
+            .await?;
+            status = to;
+        }
+        tx.commit().await.map_err(port)?;
+        Ok(ViolationOutcome::Done {
+            recorded: !duplicate,
+            strikes,
+            strike_limit,
+            status,
+        })
+    }
+
+    async fn record_indicator(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        report: Report<IndicatorKind>,
+    ) -> Result<IndicatorOutcome, ParticipantPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let Some(locked) = lock(tx.conn(), tenant, participant).await? else {
+            return Ok(IndicatorOutcome::NotFound);
+        };
+        let row = sqlx::query!(
+            r#"SELECT count(*) AS "count!",
+                      coalesce(bool_or(client_event_id = $3), false) AS "duplicate!"
+                 FROM exam_focus_indicators
+                WHERE tenant_id = $1 AND participant_id = $2"#,
+            tenant.as_uuid(),
+            participant.as_uuid(),
+            report.client_event_id,
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        if !row.duplicate && locked.status != ParticipantStatus::Berlangsung {
+            return Ok(IndicatorOutcome::Invalid {
+                from: locked.status,
+            });
+        }
+        if row.duplicate || row.count >= FOCUS_INDICATOR_LIMIT {
+            return Ok(IndicatorOutcome::Done {
+                recorded: false,
+                count: row.count,
+            });
+        }
+        sqlx::query!(
+            "INSERT INTO exam_focus_indicators
+                 (tenant_id, id, created_at, exam_id, participant_id, client_event_id, type,
+                  occurred_at)
+             VALUES ($1, $2, clock_timestamp(), $3, $4, $5, $6, $7)",
+            tenant.as_uuid(),
+            Uuid::now_v7(),
+            locked.exam,
+            participant.as_uuid(),
+            report.client_event_id,
+            report.kind.as_str(),
+            report.occurred_at,
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(IndicatorOutcome::Done {
+            recorded: true,
+            count: row.count + 1,
+        })
+    }
 }
 
 /// Baris peserta yang dikunci `FOR UPDATE`.
 struct Locked {
     status: ParticipantStatus,
     started_at: Option<OffsetDateTime>,
+    strike_reset_at: Option<OffsetDateTime>,
     exam: Uuid,
 }
 
@@ -161,7 +317,7 @@ async fn lock(
     participant: ParticipantId,
 ) -> Result<Option<Locked>, ParticipantPortError> {
     let Some(row) = sqlx::query!(
-        "SELECT status, started_at, exam_id
+        "SELECT status, started_at, strike_reset_at, exam_id
            FROM exam_participants
           WHERE tenant_id = $1 AND id = $2
             FOR UPDATE",
@@ -177,6 +333,7 @@ async fn lock(
     Ok(Some(Locked {
         status: ParticipantStatus::parse(&row.status).map_err(port)?,
         started_at: row.started_at,
+        strike_reset_at: row.strike_reset_at,
         exam: row.exam_id,
     }))
 }
