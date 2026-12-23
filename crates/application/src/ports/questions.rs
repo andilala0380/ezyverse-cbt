@@ -77,12 +77,34 @@ pub struct Question {
     pub updated_at: OffsetDateTime,
 }
 
-/// Halaman soal satu paket, urut `sort_order`.
+impl Question {
+    /// Soal berkunci opsi tanpa satu pun opsi benar (QB-11, Q-135): hanya data lama atau hasil
+    /// migrasi, karena soal baru ditolak `missing_answer_key` (QB-07). Adapter menyaring dengan
+    /// aturan yang sama.
+    pub fn missing_key(&self) -> bool {
+        self.kind.keyed_by_options() && !self.body.options.iter().any(|option| option.is_correct)
+    }
+}
+
+/// Halaman soal satu paket, urut `sort_order`. Nomor soal tetap nomor di paket, apa pun saringannya.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct QuestionQuery {
     /// Hanya soal dengan `sort_order` lebih besar.
     pub after: Option<i32>,
     pub fetch: u32,
+    /// Hanya soal tipe ini.
+    pub kind: Option<QuestionType>,
+    /// Hanya soal yang [`Question::missing_key`]-nya sama dengan ini.
+    pub missing_key: Option<bool>,
+}
+
+/// Jumlah soal paket yang belum dihapus, tanpa saringan (QB-11, Q-135).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionSummary {
+    pub total: u32,
+    pub missing_key: u32,
+    /// Keenam tipe, urut [`QuestionType::ALL`], termasuk yang nol.
+    pub by_type: Vec<(QuestionType, u32)>,
 }
 
 /// Soal baru. `sort_order`-nya ditetapkan adapter.
@@ -103,6 +125,18 @@ pub enum QuestionSaved {
     NotFound,
     /// Wacana yang dirujuk sudah dihapus atau bukan milik paket ini saat disimpan.
     PassageUnavailable,
+    /// Paket sudah terkunci (QB-12, Q-135).
+    Locked,
+}
+
+/// Hasil [`QuestionStore::delete`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuestionDeleted {
+    Deleted,
+    /// Soal sudah tidak ada.
+    NotFound,
+    /// Paket sudah terkunci (QB-12, Q-135).
+    Locked,
 }
 
 pub trait QuestionStore: Send + Sync {
@@ -112,6 +146,12 @@ pub trait QuestionStore: Send + Sync {
         package: QuestionPackageId,
         query: &QuestionQuery,
     ) -> impl Future<Output = Result<Vec<Question>, QuestionPortError>> + Send;
+
+    fn summary(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+    ) -> impl Future<Output = Result<QuestionSummary, QuestionPortError>> + Send;
 
     fn find(
         &self,
@@ -143,9 +183,9 @@ pub trait QuestionStore: Send + Sync {
         passage: PassageId,
     ) -> impl Future<Output = Result<bool, QuestionPortError>> + Send;
 
-    /// Dalam satu transaksi: paket dikunci `FOR UPDATE`, wacana yang dirujuk dikunci `FOR SHARE`
-    /// (agar tidak terhapus bersamaan), soal disisipkan dengan `sort_order` maksimum paket + 1,
-    /// lalu `audit` dicatat.
+    /// Dalam satu transaksi: paket dikunci `FOR UPDATE` dan ditolak bila terkunci (QB-12), wacana
+    /// yang dirujuk dikunci `FOR SHARE` (agar tidak terhapus bersamaan), soal disisipkan dengan
+    /// `sort_order` maksimum paket + 1, lalu `audit` dicatat.
     fn create(
         &self,
         tenant: TenantId,
@@ -153,7 +193,8 @@ pub trait QuestionStore: Send + Sync {
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<QuestionSaved, QuestionPortError>> + Send;
 
-    /// Dalam satu transaksi: wacana yang dirujuk dikunci `FOR SHARE`, soal dikunci, isinya diganti,
+    /// Dalam satu transaksi: paket dikunci `FOR UPDATE` dan ditolak bila terkunci (QB-12), wacana
+    /// yang dirujuk dikunci `FOR SHARE`, soal dikunci, isinya diganti,
     /// turunan yang ID-nya ada dipertahankan dan diperbarui, yang baru disisipkan, yang tidak
     /// tercantum dihapus, lalu `audit` dicatat. `sort_order` tidak berubah.
     fn update(
@@ -165,12 +206,13 @@ pub trait QuestionStore: Send + Sync {
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<QuestionSaved, QuestionPortError>> + Send;
 
-    /// Soft delete beserta `audit` dalam satu transaksi; `false` bila soal sudah tidak ada.
+    /// Dalam satu transaksi: paket dikunci `FOR UPDATE` dan ditolak bila terkunci (QB-12), lalu
+    /// soft delete beserta `audit`.
     fn delete(
         &self,
         tenant: TenantId,
         package: QuestionPackageId,
         id: QuestionId,
         audit: &AuditEntry,
-    ) -> impl Future<Output = Result<bool, QuestionPortError>> + Send;
+    ) -> impl Future<Output = Result<QuestionDeleted, QuestionPortError>> + Send;
 }

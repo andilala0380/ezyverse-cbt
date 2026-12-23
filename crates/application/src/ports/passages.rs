@@ -53,6 +53,16 @@ pub struct NewPassage {
     pub created_by: UserId,
 }
 
+/// Hasil [`PassageStore::create`] dan [`PassageStore::update`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PassageSaved {
+    Saved(Passage),
+    /// Paket (saat membuat) atau wacana (saat menyunting) sudah tidak ada.
+    NotFound,
+    /// Paket sudah terkunci (QB-12, Q-135).
+    Locked,
+}
+
 /// Hasil [`PassageStore::delete`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PassageDeleted {
@@ -60,6 +70,8 @@ pub enum PassageDeleted {
     NotFound,
     /// Masih dipakai soal yang belum dihapus (Q-127).
     InUse,
+    /// Paket sudah terkunci (QB-12, Q-135).
+    Locked,
 }
 
 pub trait PassageStore: Send + Sync {
@@ -84,16 +96,17 @@ pub trait PassageStore: Send + Sync {
         ids: &[MediaAssetId],
     ) -> impl Future<Output = Result<Vec<(MediaAssetId, MediaKind)>, PassagePortError>> + Send;
 
-    /// Wacana disisipkan beserta `audit` dalam satu transaksi; `None` bila paket sudah tidak ada.
+    /// Dalam satu transaksi: paket dikunci `FOR UPDATE` dan ditolak bila terkunci (QB-12), lalu
+    /// wacana disisipkan beserta `audit`.
     fn create(
         &self,
         tenant: TenantId,
         passage: &NewPassage,
         audit: &AuditEntry,
-    ) -> impl Future<Output = Result<Option<Passage>, PassagePortError>> + Send;
+    ) -> impl Future<Output = Result<PassageSaved, PassagePortError>> + Send;
 
-    /// Judul dan konten diganti beserta `audit` dalam satu transaksi; `None` bila wacana sudah
-    /// tidak ada.
+    /// Dalam satu transaksi: paket wacana dikunci `FOR UPDATE` dan ditolak bila terkunci (QB-12),
+    /// lalu judul dan konten diganti beserta `audit`.
     fn update(
         &self,
         tenant: TenantId,
@@ -101,10 +114,11 @@ pub trait PassageStore: Send + Sync {
         title: &str,
         content: &str,
         audit: &AuditEntry,
-    ) -> impl Future<Output = Result<Option<Passage>, PassagePortError>> + Send;
+    ) -> impl Future<Output = Result<PassageSaved, PassagePortError>> + Send;
 
-    /// Dalam satu transaksi: wacana dikunci `FOR UPDATE`, ditolak bila masih dipakai soal yang
-    /// belum dihapus, selain itu soft delete beserta `audit`.
+    /// Dalam satu transaksi: paket wacana dikunci `FOR UPDATE` dan ditolak bila terkunci (QB-12),
+    /// wacana dikunci `FOR UPDATE`, ditolak bila masih dipakai soal yang belum dihapus, selain itu
+    /// soft delete beserta `audit`.
     fn delete(
         &self,
         tenant: TenantId,

@@ -53,6 +53,8 @@ pub struct QuestionPackage {
     pub owner_username: String,
     /// Urut ID pengguna.
     pub shares: Vec<PackageShare>,
+    /// Sudah dikerjakan peserta: soal dan wacananya tidak dapat diubah lagi (QB-12, Q-135).
+    pub locked: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
