@@ -1,7 +1,9 @@
 //! Daftar dan mulai ujian siswa (PRD STU-01, 04, EXM-03..08; Q-131 opsi a) dengan PostgreSQL asli:
 //! siapa peserta (kelas, agama, sesi terjadwal, akun aktif, ujian belum dihapus), isi dan urutan
 //! daftar, isolasi tenant, serta urutan soal dan opsi peserta yang dibuat sekali pada mulai pertama
-//! dan tidak dibuat ulang oleh Keluarkan atau Buka Kembali. Data sintetis.
+//! dan tidak dibuat ulang oleh Keluarkan atau Buka Kembali. Paper peserta (Q-132 opsi a) mengikuti
+//! urutan tersimpan: soal, opsi, pernyataan, sisi kiri dan kanan menjodohkan, dan wacana tanpa
+//! duplikat. Data sintetis.
 
 use std::collections::BTreeSet;
 
@@ -308,6 +310,132 @@ async fn peserta_menurut_kelas_agama_sesi_akun_aktif_dan_ujian_belum_dihapus() {
     let exams = store.list(A, uid(1)).await.expect("daftar");
     assert_eq!(exams[1].status, ParticipantStatus::Berlangsung);
     assert_eq!(exams[0].status, ParticipantStatus::Terjadwal);
+}
+
+#[tokio::test]
+async fn paper_mengikuti_urutan_tersimpan_peserta() {
+    let db = postgres().await;
+    seed(&db).await;
+    let a = A.as_uuid();
+    let (p, mtf, wacana) = (id(4), id(66), id(71));
+    // Soal Benar/Salah Majemuk dan satu wacana yang dirujuk dua soal.
+    db.exec(&format!(
+        "INSERT INTO passages (tenant_id, id, package_id, title, content, created_by)
+         VALUES ('{a}', '{wacana}', '{p}', 'Teks', 'Isi wacana', '{GURU}');
+         UPDATE questions SET passage_id = '{wacana}' WHERE id IN ('{PG}', '{URAIAN}');
+         INSERT INTO questions (tenant_id, id, package_id, type, content, sort_order, created_by)
+         VALUES ('{a}', '{mtf}', '{p}', 'multiple_true_false', 'BSM', 6, '{GURU}');
+         INSERT INTO question_statements (tenant_id, id, question_id, sort_order, content, is_true)
+         VALUES ('{a}', '{s2}', '{mtf}', 2, 'Kedua', false),
+                ('{a}', '{s1}', '{mtf}', 1, 'Pertama', true);
+         INSERT INTO exam_questions (tenant_id, exam_id, question_id, sort_order)
+         VALUES ('{a}', '{UJIAN_1}', '{mtf}', 6);",
+        s1 = id(661),
+        s2 = id(662),
+    ))
+    .await;
+    let participants = PgParticipants::new(db.pool().await);
+    let participant = participants
+        .ensure(
+            A,
+            ExamId::from_uuid(UJIAN_1),
+            StudentId::from_uuid(student(1)),
+        )
+        .await
+        .expect("ensure")
+        .expect("peserta");
+    participants
+        .start(A, participant, uid(1))
+        .await
+        .expect("mulai");
+    let rows = orders(&db, participant).await;
+    let store = PgStudentExams::new(db.pool().await);
+    let paper = store.paper(A, participant).await.expect("paper");
+
+    assert_eq!(
+        paper
+            .questions
+            .iter()
+            .map(|q| q.id.as_uuid())
+            .collect::<Vec<_>>(),
+        rows.iter().map(|o| o.0).collect::<Vec<_>>(),
+        "urut posisi tersimpan"
+    );
+    assert_eq!(
+        paper
+            .questions
+            .iter()
+            .map(|q| q.position)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3, 4, 5]
+    );
+    for (question, row) in paper.questions.iter().zip(&rows) {
+        let option_ids: Vec<Uuid> = question.options.iter().map(|o| o.id.as_uuid()).collect();
+        assert_eq!(option_ids, row.2, "opsi urut option_ids");
+        match question.id.as_uuid() {
+            PG => {
+                assert_eq!(question.passage_id.map(|p| p.as_uuid()), Some(wacana));
+                let content =
+                    |option: Uuid| ["A", "B", "C"][(option.as_u128() - id(611).as_u128()) as usize];
+                for option in &question.options {
+                    assert_eq!(option.content, content(option.id.as_uuid()));
+                }
+            }
+            JODOH => {
+                assert_eq!(
+                    question
+                        .left
+                        .iter()
+                        .map(|l| (l.id.as_uuid(), l.content.as_str()))
+                        .collect::<Vec<_>>(),
+                    vec![(id(631), "a"), (id(632), "b"), (id(633), "c")],
+                    "kiri urut sort_order"
+                );
+                let expected: Vec<String> = row
+                    .3
+                    .iter()
+                    .map(|pair| (pair.as_u128() - id(630).as_u128()).to_string())
+                    .collect();
+                assert_eq!(question.right, expected, "kanan urut pair_ids peserta");
+                assert!(question.options.is_empty() && question.statements.is_empty());
+            }
+            q if q == mtf => {
+                assert_eq!(
+                    question
+                        .statements
+                        .iter()
+                        .map(|s| s.content.as_str())
+                        .collect::<Vec<_>>(),
+                    vec!["Pertama", "Kedua"]
+                );
+            }
+            _ => {
+                assert!(question.left.is_empty() && question.right.is_empty());
+            }
+        }
+    }
+    assert_eq!(paper.passages.len(), 1, "wacana tanpa duplikat");
+    assert_eq!(
+        (
+            paper.passages[0].id.as_uuid(),
+            paper.passages[0].title.as_str()
+        ),
+        (wacana, "Teks")
+    );
+
+    // Data peserta di `find` untuk state, dan isolasi tenant.
+    let exam = store
+        .find(A, uid(1), ExamId::from_uuid(UJIAN_1))
+        .await
+        .expect("cari")
+        .expect("peserta");
+    assert_eq!(exam.participant, Some(participant));
+    assert!(exam.started_at.is_some());
+    assert!(!exam.late_cut);
+    assert_eq!(
+        store.paper(B, participant).await.expect("paper B"),
+        Default::default()
+    );
 }
 
 /// (soal, posisi, opsi, pasangan) urut posisi.
