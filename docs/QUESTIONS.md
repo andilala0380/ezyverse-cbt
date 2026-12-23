@@ -1259,7 +1259,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi idempotensi lewat tabel tak berpartisi `exam_event_ids` (`participant_id`, `client_event_id` UNIQUE) yang diisi bersama sisipan pelanggaran/indikasi.
 - Jawaban: (a) — pemilik produk, 2026-12-23.
 
-## Q-135 · OPEN · 2026-12-23
+## Q-135 · ANSWERED · 2026-12-23
 - Tugas: F1-05.4; memengaruhi F1-06.1 (import massal ke paket terkunci), F1-15.3 (badge *Tanpa Kunci*, banner jumlah), dan mulai ujian (F1-11.1)
 - Dokumen: PRD QB-07 (PG, PG Kompleks, Benar/Salah tanpa kunci ditolak saat simpan, edit, dan import), QB-11 (filter Jenis Soal dan Tanpa Kunci Jawaban, badge *Tanpa Kunci*, banner jumlah), QB-12 (paket terkunci setelah ada peserta mulai/selesai; urutan soal stabil); BE §7.2 (`package_locked` 409), LOGIC-007; Q-126 (a) (rute soal, `sort_order`, kunci per tipe); Q-128 (`exam_questions` disinkron langsung dari paket saat soal ditambah atau dihapus); migrasi 0025 (`exam_participants.started_at` diisi `start` pertama dan tidak dikosongkan Keluarkan)
 - Pertanyaan: (1) Kapan tepatnya paket terkunci: peserta mana (status atau `started_at`), ujian yang sudah dihapus ikut dihitung atau tidak, dan apakah kunci bisa lepas? (2) Operasi apa saja yang ditolak `package_locked`: soal (buat, ubah, hapus), wacana paket, ubah data paket, hapus paket, berbagi, salin? (3) Bagaimana mencegah balapan antara siswa mulai dan guru menyunting soal? (4) Soal mana yang dianggap *Tanpa Kunci*, padahal QB-07 sudah menolak PG, PG Kompleks, dan Benar/Salah tanpa kunci saat simpan? (5) Nama parameter filter dan bentuk jumlah untuk banner?
@@ -1275,4 +1275,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Jumlah**: respons daftar mendapat `summary: {total, missing_key, by_type: {multiple_choice: n, …}}` untuk seluruh soal paket yang belum dihapus, tanpa terpengaruh filter dan halaman.
   - (b) Seperti (a), tetapi kunci dihitung hanya dari ujian yang belum dihapus, sehingga menghapus ujian melepas kunci paket.
   - (c) Seperti (a), tetapi ubah nama/data paket juga ditolak `package_locked`.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-23.
