@@ -309,7 +309,7 @@ pub fn app(deps: Deps<'_>) -> App {
             ),
             PgPassages::new(pool.clone()),
         ),
-        media_urls,
+        media_urls.clone(),
         auth.authenticator(),
     );
     let exam_state = ExamState::new(
@@ -330,6 +330,7 @@ pub fn app(deps: Deps<'_>) -> App {
             DragonflyPublisher::new(dragonfly.clone()),
             Arc::clone(&authorizer),
         ),
+        media_urls,
         auth.authenticator(),
     );
     let review = AccessState::new(

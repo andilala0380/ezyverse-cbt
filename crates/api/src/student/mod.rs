@@ -1,11 +1,13 @@
-//! F1-11.1: `/api/v1/student/exams` (PRD STU-01, 04, EXM-03, 04, 9; BE §13.1; Q-131 opsi a). Rute
-//! dideklarasikan dengan izin `exams:take` (BE §9.9); use case memutuskan siapa peserta, batas
-//! percobaan token, jendela sesi, dan perpindahan status.
+//! F1-11.1 dan F1-11.2: `/api/v1/student/exams` (PRD STU-01, 04, EXM-03, 04, 9, SEC-001; BE §13.1,
+//! §14; Q-131 dan Q-132 opsi a). Rute dideklarasikan dengan izin `exams:take` (BE §9.9); use case
+//! memutuskan siapa peserta, batas percobaan token, jendela sesi, perpindahan status, dan siapa
+//! boleh membuka paper.
 
 pub mod dto;
 
 use std::sync::Arc;
 
+use application::media_url::MediaUrls;
 use application::ports::authz::Authorizer;
 use application::ports::participants::ParticipantStore;
 use application::ports::realtime::EventPublisher;
@@ -18,7 +20,9 @@ use domain::exam::ExamId;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use self::dto::{StartExamRequest, StartExamResponse, StudentExamsResponse};
+use self::dto::{
+    ExamStateResponse, PaperResponse, StartExamRequest, StartExamResponse, StudentExamsResponse,
+};
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
 use crate::error::ApiError;
@@ -28,6 +32,7 @@ use crate::routing::{RouteTable, get, post};
 /// Dependensi rute ujian siswa.
 pub struct StudentExamState<S, P, T, E, A> {
     exams: Arc<TakeExams<S, P, T, E, A>>,
+    urls: MediaUrls,
     authenticator: Authenticator,
 }
 
@@ -35,15 +40,21 @@ impl<S, P, T, E, A> Clone for StudentExamState<S, P, T, E, A> {
     fn clone(&self) -> Self {
         Self {
             exams: Arc::clone(&self.exams),
+            urls: self.urls.clone(),
             authenticator: self.authenticator.clone(),
         }
     }
 }
 
 impl<S, P, T, E, A> StudentExamState<S, P, T, E, A> {
-    pub fn new(exams: TakeExams<S, P, T, E, A>, authenticator: Authenticator) -> Self {
+    pub fn new(
+        exams: TakeExams<S, P, T, E, A>,
+        urls: MediaUrls,
+        authenticator: Authenticator,
+    ) -> Self {
         Self {
             exams: Arc::new(exams),
+            urls,
             authenticator,
         }
     }
@@ -74,6 +85,16 @@ where
             post("/api/v1/student/exams/{id}/start")
                 .perm(EXAMS_TAKE)
                 .handler(start_exam::<S, P, T, E, A>),
+        )
+        .register(
+            get("/api/v1/student/exams/{id}/paper")
+                .perm(EXAMS_TAKE)
+                .handler(exam_paper::<S, P, T, E, A>),
+        )
+        .register(
+            get("/api/v1/student/exams/{id}/state")
+                .perm(EXAMS_TAKE)
+                .handler(exam_state::<S, P, T, E, A>),
         )
         .with_state(state)
 }
@@ -137,9 +158,83 @@ where
     A: Authorizer,
 {
     let who = principal.actor(client.ip);
-    // ID yang bukan UUID tidak pernah ada; izin tetap dicek lebih dulu oleh rute.
-    let id = ExamId::from_uuid(Uuid::parse_str(&id).unwrap_or_default());
     let now = OffsetDateTime::now_utc();
-    let started = state.exams.start(&who, id, &body.token, now).await?;
+    let started = state
+        .exams
+        .start(&who, exam_id(&id), &body.token, now)
+        .await?;
     Ok(Json(StartExamResponse::new(started, now)))
+}
+
+/// ID ujian dari path; yang bukan UUID tidak pernah ada, dan izin tetap dicek lebih dulu oleh rute.
+fn exam_id(id: &str) -> ExamId {
+    ExamId::from_uuid(Uuid::parse_str(id).unwrap_or_default())
+}
+
+/// Paper peserta yang sedang mengerjakan: soal dalam urutan peserta tanpa kunci jawaban.
+#[utoipa::path(
+    get,
+    path = "/api/v1/student/exams/{id}/paper",
+    tag = "student",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID ujian.")),
+    responses(
+        (status = 200, description = "Soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot.", body = PaperResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `invalid_transition` (`details.status`) bila peserta belum mulai, dikeluarkan, diblokir, atau sudah selesai.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn exam_paper<S, P, T, E, A>(
+    State(state): State<StudentExamState<S, P, T, E, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+) -> Result<Json<PaperResponse>, ApiError>
+where
+    S: StudentExamStore,
+    P: ParticipantStore,
+    T: TokenAttempts,
+    E: EventPublisher,
+    A: Authorizer,
+{
+    let who = principal.actor(client.ip);
+    let paper = state.exams.paper(&who, exam_id(&id)).await?;
+    Ok(Json(PaperResponse::new(
+        paper,
+        &state.urls,
+        who.tenant,
+        OffsetDateTime::now_utc(),
+    )))
+}
+
+/// Status, saat mulai, dan tenggat peserta; untuk semua status peserta.
+#[utoipa::path(
+    get,
+    path = "/api/v1/student/exams/{id}/state",
+    tag = "student",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID ujian.")),
+    responses(
+        (status = 200, description = "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai.", body = ExamStateResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn exam_state<S, P, T, E, A>(
+    State(state): State<StudentExamState<S, P, T, E, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+) -> Result<Json<ExamStateResponse>, ApiError>
+where
+    S: StudentExamStore,
+    P: ParticipantStore,
+    T: TokenAttempts,
+    E: EventPublisher,
+    A: Authorizer,
+{
+    let who = principal.actor(client.ip);
+    let exam = state.exams.state(&who, exam_id(&id)).await?;
+    Ok(Json(ExamStateResponse::new(
+        exam,
+        OffsetDateTime::now_utc(),
+    )))
 }
