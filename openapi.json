@@ -1560,7 +1560,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1662,7 +1662,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1700,7 +1700,7 @@
             "description": "Wacana dihapus."
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2047,6 +2047,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Hanya soal tipe ini: `multiple_choice`, `complex_multiple_choice`, `true_false`,\n`multiple_true_false`, `matching`, atau `essay`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing_key",
+            "in": "query",
+            "description": "`true`: hanya soal *Tanpa Kunci*; `false`: hanya yang berkunci.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2061,7 +2079,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`, `type`, `missing_key`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2116,7 +2134,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2236,7 +2254,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2283,7 +2301,7 @@
             "description": "Soal dihapus."
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5732,6 +5750,7 @@
           "owner_id",
           "owner_username",
           "shares",
+          "locked",
           "created_at",
           "updated_at"
         ],
@@ -5756,6 +5775,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "`true` bila paket sudah dikerjakan peserta (ada peserta yang pernah mulai ujian dengan paket\nini, termasuk ujian yang sudah dihapus): soal dan wacananya tidak dapat diubah lagi dan\nmutasinya ditolak `package_locked`. Permanen; salin paket untuk menyunting."
           },
           "name": {
             "type": "string",
@@ -6550,6 +6573,7 @@
           "options",
           "statements",
           "pairs",
+          "missing_key",
           "media",
           "created_at",
           "updated_at"
@@ -6582,6 +6606,10 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "missing_key": {
+            "type": "boolean",
+            "description": "`true` untuk PG, PG Kompleks, atau Benar/Salah tanpa satu pun opsi benar (badge *Tanpa\nKunci*; hanya data lama atau hasil migrasi)."
           },
           "number": {
             "type": "integer",
@@ -6684,10 +6712,80 @@
           }
         }
       },
+      "QuestionSummaryResponse": {
+        "type": "object",
+        "description": "Jumlah soal paket untuk banner (QB-11).",
+        "required": [
+          "total",
+          "missing_key",
+          "by_type"
+        ],
+        "properties": {
+          "by_type": {
+            "$ref": "#/components/schemas/QuestionTypeCountsResponse"
+          },
+          "missing_key": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Soal *Tanpa Kunci* (lihat `missing_key` soal).",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "QuestionTypeCountsResponse": {
+        "type": "object",
+        "description": "Jumlah soal per tipe, termasuk yang nol.",
+        "required": [
+          "multiple_choice",
+          "complex_multiple_choice",
+          "true_false",
+          "multiple_true_false",
+          "matching",
+          "essay"
+        ],
+        "properties": {
+          "complex_multiple_choice": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "essay": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "matching": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "multiple_choice": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "multiple_true_false": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "true_false": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "QuestionsResponse": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "summary"
         ],
         "properties": {
           "items": {
@@ -6703,6 +6801,10 @@
               "null"
             ],
             "description": "`null` bila tidak ada halaman berikutnya."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/QuestionSummaryResponse",
+            "description": "Jumlah seluruh soal paket yang belum dihapus, tanpa saringan dan halaman."
           }
         }
       },

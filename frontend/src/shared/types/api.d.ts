@@ -1704,6 +1704,12 @@ export interface components {
              */
             grade_level: number;
             id: string;
+            /**
+             * @description `true` bila paket sudah dikerjakan peserta (ada peserta yang pernah mulai ujian dengan paket
+             *     ini, termasuk ujian yang sudah dihapus): soal dan wacananya tidak dapat diubah lagi dan
+             *     mutasinya ditolak `package_locked`. Permanen; salin paket untuk menyunting.
+             */
+            locked: boolean;
             /** @example PSAT Bahasa Inggris Kelas X */
             name: string;
             /** @description Pembuat dan pemilik paket. */
@@ -2015,6 +2021,11 @@ export interface components {
                 [key: string]: string;
             };
             /**
+             * @description `true` untuk PG, PG Kompleks, atau Benar/Salah tanpa satu pun opsi benar (badge *Tanpa
+             *     Kunci*; hanya data lama atau hasil migrasi).
+             */
+            missing_key: boolean;
+            /**
              * Format: int32
              * @description Posisi di antara soal paket yang belum dihapus, mulai 1; tetap saat soal disunting.
              * @example 1
@@ -2065,11 +2076,39 @@ export interface components {
             id: string;
             is_true: boolean;
         };
+        /** @description Jumlah soal paket untuk banner (QB-11). */
+        QuestionSummaryResponse: {
+            by_type: components["schemas"]["QuestionTypeCountsResponse"];
+            /**
+             * Format: int32
+             * @description Soal *Tanpa Kunci* (lihat `missing_key` soal).
+             */
+            missing_key: number;
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Jumlah soal per tipe, termasuk yang nol. */
+        QuestionTypeCountsResponse: {
+            /** Format: int32 */
+            complex_multiple_choice: number;
+            /** Format: int32 */
+            essay: number;
+            /** Format: int32 */
+            matching: number;
+            /** Format: int32 */
+            multiple_choice: number;
+            /** Format: int32 */
+            multiple_true_false: number;
+            /** Format: int32 */
+            true_false: number;
+        };
         QuestionsResponse: {
             /** @description Soal paket, urut nomor. */
             items: components["schemas"]["QuestionResponse"][];
             /** @description `null` bila tidak ada halaman berikutnya. */
             next_cursor?: string | null;
+            /** @description Jumlah seluruh soal paket yang belum dihapus, tanpa saringan dan halaman. */
+            summary: components["schemas"]["QuestionSummaryResponse"];
         };
         ReviewedUser: {
             id: string;
@@ -3668,7 +3707,7 @@ export interface operations {
                     "application/json": components["schemas"]["PassageResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`/`invalid` untuk `package_id`, `title`, `content`; `content` tidak sah bila merujuk media yang tidak ada), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3736,7 +3775,7 @@ export interface operations {
                     "application/json": components["schemas"]["PassageResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`required`/`invalid` untuk `title`, `content`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3766,7 +3805,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`passage`), `validation_failed` (`in_use` untuk `id` bila masih dipakai soal), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3983,6 +4022,13 @@ export interface operations {
                 cursor?: string;
                 /** @description 1 s.d. 200, bawaan 50. */
                 limit?: string;
+                /**
+                 * @description Hanya soal tipe ini: `multiple_choice`, `complex_multiple_choice`, `true_false`,
+                 *     `multiple_true_false`, `matching`, atau `essay`.
+                 */
+                type?: string;
+                /** @description `true`: hanya soal *Tanpa Kunci*; `false`: hanya yang berkunci. */
+                missing_key?: string;
             };
             header?: never;
             path: {
@@ -4002,7 +4048,7 @@ export interface operations {
                     "application/json": components["schemas"]["QuestionsResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:view`, `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`invalid` untuk `cursor`, `limit`, `type`, `missing_key`). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -4038,7 +4084,7 @@ export interface operations {
                     "application/json": components["schemas"]["QuestionResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -4110,7 +4156,7 @@ export interface operations {
                     "application/json": components["schemas"]["QuestionResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:update` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `validation_failed` (galat field, juga `type` yang diubah, `id` turunan yang bukan milik soal, dan `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -4142,7 +4188,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
             default: {
                 headers: {
                     [name: string]: unknown;

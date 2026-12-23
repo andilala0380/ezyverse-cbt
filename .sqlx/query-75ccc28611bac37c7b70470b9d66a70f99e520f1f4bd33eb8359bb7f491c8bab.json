@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT type AS \"kind!\", count(*) AS \"total!\",\n                      count(*) FILTER (\n                          WHERE type IN ('multiple_choice', 'complex_multiple_choice', 'true_false')\n                            AND NOT EXISTS (SELECT 1 FROM question_options o\n                                             WHERE o.tenant_id = q.tenant_id\n                                               AND o.question_id = q.id\n                                               AND o.is_correct)\n                      ) AS \"missing_key!\"\n                 FROM questions q\n                WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL\n                GROUP BY type",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "missing_key!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "75ccc28611bac37c7b70470b9d66a70f99e520f1f4bd33eb8359bb7f491c8bab"
+}

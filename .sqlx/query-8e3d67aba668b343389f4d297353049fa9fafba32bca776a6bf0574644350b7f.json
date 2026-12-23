@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id!\", package_id AS \"package_id!\", passage_id, kind AS \"kind!\",\n                      content AS \"content!\", explanation, weight AS \"weight!\",\n                      sort_order AS \"sort_order!\", number AS \"number!\",\n                      created_at AS \"created_at!\", updated_at AS \"updated_at!\"\n                 FROM (SELECT id, package_id, passage_id, type AS kind, content, explanation,\n                              (weight * 100)::integer AS weight, sort_order,\n                              row_number() OVER (ORDER BY sort_order) AS number,\n                              created_at, updated_at\n                         FROM questions\n                        WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL) q\n                WHERE $3::integer IS NULL OR sort_order > $3\n                ORDER BY sort_order\n                LIMIT $4",
+  "query": "SELECT id AS \"id!\", package_id AS \"package_id!\", passage_id, kind AS \"kind!\",\n                      content AS \"content!\", explanation, weight AS \"weight!\",\n                      sort_order AS \"sort_order!\", number AS \"number!\",\n                      created_at AS \"created_at!\", updated_at AS \"updated_at!\"\n                 FROM (SELECT id, package_id, passage_id, type AS kind, content, explanation,\n                              (weight * 100)::integer AS weight, sort_order,\n                              row_number() OVER (ORDER BY sort_order) AS number,\n                              created_at, updated_at,\n                              type IN ('multiple_choice', 'complex_multiple_choice', 'true_false')\n                              AND NOT EXISTS (SELECT 1 FROM question_options o\n                                               WHERE o.tenant_id = questions.tenant_id\n                                                 AND o.question_id = questions.id\n                                                 AND o.is_correct) AS missing_key\n                         FROM questions\n                        WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL) q\n                WHERE ($3::integer IS NULL OR sort_order > $3)\n                  AND ($5::text IS NULL OR kind = $5)\n                  AND ($6::boolean IS NULL OR missing_key = $6)\n                ORDER BY sort_order\n                LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -120,7 +120,9 @@
         "Uuid",
         "Uuid",
         "Int4",
-        "Int8"
+        "Int8",
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -137,5 +139,5 @@
       false
     ]
   },
-  "hash": "ec49b678e1adbf820149bdad6c6f737d52f1fa29c201696d732de86475e27d26"
+  "hash": "8e3d67aba668b343389f4d297353049fa9fafba32bca776a6bf0574644350b7f"
 }

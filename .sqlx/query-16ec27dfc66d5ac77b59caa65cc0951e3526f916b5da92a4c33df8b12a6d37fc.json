@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,\n                u.username AS owner_username, p.created_at, p.updated_at\n           FROM question_packages p\n           JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id\n          WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL",
+  "query": "SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,\n                  u.username AS owner_username,\n                  question_package_locked(p.tenant_id, p.id) AS \"locked!\",\n                  p.created_at, p.updated_at\n             FROM question_packages p\n             JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id\n            WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,12 @@
       },
       {
         "ordinal": 8,
+        "name": "locked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +109,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -129,9 +135,10 @@
       false,
       false,
       false,
+      null,
       false,
       false
     ]
   },
-  "hash": "3eb93d947a278b06d23264bfb898259600ae458a7cba7b556832050608d40133"
+  "hash": "16ec27dfc66d5ac77b59caa65cc0951e3526f916b5da92a4c33df8b12a6d37fc"
 }

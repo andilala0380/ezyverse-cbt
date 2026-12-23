@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM question_packages WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+  "query": "SELECT package_id FROM passages\n          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "package_id",
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "question_packages",
-            "name": "id"
+            "table": "passages",
+            "name": "package_id"
           }
         }
       }
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "b2e6ce81a20f900e2f3281da950b5133938faada02ed4dd74b3bd3c3f7898fe1"
+  "hash": "39078d22055e582471037503383e1411eceb7842b1597a2b4cbf3c4e0dce4f5b"
 }
