@@ -648,7 +648,10 @@ mod tests {
             Ok(QuestionSummary {
                 total: 3,
                 missing_key: 1,
-                by_type: QuestionType::ALL.into_iter().map(|kind| (kind, 0)).collect(),
+                by_type: QuestionType::ALL
+                    .into_iter()
+                    .map(|kind| (kind, 0))
+                    .collect(),
             })
         }
 
@@ -1134,7 +1137,10 @@ mod tests {
         };
         let err = uc.create(&who, PACKAGE, valid()).await.unwrap_err();
         assert_eq!(err.code(), ErrorCode::PackageLocked);
-        let err = uc.update(&who, PACKAGE, QUESTION, valid()).await.unwrap_err();
+        let err = uc
+            .update(&who, PACKAGE, QUESTION, valid())
+            .await
+            .unwrap_err();
         assert_eq!(err.code(), ErrorCode::PackageLocked);
         let err = uc.delete(&who, PACKAGE, QUESTION).await.unwrap_err();
         assert_eq!(err.code(), ErrorCode::PackageLocked);

@@ -640,7 +640,10 @@ async fn saringan_ringkasan_dan_paket_terkunci_setelah_peserta_mulai() {
     assert_eq!(reply.body["items"][0]["id"], essay.as_str());
     assert_eq!(reply.body["items"][0]["number"], 3);
     assert_eq!(reply.body["items"].as_array().map(Vec::len), Some(1));
-    assert_eq!(reply.body["summary"]["total"], 3, "ringkasan tanpa saringan");
+    assert_eq!(
+        reply.body["summary"]["total"], 3,
+        "ringkasan tanpa saringan"
+    );
     let reply = call(
         env,
         Method::GET,
@@ -696,13 +699,23 @@ async fn saringan_ringkasan_dan_paket_terkunci_setelah_peserta_mulai() {
     ];
     for (method, target, body) in mutations {
         let reply = call(env, method.clone(), &target, &users.guru, body).await;
-        assert_eq!(reply.status, StatusCode::CONFLICT, "{method} {target}: {}", reply.body);
+        assert_eq!(
+            reply.status,
+            StatusCode::CONFLICT,
+            "{method} {target}: {}",
+            reply.body
+        );
         assert_eq!(reply.body["code"], "package_locked", "{}", reply.body);
     }
     assert_eq!(listed(env, &users.guru, &package).await.len(), 3);
     // Body tidak sah tetap dijawab lebih dulu; data paket tetap boleh diubah.
     let reply = post(env, &users.guru, &package, json!({ "type": "esai" })).await;
-    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", reply.body);
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
     let reply = call(
         env,
         Method::PATCH,

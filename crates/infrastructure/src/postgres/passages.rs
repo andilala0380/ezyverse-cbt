@@ -10,8 +10,7 @@
 
 use application::ports::audit::AuditEntry;
 use application::ports::passages::{
-    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageSaved,
-    PassageStore,
+    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageSaved, PassageStore,
 };
 use domain::media::{MediaAssetId, MediaKind};
 use domain::question_bank::{PassageId, QuestionPackageId};

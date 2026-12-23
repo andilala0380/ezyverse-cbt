@@ -33,8 +33,7 @@ use crate::master::{Fields, field};
 use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Authorizer, Principal, Resource};
 use crate::ports::passages::{
-    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageSaved,
-    PassageStore,
+    NewPassage, Passage, PassageDeleted, PassagePortError, PassageQuery, PassageSaved, PassageStore,
 };
 use crate::ports::question_packages::QuestionPackageStore;
 
@@ -508,16 +507,13 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((title.to_owned(), content.to_owned()));
-            Ok(self
-                .existing
-                .clone()
-                .map_or(PassageSaved::NotFound, |p| {
-                    PassageSaved::Saved(Passage {
-                        title: title.to_owned(),
-                        content: content.to_owned(),
-                        ..p
-                    })
-                }))
+            Ok(self.existing.clone().map_or(PassageSaved::NotFound, |p| {
+                PassageSaved::Saved(Passage {
+                    title: title.to_owned(),
+                    content: content.to_owned(),
+                    ..p
+                })
+            }))
         }
 
         async fn delete(

@@ -131,8 +131,16 @@ struct Fixture {
 }
 
 async fn fixture(db: &Db, n: u32) -> Fixture {
-    let [subject, exam_type, package, exam, class, student, guru, siswa] =
-        std::array::from_fn(|_| Uuid::now_v7());
+    let [
+        subject,
+        exam_type,
+        package,
+        exam,
+        class,
+        student,
+        guru,
+        siswa,
+    ] = std::array::from_fn(|_| Uuid::now_v7());
     let mut su = db.su().await;
     let statements: [(String, Vec<Uuid>); 8] = [
         (
@@ -150,7 +158,9 @@ async fn fixture(db: &Db, n: u32) -> Fixture {
             vec![siswa],
         ),
         (
-            format!("INSERT INTO subjects (tenant_id, id, code, name) VALUES ($1, $2, 'M{n}', 'Mapel')"),
+            format!(
+                "INSERT INTO subjects (tenant_id, id, code, name) VALUES ($1, $2, 'M{n}', 'Mapel')"
+            ),
             vec![subject],
         ),
         (
@@ -281,7 +291,11 @@ async fn paket_terkunci_setelah_peserta_mulai_termasuk_ujian_dihapus() {
         .await
         .expect("buat wacana");
     assert!(matches!(saved, PassageSaved::Saved(_)));
-    let found = packages.find(A, f.package).await.expect("paket").expect("ada");
+    let found = packages
+        .find(A, f.package)
+        .await
+        .expect("paket")
+        .expect("ada");
     assert!(!found.locked, "belum ada peserta mulai");
 
     assert!(matches!(
@@ -309,7 +323,12 @@ async fn paket_terkunci_setelah_peserta_mulai_termasuk_ujian_dihapus() {
     assert_eq!(outcomes, [QuestionSaved::Locked, QuestionSaved::Locked]);
     assert_eq!(
         questions
-            .delete(A, f.package, question.id, &audit(AuditAction::QuestionDelete))
+            .delete(
+                A,
+                f.package,
+                question.id,
+                &audit(AuditAction::QuestionDelete)
+            )
             .await
             .expect("hapus"),
         QuestionDeleted::Locked
@@ -346,12 +365,20 @@ async fn paket_terkunci_setelah_peserta_mulai_termasuk_ujian_dihapus() {
         .expect("ada");
     assert!(kept.body.options[0].is_correct);
 
-    let found = packages.find(A, f.package).await.expect("paket").expect("ada");
+    let found = packages
+        .find(A, f.package)
+        .await
+        .expect("paket")
+        .expect("ada");
     assert!(found.locked);
 
     // Menghapus ujian tidak melepas kunci.
     db.exec("UPDATE exams SET deleted_at = now()").await;
-    let found = packages.find(A, f.package).await.expect("paket").expect("ada");
+    let found = packages
+        .find(A, f.package)
+        .await
+        .expect("paket")
+        .expect("ada");
     assert!(found.locked, "kunci permanen");
 
     // Paket lain di tenant yang sama tidak ikut terkunci.

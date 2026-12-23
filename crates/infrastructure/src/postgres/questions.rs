@@ -553,7 +553,10 @@ impl QuestionStore for PgQuestions {
         let mut summary = QuestionSummary {
             total: 0,
             missing_key: 0,
-            by_type: QuestionType::ALL.into_iter().map(|kind| (kind, 0)).collect(),
+            by_type: QuestionType::ALL
+                .into_iter()
+                .map(|kind| (kind, 0))
+                .collect(),
         };
         for row in rows {
             let kind = QuestionType::parse(&row.kind).map_err(port)?;
