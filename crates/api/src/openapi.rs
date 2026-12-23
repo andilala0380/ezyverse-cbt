@@ -146,6 +146,8 @@ impl Modify for BearerAuth {
         crate::exams::delete_exam,
         crate::student::list_student_exams,
         crate::student::start_exam,
+        crate::student::exam_paper,
+        crate::student::exam_state,
         crate::ws::routes::issue_ticket,
         crate::platform::list_plans,
         crate::platform::list_tenants,
@@ -221,6 +223,8 @@ mod tests {
             "/api/v1/admin/exams/{id}",
             "/api/v1/student/exams",
             "/api/v1/student/exams/{id}/start",
+            "/api/v1/student/exams/{id}/paper",
+            "/api/v1/student/exams/{id}/state",
         ] {
             assert!(doc["paths"][path].is_object(), "{path}");
         }

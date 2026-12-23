@@ -1,4 +1,5 @@
-//! Daftar dan mulai ujian siswa (PRD STU-01, 04, EXM-03, 04; BE §8.5, §13.1; Q-131 opsi a).
+//! Daftar, mulai, state, dan paper ujian siswa (PRD STU-01, 04, EXM-03, 04, 9, SEC-001; BE §8.5,
+//! §13.1, §13.2; Q-131 dan Q-132 opsi a).
 //!
 //! - **Daftar:** semua ujian tempat siswa menjadi peserta. Token hanya disertakan bila
 //!   `hide_token` mati (EXM-03). Butuh grant `exams:take`.
@@ -9,12 +10,16 @@
 //!   `invalid_transition`. Perpindahan `start` menyiarkan `participant_status` ke staf ujian
 //!   sesudah commit. Penghitung token tanpa cadangan: bila Dragonfly gagal, mulai ditolak
 //!   `internal_error` seperti login siswa (gagal tertutup, Q-040).
+//! - **State:** status peserta, saat mulai, dan tenggat untuk semua status (cara klien tahu ia
+//!   diblokir atau selesai).
+//! - **Paper:** hanya untuk `berlangsung`; status lain → `invalid_transition` dengan
+//!   `details.status`. Soal dari urutan tersimpan tanpa kunci jawaban.
 
 use std::time::Duration;
 
 use domain::authz::catalog::perm;
 use domain::exam::{DRAFT_STATUS, ExamId, ExamToken};
-use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::participant::{self, ParticipantId, ParticipantStatus};
 use serde_json::{Value, json};
 use shared::error::{AppError, ConflictCode, DenyReason, RateLimitCode, ValidationCode};
 use time::OffsetDateTime;
@@ -23,7 +28,7 @@ use crate::ports::authz::{Authorizer, ExamRef, Principal, Resource, Target};
 use crate::ports::participants::{ParticipantStore, StartOutcome};
 use crate::ports::realtime::{Event, EventPublisher};
 use crate::ports::student_exams::{
-    StudentExam, StudentExamPortError, StudentExamStore, TokenAttempts,
+    Paper, StudentExam, StudentExamPortError, StudentExamStore, TokenAttempts,
 };
 
 impl From<StudentExamPortError> for AppError {
@@ -49,6 +54,47 @@ pub struct Started {
     pub participant: ParticipantId,
     pub status: ParticipantStatus,
     pub started_at: OffsetDateTime,
+}
+
+/// State peserta pada satu ujian (Q-132).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExamState {
+    /// `None` bila belum pernah mulai.
+    pub participant: Option<ParticipantId>,
+    pub status: ParticipantStatus,
+    pub started_at: Option<OffsetDateTime>,
+    /// Tenggat peserta (BE §13.2 tanpa tambahan waktu); `None` bila belum pernah mulai.
+    pub deadline: Option<OffsetDateTime>,
+}
+
+impl ExamState {
+    fn of(exam: &StudentExam) -> Self {
+        Self {
+            participant: exam.participant,
+            status: exam.status,
+            started_at: exam.started_at,
+            deadline: exam.started_at.map(|started_at| {
+                participant::deadline(
+                    started_at,
+                    exam.duration_minutes,
+                    exam.starts_at,
+                    exam.late_cut,
+                )
+            }),
+        }
+    }
+}
+
+/// Paper peserta yang sedang mengerjakan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParticipantPaper {
+    pub exam: ExamId,
+    pub title: String,
+    pub participant: ParticipantId,
+    pub started_at: OffsetDateTime,
+    /// URL media paper berlaku sampai `deadline` + [`participant::PAPER_MEDIA_GRACE`] (BE §14).
+    pub deadline: OffsetDateTime,
+    pub paper: Paper,
 }
 
 /// Sumber daya Cedar ujian siswa.
@@ -130,6 +176,50 @@ where
             .collect())
     }
 
+    /// Ujian `id` bila pelaku pesertanya dan boleh `exams:take` atasnya.
+    async fn taken(&self, who: &Principal, id: ExamId) -> Result<StudentExam, AppError> {
+        let exam = self
+            .store
+            .find(who.tenant, who.user, id)
+            .await?
+            .ok_or(AppError::not_found(ENTITY))?;
+        self.authorizer
+            .authorize(who, perm::EXAMS_TAKE, &resource(who, &exam))
+            .await?;
+        Ok(exam)
+    }
+
+    /// State peserta pada ujian `id`.
+    pub async fn state(&self, who: &Principal, id: ExamId) -> Result<ExamState, AppError> {
+        Ok(ExamState::of(&self.taken(who, id).await?))
+    }
+
+    /// Paper ujian `id`; hanya bila peserta `berlangsung`.
+    pub async fn paper(&self, who: &Principal, id: ExamId) -> Result<ParticipantPaper, AppError> {
+        let exam = self.taken(who, id).await?;
+        let state = ExamState::of(&exam);
+        let (ParticipantStatus::Berlangsung, Some(participant), Some(started_at), Some(deadline)) = (
+            state.status,
+            state.participant,
+            state.started_at,
+            state.deadline,
+        ) else {
+            return Err(AppError::Conflict {
+                code: ConflictCode::InvalidTransition,
+                details: json!({ "status": state.status.as_str() }),
+            });
+        };
+        let paper = self.store.paper(who.tenant, participant).await?;
+        Ok(ParticipantPaper {
+            exam: exam.id,
+            title: exam.title,
+            participant,
+            started_at,
+            deadline,
+            paper,
+        })
+    }
+
     /// Pelaku menekan Mulai pada ujian `id` dengan token `token` pada waktu server `now`.
     pub async fn start(
         &self,
@@ -139,14 +229,7 @@ where
         now: OffsetDateTime,
     ) -> Result<Started, AppError> {
         let tenant = who.tenant;
-        let exam = self
-            .store
-            .find(tenant, who.user, id)
-            .await?
-            .ok_or(AppError::not_found(ENTITY))?;
-        self.authorizer
-            .authorize(who, perm::EXAMS_TAKE, &resource(who, &exam))
-            .await?;
+        let exam = self.taken(who, id).await?;
         let participant = self
             .participants
             .ensure(tenant, id, exam.student)
@@ -272,7 +355,10 @@ mod tests {
             session_slot_name: "Sesi 1".to_owned(),
             starts_at: at(STARTS),
             ends_at: at(ENDS),
+            late_cut: false,
+            participant: None,
             status: ParticipantStatus::Terjadwal,
+            started_at: None,
             hide_token,
             token: ExamToken::from_number(42_424),
             created_by: GURU,
@@ -294,6 +380,7 @@ mod tests {
         started: Mutex<Vec<UserId>>,
         published: Mutex<Vec<Event>>,
         authorized: Mutex<Vec<(&'static str, Option<UserId>)>>,
+        papers: Mutex<u32>,
     }
 
     fn fake(exams: Vec<StudentExam>) -> Fake {
@@ -328,6 +415,16 @@ mod tests {
             exam: ExamId,
         ) -> Result<Option<StudentExam>, StudentExamPortError> {
             Ok(self.exams.iter().find(|e| e.id == exam).cloned())
+        }
+
+        async fn paper(
+            &self,
+            tenant: TenantId,
+            participant: ParticipantId,
+        ) -> Result<Paper, StudentExamPortError> {
+            assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
+            *self.papers.lock().unwrap() += 1;
+            Ok(Paper::default())
         }
     }
 
@@ -597,6 +694,89 @@ mod tests {
             .expect_err("gagal tertutup");
         assert_eq!(err.code(), ErrorCode::InternalError);
         assert!(fake.started.lock().unwrap().is_empty());
+    }
+
+    /// Peserta yang mulai pukul 08.20 dengan status `status`.
+    fn started(status: ParticipantStatus, late_cut: bool) -> StudentExam {
+        StudentExam {
+            participant: Some(PARTICIPANT),
+            status,
+            started_at: Some(at(STARTS + 1200)),
+            late_cut,
+            ..exam(false)
+        }
+    }
+
+    #[tokio::test]
+    async fn state_belum_mulai_tanpa_tenggat_dan_sesudah_mulai_dengan_tenggat() {
+        let before = fake(vec![exam(false)]);
+        let state = take(&before).state(&who(), EXAM).await.expect("state");
+        assert_eq!(state.status, ParticipantStatus::Terjadwal);
+        assert_eq!(
+            (state.participant, state.started_at, state.deadline),
+            (None, None, None)
+        );
+
+        // 08.20 + 90 menit = 09.50; dengan potong keterlambatan 20 menit = 09.30.
+        let running = fake(vec![started(ParticipantStatus::Berlangsung, false)]);
+        let state = take(&running).state(&who(), EXAM).await.expect("state");
+        assert_eq!(state.participant, Some(PARTICIPANT));
+        assert_eq!(state.deadline, Some(at(STARTS + 1200 + 90 * 60)));
+        let done = fake(vec![started(ParticipantStatus::Selesai, true)]);
+        let state = take(&done).state(&who(), EXAM).await.expect("state");
+        assert_eq!(state.status, ParticipantStatus::Selesai);
+        assert_eq!(state.deadline, Some(at(STARTS + 90 * 60)));
+        assert_eq!(
+            done.authorized.lock().unwrap().as_slice(),
+            &[("exams:take", Some(GURU))]
+        );
+    }
+
+    #[tokio::test]
+    async fn paper_hanya_untuk_peserta_berlangsung() {
+        let running = fake(vec![started(ParticipantStatus::Berlangsung, true)]);
+        let paper = take(&running).paper(&who(), EXAM).await.expect("paper");
+        assert_eq!(paper.participant, PARTICIPANT);
+        assert_eq!(paper.started_at, at(STARTS + 1200));
+        assert_eq!(paper.deadline, at(STARTS + 90 * 60));
+        assert_eq!(paper.title, "PAS Matematika");
+
+        for exam in [
+            exam(false),
+            started(ParticipantStatus::Diblokir, false),
+            started(ParticipantStatus::Selesai, false),
+        ] {
+            let status = exam.status;
+            let other = fake(vec![exam]);
+            let err = take(&other)
+                .paper(&who(), EXAM)
+                .await
+                .expect_err("bukan berlangsung");
+            let AppError::Conflict { code, details } = err else {
+                panic!("409: {err:?}");
+            };
+            assert_eq!(code, ConflictCode::InvalidTransition);
+            assert_eq!(details["status"], status.as_str());
+            assert_eq!(*other.papers.lock().unwrap(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn state_dan_paper_bukan_peserta_404_dan_tanpa_izin_ditolak() {
+        let none = fake(Vec::new());
+        assert_eq!(
+            take(&none)
+                .state(&who(), EXAM)
+                .await
+                .expect_err("404")
+                .code(),
+            ErrorCode::NotFound
+        );
+        let mut denied = fake(vec![started(ParticipantStatus::Berlangsung, false)]);
+        denied.denied = true;
+        let err = take(&denied).paper(&who(), EXAM).await.expect_err("403");
+        assert_eq!(err.code(), ErrorCode::Forbidden);
+        assert_eq!(*denied.papers.lock().unwrap(), 0);
     }
 
     #[test]

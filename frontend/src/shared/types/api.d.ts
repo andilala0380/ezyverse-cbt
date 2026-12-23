@@ -920,6 +920,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/exams/{id}/paper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paper peserta yang sedang mengerjakan: soal dalam urutan peserta tanpa kunci jawaban. */
+        get: operations["exam_paper"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/student/exams/{id}/start": {
         parameters: {
             query?: never;
@@ -931,6 +948,23 @@ export interface paths {
         put?: never;
         /** Mulai atau melanjutkan ujian dengan token. Mulai pertama membuat urutan soal dan opsi peserta. */
         post: operations["start_exam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/exams/{id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status, saat mulai, dan tenggat peserta; untuk semua status peserta. */
+        get: operations["exam_state"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1378,6 +1412,28 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description `GET /student/exams/{id}/state`. */
+        ExamStateResponse: {
+            /**
+             * Format: date-time
+             * @description Tenggat peserta dari server (BE §13.2); `null` bila belum pernah mulai.
+             */
+            deadline?: string | null;
+            /** @description `null` bila belum pernah mulai. */
+            participant_id?: string | null;
+            /**
+             * Format: date-time
+             * @description Waktu server saat respons dibuat; klien menghitung selisih jamnya darinya (FE §11.2).
+             */
+            server_now: string;
+            /**
+             * Format: date-time
+             * @description Saat pertama kali mulai; `null` bila belum pernah mulai.
+             */
+            started_at?: string | null;
+            /** @description `terjadwal`, `berlangsung`, `diblokir`, atau `selesai`. */
+            status: string;
+        };
         ExamsResponse: {
             /** @description Ujian yang terlihat, urut waktu dibuat. */
             items: components["schemas"]["ExamResponse"][];
@@ -1623,6 +1679,86 @@ export interface components {
             items: components["schemas"]["PackageResponse"][];
             /** @description `null` bila tidak ada halaman berikutnya. */
             next_cursor?: string | null;
+        };
+        /** @description Soal menjodohkan: kiri dengan ID pasangan, kanan hanya isi dan indeks. */
+        PaperMatchingResponse: {
+            left: components["schemas"]["PaperPartResponse"][];
+            right: components["schemas"]["PaperRightResponse"][];
+        };
+        /** @description Opsi, pernyataan, atau sisi kiri menjodohkan: ID dan isi saja. */
+        PaperPartResponse: {
+            /** @description Markdown; media dirujuk sebagai `media:{media_id}`. */
+            content: string;
+            id: string;
+        };
+        /** @description Wacana yang dirujuk soal paper. */
+        PaperPassageResponse: {
+            /** @description Markdown; media dirujuk sebagai `media:{media_id}`. */
+            content: string;
+            id: string;
+            title: string;
+        };
+        /** @description Satu soal paper. */
+        PaperQuestionResponse: {
+            /** @description Markdown; media dirujuk sebagai `media:{media_id}`. */
+            content: string;
+            id: string;
+            matching?: components["schemas"]["PaperMatchingResponse"] | null;
+            /**
+             * Format: int32
+             * @description Nomor soal bagi peserta, mulai 1.
+             * @example 1
+             */
+            number: number;
+            /** @description Urutan peserta; kosong kecuali PG, PG Kompleks, dan Benar/Salah. */
+            options: components["schemas"]["PaperPartResponse"][];
+            /** @description Wacana di `passages`; `null` bila tanpa wacana. */
+            passage_id?: string | null;
+            /** @description Kosong kecuali Benar/Salah Majemuk. */
+            statements: components["schemas"]["PaperPartResponse"][];
+            /**
+             * @description `multiple_choice`, `complex_multiple_choice`, `true_false`, `multiple_true_false`,
+             *     `matching`, atau `essay`.
+             */
+            type: string;
+        };
+        /** @description `GET /student/exams/{id}/paper`. */
+        PaperResponse: {
+            /**
+             * Format: date-time
+             * @description Tenggat peserta dari server (BE §13.2).
+             */
+            deadline: string;
+            exam_id: string;
+            /**
+             * @description URL bertanda tangan per `media_id` yang dirujuk soal, opsi, pernyataan, menjodohkan, atau
+             *     wacana; berlaku sampai `deadline` + 60 menit (BE §14).
+             */
+            media: {
+                [key: string]: string;
+            };
+            participant_id: string;
+            passages: components["schemas"]["PaperPassageResponse"][];
+            /** @description Urutan peserta, sama di perangkat mana pun (STU-04). */
+            questions: components["schemas"]["PaperQuestionResponse"][];
+            /**
+             * Format: date-time
+             * @description Waktu server saat respons dibuat (FE §11.2).
+             */
+            server_now: string;
+            /** Format: date-time */
+            started_at: string;
+            title: string;
+        };
+        /** @description Isi sisi kanan menjodohkan dalam urutan acak peserta. */
+        PaperRightResponse: {
+            content: string;
+            /**
+             * Format: int32
+             * @description Posisi di `right`, mulai 0; jawaban merujuk indeks ini.
+             * @example 0
+             */
+            index: number;
         };
         /** @description Satu wacana. */
         PassageResponse: {
@@ -5040,6 +5176,38 @@ export interface operations {
             };
         };
     };
+    exam_paper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `invalid_transition` (`details.status`) bila peserta belum mulai, dikeluarkan, diblokir, atau sudah selesai. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     start_exam: {
         parameters: {
             query?: never;
@@ -5066,6 +5234,38 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `token_rate_limited` (429, `Retry-After` sisa detik) setelah 5 kali token salah, selama 15 menit; `exam_not_open` di luar jendela sesi; `token_invalid` (422) bila token salah; `invalid_transition` bila peserta diblokir atau sudah selesai. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    exam_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamStateResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta. */
             default: {
                 headers: {
                     [name: string]: unknown;

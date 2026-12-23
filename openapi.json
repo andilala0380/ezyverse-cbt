@@ -3894,6 +3894,53 @@
         ]
       }
     },
+    "/api/v1/student/exams/{id}/paper": {
+      "get": {
+        "tags": [
+          "student"
+        ],
+        "summary": "Paper peserta yang sedang mengerjakan: soal dalam urutan peserta tanpa kunci jawaban.",
+        "operationId": "exam_paper",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `invalid_transition` (`details.status`) bila peserta belum mulai, dikeluarkan, diblokir, atau sudah selesai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/student/exams/{id}/start": {
       "post": {
         "tags": [
@@ -3935,6 +3982,53 @@
           },
           "default": {
             "description": "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `token_rate_limited` (429, `Retry-After` sisa detik) setelah 5 kali token salah, selama 15 menit; `exam_not_open` di luar jendela sesi; `token_invalid` (422) bila token salah; `invalid_transition` bila peserta diblokir atau sudah selesai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/student/exams/{id}/state": {
+      "get": {
+        "tags": [
+          "student"
+        ],
+        "summary": "Status, saat mulai, dan tenggat peserta; untuk semua status peserta.",
+        "operationId": "exam_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamStateResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4943,6 +5037,48 @@
           }
         }
       },
+      "ExamStateResponse": {
+        "type": "object",
+        "description": "`GET /student/exams/{id}/state`.",
+        "required": [
+          "status",
+          "server_now"
+        ],
+        "properties": {
+          "deadline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Tenggat peserta dari server (BE §13.2); `null` bila belum pernah mulai."
+          },
+          "participant_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila belum pernah mulai."
+          },
+          "server_now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu server saat respons dibuat; klien menghitung selisih jamnya darinya (FE §11.2)."
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Saat pertama kali mulai; `null` bila belum pernah mulai."
+          },
+          "status": {
+            "type": "string",
+            "description": "`terjadwal`, `berlangsung`, `diblokir`, atau `selesai`."
+          }
+        }
+      },
       "ExamsResponse": {
         "type": "object",
         "required": [
@@ -5549,6 +5685,213 @@
               "null"
             ],
             "description": "`null` bila tidak ada halaman berikutnya."
+          }
+        }
+      },
+      "PaperMatchingResponse": {
+        "type": "object",
+        "description": "Soal menjodohkan: kiri dengan ID pasangan, kanan hanya isi dan indeks.",
+        "required": [
+          "left",
+          "right"
+        ],
+        "properties": {
+          "left": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaperPartResponse"
+            }
+          },
+          "right": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaperRightResponse"
+            }
+          }
+        }
+      },
+      "PaperPartResponse": {
+        "type": "object",
+        "description": "Opsi, pernyataan, atau sisi kiri menjodohkan: ID dan isi saja.",
+        "required": [
+          "id",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Markdown; media dirujuk sebagai `media:{media_id}`."
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "PaperPassageResponse": {
+        "type": "object",
+        "description": "Wacana yang dirujuk soal paper.",
+        "required": [
+          "id",
+          "title",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Markdown; media dirujuk sebagai `media:{media_id}`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PaperQuestionResponse": {
+        "type": "object",
+        "description": "Satu soal paper.",
+        "required": [
+          "id",
+          "number",
+          "type",
+          "content",
+          "options",
+          "statements"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Markdown; media dirujuk sebagai `media:{media_id}`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "matching": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperMatchingResponse",
+                "description": "`null` kecuali Menjodohkan."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Nomor soal bagi peserta, mulai 1.",
+            "example": 1,
+            "minimum": 0
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaperPartResponse"
+            },
+            "description": "Urutan peserta; kosong kecuali PG, PG Kompleks, dan Benar/Salah."
+          },
+          "passage_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wacana di `passages`; `null` bila tanpa wacana."
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaperPartResponse"
+            },
+            "description": "Kosong kecuali Benar/Salah Majemuk."
+          },
+          "type": {
+            "type": "string",
+            "description": "`multiple_choice`, `complex_multiple_choice`, `true_false`, `multiple_true_false`,\n`matching`, atau `essay`."
+          }
+        }
+      },
+      "PaperResponse": {
+        "type": "object",
+        "description": "`GET /student/exams/{id}/paper`.",
+        "required": [
+          "participant_id",
+          "exam_id",
+          "title",
+          "started_at",
+          "deadline",
+          "server_now",
+          "questions",
+          "passages",
+          "media"
+        ],
+        "properties": {
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Tenggat peserta dari server (BE §13.2)."
+          },
+          "exam_id": {
+            "type": "string"
+          },
+          "media": {
+            "type": "object",
+            "description": "URL bertanda tangan per `media_id` yang dirujuk soal, opsi, pernyataan, menjodohkan, atau\nwacana; berlaku sampai `deadline` + 60 menit (BE §14).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "participant_id": {
+            "type": "string"
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaperPassageResponse"
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaperQuestionResponse"
+            },
+            "description": "Urutan peserta, sama di perangkat mana pun (STU-04)."
+          },
+          "server_now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu server saat respons dibuat (FE §11.2)."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PaperRightResponse": {
+        "type": "object",
+        "description": "Isi sisi kanan menjodohkan dalam urutan acak peserta.",
+        "required": [
+          "index",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Posisi di `right`, mulai 0; jawaban merujuk indeks ini.",
+            "example": 0,
+            "minimum": 0
           }
         }
       },

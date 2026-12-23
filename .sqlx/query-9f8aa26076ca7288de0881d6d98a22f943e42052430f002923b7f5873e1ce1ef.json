@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT question_id, id, left_content, right_content FROM question_pairs\n              WHERE tenant_id = $1 AND question_id = ANY($2)\n              ORDER BY question_id, sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "question_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "question_pairs",
+            "name": "question_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "question_pairs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "left_content",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "question_pairs",
+            "name": "left_content"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "right_content",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "question_pairs",
+            "name": "right_content"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9f8aa26076ca7288de0881d6d98a22f943e42052430f002923b7f5873e1ce1ef"
+}

@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.question_id, o.position, o.option_ids, o.pair_ids,\n                      q.type AS kind, q.content, q.passage_id\n                 FROM participant_question_orders o\n                 JOIN questions q ON q.tenant_id = o.tenant_id AND q.id = o.question_id\n                WHERE o.tenant_id = $1 AND o.participant_id = $2 AND q.deleted_at IS NULL\n                ORDER BY o.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "question_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "participant_question_orders",
+            "name": "question_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "participant_question_orders",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "option_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "participant_question_orders",
+            "name": "option_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pair_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "participant_question_orders",
+            "name": "pair_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "content",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "content"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "passage_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "passage_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "63c2ed4b3b50187e03c202163b335cc8b7fe2c210474b3150e146bd1b5ccb3fc"
+}

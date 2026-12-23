@@ -408,6 +408,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
         "/api/v1/student/exams/{id}/start",
         Expect::Perm("exams:take"),
     ),
+    (
+        Verb::Get,
+        "/api/v1/student/exams/{id}/paper",
+        Expect::Perm("exams:take"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/student/exams/{id}/state",
+        Expect::Perm("exams:take"),
+    ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
@@ -1128,6 +1138,40 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 ),
                 &json!({ "token": "123456" }),
             ))
+            .await
+        }
+        (Verb::Get, "/api/v1/student/exams/{id}/paper") => {
+            // Paper hanya untuk peserta yang sudah mulai: baris peserta `berlangsung` ditulis
+            // langsung, agar kasus ini tetap satu request (satu log penolakan bagi bukan pemegang).
+            let exam = open_exam(env, who).await;
+            if let Some(login) = who {
+                sqlx::query(
+                    "INSERT INTO exam_participants (tenant_id, id, exam_id, student_id, status,
+                                                    started_at)
+                     SELECT $1::uuid, gen_random_uuid(), $2::uuid, id, 'berlangsung', now()
+                       FROM students WHERE tenant_id = $1::uuid AND user_id = $3::uuid",
+                )
+                .bind(A)
+                .bind(&exam)
+                .bind(&login.user)
+                .execute(&mut env.superuser().await)
+                .await
+                .expect("peserta berlangsung");
+            }
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/student/exams/{exam}/paper"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Get, "/api/v1/student/exams/{id}/state") => {
+            let exam = open_exam(env, who).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/student/exams/{exam}/state"),
+                access,
+            )))
             .await
         }
         // Rute lain tanpa parameter path dan tanpa body.

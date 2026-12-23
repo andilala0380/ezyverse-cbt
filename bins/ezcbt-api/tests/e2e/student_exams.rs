@@ -1,6 +1,9 @@
-//! F1-11.1: daftar dan mulai ujian siswa `/api/v1/student/exams` (PRD STU-01, 04, EXM-03, 04;
-//! Q-131 opsi a) dengan PostgreSQL dan Dragonfly asli: token hanya di daftar dan hanya bila
-//! *Tampil Token* menyala, ujian di luar jendela tidak dapat dimulai, 5 token salah memblokir
+//! F1-11.1 dan F1-11.2: ujian siswa `/api/v1/student/exams` (PRD STU-01, 04, EXM-03, 04, 9,
+//! SEC-001; Q-131 dan Q-132 opsi a) dengan PostgreSQL dan Dragonfly asli. Paper dan state: paper
+//! hanya untuk peserta yang sedang mengerjakan, tanpa kunci jawaban di JSON (tes kontrak SEC-001),
+//! sisi kanan menjodohkan hanya isi dan indeks, URL media berlaku sampai tenggat + 60 menit, tenggat
+//! mengikuti potong keterlambatan, dan `server_now` di setiap respons. Daftar dan mulai: token
+//! hanya di daftar dan hanya bila *Tampil Token* menyala, ujian di luar jendela tidak dapat dimulai, 5 token salah memblokir
 //! percobaan peserta itu dengan `Retry-After`, mulai lalu melanjutkan, urutan soal dibuat sekali,
 //! bukan peserta 404, dan peserta yang selesai tidak dapat memulai lagi. Siapa peserta diuji rinci
 //! di `crates/infrastructure/tests/student_exams.rs`; akses per izin di suite `tests/authz`.
@@ -55,25 +58,30 @@ async fn student(env: &Env, username: &str, class: &str, slot: &str) -> Login {
     login(env, &user, username).await
 }
 
-/// Ujian milik guru berisi dua soal uraian, untuk kelas dan sesi itu.
+/// Dua soal uraian.
+fn essays() -> Vec<Value> {
+    vec![json!({ "type": "essay", "content": "Jelaskan." }); 2]
+}
+
+/// Ujian milik guru berisi `questions` (body `POST …/questions`), untuk kelas dan sesi itu.
 async fn exam(
     users: &Users,
     master: &(String, String),
     title: &str,
     window_at: (String, String),
-    class: &str,
-    slot: &str,
+    (class, slot): (&str, &str),
     hide_token: bool,
+    questions: &[Value],
 ) -> Value {
     let env = &users.env;
     let package = id(&create(env, &users.guru, &master.0, &master.1, title).await);
-    for _ in 0..2 {
+    for question in questions {
         let reply = call(
             env,
             Method::POST,
             &format!("{PACKAGES}/{package}/questions"),
             &users.guru,
-            Some(json!({ "type": "essay", "content": "Jelaskan." })),
+            Some(question.clone()),
         )
         .await;
         assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
@@ -129,9 +137,9 @@ async fn daftar_token_jendela_batas_token_mulai_dan_melanjutkan() {
         &master,
         "PSAT dibuka",
         (at(-time::Duration::hours(1)), at(time::Duration::hours(1))),
-        &kelas,
-        &sesi,
+        (&kelas, &sesi),
         false,
+        &essays(),
     )
     .await;
     let later = exam(
@@ -142,9 +150,9 @@ async fn daftar_token_jendela_batas_token_mulai_dan_melanjutkan() {
             at(time::Duration::days(1)),
             at(time::Duration::days(1) + time::Duration::hours(2)),
         ),
-        &kelas,
-        &sesi,
+        (&kelas, &sesi),
         true,
+        &essays(),
     )
     .await;
     let (open_id, later_id) = (id(&open), id(&later));
@@ -251,4 +259,261 @@ async fn daftar_token_jendela_batas_token_mulai_dan_melanjutkan() {
         StatusCode::NOT_FOUND,
         "not_found",
     );
+}
+
+fn parse_time(value: &Value) -> OffsetDateTime {
+    OffsetDateTime::parse(value.as_str().expect("waktu"), &Rfc3339).expect("rfc3339")
+}
+
+/// Semua kunci objek di `value`, rekursif.
+fn keys(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                out.push(key.clone());
+                keys(inner, out);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| keys(item, out)),
+        _ => {}
+    }
+}
+
+/// Satu soal per tipe, beserta kunci jawaban dan pembahasan yang tidak boleh sampai ke siswa.
+fn every_kind() -> Vec<Value> {
+    let choice = |kind: &str| {
+        json!({
+            "type": kind,
+            "content": format!("Soal {kind}"),
+            "explanation": "Pembahasan rahasia",
+            "options": [
+                { "content": "Satu", "is_correct": true },
+                { "content": "Dua", "is_correct": false },
+                { "content": "Tiga", "is_correct": kind == "complex_multiple_choice" },
+            ],
+        })
+    };
+    vec![
+        choice("multiple_choice"),
+        choice("complex_multiple_choice"),
+        json!({
+            "type": "true_false",
+            "content": "Soal true_false",
+            "options": [
+                { "content": "Benar", "is_correct": true },
+                { "content": "Salah", "is_correct": false },
+            ],
+        }),
+        json!({
+            "type": "multiple_true_false",
+            "content": "Soal multiple_true_false",
+            "statements": [
+                { "content": "Pernyataan satu", "is_true": true },
+                { "content": "Pernyataan dua", "is_true": false },
+            ],
+        }),
+        json!({
+            "type": "matching",
+            "content": "Soal matching",
+            "pairs": [
+                { "left_content": "Jakarta", "right_content": "DKI" },
+                { "left_content": "Bandung", "right_content": "Jawa Barat" },
+                { "left_content": "Surabaya", "right_content": "Jawa Timur" },
+            ],
+        }),
+        json!({ "type": "essay", "content": "Soal essay", "explanation": "Rubrik rahasia" }),
+    ]
+}
+
+#[tokio::test]
+async fn paper_dan_state_tanpa_kunci_jawaban() {
+    let users = prepared().await;
+    let env = &users.env;
+    let master = bing_psat(&users).await;
+    let kelas = class(env, &users.admin, "X-1").await;
+    let sesi = slot(env, &users.admin, "Sesi 1").await;
+    // Jendela dibuka 30 menit lalu, durasi 90 menit: dengan potong keterlambatan, tenggat = awal
+    // jendela + 90 menit (BE §13.2), bukan mulai + 90 menit.
+    let opens = at(-time::Duration::minutes(30));
+    let created = exam(
+        &users,
+        &master,
+        "PSAT semua tipe",
+        (opens.clone(), at(time::Duration::hours(2))),
+        (&kelas, &sesi),
+        false,
+        &every_kind(),
+    )
+    .await;
+    let exam_id = id(&created);
+    let token = created["token"].as_str().expect("token").to_owned();
+    sqlx::query("UPDATE exams SET late_cut = true WHERE tenant_id = $1::uuid AND id = $2::uuid")
+        .bind(A)
+        .bind(&exam_id)
+        .execute(&mut env.superuser().await)
+        .await
+        .expect("potong keterlambatan");
+    let siswa = student(env, "siswa-paper", &kelas, &sesi).await;
+    let paper_path = format!("{STUDENT_EXAMS}/{exam_id}/paper");
+    let state_path = format!("{STUDENT_EXAMS}/{exam_id}/state");
+
+    // Sebelum mulai: state tanpa peserta dan tenggat; paper ditolak.
+    let reply = call(env, Method::GET, &state_path, &siswa, None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["status"], "terjadwal");
+    for key in ["participant_id", "started_at", "deadline"] {
+        assert_eq!(reply.body[key], Value::Null, "{key}");
+    }
+    assert!(reply.body["server_now"].is_string());
+    let reply = call(env, Method::GET, &paper_path, &siswa, None).await;
+    assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+    assert_eq!(reply.body["details"]["status"], "terjadwal");
+
+    let started = start(env, &siswa, &exam_id, &token).await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.body);
+    let started_at = parse_time(&started.body["started_at"]);
+    let reply = call(env, Method::GET, &state_path, &siswa, None).await;
+    assert_eq!(reply.body["status"], "berlangsung");
+    assert_eq!(reply.body["participant_id"], started.body["participant_id"]);
+    let deadline = parse_time(&reply.body["deadline"]);
+    let expected = parse_time(&json!(opens)) + time::Duration::minutes(90);
+    assert!(
+        (deadline - expected).abs() < time::Duration::seconds(1),
+        "{deadline} vs {expected}"
+    );
+    assert!(
+        deadline < started_at + time::Duration::minutes(90),
+        "terpotong"
+    );
+
+    // Media di isi soal: URL berlaku sampai tenggat + 60 menit (BE §14).
+    let media = Uuid::now_v7();
+    sqlx::query(
+        "UPDATE questions SET content = content || ' ![gambar](media:' || $2 || ')'
+          WHERE tenant_id = $1::uuid AND type = 'multiple_choice'
+            AND package_id = (SELECT package_id FROM exams WHERE id = $3::uuid)",
+    )
+    .bind(A)
+    .bind(media.to_string())
+    .bind(&exam_id)
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("media");
+
+    let reply = call(env, Method::GET, &paper_path, &siswa, None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let paper = &reply.body;
+    assert_eq!(paper["participant_id"], started.body["participant_id"]);
+    assert_eq!(paper["exam_id"], json!(exam_id));
+    assert_eq!(parse_time(&paper["deadline"]), deadline);
+    assert!(paper["server_now"].is_string());
+    let questions = paper["questions"].as_array().expect("soal");
+    assert_eq!(
+        questions
+            .iter()
+            .map(|q| q["number"].clone())
+            .collect::<Vec<_>>(),
+        (1..=6).map(|n| json!(n)).collect::<Vec<_>>()
+    );
+
+    // Tes kontrak SEC-001: tidak ada kunci jawaban, pembahasan, bobot, atau pasangan di JSON.
+    let mut found = Vec::new();
+    keys(paper, &mut found);
+    for forbidden in [
+        "is_correct",
+        "is_true",
+        "explanation",
+        "weight",
+        "pairs",
+        "left_content",
+        "right_content",
+        "package_id",
+    ] {
+        assert!(!found.iter().any(|k| k == forbidden), "{forbidden} bocor");
+    }
+    let text = paper.to_string();
+    assert!(!text.contains("rahasia"), "pembahasan bocor");
+
+    for question in questions {
+        match question["type"].as_str().expect("tipe") {
+            "matching" => {
+                let matching = &question["matching"];
+                let left = matching["left"].as_array().expect("kiri");
+                assert_eq!(
+                    left.iter()
+                        .map(|l| l["content"].clone())
+                        .collect::<Vec<_>>(),
+                    vec![json!("Jakarta"), json!("Bandung"), json!("Surabaya")]
+                );
+                let right = matching["right"].as_array().expect("kanan");
+                assert_eq!(
+                    right.iter().map(|r| r["index"].clone()).collect::<Vec<_>>(),
+                    vec![json!(0), json!(1), json!(2)]
+                );
+                for item in right {
+                    let mut item_keys: Vec<&String> =
+                        item.as_object().expect("objek").keys().collect();
+                    item_keys.sort();
+                    assert_eq!(item_keys, vec!["content", "index"], "kanan tanpa ID");
+                }
+                let mut contents: Vec<_> = right
+                    .iter()
+                    .map(|r| r["content"].as_str().expect("isi").to_owned())
+                    .collect();
+                contents.sort();
+                assert_eq!(contents, vec!["DKI", "Jawa Barat", "Jawa Timur"]);
+            }
+            "multiple_true_false" => {
+                assert_eq!(
+                    question["statements"].as_array().expect("pernyataan").len(),
+                    2
+                );
+                assert_eq!(question["matching"], Value::Null);
+            }
+            "essay" => {
+                assert!(question["options"].as_array().expect("opsi").is_empty());
+            }
+            _ => {
+                assert!(!question["options"].as_array().expect("opsi").is_empty());
+                assert_eq!(question["matching"], Value::Null);
+            }
+        }
+    }
+    let url = paper["media"][media.to_string()]
+        .as_str()
+        .expect("URL media");
+    let exp: i64 = url
+        .split(['?', '&'])
+        .find_map(|part| part.strip_prefix("exp="))
+        .and_then(|exp| exp.parse().ok())
+        .expect("exp");
+    assert_eq!(
+        exp,
+        (deadline + time::Duration::minutes(60)).unix_timestamp()
+    );
+
+    // Selesai: paper ditolak, state tetap terbaca.
+    sqlx::query(
+        "UPDATE exam_participants SET status = 'selesai', finished_at = now()
+          WHERE tenant_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(A)
+    .bind(started.body["participant_id"].as_str().expect("peserta"))
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("selesai");
+    let reply = call(env, Method::GET, &paper_path, &siswa, None).await;
+    assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+    assert_eq!(reply.body["details"]["status"], "selesai");
+    let reply = call(env, Method::GET, &state_path, &siswa, None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["status"], "selesai");
+
+    // Bukan peserta.
+    let other_class = class(env, &users.admin, "X-2").await;
+    let luar = student(env, "siswa-luar-paper", &other_class, &sesi).await;
+    for path in [&paper_path, &state_path] {
+        let reply = call(env, Method::GET, path, &luar, None).await;
+        assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
+    }
 }

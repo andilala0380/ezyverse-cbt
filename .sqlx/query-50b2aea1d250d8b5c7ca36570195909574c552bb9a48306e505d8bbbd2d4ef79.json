@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.id, s.id AS student_id, e.title, e.subject_id,\n                      sub.name AS subject_name, et.name AS exam_type_name, e.duration_minutes,\n                      (SELECT count(*)\n                         FROM exam_questions eq\n                         JOIN questions q ON q.tenant_id = eq.tenant_id AND q.id = eq.question_id\n                        WHERE eq.tenant_id = e.tenant_id AND eq.exam_id = e.id\n                          AND q.deleted_at IS NULL) AS \"question_count!\",\n                      e.religion_filter, slot.name AS session_slot_name, w.starts_at, w.ends_at,\n                      COALESCE(p.status, 'terjadwal') AS \"status!\", e.hide_token, e.token,\n                      e.created_by\n                 FROM students s\n                 JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id\n                 JOIN exam_classes ec ON ec.tenant_id = s.tenant_id AND ec.class_id = s.class_id\n                 JOIN exams e ON e.tenant_id = ec.tenant_id AND e.id = ec.exam_id\n                 JOIN exam_session_windows w\n                   ON w.tenant_id = e.tenant_id AND w.exam_id = e.id\n                  AND w.session_slot_id = s.session_slot_id\n                 JOIN exam_session_slots slot\n                   ON slot.tenant_id = w.tenant_id AND slot.id = w.session_slot_id\n                 JOIN subjects sub ON sub.tenant_id = e.tenant_id AND sub.id = e.subject_id\n                 JOIN exam_types et ON et.tenant_id = e.tenant_id AND et.id = e.exam_type_id\n                 LEFT JOIN exam_participants p\n                   ON p.tenant_id = e.tenant_id AND p.exam_id = e.id AND p.student_id = s.id\n                WHERE s.tenant_id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL\n                  AND u.status = 'active'\n                  AND e.deleted_at IS NULL\n                  AND (e.religion_filter IS NULL OR e.religion_filter = s.religion)\n                  AND ($3::uuid IS NULL OR e.id = $3)\n                ORDER BY w.starts_at, e.title, e.id",
+  "query": "SELECT e.id, s.id AS student_id, e.title, e.subject_id,\n                      sub.name AS subject_name, et.name AS exam_type_name, e.duration_minutes,\n                      (SELECT count(*)\n                         FROM exam_questions eq\n                         JOIN questions q ON q.tenant_id = eq.tenant_id AND q.id = eq.question_id\n                        WHERE eq.tenant_id = e.tenant_id AND eq.exam_id = e.id\n                          AND q.deleted_at IS NULL) AS \"question_count!\",\n                      e.religion_filter, slot.name AS session_slot_name, w.starts_at, w.ends_at,\n                      COALESCE(p.status, 'terjadwal') AS \"status!\", e.hide_token, e.token,\n                      e.created_by, e.late_cut, p.id AS \"participant_id?\",\n                      p.started_at AS \"started_at?\"\n                 FROM students s\n                 JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id\n                 JOIN exam_classes ec ON ec.tenant_id = s.tenant_id AND ec.class_id = s.class_id\n                 JOIN exams e ON e.tenant_id = ec.tenant_id AND e.id = ec.exam_id\n                 JOIN exam_session_windows w\n                   ON w.tenant_id = e.tenant_id AND w.exam_id = e.id\n                  AND w.session_slot_id = s.session_slot_id\n                 JOIN exam_session_slots slot\n                   ON slot.tenant_id = w.tenant_id AND slot.id = w.session_slot_id\n                 JOIN subjects sub ON sub.tenant_id = e.tenant_id AND sub.id = e.subject_id\n                 JOIN exam_types et ON et.tenant_id = e.tenant_id AND et.id = e.exam_type_id\n                 LEFT JOIN exam_participants p\n                   ON p.tenant_id = e.tenant_id AND p.exam_id = e.id AND p.student_id = s.id\n                WHERE s.tenant_id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL\n                  AND u.status = 'active'\n                  AND e.deleted_at IS NULL\n                  AND (e.religion_filter IS NULL OR e.religion_filter = s.religion)\n                  AND ($3::uuid IS NULL OR e.id = $3)\n                ORDER BY w.starts_at, e.title, e.id",
   "describe": {
     "columns": [
       {
@@ -168,6 +168,39 @@
             "name": "created_by"
           }
         }
+      },
+      {
+        "ordinal": 16,
+        "name": "late_cut",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "late_cut"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "participant_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "started_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "started_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -193,8 +226,11 @@
       null,
       false,
       false,
-      false
+      false,
+      false,
+      false,
+      true
     ]
   },
-  "hash": "909c75aba34e816a7bc0a971722c621caea10eb1ade41ce157a53da940bfb771"
+  "hash": "50b2aea1d250d8b5c7ca36570195909574c552bb9a48306e505d8bbbd2d4ef79"
 }
