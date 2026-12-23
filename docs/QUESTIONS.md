@@ -1209,3 +1209,31 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi `deadline` = `null` sampai F1-09.1, dan URL media berlaku sampai `started_at + duration + 60 menit`.
   - (c) Seperti (a), tetapi sisi kanan menjodohkan dirujuk ID buram per peserta (HMAC atas peserta dan ID pasangan) alih-alih `index`.
 - Jawaban: (a) — pemilik produk, 2026-12-23.
+
+## Q-133 · ANSWERED · 2026-12-23
+- Tugas: F1-13.1; memengaruhi F1-13.2 (halaman pengerjaan, tujuan setelah mulai), F1-14.2 (layar penuh saat mulai)
+- Dokumen: PRD STU-01 (tab Akan Datang/Tersedia (bawaan), Berlangsung, Selesai, Semua; kartu ujian dengan token bila diizinkan; lencana *Diblokir*), STU-02 (isian token monospace dan peringatan tata tertib sebelum mulai), EXM-03, EXM-04; FE §4 (anggaran `/exam` < 250 KB), §11.1 ("konfirmasi + token → layar penuh + peringatan tata tertib → halaman pengerjaan"), §11.5, §14 (zona waktu tenant); Q-131 (a) (isi `GET /student/exams`, galat `POST …/start`)
+- Pertanyaan: (1) Ujian mana masuk tab mana, termasuk ujian `diblokir` dan ujian yang jendelanya lewat tanpa dimulai? (2) Isi kartu dan kapan tombol aksi aktif? (3) Rute dan isi halaman konfirmasi, termasuk teks tata tertib yang tidak tertulis di dokumen mana pun? (4) Ke mana siswa diarahkan setelah mulai berhasil, padahal halaman pengerjaan (F1-13.2) belum ada, dan apakah layar penuh diminta di F1-13.1? (5) Bagaimana galat mulai ditampilkan? (6) Kapan daftar dimuat ulang?
+- Dampak bila salah: siswa tidak menemukan ujian yang sedang dibuka, siswa yang diblokir tidak melihat lencananya, aturan ujian yang ditampilkan berbeda dari kebijakan sekolah, atau F1-13.2/F1-14.2 harus membongkar alur mulai.
+- Opsi yang terlihat:
+  - (a)
+    - **Tab** (dihitung klien dari `status`, `starts_at`, `ends_at`, dan waktu server = `server_now` + selisih jam lokal, FE §11.2):
+      - *Akan Datang/Tersedia* (bawaan): `terjadwal` dengan `ends_at` > sekarang (belum dibuka dan sedang dibuka), urut `starts_at`.
+      - *Berlangsung*: `berlangsung` dan `diblokir` (lencana *Diblokir* merah pada yang diblokir).
+      - *Selesai*: `selesai`.
+      - *Semua*: semuanya, termasuk `terjadwal` yang jendelanya sudah lewat (lencana *Terlewat*).
+      - Setiap tab menampilkan jumlah; tab kosong menampilkan keadaan kosong.
+    - **Kartu**: judul, mapel, jenis ujian, durasi, jumlah soal, nama sesi, jendela `starts_at`–`ends_at` dalam zona waktu tenant, lencana status, dan token monospace bila `token` tidak `null`. Tombol:
+      - `terjadwal` dalam jendela → *Mulai* (ke konfirmasi);
+      - `terjadwal` sebelum jendela → nonaktif dengan teks "Dibuka {waktu}";
+      - `berlangsung` → *Lanjutkan* (ke konfirmasi; token tetap diminta karena `start` memerlukannya, Q-131);
+      - `diblokir`, `selesai`, terlewat → tanpa tombol.
+    - **Konfirmasi** di `/exam/{id}/konfirmasi`: ringkasan ujian dari daftar (cache TanStack Query; dimuat ulang bila tidak ada), isian token monospace 6 karakter (`autocomplete="off"`, tanpa isi otomatis dari kartu), daftar tata tertib, centang "Saya telah membaca dan menyetujui tata tertib", tombol *Mulai Ujian* aktif bila token terisi dan dicentang.
+      - **Teks tata tertib** (kunci i18n `exam.rules.*`, diturunkan dari PRD AC-01..03 dan bisa diubah pemilik produk): ujian berjalan dalam layar penuh; keluar layar penuh, pindah tab/jendela, atau meminimalkan browser dicatat sebagai pelanggaran; pelanggaran yang mencapai batas sekolah membuat ujian diblokir dan hanya pengawas yang dapat membukanya; waktu dihitung server dan tidak berhenti bila halaman ditutup; jawaban tersimpan otomatis.
+    - **Setelah mulai berhasil**: ke `/exam/{id}/kerjakan`, yang di F1-13.1 berupa halaman *Sedang dibangun* (`UnderConstruction`) sampai F1-13.2. Layar penuh **tidak** diminta di F1-13.1; F1-14.2 menambahkannya pada klik *Mulai Ujian* (gestur pengguna).
+    - **Galat mulai**: tampil di bawah isian token. 422 `token_invalid` → pesan `errors.token_invalid` dan isian dikosongkan; 429 `token_rate_limited` → hitung mundur dari `Retry-After` dan tombol nonaktif sampai habis; 409 `exam_not_open` atau `invalid_transition` → pesan galat dan tombol *Kembali ke daftar* (daftar dimuat ulang); 404 → halaman tidak ditemukan.
+    - **Muat ulang daftar**: saat halaman dibuka, saat jendela kembali fokus, dan sekali tepat ketika ujian berikutnya dibuka atau ditutup (pengatur waktu dari `starts_at`/`ends_at`); tanpa polling berkala dan tanpa WebSocket (event siswa belum ada).
+    - Semua di `features/student-exams/` tanpa dependensi baru; anggaran `/exam` < 250 KB tetap diperiksa `size-check`.
+  - (b) Seperti (a), tetapi *Lanjutkan* untuk `berlangsung` langsung ke `/exam/{id}/kerjakan` tanpa konfirmasi dan tanpa token (melanjutkan lewat `/state`, bukan `start`).
+  - (c) Seperti (a), tetapi tata tertib diambil dari pengaturan tenant (butuh endpoint dan kolom baru, di luar F1-13.1), dan F1-13.1 menunggu sampai itu ada.
+- Jawaban: (a) — pemilik produk, 2026-12-23.

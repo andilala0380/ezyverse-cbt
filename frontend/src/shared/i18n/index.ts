@@ -9,11 +9,13 @@ import enAccess from "./en/access.json";
 import enAuth from "./en/auth.json";
 import enCommon from "./en/common.json";
 import enErrors from "./en/errors.json";
+import enStudentExams from "./en/student_exams.json";
 import enTenants from "./en/tenants.json";
 import idAccess from "./id/access.json";
 import idAuth from "./id/auth.json";
 import idCommon from "./id/common.json";
 import idErrors from "./id/errors.json";
+import idStudentExams from "./id/student_exams.json";
 import idTenants from "./id/tenants.json";
 
 export const LANGUAGES = ["id", "en"] as const;
@@ -31,13 +33,27 @@ void i18n
   .use(initReactI18next)
   .init({
     resources: {
-      id: { access: idAccess, auth: idAuth, common: idCommon, errors: idErrors, tenants: idTenants },
-      en: { access: enAccess, auth: enAuth, common: enCommon, errors: enErrors, tenants: enTenants },
+      id: {
+        access: idAccess,
+        auth: idAuth,
+        common: idCommon,
+        errors: idErrors,
+        student_exams: idStudentExams,
+        tenants: idTenants,
+      },
+      en: {
+        access: enAccess,
+        auth: enAuth,
+        common: enCommon,
+        errors: enErrors,
+        student_exams: enStudentExams,
+        tenants: enTenants,
+      },
     },
     lng: "id",
     fallbackLng: "id",
     supportedLngs: LANGUAGES,
-    ns: ["access", "auth", "common", "errors", "tenants"],
+    ns: ["access", "auth", "common", "errors", "student_exams", "tenants"],
     defaultNS: "common",
     nsSeparator: ".",
     keySeparator: ".",

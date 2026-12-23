@@ -34,6 +34,8 @@ function Root() {
 
 export function appRoutes(bootstrap: Bootstrap) {
   const tenantName = bootstrap.tenant?.name ?? "";
+  // Zona waktu tenant untuk tanggal dan jam (FE §14); host tenant selalu membawa `tenant`.
+  const timeZone = bootstrap.tenant?.timezone;
   const byKind = {
     tenant: [
       { path: "/login", element: lazyPage(<LoginPage />) },
@@ -52,7 +54,12 @@ export function appRoutes(bootstrap: Bootstrap) {
               { index: true, element: <HomeRedirect /> },
               {
                 element: <RequireArea area="exam" />,
-                children: [{ path: "/exam/*", element: lazyPage(<ExamArea title={tenantName} />) }],
+                children: [
+                  {
+                    path: "/exam/*",
+                    element: lazyPage(<ExamArea title={tenantName} timeZone={timeZone} />),
+                  },
+                ],
               },
               {
                 element: <RequireArea area="admin" />,
