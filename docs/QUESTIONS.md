@@ -1189,7 +1189,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi `participant_question_orders` menyimpan satu baris per peserta berisi `jsonb` (urutan soal, opsi, dan seed acak pasangan kanan) alih-alih baris per soal.
 - Jawaban: (a) — pemilik produk, 2026-12-22.
 
-## Q-132 · OPEN · 2026-12-23
+## Q-132 · ANSWERED · 2026-12-23
 - Tugas: F1-11.2; memengaruhi F1-12.1 (simpan jawaban, termasuk bentuk jawaban menjodohkan), F1-13.2 (halaman pengerjaan), F1-09.1 (`exam_time`)
 - Dokumen: PRD 9 (`GET /student/exams/:id/paper`, `GET /student/exams/:id/state`; paper "tanpa `is_correct` dan tanpa pasangan kunci menjodohkan"), 6.4 (SEC-001), STU-04, 10.2 (p95 `/paper` < 500 ms untuk 50 soal); BE §13.1 ("versi jawaban terakhir per soal disertakan"), §13.2 (rumus tenggat), §14 (URL media paper berlaku sampai tenggat peserta + 60 menit); FE §11.2 (`server_now`, `deadline` dari server); TASKLIST F1-11.2
 - Pertanyaan: (1) Status peserta mana yang boleh membuka `/paper`, dan galatnya? (2) Isi respons `/paper`: field soal, wacana, media, dan apa yang tidak dikirim? (3) Bagaimana sisi kanan menjodohkan disajikan dan dirujuk jawaban tanpa membocorkan pasangan (ID pasangan kiri = ID pasangan kanan)? (4) Nilai `deadline` dan masa berlaku URL media selama `domain::exam_time` (F1-09.1) masih BLOCKED oleh Q-004/Q-001? (5) "Versi jawaban terakhir per soal" padahal tabel `answers` baru dibuat F1-12.1 (bergantung pada F1-11.2)? (6) Isi respons `/state`?
@@ -1208,4 +1208,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **`GET /student/exams/{id}/state`** 200: `{participant_id, status, started_at, deadline, server_now}`; `participant_id`, `started_at`, `deadline` = `null` bila belum pernah mulai (status `terjadwal`).
   - (b) Seperti (a), tetapi `deadline` = `null` sampai F1-09.1, dan URL media berlaku sampai `started_at + duration + 60 menit`.
   - (c) Seperti (a), tetapi sisi kanan menjodohkan dirujuk ID buram per peserta (HMAC atas peserta dan ID pasangan) alih-alih `index`.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-23.
