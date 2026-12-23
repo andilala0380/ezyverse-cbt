@@ -155,6 +155,7 @@ pub enum AppError {
     RateLimited {
         code: RateLimitCode,
         retry_after: u32,
+        details: Value,
     },
     /// 401
     #[error("{}", code.code().as_str())]
@@ -203,12 +204,10 @@ impl AppError {
         let mut details = match self {
             Self::Validation { details, .. }
             | Self::Forbidden { details, .. }
-            | Self::Conflict { details, .. } => object_or_empty(details),
+            | Self::Conflict { details, .. }
+            | Self::RateLimited { details, .. } => object_or_empty(details),
             Self::NotFound { entity } => json!({ "entity": entity }),
-            Self::RateLimited { .. }
-            | Self::Unauthorized { .. }
-            | Self::Gone
-            | Self::Internal(_) => {
+            Self::Unauthorized { .. } | Self::Gone | Self::Internal(_) => {
                 json!({})
             }
         };

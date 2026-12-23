@@ -96,6 +96,24 @@ mod tests {
         ) -> Result<crate::ports::participants::StartOutcome, ParticipantPortError> {
             unreachable!("tidak dipakai tes perpindahan")
         }
+
+        async fn record_violation(
+            &self,
+            _: TenantId,
+            _: ParticipantId,
+            _: crate::ports::participants::Report<domain::anticheat::ViolationKind>,
+        ) -> Result<crate::ports::participants::ViolationOutcome, ParticipantPortError> {
+            unreachable!("tidak dipakai tes perpindahan")
+        }
+
+        async fn record_indicator(
+            &self,
+            _: TenantId,
+            _: ParticipantId,
+            _: crate::ports::participants::Report<domain::anticheat::IndicatorKind>,
+        ) -> Result<crate::ports::participants::IndicatorOutcome, ParticipantPortError> {
+            unreachable!("tidak dipakai tes perpindahan")
+        }
     }
 
     fn store(status: Option<ParticipantStatus>) -> Store {

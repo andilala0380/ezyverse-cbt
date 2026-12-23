@@ -14,9 +14,15 @@
 //!   diblokir atau selesai).
 //! - **Paper:** hanya untuk `berlangsung`; status lain → `invalid_transition` dengan
 //!   `details.status`. Soal dari urutan tersimpan tanpa kunci jawaban.
+//! - **Pelanggaran dan indikasi fokus** (Q-134): bukan peserta → `not_found`; belum pernah mulai
+//!   → `invalid_transition` dengan `details.status`; rate limit per peserta terlampaui →
+//!   `quota_exceeded` dengan `Retry-After` dan `details.scope = "violation"` (Dragonfly gagal →
+//!   dilewati); lalu adapter mencatat dalam satu transaksi. Event dikirim sesudah commit, hanya
+//!   untuk laporan yang baru tercatat.
 
 use std::time::Duration;
 
+use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::authz::catalog::perm;
 use domain::exam::{DRAFT_STATUS, ExamId, ExamToken};
 use domain::participant::{self, ParticipantId, ParticipantStatus};
@@ -25,10 +31,12 @@ use shared::error::{AppError, ConflictCode, DenyReason, RateLimitCode, Validatio
 use time::OffsetDateTime;
 
 use crate::ports::authz::{Authorizer, ExamRef, Principal, Resource, Target};
-use crate::ports::participants::{ParticipantStore, StartOutcome};
-use crate::ports::realtime::{Event, EventPublisher};
+use crate::ports::participants::{
+    IndicatorOutcome, ParticipantStore, Report, StartOutcome, ViolationOutcome,
+};
+use crate::ports::realtime::{Event, EventPublisher, ViolationAudience};
 use crate::ports::student_exams::{
-    Paper, StudentExam, StudentExamPortError, StudentExamStore, TokenAttempts,
+    Paper, ReportRateLimiter, StudentExam, StudentExamPortError, StudentExamStore, TokenAttempts,
 };
 
 impl From<StudentExamPortError> for AppError {
@@ -117,6 +125,30 @@ fn retry_after(left: Duration) -> u32 {
     u32::try_from(secs.max(1)).unwrap_or(u32::MAX)
 }
 
+/// Hasil laporan pelanggaran (Q-134).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViolationReceipt {
+    pub recorded: bool,
+    pub strikes: i64,
+    pub strike_limit: i64,
+    pub status: ParticipantStatus,
+}
+
+/// Hasil laporan indikasi fokus (Q-134).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IndicatorReceipt {
+    pub recorded: bool,
+    pub count: i64,
+}
+
+/// `invalid_transition` dengan status peserta sekarang.
+fn not_running(status: ParticipantStatus) -> AppError {
+    AppError::Conflict {
+        code: ConflictCode::InvalidTransition,
+        details: json!({ "status": status.as_str() }),
+    }
+}
+
 fn conflict(code: ConflictCode) -> AppError {
     AppError::Conflict {
         code,
@@ -125,27 +157,37 @@ fn conflict(code: ConflictCode) -> AppError {
 }
 
 /// Ujian yang diikuti siswa.
-pub struct TakeExams<S, P, T, E, A> {
+pub struct TakeExams<S, P, T, R, E, A> {
     store: S,
     participants: P,
     attempts: T,
+    reports: R,
     events: E,
     authorizer: A,
 }
 
-impl<S, P, T, E, A> TakeExams<S, P, T, E, A>
+impl<S, P, T, R, E, A> TakeExams<S, P, T, R, E, A>
 where
     S: StudentExamStore,
     P: ParticipantStore,
     T: TokenAttempts,
+    R: ReportRateLimiter,
     E: EventPublisher,
     A: Authorizer,
 {
-    pub fn new(store: S, participants: P, attempts: T, events: E, authorizer: A) -> Self {
+    pub fn new(
+        store: S,
+        participants: P,
+        attempts: T,
+        reports: R,
+        events: E,
+        authorizer: A,
+    ) -> Self {
         Self {
             store,
             participants,
             attempts,
+            reports,
             events,
             authorizer,
         }
@@ -204,10 +246,7 @@ where
             state.started_at,
             state.deadline,
         ) else {
-            return Err(AppError::Conflict {
-                code: ConflictCode::InvalidTransition,
-                details: json!({ "status": state.status.as_str() }),
-            });
+            return Err(not_running(state.status));
         };
         let paper = self.store.paper(who.tenant, participant).await?;
         Ok(ParticipantPaper {
@@ -245,6 +284,7 @@ where
             return Err(AppError::RateLimited {
                 code: RateLimitCode::TokenRateLimited,
                 retry_after: retry_after(left),
+                details: Value::Null,
             });
         }
         if now < exam.starts_at || now > exam.ends_at {
@@ -290,6 +330,121 @@ where
             status: ParticipantStatus::Berlangsung,
             started_at,
         })
+    }
+
+    /// Peserta ujian `id` yang sudah pernah mulai dan belum melampaui rate limit laporan.
+    async fn reporter(
+        &self,
+        who: &Principal,
+        id: ExamId,
+    ) -> Result<(StudentExam, ParticipantId), AppError> {
+        let exam = self.taken(who, id).await?;
+        let Some(participant) = exam.participant else {
+            return Err(not_running(exam.status));
+        };
+        match self.reports.hit(who.tenant, participant).await {
+            Ok(None) => {}
+            Ok(Some(left)) => {
+                return Err(AppError::RateLimited {
+                    code: RateLimitCode::QuotaExceeded,
+                    retry_after: retry_after(left),
+                    details: json!({ "scope": "violation" }),
+                });
+            }
+            Err(err) => {
+                tracing::warn!(
+                    participant_id = %participant,
+                    error = %err,
+                    "rate limit laporan anti-cheat tidak tersedia; dilewati"
+                );
+            }
+        }
+        Ok((exam, participant))
+    }
+
+    /// Pelaku melaporkan pelanggaran `report` pada ujian `id` (AC-02, AC-03).
+    pub async fn report_violation(
+        &self,
+        who: &Principal,
+        id: ExamId,
+        report: Report<ViolationKind>,
+    ) -> Result<ViolationReceipt, AppError> {
+        let (exam, participant) = self.reporter(who, id).await?;
+        let outcome = self
+            .participants
+            .record_violation(who.tenant, participant, report)
+            .await
+            .map_err(AppError::internal)?;
+        let receipt = match outcome {
+            ViolationOutcome::Done {
+                recorded,
+                strikes,
+                strike_limit,
+                status,
+            } => ViolationReceipt {
+                recorded,
+                strikes,
+                strike_limit,
+                status,
+            },
+            ViolationOutcome::Invalid { from } => return Err(not_running(from)),
+            ViolationOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        };
+        if receipt.recorded {
+            for audience in [ViolationAudience::ExamStaff, ViolationAudience::Staff] {
+                let event = Event::Violation {
+                    audience,
+                    exam: id,
+                    participant,
+                    student: exam.student,
+                    kind: report.kind,
+                    strikes: receipt.strikes,
+                    strike_limit: receipt.strike_limit,
+                };
+                self.events.publish(who.tenant, &event).await;
+            }
+            if receipt.status == ParticipantStatus::Diblokir {
+                let event = Event::ParticipantStatus {
+                    exam: id,
+                    participant,
+                    student: exam.student,
+                    status: ParticipantStatus::Diblokir,
+                };
+                self.events.publish(who.tenant, &event).await;
+            }
+        }
+        Ok(receipt)
+    }
+
+    /// Pelaku melaporkan indikasi fokus `report` pada ujian `id` (AC-04); bukan strike.
+    pub async fn report_indicator(
+        &self,
+        who: &Principal,
+        id: ExamId,
+        report: Report<IndicatorKind>,
+    ) -> Result<IndicatorReceipt, AppError> {
+        let (exam, participant) = self.reporter(who, id).await?;
+        let outcome = self
+            .participants
+            .record_indicator(who.tenant, participant, report)
+            .await
+            .map_err(AppError::internal)?;
+        let receipt = match outcome {
+            IndicatorOutcome::Done { recorded, count } => IndicatorReceipt { recorded, count },
+            IndicatorOutcome::Invalid { from } => return Err(not_running(from)),
+            IndicatorOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        };
+        if receipt.recorded {
+            let event = Event::FocusIndicator {
+                exam: id,
+                participant,
+                student: exam.student,
+                kind: report.kind,
+                count: receipt.count,
+            };
+            self.events.publish(who.tenant, &event).await;
+        }
+        Ok(receipt)
     }
 }
 
@@ -381,6 +536,11 @@ mod tests {
         published: Mutex<Vec<Event>>,
         authorized: Mutex<Vec<(&'static str, Option<UserId>)>>,
         papers: Mutex<u32>,
+        rate_left: Option<Duration>,
+        rate_down: bool,
+        violation: Option<ViolationOutcome>,
+        indicator: Option<IndicatorOutcome>,
+        recorded: Mutex<u32>,
     }
 
     fn fake(exams: Vec<StudentExam>) -> Fake {
@@ -459,6 +619,42 @@ mod tests {
             assert_eq!(participant, PARTICIPANT);
             self.started.lock().unwrap().push(actor);
             Ok(self.outcome.unwrap_or(StartOutcome::NotFound))
+        }
+
+        async fn record_violation(
+            &self,
+            _: TenantId,
+            participant: ParticipantId,
+            _: Report<ViolationKind>,
+        ) -> Result<ViolationOutcome, ParticipantPortError> {
+            assert_eq!(participant, PARTICIPANT);
+            *self.recorded.lock().unwrap() += 1;
+            Ok(self.violation.unwrap_or(ViolationOutcome::NotFound))
+        }
+
+        async fn record_indicator(
+            &self,
+            _: TenantId,
+            participant: ParticipantId,
+            _: Report<IndicatorKind>,
+        ) -> Result<IndicatorOutcome, ParticipantPortError> {
+            assert_eq!(participant, PARTICIPANT);
+            *self.recorded.lock().unwrap() += 1;
+            Ok(self.indicator.unwrap_or(IndicatorOutcome::NotFound))
+        }
+    }
+
+    impl ReportRateLimiter for &Fake {
+        async fn hit(
+            &self,
+            _: TenantId,
+            participant: ParticipantId,
+        ) -> Result<Option<Duration>, PortError> {
+            assert_eq!(participant, PARTICIPANT);
+            if self.rate_down {
+                return Err(down());
+            }
+            Ok(self.rate_left)
         }
     }
 
@@ -539,8 +735,212 @@ mod tests {
         }
     }
 
-    fn take(fake: &Fake) -> TakeExams<&Fake, &Fake, &Fake, &Fake, &Fake> {
-        TakeExams::new(fake, fake, fake, fake, fake)
+    fn take(fake: &Fake) -> TakeExams<&Fake, &Fake, &Fake, &Fake, &Fake, &Fake> {
+        TakeExams::new(fake, fake, fake, fake, fake, fake)
+    }
+
+    /// Peserta `berlangsung` dengan laporan berhasil dicatat.
+    fn reporting() -> Fake {
+        let mut running = exam(true);
+        running.participant = Some(PARTICIPANT);
+        running.status = ParticipantStatus::Berlangsung;
+        running.started_at = Some(at(NOW));
+        let mut fake = fake(vec![running]);
+        fake.violation = Some(ViolationOutcome::Done {
+            recorded: true,
+            strikes: 2,
+            strike_limit: 5,
+            status: ParticipantStatus::Berlangsung,
+        });
+        fake.indicator = Some(IndicatorOutcome::Done {
+            recorded: true,
+            count: 3,
+        });
+        fake
+    }
+
+    fn violation() -> Report<ViolationKind> {
+        Report {
+            client_event_id: Uuid::from_u128(50),
+            kind: ViolationKind::TabHidden,
+            occurred_at: at(NOW),
+        }
+    }
+
+    fn indicator() -> Report<IndicatorKind> {
+        Report {
+            client_event_id: Uuid::from_u128(51),
+            kind: IndicatorKind::RenderStalled,
+            occurred_at: at(NOW),
+        }
+    }
+
+    #[tokio::test]
+    async fn pelanggaran_tercatat_menyiarkan_ke_staf_ujian_dan_staf() {
+        let fake = reporting();
+        let receipt = take(&fake)
+            .report_violation(&who(), EXAM, violation())
+            .await
+            .expect("tercatat");
+        assert_eq!(
+            receipt,
+            ViolationReceipt {
+                recorded: true,
+                strikes: 2,
+                strike_limit: 5,
+                status: ParticipantStatus::Berlangsung,
+            }
+        );
+        let published = fake.published.lock().unwrap();
+        assert_eq!(
+            published.iter().map(Event::topic).collect::<Vec<_>>(),
+            vec![format!("exam:{EXAM}:staff"), "staff".to_owned()]
+        );
+        assert_eq!(published[0].kind(), "violation");
+        assert_eq!(published[0].data()["strikes"], 2);
+        assert_eq!(published[0].data()["type"], "tab_hidden");
+        assert_eq!(
+            *fake.authorized.lock().unwrap(),
+            vec![("exams:take", Some(GURU))]
+        );
+    }
+
+    #[tokio::test]
+    async fn strike_mencapai_batas_menyiarkan_status_diblokir() {
+        let mut fake = reporting();
+        fake.violation = Some(ViolationOutcome::Done {
+            recorded: true,
+            strikes: 5,
+            strike_limit: 5,
+            status: ParticipantStatus::Diblokir,
+        });
+        let receipt = take(&fake)
+            .report_violation(&who(), EXAM, violation())
+            .await
+            .expect("tercatat");
+        assert_eq!(receipt.status, ParticipantStatus::Diblokir);
+        let published = fake.published.lock().unwrap();
+        assert_eq!(published.len(), 3);
+        assert_eq!(
+            published[2],
+            Event::ParticipantStatus {
+                exam: EXAM,
+                participant: PARTICIPANT,
+                student: STUDENT,
+                status: ParticipantStatus::Diblokir,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn laporan_duplikat_tanpa_event() {
+        let mut fake = reporting();
+        fake.violation = Some(ViolationOutcome::Done {
+            recorded: false,
+            strikes: 5,
+            strike_limit: 5,
+            status: ParticipantStatus::Diblokir,
+        });
+        fake.indicator = Some(IndicatorOutcome::Done {
+            recorded: false,
+            count: 100,
+        });
+        let receipt = take(&fake)
+            .report_violation(&who(), EXAM, violation())
+            .await
+            .expect("duplikat");
+        assert!(!receipt.recorded);
+        let receipt = take(&fake)
+            .report_indicator(&who(), EXAM, indicator())
+            .await
+            .expect("batas");
+        assert_eq!(
+            receipt,
+            IndicatorReceipt {
+                recorded: false,
+                count: 100
+            }
+        );
+        assert!(fake.published.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn indikasi_tercatat_menyiarkan_ke_staf_ujian() {
+        let fake = reporting();
+        let receipt = take(&fake)
+            .report_indicator(&who(), EXAM, indicator())
+            .await
+            .expect("tercatat");
+        assert_eq!(
+            receipt,
+            IndicatorReceipt {
+                recorded: true,
+                count: 3
+            }
+        );
+        let published = fake.published.lock().unwrap();
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].kind(), "focus_indicator");
+        assert_eq!(published[0].topic(), format!("exam:{EXAM}:staff"));
+        assert_eq!(published[0].data()["count"], 3);
+    }
+
+    #[tokio::test]
+    async fn laporan_ditolak_bukan_peserta_belum_mulai_atau_tidak_berlangsung() {
+        let missing = fake(Vec::new());
+        let err = take(&missing)
+            .report_violation(&who(), EXAM, violation())
+            .await
+            .expect_err("bukan peserta");
+        assert!(matches!(err, AppError::NotFound { entity: "exam" }));
+
+        let fresh = fake(vec![exam(true)]);
+        let err = take(&fresh)
+            .report_indicator(&who(), EXAM, indicator())
+            .await
+            .expect_err("belum mulai");
+        assert_eq!(err.public_details(), json!({ "status": "terjadwal" }));
+        assert_eq!(*fresh.recorded.lock().unwrap(), 0);
+
+        let mut fake = reporting();
+        fake.violation = Some(ViolationOutcome::Invalid {
+            from: ParticipantStatus::Selesai,
+        });
+        let err = take(&fake)
+            .report_violation(&who(), EXAM, violation())
+            .await
+            .expect_err("selesai");
+        assert_eq!(err.code(), ErrorCode::InvalidTransition);
+        assert_eq!(err.public_details(), json!({ "status": "selesai" }));
+        assert!(fake.published.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn rate_limit_laporan_429_dan_dilewati_bila_dragonfly_gagal() {
+        let mut fake = reporting();
+        fake.rate_left = Some(Duration::from_millis(12_500));
+        let err = take(&fake)
+            .report_violation(&who(), EXAM, violation())
+            .await
+            .expect_err("terlampaui");
+        assert!(matches!(
+            err,
+            AppError::RateLimited {
+                code: RateLimitCode::QuotaExceeded,
+                retry_after: 13,
+                ..
+            }
+        ));
+        assert_eq!(err.public_details(), json!({ "scope": "violation" }));
+        assert_eq!(*fake.recorded.lock().unwrap(), 0);
+
+        fake.rate_left = None;
+        fake.rate_down = true;
+        let receipt = take(&fake)
+            .report_indicator(&who(), EXAM, indicator())
+            .await
+            .expect("dilewati");
+        assert!(receipt.recorded);
     }
 
     async fn start_at(fake: &Fake, token: &str, now: i64) -> Result<Started, AppError> {
@@ -599,7 +999,8 @@ mod tests {
             err,
             AppError::RateLimited {
                 code: RateLimitCode::TokenRateLimited,
-                retry_after: 62
+                retry_after: 62,
+                ..
             }
         ));
         assert_eq!(*fake.failures.lock().unwrap(), 0);

@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
 use domain::participant::{ParticipantId, ParticipantStatus};
@@ -51,6 +52,13 @@ pub enum AuthzAudience {
     User(UserId),
 }
 
+/// Penerima `violation` (PRD 7.3): staf ujian dan staf tenant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViolationAudience {
+    ExamStaff,
+    Staff,
+}
+
 /// Event katalog PRD 7.3 yang sudah dipakai.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -74,6 +82,25 @@ pub enum Event {
         student: StudentId,
         status: ParticipantStatus,
     },
+    /// Pelanggaran tercatat beserta strike sesudahnya (PRD 7.3; Q-134), dikirim sekali per
+    /// penerima.
+    Violation {
+        audience: ViolationAudience,
+        exam: ExamId,
+        participant: ParticipantId,
+        student: StudentId,
+        kind: ViolationKind,
+        strikes: i64,
+        strike_limit: i64,
+    },
+    /// Indikasi fokus tercatat untuk staf ujian (PRD 7.3; Q-134).
+    FocusIndicator {
+        exam: ExamId,
+        participant: ParticipantId,
+        student: StudentId,
+        kind: IndicatorKind,
+        count: i64,
+    },
 }
 
 impl Event {
@@ -84,6 +111,8 @@ impl Event {
             Self::AuthzChanged(_) => "authz_changed",
             Self::JobProgress { .. } => "job_progress",
             Self::ParticipantStatus { .. } => "participant_status",
+            Self::Violation { .. } => "violation",
+            Self::FocusIndicator { .. } => "focus_indicator",
         }
     }
 
@@ -95,7 +124,17 @@ impl Event {
             Self::AuthzChanged(AuthzAudience::Internal) => "internal".to_owned(),
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
             Self::JobProgress { user, .. } => format!("user:{user}"),
-            Self::ParticipantStatus { exam, .. } => format!("exam:{exam}:staff"),
+            Self::ParticipantStatus { exam, .. }
+            | Self::Violation {
+                audience: ViolationAudience::ExamStaff,
+                exam,
+                ..
+            }
+            | Self::FocusIndicator { exam, .. } => format!("exam:{exam}:staff"),
+            Self::Violation {
+                audience: ViolationAudience::Staff,
+                ..
+            } => "staff".to_owned(),
         }
     }
 
@@ -128,6 +167,35 @@ impl Event {
                 "exam_id": exam.to_string(),
                 "student_id": student.to_string(),
                 "status": status.as_str(),
+            }),
+            Self::Violation {
+                exam,
+                participant,
+                student,
+                kind,
+                strikes,
+                strike_limit,
+                ..
+            } => json!({
+                "exam_id": exam.to_string(),
+                "participant_id": participant.to_string(),
+                "student_id": student.to_string(),
+                "type": kind.as_str(),
+                "strikes": strikes,
+                "strike_limit": strike_limit,
+            }),
+            Self::FocusIndicator {
+                exam,
+                participant,
+                student,
+                kind,
+                count,
+            } => json!({
+                "exam_id": exam.to_string(),
+                "participant_id": participant.to_string(),
+                "student_id": student.to_string(),
+                "type": kind.as_str(),
+                "count": count,
             }),
         }
     }
