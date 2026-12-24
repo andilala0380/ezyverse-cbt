@@ -524,7 +524,7 @@ async fn soal_terisolasi_per_tenant() {
 
 /// Peserta yang sudah mulai ujian dengan `package`, langsung di basis data (mulai lewat API diuji
 /// `student_exams`).
-async fn started_exam(env: &Env, package: &str, master: &(String, String), siswa: &str) {
+pub(crate) async fn started_exam(env: &Env, package: &str, master: &(String, String), siswa: &str) {
     let mut su = env.superuser().await;
     let [class, student, exam] = std::array::from_fn(|_| Uuid::now_v7());
     let package = Uuid::parse_str(package).expect("paket");
