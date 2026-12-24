@@ -1354,7 +1354,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Pilih Banyak tanpa aksi massal dulu, sampai aksi dan endpointnya ditetapkan.
 - Jawaban: (a) — pemilik produk, 2026-12-24.
 
-## Q-139 · OPEN · 2026-12-24
+## Q-139 · ANSWERED · 2026-12-24
 - Tugas: F1-15.4; memengaruhi F1-15.x lain yang memakai daftar agama tenant
 - Dokumen: PRD EXM-01, EXM-02, EXM-05, EXM-06, EXM-08; PRD 9 (`GET/PUT /admin/settings` direncanakan, belum ada); FE §16 (`SettingCard`, `SearchableSelect`, `ClassGroupPicker`), FE §4 (tidak ada rute halaman ujian); API `/api/v1/admin/exams` (F1-08.1, F1-08.2) dan `GET /admin/question-packages` (saringan hanya `q`, `cursor`, `limit`)
 - Pertanyaan: (1) *Peserta Khusus Agama* (EXM-08) memakai daftar agama dari pengaturan tenant, tetapi belum ada endpoint untuk membacanya (`tenant_settings.religions`). Bagaimana form memilih agama? (2) Rute dan tata letak: daftar ujian, lalu form dua tab sebagai halaman penuh atau dialog? (3) KKM tercantum di EXM-01 dan sebagai kartu di EXM-02, padahal `SettingCard` berbentuk ikon + sakelar. Bagaimana kartu KKM? (4) Mapel dan jenis ujian wajib sama dengan paket, tetapi daftar paket tidak bisa disaring menurut mapel atau jenis ujian di server. Bagaimana memilih paket?
@@ -1369,4 +1369,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Edit**: token ditampilkan, dengan pilihan *Buat token baru* (`regenerate_token`).
   - (b) Seperti (a), tetapi agama menunggu endpoint pengaturan: form tidak menampilkan agama (ujian baru = semua agama; nilai ujian lama dipertahankan saat disimpan).
   - (c) Tambah endpoint baca daftar agama lebih dulu (kontrak baru lewat ADR, pekerjaan backend), lalu form memakai pilihan tetap.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-24.
