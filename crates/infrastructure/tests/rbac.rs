@@ -504,6 +504,8 @@ async fn assign(store: &PgRbacStore, admin: Uuid, a: NewAssignment) -> AssignOut
 /// beragama Islam di ruang `room` (Q-129).
 struct ExamFixture {
     exam: Uuid,
+    subject: Uuid,
+    class: Uuid,
     slot: Uuid,
     other_slot: Uuid,
     room: Uuid,
@@ -594,6 +596,8 @@ async fn exam_fixture(db: &Db, owner: Uuid) -> ExamFixture {
     .expect("siswa");
     ExamFixture {
         exam,
+        subject,
+        class,
         slot,
         other_slot,
         room,
@@ -670,9 +674,17 @@ async fn ssd_siswa_dan_staf_ditolak_tetapi_dua_peran_staf_boleh() {
     )
     .await;
     assert_eq!(staff, AssignOutcome::Assigned);
-    let class = AssignmentScope::Class {
-        class_id: Uuid::now_v7(),
-    };
+    // Cakupan kelas merujuk kelas yang ada (Q-140).
+    let class_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO classes (tenant_id, id, class_code, grade_level) VALUES ($1, $2, 'X-2', 10)",
+    )
+    .bind(A.as_uuid())
+    .bind(class_id)
+    .execute(&mut db.su().await)
+    .await
+    .expect("kelas");
+    let class = AssignmentScope::Class { class_id };
     let second = assign(&store, admin, assignment(guru, guru_role, class)).await;
     assert_eq!(second, AssignOutcome::Assigned);
 
@@ -859,6 +871,91 @@ async fn prasyarat_ujian_sesi_ruang_dan_ssd_konflik_kepentingan() {
         assign(&store, admin, assignment(lain, pengawas, as_exam)).await,
         AssignOutcome::Assigned
     );
+}
+
+#[tokio::test]
+async fn cakupan_kelas_dan_mapel_merujuk_master_tenant_yang_belum_dihapus() {
+    let (db, store, admin) = seeded().await;
+    let pembuat = add_user(&db, "guru-pembuat", "guru").await;
+    let wali = add_user(&db, "guru-wali", "guru").await;
+    let guru = db.role("guru").await;
+    let fixture = exam_fixture(&db, pembuat).await;
+    let class = |class_id| AssignmentScope::Class { class_id };
+    let subject = |subject_id| AssignmentScope::Subject { subject_id };
+
+    assert_eq!(
+        assign(&store, admin, assignment(wali, guru, class(fixture.class))).await,
+        AssignOutcome::Assigned
+    );
+    assert_eq!(
+        assign(
+            &store,
+            admin,
+            assignment(wali, guru, subject(fixture.subject))
+        )
+        .await,
+        AssignOutcome::Assigned
+    );
+    let missing = Uuid::now_v7();
+    assert_eq!(
+        assign(&store, admin, assignment(wali, guru, class(missing))).await,
+        AssignOutcome::ClassNotFound
+    );
+    assert_eq!(
+        assign(&store, admin, assignment(wali, guru, subject(missing))).await,
+        AssignOutcome::SubjectNotFound
+    );
+
+    // Kelas dan mapel milik tenant lain tidak terlihat (RLS); yang sudah dihapus tidak dirujuk.
+    let (other_class, other_subject) = (Uuid::now_v7(), Uuid::now_v7());
+    let tenant_b = Uuid::from_u128(0x0193a000_0000_7000_8000_00000000b001);
+    let mut su = db.su().await;
+    for (sql, id) in [
+        (
+            "INSERT INTO classes (tenant_id, id, class_code, grade_level) VALUES ($1, $2, 'VII-1', 7)",
+            other_class,
+        ),
+        (
+            "INSERT INTO subjects (tenant_id, id, code, name) VALUES ($1, $2, 'MTK', 'Matematika')",
+            other_subject,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(tenant_b)
+            .bind(id)
+            .execute(&mut su)
+            .await
+            .expect(sql);
+    }
+    for (sql, id) in [
+        (
+            "UPDATE classes SET deleted_at = now() WHERE tenant_id = $1 AND id = $2",
+            fixture.class,
+        ),
+        (
+            "UPDATE subjects SET deleted_at = now() WHERE tenant_id = $1 AND id = $2",
+            fixture.subject,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(A.as_uuid())
+            .bind(id)
+            .execute(&mut su)
+            .await
+            .expect(sql);
+    }
+    for (scope, expected) in [
+        (class(other_class), AssignOutcome::ClassNotFound),
+        (subject(other_subject), AssignOutcome::SubjectNotFound),
+        (class(fixture.class), AssignOutcome::ClassNotFound),
+        (subject(fixture.subject), AssignOutcome::SubjectNotFound),
+    ] {
+        assert_eq!(
+            assign(&store, admin, assignment(wali, guru, scope)).await,
+            expected,
+            "{scope:?}"
+        );
+    }
 }
 
 #[tokio::test]

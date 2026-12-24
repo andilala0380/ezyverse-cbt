@@ -1,9 +1,20 @@
 {
   "assign": {
+    "choose_exam_first": "Choose an exam first; sessions come from that exam's schedule.",
+    "choose_ref": "Choose…",
     "choose_role": "Choose a role…",
-    "description": "Give a user a role for the whole school.",
+    "description": "Give a user a role for the whole school, one exam, an exam session or room, a class, or a subject.",
     "open": "Add assignment",
-    "scope_tenant": "Scope: whole school. Assignments per exam, class, subject, or room will follow with master data.",
+    "ref_empty": "Nothing found.",
+    "refs": {
+      "class_id": "Class",
+      "exam_id": "Exam",
+      "room_id": "Room",
+      "session_slot_id": "Session",
+      "subject_id": "Subject"
+    },
+    "refs_failed": "The list of choices could not be loaded.",
+    "scope_unavailable": "Exam scopes need permission to view exams; class, subject, and room scopes need permission to view master data.",
     "submit": "Assign",
     "title": "New assignment",
     "valid_from_hint": "Leave empty to start now.",

@@ -109,6 +109,10 @@ pub enum AssignOutcome {
     PlatformRole,
     /// Cakupan `exam`/`exam_session`/`exam_room` merujuk ujian yang tidak ada atau sudah dihapus.
     ExamNotFound,
+    /// Cakupan `class` merujuk kelas yang tidak ada atau sudah dihapus (Q-140).
+    ClassNotFound,
+    /// Cakupan `subject` merujuk mapel yang tidak ada atau sudah dihapus (Q-140).
+    SubjectNotFound,
     /// Sesi atau ruang tidak dipakai ujian itu (PRD 3.4; Q-129).
     PrerequisiteScope,
     /// SSD konflik kepentingan menyala dan pengguna pemilik paket ujian itu (Q-129); ID baris

@@ -50,7 +50,7 @@ export interface paths {
         /** Penugasan yang belum kedaluwarsa (Q-096). */
         get: operations["assignments"];
         put?: never;
-        /** Menugaskan peran bercakupan `tenant` (Q-096). */
+        /** Menugaskan peran dengan cakupan PRD 3.3 (Q-096, Q-140). */
         post: operations["assign"];
         delete?: never;
         options?: never;
@@ -2177,9 +2177,26 @@ export interface components {
         RolesResponse: {
             items: components["schemas"]["RoleDetailResponse"][];
         };
-        /** @description Cakupan penugasan baru. Di F0 hanya `{"type": "tenant"}` (Q-096). */
+        /**
+         * @description Cakupan penugasan baru (PRD 3.3; Q-140), sebentuk dengan `ScopeResponse`: `exam` butuh
+         *     `exam_id`, `exam_session` juga `session_slot_id`, `exam_room` juga `room_id`, `class` butuh
+         *     `class_id`, `subject` butuh `subject_id`; `tenant` tanpa rujukan.
+         */
         ScopeRequest: {
-            /** @default  */
+            /** @default null */
+            class_id?: string | null;
+            /** @default null */
+            exam_id?: string | null;
+            /** @default null */
+            room_id?: string | null;
+            /** @default null */
+            session_slot_id?: string | null;
+            /** @default null */
+            subject_id?: string | null;
+            /**
+             * @description `tenant`, `exam`, `exam_session`, `exam_room`, `class`, atau `subject`.
+             * @default
+             */
             type?: string;
         };
         /** @description Satu cakupan izin (Q-077). Kolom referensi hanya ada untuk cakupan yang memakainya. */
@@ -2863,7 +2880,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagedAssignmentResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user`, `role`), `constraint_violation` (Q-061), `validation_failed` (`user_id`, `role_id`, `scope`, `valid_from`, `valid_until`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user`, `role`, `exam`, `class`, `subject`), `constraint_violation` (Q-061; `prerequisite_scope` bila sesi atau ruang tidak dipakai ujian, `prerequisite_active_staff`), `validation_failed` (`user_id`, `role_id`, `scope`, `scope.<kolom rujukan>`, `valid_from`, `valid_until`). */
             default: {
                 headers: {
                     [name: string]: unknown;

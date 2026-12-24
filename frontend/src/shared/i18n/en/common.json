@@ -84,6 +84,8 @@
   "validation": {
     "duplicate": "Must not be repeated.",
     "invalid": "This value is not valid.",
+    "not_found": "Not found or already deleted.",
+    "prerequisite_scope": "Not used by this exam.",
     "required": "This field is required.",
     "taken": "Already in use."
   }

@@ -192,6 +192,8 @@ impl<S: RbacStore, P: EventPublisher> AssignRole<S, P> {
             AssignOutcome::MaxActive => Err(violation(ConstraintCode::CardinalityMaxActive, None)),
             AssignOutcome::PlatformRole => platform_role(),
             AssignOutcome::ExamNotFound => Err(AppError::not_found("exam")),
+            AssignOutcome::ClassNotFound => Err(AppError::not_found("class")),
+            AssignOutcome::SubjectNotFound => Err(AppError::not_found("subject")),
             AssignOutcome::PrerequisiteScope => {
                 Err(violation(ConstraintCode::PrerequisiteScope, None))
             }
@@ -663,10 +665,12 @@ mod tests {
             assert_eq!(error(result), expected, "{outcome:?}");
             assert!(taken(&fake.events.0).is_empty(), "{outcome:?}");
         }
-        for outcome in [
-            AssignOutcome::UserNotFound,
-            AssignOutcome::RoleNotFound,
-            AssignOutcome::ExamNotFound,
+        for (outcome, resource) in [
+            (AssignOutcome::UserNotFound, "user"),
+            (AssignOutcome::RoleNotFound, "role"),
+            (AssignOutcome::ExamNotFound, "exam"),
+            (AssignOutcome::ClassNotFound, "class"),
+            (AssignOutcome::SubjectNotFound, "subject"),
         ] {
             let fake = FakeStore {
                 assign: Some(outcome),
@@ -675,7 +679,11 @@ mod tests {
             let result = AssignRole::new(&fake, &fake.events)
                 .execute(assign_cmd())
                 .await;
-            assert_eq!(result.err().map(|e| e.code()), Some(ErrorCode::NotFound));
+            assert_eq!(
+                error(result),
+                Some((ErrorCode::NotFound, json!({ "entity": resource }))),
+                "{outcome:?}"
+            );
         }
     }
 

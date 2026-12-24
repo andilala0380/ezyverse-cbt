@@ -1,6 +1,7 @@
 // API Kontrol Akses (PRD 3.2–3.8, 9; F0-17, F0-28): kelola butuh `access:manage`, tinjauan dan
 // simulasi butuh `access:review`.
 import { api } from "@/shared/lib/api-client";
+import { collectAll, MAX_LIMIT } from "@/shared/lib/cursor";
 import type { components } from "@/shared/types/api";
 
 type S = components["schemas"];
@@ -81,6 +82,36 @@ export async function reviewUser(id: string) {
   });
   return need(data);
 }
+
+// Rujukan cakupan penugasan (Q-140 a): dimuat di fitur ini karena impor antar-fitur dilarang
+// (FE §20). Ujian butuh `exams:view`; kelas, mapel, dan ruang butuh `master:view`.
+
+/** Semua ujian, beserta jadwal sesinya (pemilih sesi cakupan `exam_session`). */
+export async function listScopeExams() {
+  return collectAll(async (cursor) => {
+    const { data } = await api.GET("/api/v1/admin/exams", {
+      params: { query: { cursor, limit: String(MAX_LIMIT) } },
+    });
+    return need(data);
+  });
+}
+
+export async function listScopeClasses() {
+  return need((await api.GET("/api/v1/admin/classes")).data).items;
+}
+
+export async function listScopeSubjects() {
+  return need((await api.GET("/api/v1/admin/subjects")).data).items;
+}
+
+export async function listScopeRooms() {
+  return need((await api.GET("/api/v1/admin/rooms")).data).items;
+}
+
+export type ScopeExam = Awaited<ReturnType<typeof listScopeExams>>[number];
+export type ScopeClass = Awaited<ReturnType<typeof listScopeClasses>>[number];
+export type ScopeSubject = Awaited<ReturnType<typeof listScopeSubjects>>[number];
+export type ScopeRoom = Awaited<ReturnType<typeof listScopeRooms>>[number];
 
 export async function simulate(body: SimulateBody) {
   return need((await api.POST("/api/v1/admin/access/simulate", { body })).data);

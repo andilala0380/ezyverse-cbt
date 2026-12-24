@@ -84,6 +84,8 @@
   "validation": {
     "duplicate": "Tidak boleh ganda.",
     "invalid": "Isian tidak valid.",
+    "not_found": "Tidak ditemukan atau sudah dihapus.",
+    "prerequisite_scope": "Tidak dipakai ujian ini.",
     "required": "Wajib diisi.",
     "taken": "Sudah dipakai."
   }

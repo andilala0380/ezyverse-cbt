@@ -1,11 +1,10 @@
-// Pemilih pengguna dan izin untuk tab Kontrol Akses, serta label cakupan penugasan.
+// Pemilih pengguna dan izin untuk tab Kontrol Akses, serta label masa berlaku penugasan.
 import { useTranslation } from "react-i18next";
 
 import { useCan } from "@/shared/lib/authz";
 import { Input } from "@/shared/ui/input";
 import { SearchableSelect } from "@/shared/ui/searchable-select";
 
-import type { Scope } from "../api";
 import { useAssignableUsers, usePermissionCatalog } from "../queries";
 
 /** Pengguna dari data penugasan (Q-108 a); daftar itu butuh `access:manage`. */
@@ -88,19 +87,6 @@ export function PermissionPicker({
       invalid={invalid}
       className="w-full"
     />
-  );
-}
-
-/** Cakupan penugasan (BE §9): jenis dan ID entitas; nama entitas menyusul bersama data master F1. */
-export function ScopeLabel({ scope }: { scope: Scope }) {
-  const { t } = useTranslation();
-  const ref =
-    scope.exam_id ?? scope.class_id ?? scope.subject_id ?? scope.room_id ?? scope.session_slot_id;
-  return (
-    <span>
-      {t(`access.scope.${scope.type}`)}
-      {ref ? <span className="ml-1 font-mono text-xs text-muted-foreground">{ref}</span> : null}
-    </span>
   );
 }
 

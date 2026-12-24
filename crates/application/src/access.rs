@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use domain::authz::catalog::{PERMISSIONS, PermissionDef, perm, permission};
 use domain::authz::constraints::AssignmentScope;
 use domain::authz::policy::PolicyMode;
-use domain::authz::{RoleAssignmentId, RoleId, ScopeType};
+use domain::authz::{RoleAssignmentId, RoleId};
 use domain::identity::UserId;
 use shared::error::AppError;
 use shared::pagination::Page;
@@ -33,7 +33,9 @@ use crate::review::{invalid, paging};
 pub struct AssignInput {
     pub user: UserId,
     pub role: RoleId,
-    pub scope: ScopeType,
+    /// Cakupan dan rujukannya; keberadaan rujukan dan prasyarat PRD 3.4 diperiksa store (Q-129,
+    /// Q-140).
+    pub scope: AssignmentScope,
     /// Bawaan: sekarang.
     pub valid_from: Option<OffsetDateTime>,
     pub valid_until: Option<OffsetDateTime>,
@@ -136,18 +138,14 @@ where
         Ok(Page::from_rows(rows, limit, AssignmentKey::of))
     }
 
-    /// Menugaskan peran. Di F0 hanya cakupan `tenant` (Q-096); cakupan lain menyusul tugas yang
-    /// membuat tabel rujukannya (F1-01, F1-08, F2).
+    /// Menugaskan peran dengan cakupan apa pun (PRD 3.3; Q-140). Rujukan cakupan dan prasyarat
+    /// `exam_room`/`exam_session` diperiksa store dalam transaksi penugasan (Q-129).
     pub async fn assign(
         &self,
         who: &Principal,
         input: AssignInput,
     ) -> Result<AssignmentRow, AppError> {
         self.permit(who).await?;
-        let scope = match input.scope {
-            ScopeType::Tenant => AssignmentScope::Tenant,
-            _ => return Err(invalid(&["scope"])),
-        };
         let valid_from = input.valid_from.unwrap_or_else(OffsetDateTime::now_utc);
         let validity = AssignmentValidity::new(valid_from, input.valid_until)
             .ok_or_else(|| invalid(&["valid_until"]))?;
@@ -157,7 +155,7 @@ where
                 actor: who.user,
                 user_id: input.user,
                 role_id: input.role,
-                scope,
+                scope: input.scope,
                 validity,
                 ip: Some(who.client_ip),
             })
@@ -485,7 +483,7 @@ mod tests {
         );
     }
 
-    fn input(scope: ScopeType) -> AssignInput {
+    fn input(scope: AssignmentScope) -> AssignInput {
         AssignInput {
             user: GURU,
             role: ROLE,
@@ -519,7 +517,7 @@ mod tests {
         );
         forbidden(
             manage
-                .assign(&who, input(ScopeType::Exam))
+                .assign(&who, input(AssignmentScope::Tenant))
                 .await
                 .map(|_| ()),
         );
@@ -571,14 +569,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn penugasan_hanya_cakupan_tenant_dengan_masa_berlaku_sah() {
+    async fn penugasan_dengan_masa_berlaku_sah_meneruskan_cakupan() {
         let fake = allowed();
         let manage = manage(&fake);
-        field_error(
-            manage.assign(&principal(), input(ScopeType::Exam)).await,
-            "scope",
-        );
-        let mut backwards = input(ScopeType::Tenant);
+        let mut backwards = input(AssignmentScope::Tenant);
         backwards.valid_from = Some(OffsetDateTime::UNIX_EPOCH + time::Duration::DAY);
         backwards.valid_until = Some(OffsetDateTime::UNIX_EPOCH);
         field_error(manage.assign(&principal(), backwards).await, "valid_until");
@@ -586,7 +580,7 @@ mod tests {
 
         let before = OffsetDateTime::now_utc();
         let created = manage
-            .assign(&principal(), input(ScopeType::Tenant))
+            .assign(&principal(), input(AssignmentScope::Tenant))
             .await
             .unwrap();
         let assigned = calls(&fake.assigned);
@@ -594,6 +588,14 @@ mod tests {
         assert_eq!(created.id, assigned[0].id);
         assert_eq!(assigned[0].granted_by, Some(ADMIN));
         assert!(assigned[0].validity.valid_from() >= before);
+
+        // Cakupan bukan `tenant` diteruskan apa adanya ke store (Q-140).
+        let room = AssignmentScope::ExamRoom {
+            exam_id: Uuid::from_u128(7),
+            room_id: Uuid::from_u128(8),
+        };
+        manage.assign(&principal(), input(room)).await.unwrap();
+        assert_eq!(calls(&fake.assigned)[1].scope, room);
     }
 
     #[tokio::test]
