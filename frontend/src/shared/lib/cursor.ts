@@ -46,3 +46,17 @@ export function useCursorPager(initial: PageSize = 50) {
 }
 
 export type CursorPager = ReturnType<typeof useCursorPager>;
+
+/**
+ * Halaman dari daftar utuh yang sudah ada di browser (data master tanpa cursor server, Q-138):
+ * cursor = offset baris, sehingga `useCursorPager` dan `DataTable` dipakai apa adanya.
+ */
+export function pageLocally<T>(
+  items: readonly T[],
+  pager: Pick<CursorPager, "pageSize" | "cursor">,
+): { rows: T[]; nextCursor: string | null } {
+  if (pager.pageSize === "all") return { rows: [...items], nextCursor: null };
+  const offset = Number(pager.cursor ?? 0) || 0;
+  const end = offset + pager.pageSize;
+  return { rows: items.slice(offset, end), nextCursor: end < items.length ? String(end) : null };
+}

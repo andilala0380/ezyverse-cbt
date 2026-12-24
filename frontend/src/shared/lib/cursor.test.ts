@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { collectAll, useCursorPager } from "./cursor";
+import { collectAll, pageLocally, useCursorPager } from "./cursor";
 
 describe("pagination cursor (PRD 9, MST-10)", () => {
   it("mode Semua mengambil halaman sampai next_cursor kosong", async () => {
@@ -27,5 +27,25 @@ describe("pagination cursor (PRD 9, MST-10)", () => {
     expect(result.current).toMatchObject({ cursor: "c2", canPrev: true });
     act(() => result.current.setPageSize("all"));
     expect(result.current).toMatchObject({ pageSize: "all", cursor: undefined, canPrev: false });
+  });
+
+  it("pageLocally memotong daftar utuh di browser dengan cursor berupa offset (Q-138)", () => {
+    const items = Array.from({ length: 23 }, (_, index) => index);
+    expect(pageLocally(items, { pageSize: 10, cursor: undefined })).toEqual({
+      rows: items.slice(0, 10),
+      nextCursor: "10",
+    });
+    expect(pageLocally(items, { pageSize: 10, cursor: "20" })).toEqual({
+      rows: [20, 21, 22],
+      nextCursor: null,
+    });
+    expect(pageLocally(items, { pageSize: "all", cursor: "10" })).toEqual({
+      rows: items,
+      nextCursor: null,
+    });
+    expect(pageLocally([], { pageSize: 25, cursor: undefined })).toEqual({
+      rows: [],
+      nextCursor: null,
+    });
   });
 });
