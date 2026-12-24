@@ -5,7 +5,7 @@ import { I18nextProvider } from "react-i18next";
 
 import { i18n } from "@/shared/i18n";
 import { Toaster } from "@/shared/ui/toast";
-import { TooltipProvider } from "@/shared/ui/tooltip";
+import { TooltipProvider } from "@/shared/ui/tooltip-provider";
 
 export function createQueryClient() {
   // `staleTime` bawaan 30 detik untuk data master (FE §7.2).

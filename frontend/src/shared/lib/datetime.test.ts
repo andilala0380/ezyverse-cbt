@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDateTime, formatTime } from "./datetime";
+import { formatDateTime, formatTime, fromZonedInput, toZonedInput } from "./datetime";
 import { serverNow, serverOffset } from "./server-clock";
+
+describe("isian jadwal di zona tenant (FE §14)", () => {
+  it("datetime-local dibaca sebagai jam dinding tenant dan dikirim RFC 3339 beroffset", () => {
+    expect(fromZonedInput("2026-12-24T08:00", "Asia/Jakarta")).toBe("2026-12-24T08:00:00+07:00");
+    expect(fromZonedInput("2026-12-24T08:00", "Asia/Makassar")).toBe("2026-12-24T08:00:00+08:00");
+    expect(fromZonedInput("2026-12-24T08:00", "UTC")).toBe("2026-12-24T08:00:00+00:00");
+    expect(fromZonedInput("2026-12-24", "Asia/Jakarta")).toBeNull();
+    expect(fromZonedInput("", "Asia/Jakarta")).toBeNull();
+  });
+
+  it("waktu server ditampilkan di isian menurut zona tenant, termasuk pergantian hari", () => {
+    expect(toZonedInput("2026-12-24T01:00:00Z", "Asia/Jakarta")).toBe("2026-12-24T08:00");
+    expect(toZonedInput("2026-12-24T20:30:00Z", "Asia/Jayapura")).toBe("2026-12-25T05:30");
+    expect(toZonedInput("2026-12-24T08:00:00+07:00", "Asia/Jakarta")).toBe("2026-12-24T08:00");
+    const local = "2027-01-01T00:15";
+    const iso = fromZonedInput(local, "Asia/Makassar");
+    expect(iso && toZonedInput(iso, "Asia/Makassar")).toBe(local);
+  });
+});
 
 describe("datetime", () => {
   it("memakai zona waktu tenant, bukan zona perangkat", () => {

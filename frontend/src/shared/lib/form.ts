@@ -22,9 +22,10 @@ export function zodResolver<T extends FieldValues>(schema: ZodType<T>): Resolver
   };
 }
 
-type FieldError = { field: string; code: string };
+export type FieldError = { field: string; code: string };
 
-function fieldErrors(error: unknown): FieldError[] {
+/** Galat 422 `details.fields` (BE §7.1); kosong untuk galat lain. */
+export function fieldErrors(error: unknown): FieldError[] {
   if (!(error instanceof ApiError) || error.code !== "validation_failed") return [];
   const fields = error.details.fields;
   if (!Array.isArray(fields)) return [];
