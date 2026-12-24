@@ -1353,3 +1353,20 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi dengan endpoint hapus massal per entitas yang mengembalikan `{processed, skipped}` dalam satu permintaan. Butuh kontrak rute baru di PRD 9 lewat ADR dan pekerjaan backend.
   - (c) Pilih Banyak tanpa aksi massal dulu, sampai aksi dan endpointnya ditetapkan.
 - Jawaban: (a) — pemilik produk, 2026-12-24.
+
+## Q-139 · OPEN · 2026-12-24
+- Tugas: F1-15.4; memengaruhi F1-15.x lain yang memakai daftar agama tenant
+- Dokumen: PRD EXM-01, EXM-02, EXM-05, EXM-06, EXM-08; PRD 9 (`GET/PUT /admin/settings` direncanakan, belum ada); FE §16 (`SettingCard`, `SearchableSelect`, `ClassGroupPicker`), FE §4 (tidak ada rute halaman ujian); API `/api/v1/admin/exams` (F1-08.1, F1-08.2) dan `GET /admin/question-packages` (saringan hanya `q`, `cursor`, `limit`)
+- Pertanyaan: (1) *Peserta Khusus Agama* (EXM-08) memakai daftar agama dari pengaturan tenant, tetapi belum ada endpoint untuk membacanya (`tenant_settings.religions`). Bagaimana form memilih agama? (2) Rute dan tata letak: daftar ujian, lalu form dua tab sebagai halaman penuh atau dialog? (3) KKM tercantum di EXM-01 dan sebagai kartu di EXM-02, padahal `SettingCard` berbentuk ikon + sakelar. Bagaimana kartu KKM? (4) Mapel dan jenis ujian wajib sama dengan paket, tetapi daftar paket tidak bisa disaring menurut mapel atau jenis ujian di server. Bagaimana memilih paket?
+- Dampak bila salah: daftar agama dikarang di frontend dan berbeda dari daftar tenant; navigasi admin berubah setelah halaman lain dibangun; galat 422 berulang karena paket tidak cocok dengan mapel.
+- Opsi yang terlihat:
+  - (a) Tanpa endpoint baru.
+    - **Agama**: pilihan *Semua agama* / *Khusus agama*; bila khusus, isian teks bebas. Server menormalkan ejaan dan menolak agama di luar daftar tenant; galat 422 tampil di field. Diganti pilihan dari daftar tenant setelah `GET /admin/settings` ada (tindak lanjut tugas pengaturan).
+    - **Rute**: `/admin/exams` (daftar: judul, mapel, jenis ujian, durasi, jumlah soal, token; cursor dari server; hapus dengan `ConfirmDialog`), `/admin/exams/new`, dan `/admin/exams/:id` (form halaman penuh, dua tab di `?tab=`). Menu *Ujian* untuk `exams:view`; tambah untuk `exams:create`, simpan perubahan untuk `exams:update`, hapus untuk `exams:delete`.
+    - **Tab *Info & Penilaian***: judul, mapel, jenis ujian, paket, durasi; lalu lima `SettingCard`: KKM (isian angka 0–100 di tempat sakelar), Acak Soal, Acak Opsi, Tampil Nilai, Tampil Token (`hide_token` dibalik). 5/3/2 kolom menurut lebar layar; keterangan sebagai tooltip dan `aria-describedby`.
+    - **Paket**: semua paket diambil sekali (mode Semua) lalu disaring di browser menurut mapel dan jenis ujian yang dipilih; mengganti mapel/jenis ujian mengosongkan paket yang tidak cocok.
+    - **Tab *Jadwal & Peserta***: jendela waktu per sesi (sesi dari data master, tambah/hapus baris), kelas peserta dikelompokkan per tingkat (`grade_level`) dengan Pilih Semua / Batalkan Pilihan, agama, dan Potong Waktu Keterlambatan. Galat 422 di tab lain ditandai pada judul tab.
+    - **Edit**: token ditampilkan, dengan pilihan *Buat token baru* (`regenerate_token`).
+  - (b) Seperti (a), tetapi agama menunggu endpoint pengaturan: form tidak menampilkan agama (ujian baru = semua agama; nilai ujian lama dipertahankan saat disimpan).
+  - (c) Tambah endpoint baca daftar agama lebih dulu (kontrak baru lewat ADR, pekerjaan backend), lalu form memakai pilihan tetap.
+- Jawaban: (diisi pemilik produk)
