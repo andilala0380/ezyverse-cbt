@@ -8,10 +8,12 @@ import { RequirePermission } from "@/app/guards/RequirePermission";
 import { NotFoundPage, UnderConstruction } from "@/areas/public/StatusPages";
 import { AppLayout } from "@/layouts/tailadmin/AppLayout";
 import type { NavItem } from "@/layouts/tailadmin/nav";
-import { LayoutGridIcon, TableIcon, UserCircleIcon } from "@/shared/ui/icons";
+import { FileTextIcon, LayoutGridIcon, TableIcon, UserCircleIcon } from "@/shared/ui/icons";
 
 const AccessControlPage = lazy(() => import("@/features/access-control/pages/AccessControlPage"));
 const MasterDataPage = lazy(() => import("@/features/master/pages/MasterDataPage"));
+const ExamsPage = lazy(() => import("@/features/exams/pages/ExamsPage"));
+const ExamFormPage = lazy(() => import("@/features/exams/pages/ExamFormPage"));
 
 /** Kontrol Akses (FE §9): kelola dengan `access:manage`, tinjauan juga dengan `access:review`. */
 const ACCESS_PERMS = ["access:manage", "access:review"] as const;
@@ -19,8 +21,18 @@ const ACCESS_PERMS = ["access:manage", "access:review"] as const;
 /** Data Master (PRD 6.3): lihat dengan `master:view`, ubah dengan `master:manage` di halaman. */
 const MASTER_PERM = "master:view";
 
+/** Ujian (PRD 6.5, Q-139): lihat dengan `exams:view`; buat dengan `exams:create`. */
+const EXAMS_PERM = "exams:view";
+const EXAMS_CREATE_PERM = "exams:create";
+
 const NAV: NavItem[] = [
   { path: "/admin", labelKey: "common.nav.dashboard", icon: <LayoutGridIcon aria-hidden="true" /> },
+  {
+    path: "/admin/exams",
+    labelKey: "common.nav.exams",
+    icon: <FileTextIcon aria-hidden="true" />,
+    perm: EXAMS_PERM,
+  },
   {
     path: "/admin/master",
     labelKey: "common.nav.master",
@@ -35,12 +47,41 @@ const NAV: NavItem[] = [
   },
 ];
 
-export default function AdminArea({ title }: { title: string }) {
+/** `timeZone`: zona waktu tenant untuk tanggal dan jam (FE §14). */
+export default function AdminArea({ title, timeZone }: { title: string; timeZone?: string }) {
   const { t } = useTranslation();
   return (
     <Routes>
       <Route element={<AppLayout title={title || t("common.app.name")} items={NAV} />}>
         <Route index element={<UnderConstruction titleKey="common.pages.admin_home" />} />
+        <Route element={<RequirePermission perm={EXAMS_PERM} />}>
+          <Route
+            path="exams"
+            element={
+              <Suspense fallback={<Loading />}>
+                <ExamsPage />
+              </Suspense>
+            }
+          />
+          <Route element={<RequirePermission perm={EXAMS_CREATE_PERM} />}>
+            <Route
+              path="exams/new"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <ExamFormPage timeZone={timeZone} />
+                </Suspense>
+              }
+            />
+          </Route>
+          <Route
+            path="exams/:id"
+            element={
+              <Suspense fallback={<Loading />}>
+                <ExamFormPage timeZone={timeZone} />
+              </Suspense>
+            }
+          />
+        </Route>
         <Route element={<RequirePermission perm={MASTER_PERM} />}>
           <Route
             path="master"

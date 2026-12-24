@@ -33,6 +33,7 @@
   "nav": {
     "access_control": "Kontrol Akses",
     "dashboard": "Dasbor",
+    "exams": "Ujian",
     "master": "Data Master",
     "menu": "Menu",
     "tenants": "Tenant"
@@ -53,6 +54,9 @@
   },
   "select": {
     "show_options": "Tampilkan pilihan"
+  },
+  "setting": {
+    "info": "Keterangan {title}"
   },
   "sidebar": {
     "description": "Menu navigasi aplikasi.",
@@ -78,6 +82,7 @@
     "version": "Versi {version}"
   },
   "validation": {
+    "duplicate": "Tidak boleh ganda.",
     "invalid": "Isian tidak valid.",
     "required": "Wajib diisi.",
     "taken": "Sudah dipakai."

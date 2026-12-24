@@ -33,6 +33,7 @@
   "nav": {
     "access_control": "Access Control",
     "dashboard": "Dashboard",
+    "exams": "Exams",
     "master": "Master Data",
     "menu": "Menu",
     "tenants": "Tenants"
@@ -53,6 +54,9 @@
   },
   "select": {
     "show_options": "Show options"
+  },
+  "setting": {
+    "info": "About {title}"
   },
   "sidebar": {
     "description": "Application navigation menu.",
@@ -78,6 +82,7 @@
     "version": "Version {version}"
   },
   "validation": {
+    "duplicate": "Must not be repeated.",
     "invalid": "This value is not valid.",
     "required": "This field is required.",
     "taken": "Already in use."
