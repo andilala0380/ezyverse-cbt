@@ -9,12 +9,14 @@ import enAccess from "./en/access.json";
 import enAuth from "./en/auth.json";
 import enCommon from "./en/common.json";
 import enErrors from "./en/errors.json";
+import enMaster from "./en/master.json";
 import enStudentExams from "./en/student_exams.json";
 import enTenants from "./en/tenants.json";
 import idAccess from "./id/access.json";
 import idAuth from "./id/auth.json";
 import idCommon from "./id/common.json";
 import idErrors from "./id/errors.json";
+import idMaster from "./id/master.json";
 import idStudentExams from "./id/student_exams.json";
 import idTenants from "./id/tenants.json";
 
@@ -38,6 +40,7 @@ void i18n
         auth: idAuth,
         common: idCommon,
         errors: idErrors,
+        master: idMaster,
         student_exams: idStudentExams,
         tenants: idTenants,
       },
@@ -46,6 +49,7 @@ void i18n
         auth: enAuth,
         common: enCommon,
         errors: enErrors,
+        master: enMaster,
         student_exams: enStudentExams,
         tenants: enTenants,
       },
@@ -53,7 +57,7 @@ void i18n
     lng: "id",
     fallbackLng: "id",
     supportedLngs: LANGUAGES,
-    ns: ["access", "auth", "common", "errors", "student_exams", "tenants"],
+    ns: ["access", "auth", "common", "errors", "master", "student_exams", "tenants"],
     defaultNS: "common",
     nsSeparator: ".",
     keySeparator: ".",

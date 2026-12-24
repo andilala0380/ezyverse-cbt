@@ -8,6 +8,13 @@
   "app": {
     "name": "Ezyverse CBT"
   },
+  "bulk": {
+    "column": "Select",
+    "open": "Select Multiple",
+    "select_all": "Select all results ({total})",
+    "select_row": "Select {name}",
+    "selected": "{total} selected"
+  },
   "discard": {
     "confirm": "Discard",
     "description": "Unsaved changes will be lost.",
@@ -26,6 +33,7 @@
   "nav": {
     "access_control": "Access Control",
     "dashboard": "Dashboard",
+    "master": "Master Data",
     "menu": "Menu",
     "tenants": "Tenants"
   },

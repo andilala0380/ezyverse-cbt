@@ -1335,3 +1335,21 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi memakai pustaka Excel untuk browser (misalnya SheetJS atau ExcelJS). Butuh ADR dependensi baru dan menambah ukuran bundle area admin.
   - (c) Tunggu Q-004: porting persis template dan parser Excel v1.x.
 - Jawaban: (a) — pemilik produk, 2026-12-24.
+
+## Q-138 · ANSWERED · 2026-12-24
+- Tugas: F1-15.1; memengaruhi halaman admin lain yang memakai pola tabel MST-10
+- Dokumen: PRD MST-10 ("Pilih Banyak dan aksi massal"), PRD 9 (aksi massal mengembalikan `{processed, skipped: [{id, reason}]}`; daftar rute massal tidak memuat data master), FE §16 (`DataTable`, `BulkSelectControls`, `SelectAllButton`, `ConfirmDialog`), FE §17 (dialog aksi massal dengan konfirmasi kedua, hasil `processed`/`skipped`), FE §4 (tidak ada rute halaman data master)
+- Pertanyaan: (1) Aksi massal apa untuk tabel tahun ajaran, kelas, mapel, jenis ujian, sesi, dan ruang, dan lewat endpoint apa? API data master hanya punya `GET` daftar, `POST`, `PATCH`, dan `DELETE` per item; tidak ada endpoint massal. (2) Rute dan tata letak: satu halaman bertab atau enam halaman? (3) Daftar data master dikembalikan utuh tanpa `q`, `cursor`, atau `limit`. Apakah pencarian dan jumlah baris 10/25/50/100/Semua dikerjakan di browser?
+- Dampak bila salah: endpoint massal dikarang tanpa kontrak; penghapusan massal tanpa laporan per item; struktur navigasi admin berubah setelah halaman lain dibangun.
+- Opsi yang terlihat:
+  - (a) Tanpa endpoint baru.
+    - **Rute**: satu halaman `/admin/master` dengan enam tab (tab tersimpan di URL `?tab=`). Menu *Data Master* tampil untuk `master:view`; tombol tambah, edit, hapus, dan Pilih Banyak hanya untuk `master:manage`.
+    - **Tabel**: pencarian dan jumlah baris 10/25/50/100/Semua di browser atas daftar utuh dari server.
+    - **Aksi massal**: satu aksi, *Hapus terpilih*.
+      - Dialog berisi daftar item terpilih, pencarian, dan jumlah, lalu konfirmasi kedua (FE §17).
+      - Browser memanggil `DELETE` per item secara berurutan.
+      - Hasil ditampilkan seperti PRD 9: `processed` dan `skipped` beserta alasannya. Alasan = kode galat server per item, misalnya `conflict` bila masih dipakai.
+    - **Form**: tambah dan edit lewat dialog react-hook-form + zod; galat 422 dipetakan ke field. Field mengikuti body API masing-masing (tahun ajaran beserta aksi jadikan aktif, kelas, mapel/jenis ujian berkode, sesi/ruang).
+  - (b) Seperti (a), tetapi dengan endpoint hapus massal per entitas yang mengembalikan `{processed, skipped}` dalam satu permintaan. Butuh kontrak rute baru di PRD 9 lewat ADR dan pekerjaan backend.
+  - (c) Pilih Banyak tanpa aksi massal dulu, sampai aksi dan endpointnya ditetapkan.
+- Jawaban: (a) — pemilik produk, 2026-12-24.

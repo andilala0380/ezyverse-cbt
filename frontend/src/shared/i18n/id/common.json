@@ -8,6 +8,13 @@
   "app": {
     "name": "Ezyverse CBT"
   },
+  "bulk": {
+    "column": "Pilih",
+    "open": "Pilih Banyak",
+    "select_all": "Pilih semua hasil ({total})",
+    "select_row": "Pilih {name}",
+    "selected": "{total} terpilih"
+  },
   "discard": {
     "confirm": "Buang",
     "description": "Perubahan yang belum disimpan akan hilang.",
@@ -26,6 +33,7 @@
   "nav": {
     "access_control": "Kontrol Akses",
     "dashboard": "Dasbor",
+    "master": "Data Master",
     "menu": "Menu",
     "tenants": "Tenant"
   },

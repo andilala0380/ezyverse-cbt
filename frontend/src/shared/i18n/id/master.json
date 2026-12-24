@@ -1,0 +1,68 @@
+{
+  "actions": {
+    "activate": "Jadikan aktif",
+    "column": "Aksi",
+    "create": "Tambah",
+    "delete": "Hapus",
+    "edit": "Ubah",
+    "open": "Aksi untuk {name}"
+  },
+  "active": "Aktif",
+  "bulk": {
+    "confirm": "Hapus",
+    "confirm_check": "Saya yakin ingin menghapus {total, plural, one {# data} other {# data}} ini.",
+    "description": "Data yang dihapus tidak dapat dikembalikan. Data yang gagal dihapus dilewati beserta alasannya.",
+    "open": "Hapus terpilih",
+    "result_summary": "{processed} dihapus, {skipped} dilewati.",
+    "result_title": "Hasil penghapusan",
+    "running": "Menghapus…",
+    "search": "Cari di daftar terpilih",
+    "selected_list": "Data terpilih",
+    "skipped_list": "Data yang dilewati",
+    "title": "Hapus {total, plural, one {# data} other {# data}}?"
+  },
+  "delete": {
+    "confirm": "Hapus",
+    "description": "Data yang dihapus tidak dapat dikembalikan.",
+    "title": "Hapus {name}?"
+  },
+  "empty": "Belum ada data.",
+  "empty_search": "Tidak ada data yang cocok dengan pencarian.",
+  "entity": {
+    "academic_years": "tahun ajaran",
+    "classes": "kelas",
+    "exam_types": "jenis ujian",
+    "rooms": "ruang ujian",
+    "session_slots": "sesi ujian",
+    "subjects": "mata pelajaran"
+  },
+  "fields": {
+    "capacity": "Kapasitas",
+    "class_code": "Kode kelas",
+    "code": "Kode",
+    "end_date": "Tanggal selesai",
+    "grade_level": "Tingkat",
+    "is_active": "Status",
+    "major": "Jurusan",
+    "name": "Nama",
+    "start_date": "Tanggal mulai"
+  },
+  "form": {
+    "create_title": "Tambah {entity}",
+    "edit_title": "Ubah {name}",
+    "submit": "Simpan"
+  },
+  "hints": {
+    "class_code": "Huruf diubah menjadi kapital dan spasi menjadi tanda hubung, misalnya X-IPA-1."
+  },
+  "search": "Cari {entity}",
+  "tabs": {
+    "academic_years": "Tahun Ajaran",
+    "classes": "Kelas",
+    "exam_types": "Jenis Ujian",
+    "rooms": "Ruang",
+    "session_slots": "Sesi",
+    "subjects": "Mata Pelajaran"
+  },
+  "title": "Data Master"
+}

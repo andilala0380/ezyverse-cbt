@@ -1,0 +1,68 @@
+{
+  "actions": {
+    "activate": "Set as active",
+    "column": "Actions",
+    "create": "Add",
+    "delete": "Delete",
+    "edit": "Edit",
+    "open": "Actions for {name}"
+  },
+  "active": "Active",
+  "bulk": {
+    "confirm": "Delete",
+    "confirm_check": "I am sure I want to delete {total, plural, one {# item} other {# items}}.",
+    "description": "Deleted data cannot be restored. Items that cannot be deleted are skipped with a reason.",
+    "open": "Delete selected",
+    "result_summary": "{processed} deleted, {skipped} skipped.",
+    "result_title": "Deletion result",
+    "running": "Deleting…",
+    "search": "Search selected items",
+    "selected_list": "Selected items",
+    "skipped_list": "Skipped items",
+    "title": "Delete {total, plural, one {# item} other {# items}}?"
+  },
+  "delete": {
+    "confirm": "Delete",
+    "description": "Deleted data cannot be restored.",
+    "title": "Delete {name}?"
+  },
+  "empty": "No data yet.",
+  "empty_search": "No data matches the search.",
+  "entity": {
+    "academic_years": "academic year",
+    "classes": "class",
+    "exam_types": "exam type",
+    "rooms": "exam room",
+    "session_slots": "exam session",
+    "subjects": "subject"
+  },
+  "fields": {
+    "capacity": "Capacity",
+    "class_code": "Class code",
+    "code": "Code",
+    "end_date": "End date",
+    "grade_level": "Grade",
+    "is_active": "Status",
+    "major": "Major",
+    "name": "Name",
+    "start_date": "Start date"
+  },
+  "form": {
+    "create_title": "Add {entity}",
+    "edit_title": "Edit {name}",
+    "submit": "Save"
+  },
+  "hints": {
+    "class_code": "Letters become uppercase and spaces become hyphens, for example X-IPA-1."
+  },
+  "search": "Search {entity}",
+  "tabs": {
+    "academic_years": "Academic Years",
+    "classes": "Classes",
+    "exam_types": "Exam Types",
+    "rooms": "Rooms",
+    "session_slots": "Sessions",
+    "subjects": "Subjects"
+  },
+  "title": "Master Data"
+}
