@@ -1370,3 +1370,19 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi agama menunggu endpoint pengaturan: form tidak menampilkan agama (ujian baru = semua agama; nilai ujian lama dipertahankan saat disimpan).
   - (c) Tambah endpoint baca daftar agama lebih dulu (kontrak baru lewat ADR, pekerjaan backend), lalu form memakai pilihan tetap.
 - Jawaban: (a) — pemilik produk, 2026-12-24.
+
+## Q-140 · OPEN · 2026-12-25
+- Tugas: F1-15.5
+- Dokumen: PRD 3.3 (cakupan `tenant`, `exam`, `exam_session`, `exam_room`, `class`, `subject`), PRD 3.4 (prasyarat `exam_room`/`exam_session`); BE §9.3; Q-061 (`prerequisite_scope`); Q-096 (F0-28: `POST /admin/access/assignments` hanya `scope.type = tenant`, jenis lain 422 `scope` `invalid` "sampai tugas pembuat tabel rujukannya"); Q-108 (cakupan selain `tenant` dibuat bersama data master F1); Q-129 (prasyarat `exam`/`exam_session`/`exam_room` di `AssignRole`, 404 `exam`, sudah ditegakkan store); `ScopeResponse` (`type`, `exam_id`, `session_slot_id`, `room_id`, `class_id`, `subject_id`)
+- Pertanyaan: (1) Bagaimana bentuk `scope` di body `POST /admin/access/assignments` untuk cakupan selain `tenant`? (2) Apa jawaban server bila `class_id`/`subject_id` tidak ada atau sudah dihapus, atau bila ID rujukan yang wajib kosong atau berlebih? (3) Bagaimana daftar penugasan menampilkan rujukan cakupan, yang kini hanya UUID: nama dari server atau dicocokkan di browser? (4) Dari mana UI mengisi pemilih ujian, sesi, ruang, kelas, dan mapel?
+- Dampak bila salah: klien dan server berbeda bentuk body sehingga penugasan bercakupan gagal dibuat; kode galat yang ditebak memutus pesan galat di UI; daftar penugasan tidak terbaca admin bila hanya UUID.
+- Opsi yang terlihat:
+  - (a) Tanpa endpoint baru.
+    - **Body.** `scope` mengikuti bentuk `ScopeResponse`: `{"type": "exam", "exam_id": …}`, `exam_session` (+`session_slot_id`), `exam_room` (+`room_id`), `class` (+`class_id`), `subject` (+`subject_id`). ID yang wajib kosong atau bukan UUID → 422 `validation_failed` (`scope.<kolom>`: `required`/`invalid`); ID yang tidak relevan untuk jenisnya → 422 (`scope.<kolom>`: `invalid`).
+    - **Rujukan.** Ujian tidak ada atau terhapus tetap 404 `exam` (Q-129). Kelas atau mapel tidak ada atau terhapus → 404 `class` / `subject`, mengikuti pola `exam`. Sesi atau ruang yang tidak dipakai ujian (termasuk yang tidak ada) tetap `constraint_violation` `prerequisite_scope`.
+    - **Daftar.** Respons tidak berubah; UI mencocokkan UUID dengan daftar ujian, kelas, mapel, sesi, dan ruang yang sudah dimuatnya, dan menampilkan UUID bila tidak ditemukan (misalnya sudah dihapus).
+    - **Pemilih.** Dialog Tetapkan Peran memilih jenis cakupan, lalu: ujian dari `GET /admin/exams`; sesi dari `session_windows` ujian terpilih; ruang dari `GET /admin/rooms` (server yang menilai ruang "dipakai ujian", galatnya `prerequisite_scope` ditampilkan di field ruang); kelas dari `GET /admin/classes`; mapel dari `GET /admin/subjects`. Jenis cakupan yang daftarnya tidak dapat dimuat (tanpa izin lihat) dinonaktifkan dengan keterangan.
+    - Kecocokan izin peran dengan cakupan tidak dicek saat penugasan (seperti F0): resolusi BE §9.3 hanya memakai grant yang cakupannya mencakup sumber daya.
+  - (b) Seperti (a), tetapi respons penugasan ditambah label rujukan (`exam_title`, `class_code`, dst.); mengubah kontrak respons, lewat ADR.
+  - (c) Seperti (a), tetapi kelas atau mapel yang tidak ada → 422 `validation_failed` (`scope.class_id`/`scope.subject_id`: `invalid`), bukan 404.
+- Jawaban: (diisi pemilik produk)
