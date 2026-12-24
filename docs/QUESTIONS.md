@@ -1316,7 +1316,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Job penuh. Request hanya memvalidasi bentuk dan menjawab `202`. Duplikat baru diketahui di job dan dilaporkan di `job_runs.errors`, tanpa respons HTTP 409. Menyimpang dari PRD 7.1/QB-09 "respons 409 `duplicates`".
 - Jawaban: (a) — pemilik produk, 2026-12-24.
 
-## Q-137 · OPEN · 2026-12-24
+## Q-137 · ANSWERED · 2026-12-24
 - Tugas: F1-06.3; memengaruhi F1-15.3 (UI import soal)
 - Dokumen: PRD QB-13 ("Import Excel soal", v0.3.0, tanpa rincian), PRD 9 (`format: docx/xlsx`, diparse di browser), PRD 5.1 (server memvalidasi ulang hasil parse), FE §2 (DOCX: JSZip + `DOMParser`; tidak ada pustaka Excel untuk browser), FE §18 (hanya DOCX), Q-004 (kode v1.x tidak terbaca), Q-136 (body `bulk`)
 - Pertanyaan: (1) Bagaimana tata letak berkas Excel soal: lembar, judul kolom, cara menulis tipe soal, opsi, kunci (termasuk PG Kompleks), pernyataan B/S Majemuk, pasangan Menjodohkan, bobot, pembahasan, dan wacana? Template v1.x tidak terdokumentasi, dan kodenya tidak terbaca (Q-004). (2) Pustaka apa untuk membaca `.xlsx` di browser? FE §2 tidak mencantumkannya, sedangkan `calamine` hanya di server. (3) Apakah lingkup F1-06.3 hanya modul parser (tanpa UI, karena UI import ada di F1-15.3) dan validasi server yang sudah ada di F1-06.1?
@@ -1334,4 +1334,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - Lingkup: modul `features/question-bank/xlsx-import/` beserta tes Vitest dan berkas template sintetis; UI ada di F1-15.3.
   - (b) Seperti (a), tetapi memakai pustaka Excel untuk browser (misalnya SheetJS atau ExcelJS). Butuh ADR dependensi baru dan menambah ukuran bundle area admin.
   - (c) Tunggu Q-004: porting persis template dan parser Excel v1.x.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-24.
