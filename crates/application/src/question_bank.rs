@@ -7,6 +7,7 @@
 use serde_json::json;
 use shared::error::{AppError, ConflictCode};
 
+pub mod import;
 pub mod packages;
 pub mod passages;
 pub mod questions;

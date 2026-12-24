@@ -9,6 +9,7 @@ use domain::media::MediaAssetId;
 use domain::question_bank::{
     PassageId, QuestionId, QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight,
 };
+use domain::question_import::{Duplicate, DuplicateKeys, DuplicateMode, ExistingQuestion};
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
@@ -62,6 +63,25 @@ pub struct QuestionBody {
     pub pairs: Vec<QuestionPair>,
 }
 
+impl QuestionBody {
+    /// Sidik soal tipe `kind` untuk deteksi duplikat import (QB-09, Q-136).
+    pub fn duplicate_keys(&self, kind: QuestionType) -> DuplicateKeys {
+        DuplicateKeys::new(
+            kind,
+            &self.content,
+            self.options
+                .iter()
+                .map(|o| (o.content.as_str(), o.is_correct)),
+            self.statements
+                .iter()
+                .map(|s| (s.content.as_str(), s.is_true)),
+            self.pairs
+                .iter()
+                .map(|p| (p.left_content.as_str(), p.right_content.as_str())),
+        )
+    }
+}
+
 /// Satu soal yang belum dihapus.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
@@ -83,6 +103,15 @@ impl Question {
     /// aturan yang sama.
     pub fn missing_key(&self) -> bool {
         self.kind.keyed_by_options() && !self.body.options.iter().any(|option| option.is_correct)
+    }
+
+    /// Soal ini sebagai pembanding duplikat import (QB-09, Q-136).
+    pub fn as_existing(&self) -> ExistingQuestion {
+        ExistingQuestion {
+            id: self.id,
+            number: self.number,
+            keys: self.body.duplicate_keys(self.kind),
+        }
     }
 }
 
@@ -127,6 +156,31 @@ pub enum QuestionSaved {
     PassageUnavailable,
     /// Paket sudah terkunci (QB-12, Q-135).
     Locked,
+}
+
+/// Satu soal import beserta entri audit `question:create`-nya.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportItem {
+    pub question: NewQuestion,
+    pub audit: AuditEntry,
+}
+
+/// Hasil [`QuestionStore::import`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportSaved {
+    /// `created` soal tersimpan; `skipped` = duplikat yang dilewati (`skip`).
+    Saved {
+        created: u32,
+        skipped: Vec<Duplicate>,
+    },
+    /// Mode kosong dan ada duplikat: tidak ada yang disimpan.
+    Rejected(Vec<Duplicate>),
+    /// Paket sudah tidak ada.
+    NotFound,
+    /// Paket sudah terkunci (QB-12, Q-135).
+    Locked,
+    /// Wacana soal bernomor `number` (nomor di berkas) sudah dihapus atau bukan milik paket ini.
+    PassageUnavailable { number: u32 },
 }
 
 /// Hasil [`QuestionStore::delete`].
@@ -175,6 +229,13 @@ pub trait QuestionStore: Send + Sync {
         ids: &[MediaAssetId],
     ) -> impl Future<Output = Result<Vec<MediaAssetId>, QuestionPortError>> + Send;
 
+    /// Semua soal `package` yang belum dihapus, urut `sort_order`, beserta nomornya.
+    fn all(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+    ) -> impl Future<Output = Result<Vec<Question>, QuestionPortError>> + Send;
+
     /// Wacana `passage` milik `package` dan belum dihapus.
     fn passage_usable(
         &self,
@@ -205,6 +266,19 @@ pub trait QuestionStore: Send + Sync {
         body: &QuestionBody,
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<QuestionSaved, QuestionPortError>> + Send;
+
+    /// Import soal (QB-09, Q-136) dalam satu transaksi: paket dikunci `FOR UPDATE` dan ditolak bila
+    /// terkunci (QB-12), duplikat dicek terhadap soal paket saat itu dengan
+    /// [`domain::question_import::plan_import`] menurut `mode`, lalu soal yang lolos disisipkan
+    /// urut berkas seperti [`QuestionStore::create`], masing-masing dengan auditnya. Semua `items`
+    /// milik `package`.
+    fn import(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+        items: &[ImportItem],
+        mode: DuplicateMode,
+    ) -> impl Future<Output = Result<ImportSaved, QuestionPortError>> + Send;
 
     /// Dalam satu transaksi: paket dikunci `FOR UPDATE` dan ditolak bila terkunci (QB-12), lalu
     /// soft delete beserta `audit`.

@@ -95,6 +95,14 @@ impl Fields {
         period
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn into_inner(self) -> Vec<FieldError> {
+        self.0
+    }
+
     pub(crate) fn finish(self) -> Result<(), AppError> {
         if self.0.is_empty() {
             Ok(())
