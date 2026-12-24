@@ -3,7 +3,7 @@
 Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
 jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
 
-Jumlah rute: 88 (publik 5, terautentikasi 6, berizin 72, platform 5). Setiap rute punya kasus positif dan negatif.
+Jumlah rute: 89 (publik 5, terautentikasi 6, berizin 73, platform 5). Setiap rute punya kasus positif dan negatif.
 
 | Metode | Path | Akses | Positif (2xx) | Negatif |
 | --- | --- | --- | --- | --- |
