@@ -1315,3 +1315,23 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Sinkron penuh. Cek dan simpan dalam satu transaksi request dengan kunci paket. Respons `201 {created, skipped, duplicates}`, 409 `duplicates` bila `""`. Tanpa job `import_questions` dan tanpa object storage, menyimpang dari PRD 9 "import → 202". Body, batas, definisi duplikat, izin, dan galat sama dengan (a).
   - (c) Job penuh. Request hanya memvalidasi bentuk dan menjawab `202`. Duplikat baru diketahui di job dan dilaporkan di `job_runs.errors`, tanpa respons HTTP 409. Menyimpang dari PRD 7.1/QB-09 "respons 409 `duplicates`".
 - Jawaban: (a) — pemilik produk, 2026-12-24.
+
+## Q-137 · OPEN · 2026-12-24
+- Tugas: F1-06.3; memengaruhi F1-15.3 (UI import soal)
+- Dokumen: PRD QB-13 ("Import Excel soal", v0.3.0, tanpa rincian), PRD 9 (`format: docx/xlsx`, diparse di browser), PRD 5.1 (server memvalidasi ulang hasil parse), FE §2 (DOCX: JSZip + `DOMParser`; tidak ada pustaka Excel untuk browser), FE §18 (hanya DOCX), Q-004 (kode v1.x tidak terbaca), Q-136 (body `bulk`)
+- Pertanyaan: (1) Bagaimana tata letak berkas Excel soal: lembar, judul kolom, cara menulis tipe soal, opsi, kunci (termasuk PG Kompleks), pernyataan B/S Majemuk, pasangan Menjodohkan, bobot, pembahasan, dan wacana? Template v1.x tidak terdokumentasi, dan kodenya tidak terbaca (Q-004). (2) Pustaka apa untuk membaca `.xlsx` di browser? FE §2 tidak mencantumkannya, sedangkan `calamine` hanya di server. (3) Apakah lingkup F1-06.3 hanya modul parser (tanpa UI, karena UI import ada di F1-15.3) dan validasi server yang sudah ada di F1-06.1?
+- Dampak bila salah: berkas guru dari v1.x tidak terbaca atau terbaca keliru (kunci salah masuk ujian); template harus diganti setelah guru memakainya; dependensi baru tanpa ADR.
+- Opsi yang terlihat:
+  - (a) Template baru yang sederhana, dibaca dengan JSZip + `DOMParser` yang sudah ada di stack (`.xlsx` adalah ZIP berisi XML), tanpa dependensi baru.
+    - **Lembar** pertama, baris 1 = judul kolom (huruf besar/kecil dan spasi di tepi diabaikan); satu baris = satu soal; baris kosong dilewati; nomor soal = urutan baris soal mulai 1.
+    - **Kolom**: `tipe` (`PG`, `PGK`, `BS`, `BSM`, `JODOH`, `URAIAN`, atau nilai `type` API), `soal`, `opsi_a` … `opsi_j`, `kunci`, `bobot`, `pembahasan`.
+    - **Kunci**: PG dan BS satu huruf (`A`); PGK huruf dipisah koma (`A,C`); BS memakai `opsi_a`/`opsi_b` (kosong → `Benar`/`Salah`).
+    - **BSM**: tiap `opsi_x` satu pernyataan, `kunci` urutan `B`/`S` dipisah koma (`B,S,B`).
+    - **JODOH**: tiap `opsi_x` berisi `kiri = kanan`; `kunci` kosong.
+    - **URAIAN**: hanya `soal`, `bobot`, `pembahasan`.
+    - Sel dibaca sebagai teks biasa (shared string, inline string, angka); format sel, gambar, dan rumus tidak didukung; wacana tidak didukung lewat Excel.
+    - Galat parse per baris (tipe tidak dikenal, huruf kunci di luar opsi) ditampilkan di browser sebelum mengirim; validasi akhir tetap di server (F1-06.1).
+    - Lingkup: modul `features/question-bank/xlsx-import/` beserta tes Vitest dan berkas template sintetis; UI ada di F1-15.3.
+  - (b) Seperti (a), tetapi memakai pustaka Excel untuk browser (misalnya SheetJS atau ExcelJS). Butuh ADR dependensi baru dan menambah ukuran bundle area admin.
+  - (c) Tunggu Q-004: porting persis template dan parser Excel v1.x.
+- Jawaban: (diisi pemilik produk)
