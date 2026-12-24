@@ -18,6 +18,10 @@
 //! - **Kunci paket (QB-12, Q-135):** membuat, menyunting, dan menghapus soal lebih dulu mengunci
 //!   baris paket lewat [`guard_package`] dan ditolak bila paket sudah dikerjakan peserta. Paket
 //!   selalu dikunci sebelum wacana, sama seperti adapter wacana.
+//! - **Import (QB-09, Q-136):** satu transaksi untuk seluruh berkas: paket dikunci lewat
+//!   [`guard_package`], soal paket dibaca dan duplikat dicek dengan [`plan_import`], wacana soal yang
+//!   disimpan dikunci `FOR SHARE`, lalu soal disisipkan urut berkas seperti membuat satu soal. Import
+//!   lain ke paket yang sama menunggu kunci paket, sehingga melihat soal yang baru disimpan.
 //! - **Saringan (QB-11):** `type` dan `missing_key` disaring di luar `row_number()`, sehingga
 //!   nomor soal tetap nomor di paket. *Tanpa kunci* di SQL mengikuti [`Question::missing_key`]:
 //!   tipe berkunci opsi (`QuestionType::keyed_by_options`) tanpa satu pun opsi `is_correct`.
@@ -26,14 +30,17 @@ use std::collections::{HashMap, HashSet};
 
 use application::ports::audit::AuditEntry;
 use application::ports::questions::{
-    NewQuestion, Question, QuestionBody, QuestionDeleted, QuestionOption, QuestionPair,
-    QuestionPortError, QuestionQuery, QuestionSaved, QuestionStatement, QuestionStore,
-    QuestionSummary,
+    ImportItem, ImportSaved, NewQuestion, Question, QuestionBody, QuestionDeleted, QuestionOption,
+    QuestionPair, QuestionPortError, QuestionQuery, QuestionSaved, QuestionStatement,
+    QuestionStore, QuestionSummary,
 };
 use domain::identity::UserId;
 use domain::media::MediaAssetId;
 use domain::question_bank::{
     PassageId, QuestionId, QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight,
+};
+use domain::question_import::{
+    DuplicateKeys, DuplicateMode, ExistingQuestion, ImportPlan, plan_import,
 };
 use domain::tenant::TenantId;
 use sqlx::PgPool;
@@ -214,6 +221,76 @@ async fn fetch_question(
     .await
     .map_err(port)?;
     Ok(with_parts(tx, row.into_iter().collect()).await?.pop())
+}
+
+/// Semua soal `package` yang belum dihapus, urut `sort_order`, beserta nomornya.
+async fn fetch_all(
+    tx: &mut TenantTx<'_>,
+    package: QuestionPackageId,
+) -> Result<Vec<Question>, QuestionPortError> {
+    let rows = sqlx::query_as!(
+        QuestionRow,
+        r#"SELECT id AS "id!", package_id AS "package_id!", passage_id, type AS "kind!",
+                  content AS "content!", explanation, (weight * 100)::integer AS "weight!",
+                  sort_order AS "sort_order!",
+                  row_number() OVER (ORDER BY sort_order) AS "number!",
+                  created_at AS "created_at!", updated_at AS "updated_at!"
+             FROM questions
+            WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL
+            ORDER BY sort_order"#,
+        tx.tenant_id().as_uuid(),
+        package.as_uuid()
+    )
+    .fetch_all(tx.conn())
+    .await
+    .map_err(port)?;
+    with_parts(tx, rows).await
+}
+
+/// Menyisipkan `question` di akhir paketnya (`sort_order` maksimum + 1) beserta turunannya, lalu
+/// memasukkannya ke `exam_questions` semua ujian yang memakai paket itu (Q-128). Baris paket sudah
+/// dikunci dan wacananya sudah diperiksa pemanggil.
+async fn insert_question(
+    tx: &mut TenantTx<'_>,
+    question: &NewQuestion,
+) -> Result<(), QuestionPortError> {
+    let tenant = tx.tenant_id().as_uuid();
+    let body = &question.body;
+    sqlx::query!(
+        "INSERT INTO questions (tenant_id, id, package_id, passage_id, type, content,
+                                explanation, weight, sort_order, created_by)
+         SELECT $1, $2, $3, $9, $4, $5, $6, $7::integer::numeric / 100,
+                COALESCE(max(sort_order), 0) + 1, $8
+           FROM questions
+          WHERE tenant_id = $1 AND package_id = $3",
+        tenant,
+        question.id.as_uuid(),
+        question.package_id.as_uuid(),
+        question.kind.as_str(),
+        body.content,
+        body.explanation.as_deref(),
+        i32::try_from(body.weight.hundredths()).map_err(port)?,
+        question.created_by.as_uuid(),
+        body.passage_id.map(|id| id.as_uuid())
+    )
+    .execute(tx.conn())
+    .await
+    .map_err(port)?;
+    sync_parts(tx, question.id, body).await?;
+    sqlx::query!(
+        "INSERT INTO exam_questions (tenant_id, exam_id, question_id, sort_order)
+         SELECT e.tenant_id, e.id, q.id, q.sort_order
+           FROM exams e
+           JOIN questions q ON q.tenant_id = e.tenant_id AND q.id = $3
+          WHERE e.tenant_id = $1 AND e.package_id = $2 AND e.deleted_at IS NULL",
+        tenant,
+        question.package_id.as_uuid(),
+        question.id.as_uuid()
+    )
+    .execute(tx.conn())
+    .await
+    .map_err(port)?;
+    Ok(())
 }
 
 /// Mengunci wacana `passage` milik `package` yang belum dihapus `FOR SHARE`; `false` bila tidak
@@ -630,6 +707,17 @@ impl QuestionStore for PgQuestions {
             .collect())
     }
 
+    async fn all(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+    ) -> Result<Vec<Question>, QuestionPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let questions = fetch_all(&mut tx, package).await?;
+        tx.commit().await.map_err(port)?;
+        Ok(questions)
+    }
+
     async fn passage_usable(
         &self,
         tenant: TenantId,
@@ -667,50 +755,80 @@ impl QuestionStore for PgQuestions {
             PackageGuard::Locked => return Ok(QuestionSaved::Locked),
             PackageGuard::Open => {}
         }
-        let body = &question.body;
-        if !lock_passage(&mut tx, question.package_id, body.passage_id).await? {
+        if !lock_passage(&mut tx, question.package_id, question.body.passage_id).await? {
             return Ok(QuestionSaved::PassageUnavailable);
         }
-        sqlx::query!(
-            "INSERT INTO questions (tenant_id, id, package_id, passage_id, type, content,
-                                    explanation, weight, sort_order, created_by)
-             SELECT $1, $2, $3, $9, $4, $5, $6, $7::integer::numeric / 100,
-                    COALESCE(max(sort_order), 0) + 1, $8
-               FROM questions
-              WHERE tenant_id = $1 AND package_id = $3",
-            tenant.as_uuid(),
-            question.id.as_uuid(),
-            question.package_id.as_uuid(),
-            question.kind.as_str(),
-            body.content,
-            body.explanation.as_deref(),
-            i32::try_from(body.weight.hundredths()).map_err(port)?,
-            question.created_by.as_uuid(),
-            body.passage_id.map(|id| id.as_uuid())
-        )
-        .execute(tx.conn())
-        .await
-        .map_err(port)?;
-        sync_parts(&mut tx, question.id, body).await?;
-        sqlx::query!(
-            "INSERT INTO exam_questions (tenant_id, exam_id, question_id, sort_order)
-             SELECT e.tenant_id, e.id, q.id, q.sort_order
-               FROM exams e
-               JOIN questions q ON q.tenant_id = e.tenant_id AND q.id = $3
-              WHERE e.tenant_id = $1 AND e.package_id = $2 AND e.deleted_at IS NULL",
-            tenant.as_uuid(),
-            question.package_id.as_uuid(),
-            question.id.as_uuid()
-        )
-        .execute(tx.conn())
-        .await
-        .map_err(port)?;
+        insert_question(&mut tx, question).await?;
         insert_audit_entry(&mut tx, audit).await.map_err(port)?;
         let created = fetch_question(&mut tx, question.package_id, question.id)
             .await?
             .ok_or_else(|| port("soal yang baru dibuat tidak terbaca"))?;
         tx.commit().await.map_err(port)?;
         Ok(QuestionSaved::Saved(Box::new(created)))
+    }
+
+    async fn import(
+        &self,
+        tenant: TenantId,
+        package: QuestionPackageId,
+        items: &[ImportItem],
+        mode: DuplicateMode,
+    ) -> Result<ImportSaved, QuestionPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        match guard_package(&mut tx, package).await.map_err(port)? {
+            PackageGuard::Missing => return Ok(ImportSaved::NotFound),
+            PackageGuard::Locked => return Ok(ImportSaved::Locked),
+            PackageGuard::Open => {}
+        }
+        let existing: Vec<ExistingQuestion> = fetch_all(&mut tx, package)
+            .await?
+            .iter()
+            .map(Question::as_existing)
+            .collect();
+        let incoming: Vec<DuplicateKeys> = items
+            .iter()
+            .map(|item| item.question.body.duplicate_keys(item.question.kind))
+            .collect();
+        let (save, skipped) = match plan_import(&existing, &incoming, mode) {
+            ImportPlan::Rejected(duplicates) => return Ok(ImportSaved::Rejected(duplicates)),
+            ImportPlan::Save { save, skipped } => {
+                (save.into_iter().collect::<HashSet<_>>(), skipped)
+            }
+        };
+        let saved: Vec<(u32, &ImportItem)> = items
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| save.contains(at))
+            .map(|(at, item)| Ok((u32::try_from(at + 1).map_err(port)?, item)))
+            .collect::<Result<_, QuestionPortError>>()?;
+
+        let mut usable: HashSet<PassageId> = HashSet::new();
+        for (number, item) in &saved {
+            let Some(passage) = item.question.body.passage_id else {
+                continue;
+            };
+            if usable.contains(&passage) {
+                continue;
+            }
+            if !lock_passage(&mut tx, package, Some(passage)).await? {
+                return Ok(ImportSaved::PassageUnavailable { number: *number });
+            }
+            usable.insert(passage);
+        }
+        for (_, item) in &saved {
+            if item.question.package_id != package {
+                return Err(port("soal import bukan milik paket tujuan"));
+            }
+            insert_question(&mut tx, &item.question).await?;
+            insert_audit_entry(&mut tx, &item.audit)
+                .await
+                .map_err(port)?;
+        }
+        tx.commit().await.map_err(port)?;
+        Ok(ImportSaved::Saved {
+            created: u32::try_from(saved.len()).map_err(port)?,
+            skipped,
+        })
     }
 
     async fn update(
