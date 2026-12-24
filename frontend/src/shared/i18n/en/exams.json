@@ -1,0 +1,102 @@
+{
+  "actions": {
+    "column": "Actions",
+    "create": "Create exam",
+    "delete": "Delete",
+    "edit": "Open",
+    "open": "Actions for {name}"
+  },
+  "classes": {
+    "clear": "Clear Selection",
+    "empty": "No classes in master data yet.",
+    "empty_search": "No classes match the search.",
+    "grade": "Grade {grade}",
+    "grade_all": "Grade {grade} ({total, plural, one {# class} other {# classes}})",
+    "search": "Search classes",
+    "select_all": "Select All",
+    "selected": "{total, plural, one {# class} other {# classes}} selected",
+    "title": "Participant classes"
+  },
+  "delete": {
+    "confirm": "Delete",
+    "description": "The exam is removed from the list and cannot be restored from this page.",
+    "title": "Delete {name}?"
+  },
+  "empty": "No exams yet.",
+  "fields": {
+    "duration_minutes": "Duration (minutes)",
+    "exam_type": "Exam type",
+    "late_cut": "Deduct Late Time",
+    "package": "Question package",
+    "question_count": "Questions",
+    "religion": "Participants",
+    "religion_name": "Religion",
+    "subject": "Subject",
+    "title": "Title",
+    "token": "Token"
+  },
+  "form": {
+    "back": "← Back to exam list",
+    "create_title": "Create exam",
+    "edit_title": "Edit {name}",
+    "no_options": "No options.",
+    "options_failed": "Some options failed to load: {message}",
+    "question_count": "{total, plural, one {# question} other {# questions}}",
+    "read_only": "You can only view this exam.",
+    "regenerate_token": "Generate a new token on save",
+    "saved": "{name} saved.",
+    "saving": "Saving…",
+    "submit": "Save",
+    "tab_has_errors": "(has errors)"
+  },
+  "hints": {
+    "duration": "1–1440 minutes.",
+    "late_cut": "A participant's duration is reduced by how late they are since their session started.",
+    "package": "Only packages with the selected subject and exam type. Choosing a package fills in its subject and exam type.",
+    "religion": "Write it as in the school's religion list. Other spellings such as Budha, Kong Hu Cu, or Protestan are recognized."
+  },
+  "minutes": "{total, plural, one {# minute} other {# minutes}}",
+  "religion": {
+    "all": "All religions",
+    "specific": "One religion only"
+  },
+  "settings": {
+    "kkm": {
+      "description": "Minimum passing score, 0–100. Scores below the KKM become remedial targets.",
+      "title": "KKM"
+    },
+    "show_score": {
+      "description": "Participants see their score after submitting the exam.",
+      "title": "Show Score"
+    },
+    "show_token": {
+      "description": "The token appears in the student exam list. When off, the token is not sent to the student exam list.",
+      "title": "Show Token"
+    },
+    "shuffle_options": {
+      "description": "Answer option order is shuffled per participant and kept on the server.",
+      "title": "Shuffle Options"
+    },
+    "shuffle_questions": {
+      "description": "Question order is shuffled per participant and kept on the server, the same on any device.",
+      "title": "Shuffle Questions"
+    },
+    "title": "Settings"
+  },
+  "tabs": {
+    "info": "Info & Grading",
+    "schedule": "Schedule & Participants"
+  },
+  "title": "Exams",
+  "windows": {
+    "add": "Add session",
+    "empty": "No session schedule yet.",
+    "ends_at": "Ends",
+    "remove": "Remove session schedule row {number}",
+    "slot": "Session",
+    "slot_placeholder": "Choose a session",
+    "starts_at": "Starts",
+    "title": "Schedule per session",
+    "zone": "Times in the {zone} time zone."
+  }
+}

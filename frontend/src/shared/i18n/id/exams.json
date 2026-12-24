@@ -1,0 +1,102 @@
+{
+  "actions": {
+    "column": "Aksi",
+    "create": "Buat ujian",
+    "delete": "Hapus",
+    "edit": "Buka",
+    "open": "Aksi untuk {name}"
+  },
+  "classes": {
+    "clear": "Batalkan Pilihan",
+    "empty": "Belum ada kelas di data master.",
+    "empty_search": "Tidak ada kelas yang cocok dengan pencarian.",
+    "grade": "Tingkat {grade}",
+    "grade_all": "Tingkat {grade} ({total} kelas)",
+    "search": "Cari kelas",
+    "select_all": "Pilih Semua",
+    "selected": "{total} kelas terpilih",
+    "title": "Kelas peserta"
+  },
+  "delete": {
+    "confirm": "Hapus",
+    "description": "Ujian dihapus dari daftar dan tidak dapat dipulihkan dari halaman ini.",
+    "title": "Hapus {name}?"
+  },
+  "empty": "Belum ada ujian.",
+  "fields": {
+    "duration_minutes": "Durasi (menit)",
+    "exam_type": "Jenis ujian",
+    "late_cut": "Potong Waktu Keterlambatan",
+    "package": "Paket soal",
+    "question_count": "Jumlah soal",
+    "religion": "Peserta",
+    "religion_name": "Agama",
+    "subject": "Mata pelajaran",
+    "title": "Judul",
+    "token": "Token"
+  },
+  "form": {
+    "back": "← Kembali ke daftar ujian",
+    "create_title": "Buat ujian",
+    "edit_title": "Ubah {name}",
+    "no_options": "Tidak ada pilihan.",
+    "options_failed": "Sebagian pilihan gagal dimuat: {message}",
+    "question_count": "{total} soal",
+    "read_only": "Anda hanya dapat melihat ujian ini.",
+    "regenerate_token": "Buat token baru saat disimpan",
+    "saved": "{name} tersimpan.",
+    "saving": "Menyimpan…",
+    "submit": "Simpan",
+    "tab_has_errors": "(berisi galat)"
+  },
+  "hints": {
+    "duration": "1–1440 menit.",
+    "late_cut": "Durasi peserta dikurangi keterlambatan sejak sesinya dimulai.",
+    "package": "Hanya paket dengan mapel dan jenis ujian yang dipilih. Memilih paket mengisi mapel dan jenis ujiannya.",
+    "religion": "Tulis sesuai daftar agama sekolah. Ejaan lain seperti Budha, Kong Hu Cu, atau Protestan dikenali."
+  },
+  "minutes": "{total, plural, other {# menit}}",
+  "religion": {
+    "all": "Semua agama",
+    "specific": "Khusus agama tertentu"
+  },
+  "settings": {
+    "kkm": {
+      "description": "Kriteria Ketuntasan Minimal, 0–100. Nilai di bawah KKM menjadi target remedial.",
+      "title": "KKM"
+    },
+    "show_score": {
+      "description": "Peserta melihat nilainya setelah mengumpulkan ujian.",
+      "title": "Tampil Nilai"
+    },
+    "show_token": {
+      "description": "Token tampil di daftar ujian siswa. Bila mati, token tidak dikirim ke daftar ujian siswa.",
+      "title": "Tampil Token"
+    },
+    "shuffle_options": {
+      "description": "Urutan pilihan jawaban diacak per peserta dan disimpan di server.",
+      "title": "Acak Opsi"
+    },
+    "shuffle_questions": {
+      "description": "Urutan soal diacak per peserta dan disimpan di server, sama di perangkat mana pun.",
+      "title": "Acak Soal"
+    },
+    "title": "Pengaturan"
+  },
+  "tabs": {
+    "info": "Info & Penilaian",
+    "schedule": "Jadwal & Peserta"
+  },
+  "title": "Ujian",
+  "windows": {
+    "add": "Tambah sesi",
+    "empty": "Belum ada jadwal sesi.",
+    "ends_at": "Selesai",
+    "remove": "Hapus jadwal sesi baris {number}",
+    "slot": "Sesi",
+    "slot_placeholder": "Pilih sesi",
+    "starts_at": "Mulai",
+    "title": "Jadwal per sesi",
+    "zone": "Waktu dalam zona {zone}."
+  }
+}

@@ -64,7 +64,10 @@ export function appRoutes(bootstrap: Bootstrap) {
               {
                 element: <RequireArea area="admin" />,
                 children: [
-                  { path: "/admin/*", element: lazyPage(<AdminArea title={tenantName} />) },
+                  {
+                    path: "/admin/*",
+                    element: lazyPage(<AdminArea title={tenantName} timeZone={timeZone} />),
+                  },
                 ],
               },
             ],
