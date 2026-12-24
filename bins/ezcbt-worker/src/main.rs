@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use application::photo_import::RunPhotoImport;
+use application::question_bank::import::RunQuestionImport;
 use application::student_import::RunStudentImport;
 use infrastructure::archive::ZipArchives;
 use infrastructure::crypto::KeyRing;
@@ -13,14 +14,15 @@ use infrastructure::dragonfly::{self, DragonflyPublisher};
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgPartitionMaintenance, PgStudents, PgTenantJobs,
-    connect_pool,
+    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgPartitionMaintenance, PgQuestions, PgStudents,
+    PgTenantJobs, connect_pool,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
 use shared::config::WorkerConfig;
 use worker::assignment_expiry::AssignmentExpiryJob;
 use worker::import_photos::ImportPhotosJob;
+use worker::import_questions::ImportQuestionsJob;
 use worker::import_students::ImportStudentsJob;
 use worker::partition::PartitionMaintenanceJob;
 use worker::runner::{JobHandler, Runner, RunnerSettings};
@@ -103,6 +105,12 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
         DragonflyPublisher::new(dragonfly.clone()),
         config.photo_max_bytes,
     );
+    let import_questions = RunQuestionImport::new(
+        S3Storage::new(&config.s3),
+        PgQuestions::new(app_pool.clone()),
+        PgTenantJobs::new(app_pool.clone()),
+        DragonflyPublisher::new(dragonfly.clone()),
+    );
 
     let handlers: Vec<Arc<dyn JobHandler>> = vec![
         Arc::new(PartitionMaintenanceJob::new(PgPartitionMaintenance::new(
@@ -114,6 +122,7 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
         )),
         Arc::new(ImportStudentsJob::new(import_students)),
         Arc::new(ImportPhotosJob::new(import_photos)),
+        Arc::new(ImportQuestionsJob::new(import_questions)),
     ];
     let worker_id = format!(
         "ezcbt-worker:{}:{}",
