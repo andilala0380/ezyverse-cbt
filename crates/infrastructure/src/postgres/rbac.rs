@@ -744,6 +744,45 @@ async fn exam_scope_check(
     Ok(None)
 }
 
+/// Cakupan `class`/`subject` merujuk kelas atau mapel tenant ini yang belum dihapus (Q-140).
+/// RLS membatasi baris ke tenant transaksi, sehingga rujukan tenant lain sama dengan tidak ada.
+/// Seperti prasyarat ujian, rujukan hanya dicek saat penugasan dibuat (Q-129).
+async fn master_scope_check(
+    tx: &mut TenantTx<'_>,
+    a: &NewAssignment,
+) -> Result<Option<AssignOutcome>, sqlx::Error> {
+    let tenant = tx.tenant_id().as_uuid();
+    if let Some(class) = a.scope.class_id() {
+        let exists = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM classes
+                               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL)
+               AS "exists!""#,
+            tenant,
+            class
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if !exists {
+            return Ok(Some(AssignOutcome::ClassNotFound));
+        }
+    }
+    if let Some(subject) = a.scope.subject_id() {
+        let exists = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM subjects
+                               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL)
+               AS "exists!""#,
+            tenant,
+            subject
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if !exists {
+            return Ok(Some(AssignOutcome::SubjectNotFound));
+        }
+    }
+    Ok(None)
+}
+
 async fn assign_in(
     tx: &mut TenantTx<'_>,
     a: &NewAssignment,
@@ -782,6 +821,9 @@ async fn assign_in(
         return Ok(AssignOutcome::NotActiveStaff);
     }
     if let Some(outcome) = exam_scope_check(tx, a).await? {
+        return Ok(outcome);
+    }
+    if let Some(outcome) = master_scope_check(tx, a).await? {
         return Ok(outcome);
     }
     // SSD: peran berbeda dari penugasan yang belum kedaluwarsa (Q-060).

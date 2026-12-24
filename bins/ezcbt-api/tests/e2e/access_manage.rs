@@ -314,6 +314,7 @@ async fn penugasan_dibuat_didaftar_dan_dicabut() {
     assert_eq!(ssd.body["code"], "constraint_violation");
     assert_eq!(ssd.body["details"]["constraint"], "ssd_student_staff");
 
+    // Cakupan bukan `tenant` butuh rujukannya (Q-140); rujukan yang tidak ada → 404.
     let exam_scope = call(
         &env,
         Method::POST,
@@ -322,7 +323,44 @@ async fn penugasan_dibuat_didaftar_dan_dicabut() {
         Some(json!({ "user_id": teacher, "role_id": pengawas, "scope": { "type": "exam" } })),
     )
     .await;
-    field_error(&exam_scope, "scope");
+    assert_eq!(
+        exam_scope.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        exam_scope.body
+    );
+    assert_eq!(
+        exam_scope.body["details"]["fields"],
+        json!([{ "field": "scope.exam_id", "code": "required" }])
+    );
+    let unknown_type = call(
+        &env,
+        Method::POST,
+        "assignments",
+        &admin,
+        Some(json!({ "user_id": teacher, "role_id": pengawas, "scope": { "type": "ruang" } })),
+    )
+    .await;
+    field_error(&unknown_type, "scope");
+    let missing_class = call(
+        &env,
+        Method::POST,
+        "assignments",
+        &admin,
+        Some(json!({
+            "user_id": teacher,
+            "role_id": pengawas,
+            "scope": { "type": "class", "class_id": "0193a000-0000-7000-8000-00000000c1a5" },
+        })),
+    )
+    .await;
+    assert_eq!(
+        missing_class.status,
+        StatusCode::NOT_FOUND,
+        "{}",
+        missing_class.body
+    );
+    assert_eq!(missing_class.body["details"]["entity"], "class");
     let bad_query = call(&env, Method::GET, "assignments?role_id=bukan", &admin, None).await;
     field_error(&bad_query, "role_id");
 

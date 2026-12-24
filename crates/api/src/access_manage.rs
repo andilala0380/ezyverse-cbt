@@ -17,11 +17,13 @@ use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
 use domain::authz::catalog::PermissionDef;
 use domain::authz::catalog::perm::ACCESS_MANAGE;
+use domain::authz::constraints::{AssignmentScope, ScopeRefs};
 use domain::authz::policy::PolicyMode;
 use domain::authz::{RoleAssignmentId, RoleId, ScopeType};
 use domain::identity::UserId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use shared::error::{AppError, FieldError};
 use shared::pagination::Page;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -305,12 +307,75 @@ impl From<Page<AssignmentRow>> for AssignmentsResponse {
     }
 }
 
-/// Cakupan penugasan baru. Di F0 hanya `{"type": "tenant"}` (Q-096).
+/// Cakupan penugasan baru (PRD 3.3; Q-140), sebentuk dengan `ScopeResponse`: `exam` butuh
+/// `exam_id`, `exam_session` juga `session_slot_id`, `exam_room` juga `room_id`, `class` butuh
+/// `class_id`, `subject` butuh `subject_id`; `tenant` tanpa rujukan.
 #[derive(Debug, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct ScopeRequest {
+    /// `tenant`, `exam`, `exam_session`, `exam_room`, `class`, atau `subject`.
     #[serde(rename = "type")]
     pub scope_type: String,
+    pub exam_id: Option<String>,
+    pub session_slot_id: Option<String>,
+    pub room_id: Option<String>,
+    pub class_id: Option<String>,
+    pub subject_id: Option<String>,
+}
+
+impl ScopeRequest {
+    /// Rujukan yang wajib kosong → `required`; bukan UUID atau tidak dipakai jenisnya →
+    /// `invalid`; semua galat rujukan dikirim sekaligus dengan nama `scope.<kolom>` (Q-140).
+    fn scope(&self) -> Result<AssignmentScope, ApiError> {
+        let scope_type = ScopeType::parse(&self.scope_type).map_err(|_| invalid("scope"))?;
+        let wanted: &[&str] = match scope_type {
+            ScopeType::Tenant => &[],
+            ScopeType::Exam => &["exam_id"],
+            ScopeType::ExamSession => &["exam_id", "session_slot_id"],
+            ScopeType::ExamRoom => &["exam_id", "room_id"],
+            ScopeType::Class => &["class_id"],
+            ScopeType::Subject => &["subject_id"],
+        };
+        let mut refs = ScopeRefs::default();
+        let mut fields = Vec::new();
+        let columns = [
+            ("exam_id", self.exam_id.as_deref(), &mut refs.exam_id),
+            (
+                "session_slot_id",
+                self.session_slot_id.as_deref(),
+                &mut refs.session_slot_id,
+            ),
+            ("room_id", self.room_id.as_deref(), &mut refs.room_id),
+            ("class_id", self.class_id.as_deref(), &mut refs.class_id),
+            (
+                "subject_id",
+                self.subject_id.as_deref(),
+                &mut refs.subject_id,
+            ),
+        ];
+        for (name, text, slot) in columns {
+            let code = match (text, wanted.contains(&name)) {
+                (None, false) => continue,
+                (None, true) => "required",
+                (Some(_), false) => "invalid",
+                (Some(text), true) => match Uuid::parse_str(text) {
+                    Ok(id) => {
+                        *slot = Some(id);
+                        continue;
+                    }
+                    Err(_) => "invalid",
+                },
+            };
+            fields.push(FieldError {
+                field: format!("scope.{name}"),
+                code: code.to_owned(),
+            });
+        }
+        if !fields.is_empty() {
+            return Err(AppError::validation(fields).into());
+        }
+        AssignmentScope::from_parts(scope_type, refs).ok_or_else(|| invalid("scope"))
+    }
 }
 
 /// Body `POST /admin/access/assignments` (Q-096).
@@ -331,8 +396,8 @@ impl AssignRequest {
         let scope = self
             .scope
             .as_ref()
-            .and_then(|scope| ScopeType::parse(&scope.scope_type).ok())
-            .ok_or_else(|| invalid("scope"))?;
+            .ok_or_else(|| invalid("scope"))?
+            .scope()?;
         Ok(AssignInput {
             user: UserId::from_uuid(uuid_field(&self.user_id, "user_id")?),
             role: RoleId::from_uuid(uuid_field(&self.role_id, "role_id")?),
@@ -585,7 +650,7 @@ where
     Ok(Json(page.into()))
 }
 
-/// Menugaskan peran bercakupan `tenant` (Q-096).
+/// Menugaskan peran dengan cakupan PRD 3.3 (Q-096, Q-140).
 #[utoipa::path(
     post,
     path = "/api/v1/admin/access/assignments",
@@ -594,7 +659,7 @@ where
     request_body = AssignRequest,
     responses(
         (status = 201, description = "Penugasan dibuat.", body = ManagedAssignmentResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user`, `role`), `constraint_violation` (Q-061), `validation_failed` (`user_id`, `role_id`, `scope`, `valid_from`, `valid_until`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `access:manage`, `not_found` (`user`, `role`, `exam`, `class`, `subject`), `constraint_violation` (Q-061; `prerequisite_scope` bila sesi atau ruang tidak dipakai ujian, `prerequisite_active_staff`), `validation_failed` (`user_id`, `role_id`, `scope`, `scope.<kolom rujukan>`, `valid_from`, `valid_until`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
 pub async fn assign<C, S, M, P, A>(
@@ -744,4 +809,82 @@ where
         .ok_or_else(|| invalid("mode"))?;
     let policy = state.manage.set_policy_mode(&actor, &id, mode).await?;
     Ok(Json(policy.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn parse(body: Value) -> Result<AssignmentScope, Value> {
+        let request: ScopeRequest = serde_json::from_value(body).unwrap();
+        request
+            .scope()
+            .map_err(|error| error.0.public_details()["fields"].clone())
+    }
+
+    const A: &str = "00000000-0000-0000-0000-00000000000a";
+    const B: &str = "00000000-0000-0000-0000-00000000000b";
+
+    fn id(text: &str) -> Uuid {
+        Uuid::parse_str(text).unwrap()
+    }
+
+    #[test]
+    fn keenam_jenis_cakupan_dengan_rujukannya() {
+        let (a, b) = (id(A), id(B));
+        let cases = [
+            (json!({ "type": "tenant" }), AssignmentScope::Tenant),
+            (
+                json!({ "type": "exam", "exam_id": A }),
+                AssignmentScope::Exam { exam_id: a },
+            ),
+            (
+                json!({ "type": "exam_session", "exam_id": A, "session_slot_id": B }),
+                AssignmentScope::ExamSession {
+                    exam_id: a,
+                    session_slot_id: b,
+                },
+            ),
+            (
+                json!({ "type": "exam_room", "exam_id": A, "room_id": B }),
+                AssignmentScope::ExamRoom {
+                    exam_id: a,
+                    room_id: b,
+                },
+            ),
+            (
+                json!({ "type": "class", "class_id": A }),
+                AssignmentScope::Class { class_id: a },
+            ),
+            (
+                json!({ "type": "subject", "subject_id": A, "exam_id": null }),
+                AssignmentScope::Subject { subject_id: a },
+            ),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(parse(body.clone()), Ok(expected), "{body}");
+        }
+    }
+
+    #[test]
+    fn rujukan_kosong_salah_atau_berlebih_ditolak_sekaligus() {
+        assert_eq!(
+            parse(json!({ "type": "ruang" })),
+            Err(json!([{ "field": "scope", "code": "invalid" }]))
+        );
+        assert_eq!(
+            parse(json!({ "type": "exam_room", "room_id": "bukan-uuid", "class_id": A })),
+            Err(json!([
+                { "field": "scope.exam_id", "code": "required" },
+                { "field": "scope.room_id", "code": "invalid" },
+                { "field": "scope.class_id", "code": "invalid" },
+            ]))
+        );
+        assert_eq!(
+            parse(json!({ "type": "tenant", "subject_id": A })),
+            Err(json!([{ "field": "scope.subject_id", "code": "invalid" }]))
+        );
+    }
 }
