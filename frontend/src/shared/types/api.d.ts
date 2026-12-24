@@ -479,6 +479,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/question-packages/{id}/questions/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mengimpor soal ke akhir paket lewat job latar. */
+        post: operations["import_questions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/question-packages/{id}/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -1095,6 +1112,25 @@ export interface components {
             console_host?: string | null;
             kind: components["schemas"]["HostKind"];
             tenant?: components["schemas"]["TenantBootstrap"] | null;
+        };
+        /** @description Body import. Field yang tidak dikirim dianggap kosong. */
+        BulkQuestionsRequest: {
+            /**
+             * @description `""` (bawaan) = tolak dengan 409 `duplicates` bila ada duplikat; `skip` = lewati duplikat;
+             *     `all` = simpan semua.
+             * @example
+             */
+            duplicate_mode?: string | null;
+            /**
+             * @description Wajib: format berkas asal di browser, `docx` atau `xlsx`; hanya dicatat.
+             * @example docx
+             */
+            format?: string | null;
+            /**
+             * @description 1–500 soal, urut berkas; nomor soal = posisi mulai 1. Body tiap soal sama dengan membuat
+             *     satu soal, tanpa ID opsi, pernyataan, atau pasangan.
+             */
+            questions?: components["schemas"]["QuestionRequest"][];
         };
         /** @description Kardinalitas satu peran (Q-097). */
         CardinalityResponse: {
@@ -4085,6 +4121,45 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (galat field, juga `passage_id` yang bukan wacana paket ini), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_questions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan body yang sama dalam 24 jam mengembalikan job yang sama. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkQuestionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Soal lolos validasi; disimpan job `import_questions` dalam satu transaksi dengan duplikat dicek ulang. Hasilnya di `GET /api/v1/admin/jobs/{id}`: `created` soal tersimpan, `failed` duplikat yang dilewati atau penyebab gagal, `errors` berisi `{row: nomor soal (0 = seluruh import), field, code, constraint}` dengan kode `duplicates` (`constraint` `exact`/`similar`), `package_locked`, `not_found`, atau galat validasi ulang. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`) untuk paket yang tidak terlihat, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; `required`, `invalid` untuk `format`; `invalid` untuk `duplicate_mode`; `required`, `too_large` (lebih dari 500) untuk `questions`; galat field soal sebagai `questions[i].<field>` dengan i mulai 0; body di atas 10 MiB atau bukan JSON tanpa field), `missing_answer_key` dan `duplicate_options` (`details.numbers` berisi nomor soal di berkas), `package_locked` bila paket sudah dikerjakan peserta, `duplicates` bila `duplicate_mode` kosong dan ada duplikat (`details.duplicates`: `[{number, match: exact|similar, existing_question_id, existing_number, file_number}]`, urut `number`), `idempotency_conflict` bila kunci sudah dipakai dengan body atau paket lain. */
             default: {
                 headers: {
                     [name: string]: unknown;
