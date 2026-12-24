@@ -124,14 +124,13 @@ where
         }
     }
 
-    /// Membuat job import ke `package` dengan kunci idempoten `key`; mengembalikan `job_id`.
-    pub async fn start(
-        &self,
-        who: &Principal,
+    /// Langkah pertama: `questions:create` pada tenant, lalu `questions:update` pada paket
+    /// (ABAC-02), sebelum kunci idempoten dan body diperiksa.
+    pub async fn permit<'a>(
+        &'a self,
+        who: &'a Principal,
         package: QuestionPackageId,
-        key: Uuid,
-        input: QuestionImportInput,
-    ) -> Result<Uuid, AppError> {
+    ) -> Result<QuestionImportPermit<'a, S, P, Q, J, A>, AppError> {
         self.packages
             .authorizer
             .authorize(who, perm::QUESTIONS_CREATE, &Resource::tenant(who.tenant))
@@ -140,7 +139,41 @@ where
             .packages
             .permitted(who, package, perm::QUESTIONS_UPDATE)
             .await?;
+        Ok(QuestionImportPermit {
+            start: self,
+            who,
+            package,
+            locked: found.locked,
+        })
+    }
+}
 
+/// Import yang sudah diotorisasi untuk satu pengguna dan satu paket.
+pub struct QuestionImportPermit<'a, S, P, Q, J, A> {
+    start: &'a StartQuestionImport<S, P, Q, J, A>,
+    who: &'a Principal,
+    package: QuestionPackageId,
+    /// Paket sudah dikerjakan peserta saat diotorisasi; job memeriksa ulang di dalam transaksi.
+    locked: bool,
+}
+
+impl<S, P, Q, J, A> QuestionImportPermit<'_, S, P, Q, J, A>
+where
+    S: ObjectStorage,
+    P: QuestionPackageStore,
+    Q: QuestionStore,
+    J: TenantJobs,
+    A: Authorizer,
+{
+    /// Membuat job import dengan kunci idempoten `key`; mengembalikan `job_id`. Kunci dan body
+    /// yang sama mengembalikan `job_id` yang sama.
+    pub async fn start(self, key: Uuid, input: QuestionImportInput) -> Result<Uuid, AppError> {
+        let Self {
+            start,
+            who,
+            package,
+            locked,
+        } = self;
         let document = ImportDocument {
             package_id: package.to_string(),
             format: input.format,
@@ -154,7 +187,7 @@ where
             route: ROUTE,
             request_hash: request_hash(ROUTE, &bytes),
         };
-        if let Some(id) = replayed(self.jobs.replay(who.tenant, &request).await?)? {
+        if let Some(id) = replayed(start.jobs.replay(who.tenant, &request).await?)? {
             return Ok(id);
         }
 
@@ -187,14 +220,14 @@ where
         };
         let total = u32::try_from(document.questions.len()).map_err(AppError::internal)?;
 
-        let ready = check_batch(&self.store, who.tenant, package, document.questions)
+        let ready = check_batch(&start.store, who.tenant, package, document.questions)
             .await?
             .map_err(BatchIssues::into_error)?;
-        if found.locked {
+        if locked {
             return Err(package_locked());
         }
         if mode == DuplicateMode::Reject {
-            let existing: Vec<ExistingQuestion> = self
+            let existing: Vec<ExistingQuestion> = start
                 .store
                 .all(who.tenant, package)
                 .await?
@@ -226,8 +259,8 @@ where
             }),
         };
         launch(
-            &self.storage,
-            &self.jobs,
+            &start.storage,
+            &start.jobs,
             who.tenant,
             &request,
             &job,
@@ -674,8 +707,13 @@ mod tests {
         infra: &Infra,
         input: QuestionImportInput,
     ) -> Result<Uuid, AppError> {
-        StartQuestionImport::new(infra, ManagePackages::new(fake, fake), store, infra)
-            .start(&principal(GURU), PACKAGE, KEY, input)
+        let who = principal(GURU);
+        let use_case =
+            StartQuestionImport::new(infra, ManagePackages::new(fake, fake), store, infra);
+        use_case
+            .permit(&who, PACKAGE)
+            .await?
+            .start(KEY, input)
             .await
     }
 

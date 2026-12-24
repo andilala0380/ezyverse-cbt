@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO exam_questions (tenant_id, exam_id, question_id, sort_order)\n         SELECT e.tenant_id, e.id, q.id, q.sort_order\n           FROM exams e\n           JOIN questions q ON q.tenant_id = e.tenant_id AND q.id = $3\n          WHERE e.tenant_id = $1 AND e.package_id = $2 AND e.deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dc08defebc31e460c798999615f9c9b9490cb418854f72a6639e83b6a43e87d6"
+}
