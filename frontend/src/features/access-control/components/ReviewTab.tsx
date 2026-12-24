@@ -13,7 +13,8 @@ import { Skeleton } from "@/shared/ui/skeleton";
 
 import type { Holder, UserAccess, UserRef } from "../api";
 import { useUserAccess, useWhoCan } from "../queries";
-import { PermissionPicker, ScopeLabel, UserPicker, ValidityLabel } from "./pickers";
+import { PermissionPicker, UserPicker, ValidityLabel } from "./pickers";
+import { ScopeLabel } from "./scope";
 
 type Assignment = UserAccess["assignments"][number];
 

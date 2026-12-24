@@ -1,9 +1,20 @@
 {
   "assign": {
+    "choose_exam_first": "Pilih ujian lebih dulu; sesi diambil dari jadwal ujian itu.",
+    "choose_ref": "Pilih…",
     "choose_role": "Pilih peran…",
-    "description": "Berikan peran kepada pengguna untuk seluruh sekolah.",
+    "description": "Berikan peran kepada pengguna untuk seluruh sekolah, satu ujian, sesi atau ruang ujian, kelas, atau mata pelajaran.",
     "open": "Tambah penugasan",
-    "scope_tenant": "Cakupan: seluruh sekolah. Penugasan per ujian, kelas, mata pelajaran, atau ruang menyusul bersama data master.",
+    "ref_empty": "Tidak ditemukan.",
+    "refs": {
+      "class_id": "Kelas",
+      "exam_id": "Ujian",
+      "room_id": "Ruang",
+      "session_slot_id": "Sesi",
+      "subject_id": "Mata pelajaran"
+    },
+    "refs_failed": "Daftar pilihan gagal dimuat.",
+    "scope_unavailable": "Cakupan ujian butuh izin melihat ujian; cakupan kelas, mata pelajaran, dan ruang butuh izin melihat data master.",
     "submit": "Tugaskan",
     "title": "Penugasan baru",
     "valid_from_hint": "Kosongkan untuk mulai sekarang.",

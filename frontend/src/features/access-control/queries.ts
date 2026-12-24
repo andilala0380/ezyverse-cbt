@@ -12,6 +12,10 @@ import {
   listPermissions,
   listPolicies,
   listRoles,
+  listScopeClasses,
+  listScopeExams,
+  listScopeRooms,
+  listScopeSubjects,
   reviewPermission,
   reviewUser,
   setRolePermissions,
@@ -35,7 +39,49 @@ export const accessKeys = {
   policies: ["access", "policies"] as const,
   whoCan: (params: { key: string } & ListParams) => ["access", "who-can", params] as const,
   userAccess: (id: string) => ["access", "user-access", { id }] as const,
+  scopeRefs: (kind: ScopeRefKind) => ["access", "scope-refs", kind] as const,
 };
+
+type ScopeRefKind = "exams" | "classes" | "subjects" | "rooms";
+
+const SCOPE_REF_STALE = 60_000;
+
+/** Daftar rujukan cakupan (Q-140 a); `enabled` = pemanggil punya izin lihat daftar itu. */
+export function useScopeExams(enabled: boolean) {
+  return useQuery({
+    queryKey: accessKeys.scopeRefs("exams"),
+    queryFn: listScopeExams,
+    enabled,
+    staleTime: SCOPE_REF_STALE,
+  });
+}
+
+export function useScopeClasses(enabled: boolean) {
+  return useQuery({
+    queryKey: accessKeys.scopeRefs("classes"),
+    queryFn: listScopeClasses,
+    enabled,
+    staleTime: SCOPE_REF_STALE,
+  });
+}
+
+export function useScopeSubjects(enabled: boolean) {
+  return useQuery({
+    queryKey: accessKeys.scopeRefs("subjects"),
+    queryFn: listScopeSubjects,
+    enabled,
+    staleTime: SCOPE_REF_STALE,
+  });
+}
+
+export function useScopeRooms(enabled: boolean) {
+  return useQuery({
+    queryKey: accessKeys.scopeRefs("rooms"),
+    queryFn: listScopeRooms,
+    enabled,
+    staleTime: SCOPE_REF_STALE,
+  });
+}
 
 export function useRoles(enabled = true) {
   return useQuery({ queryKey: accessKeys.roles, queryFn: listRoles, enabled });

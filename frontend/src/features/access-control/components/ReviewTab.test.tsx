@@ -17,6 +17,11 @@ vi.mock("../api", () => ({
   reviewUser,
   listPermissions: vi.fn(),
   listAssignments: vi.fn(),
+  // Daftar rujukan label cakupan (Q-140); tanpa izin lihat tidak dimuat.
+  listScopeExams: vi.fn(),
+  listScopeClasses: vi.fn(),
+  listScopeSubjects: vi.fn(),
+  listScopeRooms: vi.fn(),
 }));
 
 const STAF = { id: "u-staf", username: "staf1" };

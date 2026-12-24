@@ -13,7 +13,8 @@ import { OptionSelect } from "@/shared/ui/option-select";
 import type { Assignment, Role } from "../api";
 import { useAssignments, useDeleteAssignment, useRoles } from "../queries";
 import { AssignDialog } from "./AssignDialog";
-import { ScopeLabel, UserPicker, ValidityLabel } from "./pickers";
+import { UserPicker, ValidityLabel } from "./pickers";
+import { ScopeLabel } from "./scope";
 
 const ANY = "any";
 
