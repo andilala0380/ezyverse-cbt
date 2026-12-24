@@ -163,7 +163,7 @@ Dipecah di F0-26 dari epic di atas. ID `F1-xx.y` merujuk epicnya; epic dianggap 
 | F1-15.1 | Halaman admin data master (tahun ajaran, kelas, mapel, jenis ujian, sesi, ruang) | F1-01.1, F1-01.2, F1-01.3, F1-01.4 | PRD 6.3, MST-10; FE §16, §17 | Tabel dengan pencarian, jumlah baris 10/25/50/100/Semua, Pilih Banyak | DONE | agen-claude-code |
 | F1-15.2 | Halaman admin siswa dan guru/staf, termasuk import | F1-02.3, F1-03.2 | PRD MST-05, 10; FE §16, §17 | Kelas, Sesi, dan Ruang dipilih lewat `SearchableSelect`; nilai lama yang tak ada di master tetap tampil | WAITING | – |
 | F1-15.3 | Halaman bank soal dan editor (toolbar, tempel gambar, pratinjau, LaTeX, wacana) | F1-05.4, F1-05.5, F1-06.1 | PRD QB-04, 05, 11; FE §16, §18 | Gambar yang ditempel (Ctrl+V) langsung terunggah; badge *Tanpa Kunci* dan banner jumlah | WAITING | – |
-| F1-15.4 | Halaman ujian: form dua tab dan kartu pengaturan | F1-08.2 | PRD EXM-01, 02; FE §17 | Kartu pengaturan 5/3/2 kolom menurut lebar layar; keterangan sebagai tooltip | READY | – |
+| F1-15.4 | Halaman ujian: form dua tab dan kartu pengaturan | F1-08.2 | PRD EXM-01, 02; FE §17 | Kartu pengaturan 5/3/2 kolom menurut lebar layar; keterangan sebagai tooltip | IN_PROGRESS | agen-claude-code |
 | F1-15.5 | Penugasan bercakupan `class`, `subject`, `exam`, `exam_session`, `exam_room` di API dan UI Kontrol Akses (tindak lanjut Q-108) | F1-01.2, F1-01.3, F1-08.2 | PRD 3.3, 3.4; BE §9.3; Q-108 | Cakupan merujuk entitas master/ujian yang ada di tenant yang sama; prasyarat `exam_room` / `exam_session` ditegakkan | READY | – |
 | F1-16.1 | Gerbang 1: uji beban k6 10.000 peserta simulasi | F1-12.2, F1-13.3, F1-14.2, S-03 | PRD 10.1; BE §18 | Laporan p95/p99 terhadap target PRD 10.1 + tindak lanjut | BLOCKED (Q-005) | – |
 
