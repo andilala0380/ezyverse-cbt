@@ -1277,7 +1277,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi ubah nama/data paket juga ditolak `package_locked`.
 - Jawaban: (a) — pemilik produk, 2026-12-23.
 
-## Q-136 · OPEN · 2026-12-24
+## Q-136 · ANSWERED · 2026-12-24
 - Tugas: F1-06.1; memengaruhi F1-15.3 (UI import dan dialog duplikat), QB-13 (import Excel), QB-16 (draft offline `duplicate_mode: skip`)
 - Dokumen: PRD QB-08 (DOCX diparse di browser, divalidasi ulang di server), QB-09 (*Sama persis* vs *Mirip*; Lewati Duplikat / Impor Semua / Batal; 409 `duplicates`; cek dan simpan dalam satu transaksi dengan kunci per paket), PRD 6.4 (dua impor bersamaan file yang sama → tepat satu salinan), PRD 7.1 (`duplicates` 409, "daftar di `details`"), PRD 9 (`POST /admin/question-packages/:id/questions/bulk`, `format` docx/xlsx, `duplicate_mode` ""/skip/all, izin `questions:edit`; `Idempotency-Key` wajib pada import; "operasi panjang (import, …) mengembalikan `202` + `job_id`"); BE §12 (job `import_questions` on-demand); FE §18 (soal dikirim sebagai JSON; uji round-trip 5–400 soal); Q-118 (`enqueue_tenant_job`, `job_runs`, `max_attempts = 1`); Q-126 (body soal, galat `missing_answer_key`/`duplicate_options` dengan `details.numbers`); Q-128 (`exam_questions` ikut soal baru); Q-135 (import ke paket terkunci ditolak `package_locked`); Q-004 (kode v1.4.0 belum terbaca, jadi aturan *Mirip* v1.x tidak diketahui)
 - Pertanyaan: (1) Sinkron atau job? PRD 9 meminta `202` + `job_id` untuk import, tetapi QB-09 dan F1-06.1 meminta respons 409 `duplicates` dan cek-simpan dalam satu transaksi. (2) Apa definisi *Sama persis* dan *Mirip*, dan dibandingkan dengan apa (soal paket yang ada, sesama isi file, atau keduanya)? (3) Bentuk body (apakah `format` hanya informasi), bentuk `details` 409 `duplicates`, dan bentuk respons sukses? (4) Batas jumlah soal dan ukuran body per import? (5) Galat validasi per soal: nama field dan nomor soal? (6) Izin: katalog tidak punya `questions:edit`. (7) Audit per soal atau satu entri per import? (8) Boleh merujuk wacana (`passage_id`)?
@@ -1314,4 +1314,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
       - Soal baru masuk `exam_questions` (Q-128).
   - (b) Sinkron penuh. Cek dan simpan dalam satu transaksi request dengan kunci paket. Respons `201 {created, skipped, duplicates}`, 409 `duplicates` bila `""`. Tanpa job `import_questions` dan tanpa object storage, menyimpang dari PRD 9 "import → 202". Body, batas, definisi duplikat, izin, dan galat sama dengan (a).
   - (c) Job penuh. Request hanya memvalidasi bentuk dan menjawab `202`. Duplikat baru diketahui di job dan dilaporkan di `job_runs.errors`, tanpa respons HTTP 409. Menyimpang dari PRD 7.1/QB-09 "respons 409 `duplicates`".
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-24.
