@@ -3,7 +3,7 @@
 Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
 jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
 
-Jumlah rute: 88 (publik 5, terautentikasi 6, berizin 72, platform 5). Setiap rute punya kasus positif dan negatif.
+Jumlah rute: 89 (publik 5, terautentikasi 6, berizin 73, platform 5). Setiap rute punya kasus positif dan negatif.
 
 | Metode | Path | Akses | Positif (2xx) | Negatif |
 | --- | --- | --- | --- | --- |
@@ -70,6 +70,7 @@ Jumlah rute: 88 (publik 5, terautentikasi 6, berizin 72, platform 5). Setiap rut
 | POST | `/api/v1/admin/question-packages/{id}/copy` | izin `questions:create` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/admin/question-packages/{id}/questions` | izin `questions:view` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/question-packages/{id}/questions` | izin `questions:create` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| POST | `/api/v1/admin/question-packages/{id}/questions/bulk` | izin `questions:create` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/admin/question-packages/{id}/questions/{question_id}` | izin `questions:view` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | PUT | `/api/v1/admin/question-packages/{id}/questions/{question_id}` | izin `questions:update` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | DELETE | `/api/v1/admin/question-packages/{id}/questions/{question_id}` | izin `questions:delete` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |

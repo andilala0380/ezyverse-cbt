@@ -1,0 +1,139 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\", package_id AS \"package_id!\", passage_id, type AS \"kind!\",\n                  content AS \"content!\", explanation, (weight * 100)::integer AS \"weight!\",\n                  sort_order AS \"sort_order!\",\n                  row_number() OVER (ORDER BY sort_order) AS \"number!\",\n                  created_at AS \"created_at!\", updated_at AS \"updated_at!\"\n             FROM questions\n            WHERE tenant_id = $1 AND package_id = $2 AND deleted_at IS NULL\n            ORDER BY sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "package_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "package_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "passage_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "passage_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "content!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "content"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "explanation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "explanation"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "weight!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "sort_order!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "sort_order"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "number!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      null,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "62872bd1e3f9190e60965d39f0fed7cf5aeb6f3afa20ff959c39c7c9326f49ca"
+}

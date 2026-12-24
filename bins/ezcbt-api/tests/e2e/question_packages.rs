@@ -36,7 +36,11 @@ pub(crate) struct Users {
 }
 
 pub(crate) async fn prepared() -> Users {
-    let env = setup().await;
+    prepared_in(setup().await).await
+}
+
+/// Seperti `prepared`, di lingkungan yang sudah disiapkan (misalnya dengan penyimpanan objek).
+pub(crate) async fn prepared_in(env: Env) -> Users {
     let users = seed(&env).await;
     env.add_user_as(A, "guru-b", PASSWORD, "guru", "active")
         .await;

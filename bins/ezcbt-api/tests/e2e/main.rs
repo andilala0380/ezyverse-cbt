@@ -16,6 +16,7 @@ mod media_download;
 mod passages;
 mod photo_import;
 mod platform;
+mod question_import;
 mod question_packages;
 mod questions;
 mod realtime;

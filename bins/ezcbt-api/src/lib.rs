@@ -21,6 +21,7 @@ use api::passages::{self, PassageState};
 use api::photo_import::{self, PhotoImportState};
 use api::platform::{self, PlatformConsole, PlatformState};
 use api::question_bank::{self, PackageState, QuestionState};
+use api::question_import::{self, QuestionImportState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
 use api::student::{self, StudentExamState};
@@ -40,6 +41,7 @@ use application::media::{DownloadMedia, UploadMedia};
 use application::media_url::MediaUrls;
 use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
+use application::question_bank::import::StartQuestionImport;
 use application::question_bank::packages::ManagePackages;
 use application::question_bank::passages::ManagePassages;
 use application::question_bank::questions::ManageQuestions;
@@ -265,6 +267,18 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let question_import_state = QuestionImportState::new(
+        StartQuestionImport::new(
+            storage.clone(),
+            ManagePackages::new(
+                PgQuestionPackages::new(pool.clone()),
+                Arc::clone(&authorizer),
+            ),
+            PgQuestions::new(pool.clone()),
+            PgTenantJobs::new(pool.clone()),
+        ),
+        auth.authenticator(),
+    );
     let job_state = JobState::new(
         GetJobRun::new(PgTenantJobs::new(pool.clone())),
         auth.authenticator(),
@@ -359,6 +373,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(media::routes(media_state))
         .merge(question_bank::routes(packages))
         .merge(question_bank::question_routes(questions))
+        .merge(question_import::routes(question_import_state))
         .merge(passages::routes(passage_state))
         .merge(exams::routes(exam_state))
         .merge(student::routes(student_exam_state))

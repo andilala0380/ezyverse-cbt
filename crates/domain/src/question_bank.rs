@@ -517,9 +517,9 @@ pub fn validate_passage(draft: PassageDraft) -> Result<ValidPassage, Vec<(String
 }
 
 /// Awalan rujukan media di konten Markdown (Q-126), misalnya `![](media:0193…)`.
-const MEDIA_REF_PREFIX: &str = "media:";
+pub(crate) const MEDIA_REF_PREFIX: &str = "media:";
 /// Panjang UUID berbentuk teks bertanda hubung.
-const UUID_CHARS: usize = 36;
+pub(crate) const UUID_CHARS: usize = 36;
 
 /// Media yang dirujuk `text` sebagai `media:{media_id}`; awalan tanpa UUID sah diabaikan.
 pub fn media_refs(text: &str) -> BTreeSet<MediaAssetId> {

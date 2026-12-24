@@ -1276,3 +1276,42 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi kunci dihitung hanya dari ujian yang belum dihapus, sehingga menghapus ujian melepas kunci paket.
   - (c) Seperti (a), tetapi ubah nama/data paket juga ditolak `package_locked`.
 - Jawaban: (a) — pemilik produk, 2026-12-23.
+
+## Q-136 · ANSWERED · 2026-12-24
+- Tugas: F1-06.1; memengaruhi F1-15.3 (UI import dan dialog duplikat), QB-13 (import Excel), QB-16 (draft offline `duplicate_mode: skip`)
+- Dokumen: PRD QB-08 (DOCX diparse di browser, divalidasi ulang di server), QB-09 (*Sama persis* vs *Mirip*; Lewati Duplikat / Impor Semua / Batal; 409 `duplicates`; cek dan simpan dalam satu transaksi dengan kunci per paket), PRD 6.4 (dua impor bersamaan file yang sama → tepat satu salinan), PRD 7.1 (`duplicates` 409, "daftar di `details`"), PRD 9 (`POST /admin/question-packages/:id/questions/bulk`, `format` docx/xlsx, `duplicate_mode` ""/skip/all, izin `questions:edit`; `Idempotency-Key` wajib pada import; "operasi panjang (import, …) mengembalikan `202` + `job_id`"); BE §12 (job `import_questions` on-demand); FE §18 (soal dikirim sebagai JSON; uji round-trip 5–400 soal); Q-118 (`enqueue_tenant_job`, `job_runs`, `max_attempts = 1`); Q-126 (body soal, galat `missing_answer_key`/`duplicate_options` dengan `details.numbers`); Q-128 (`exam_questions` ikut soal baru); Q-135 (import ke paket terkunci ditolak `package_locked`); Q-004 (kode v1.4.0 belum terbaca, jadi aturan *Mirip* v1.x tidak diketahui)
+- Pertanyaan: (1) Sinkron atau job? PRD 9 meminta `202` + `job_id` untuk import, tetapi QB-09 dan F1-06.1 meminta respons 409 `duplicates` dan cek-simpan dalam satu transaksi. (2) Apa definisi *Sama persis* dan *Mirip*, dan dibandingkan dengan apa (soal paket yang ada, sesama isi file, atau keduanya)? (3) Bentuk body (apakah `format` hanya informasi), bentuk `details` 409 `duplicates`, dan bentuk respons sukses? (4) Batas jumlah soal dan ukuran body per import? (5) Galat validasi per soal: nama field dan nomor soal? (6) Izin: katalog tidak punya `questions:edit`. (7) Audit per soal atau satu entri per import? (8) Boleh merujuk wacana (`passage_id`)?
+- Dampak bila salah: dialog duplikat F1-15.3 dibangun di atas respons yang berubah; soal kembar masuk paket atau soal sah ditolak sebagai *Mirip*; import besar menahan kunci paket terlalu lama atau ditolak; impor bersamaan menghasilkan dua salinan (melanggar PRD 6.4).
+- Opsi yang terlihat:
+  - (a) Pra-cek sinkron, simpan oleh job.
+    - **Body** `{format: "docx"|"xlsx", duplicate_mode: ""|"skip"|"all", questions: [<body soal Q-126>, …]}`. `format` hanya dicatat di `job_runs`. Header `Idempotency-Key` wajib. Body JSON ≤ 10 MiB, 1–500 soal. Nomor soal = posisi di `questions`, mulai 1.
+    - **Izin**: seperti membuat soal, yaitu `questions:create` pada tenant, lalu `questions:update` pada paket (ABAC-02). `questions:edit` di PRD 9 dibaca sebagai pasangan ini.
+    - **Urutan galat di request**:
+      1. `forbidden` / `not_found`;
+      2. validasi semua soal. Galat field dijawab `validation_failed` dengan `questions[i].<field>` (i mulai 0, seperti `options[0].content` di Q-126). Tanpa galat field, soal tanpa kunci → `missing_answer_key`, lalu opsi kembar → `duplicate_options`, keduanya dengan `details.numbers` (nomor soal di file);
+      3. `package_locked`;
+      4. `duplicate_mode = ""` dan ada duplikat → 409 `duplicates`.
+    - Bila lolos, body disimpan ke object storage kategori `imports`, `job_runs` dibuat, dan `enqueue_tenant_job('import_questions')` dipanggil. Respons `202 {job_id}`.
+    - **Job** (`max_attempts = 1`) dalam satu transaksi:
+      1. validasi ulang;
+      2. kunci baris paket `FOR UPDATE` lewat `guard_package` (`package_locked` bila sudah terkunci);
+      3. cek duplikat ulang terhadap isi paket saat itu;
+      4. simpan.
+      - `""`: ada duplikat baru → gagal dengan galat `duplicates`, tanpa soal tersimpan.
+      - `skip`: duplikat dilewati.
+      - `all`: semua disimpan.
+      - Hasil di `job_runs`: `total`, `created` (soal tersimpan), `failed` (dilewati), dan `errors` berisi daftar duplikat. Objek di storage dihapus.
+      - Karena kunci per paket, dua impor bersamaan file yang sama dengan `""`/`skip` menghasilkan tepat satu salinan. Dengan `all`, pengguna sengaja meminta semuanya.
+    - **Duplikat** dibandingkan dengan soal paket yang belum dihapus dan dengan soal sebelumnya di file yang sama. Teks dinormalkan dengan `duplicate_key`.
+      - *Sama persis*: tipe sama, konten sama, dan multiset opsi/pernyataan/pasangan beserta kunci sama.
+      - *Mirip*: konten sama setelah tanda baca, markup Markdown, dan rujukan `media:` dibuang, tetapi bukan *Sama persis*.
+      - Tanpa ambang kemiripan.
+    - **`details` 409** berisi `duplicates: [{number, match: "exact"|"similar", existing_question_id|null, existing_number|null, file_number|null}]`, urut `number`.
+    - **Lain-lain**:
+      - `passage_id` boleh, harus wacana paket yang sama (Q-127).
+      - Rujukan media diperiksa seperti membuat soal.
+      - Audit satu `question:create` per soal tersimpan, dengan `details.import_job_id`.
+      - Soal baru masuk `exam_questions` (Q-128).
+  - (b) Sinkron penuh. Cek dan simpan dalam satu transaksi request dengan kunci paket. Respons `201 {created, skipped, duplicates}`, 409 `duplicates` bila `""`. Tanpa job `import_questions` dan tanpa object storage, menyimpang dari PRD 9 "import → 202". Body, batas, definisi duplikat, izin, dan galat sama dengan (a).
+  - (c) Job penuh. Request hanya memvalidasi bentuk dan menjawab `202`. Duplikat baru diketahui di job dan dilaporkan di `job_runs.errors`, tanpa respons HTTP 409. Menyimpang dari PRD 7.1/QB-09 "respons 409 `duplicates`".
+- Jawaban: (a) — pemilik produk, 2026-12-24.

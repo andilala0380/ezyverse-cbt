@@ -134,6 +134,7 @@ impl Modify for BearerAuth {
         crate::question_bank::get_question,
         crate::question_bank::update_question,
         crate::question_bank::delete_question,
+        crate::question_import::import_questions,
         crate::passages::list_passages,
         crate::passages::create_passage,
         crate::passages::get_passage,

@@ -60,6 +60,7 @@ pub mod participant;
 pub mod photo_import;
 pub mod platform;
 pub mod question_bank;
+pub mod question_import;
 pub mod student;
 pub mod student_import;
 pub mod tenant;

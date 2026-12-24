@@ -17,19 +17,22 @@
 //! - **Kunci paket (QB-12, Q-135):** buat, ubah, dan hapus soal pada paket yang sudah dikerjakan
 //!   peserta ditolak `package_locked`, setelah izin, `not_found`, dan validasi body.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::net::IpAddr;
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::catalog::perm;
+use domain::identity::UserId;
 use domain::media::MediaAssetId;
 use domain::question_bank::{
-    OptionDraft, PairDraft, PassageId, QuestionDraft, QuestionId, QuestionIssues,
-    QuestionPackageId, QuestionPartId, QuestionType, QuestionWeight, StatementDraft, ValidQuestion,
-    media_refs, validate_question,
+    OptionDraft, PairDraft, PassageId, QuestionDraft, QuestionId, QuestionPackageId,
+    QuestionPartId, QuestionType, QuestionWeight, StatementDraft, ValidQuestion, media_refs,
+    validate_question,
 };
+use domain::tenant::TenantId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use shared::error::{AppError, ValidationCode};
+use shared::error::{AppError, FieldError, ValidationCode};
 use shared::pagination::{Page, decode_cursor, page_limit};
 use uuid::Uuid;
 
@@ -76,7 +79,7 @@ pub struct QuestionList {
 }
 
 /// Satu opsi di body; `id` = opsi lama yang dipertahankan saat menyunting.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OptionInput {
     pub id: Option<String>,
     pub content: String,
@@ -84,7 +87,7 @@ pub struct OptionInput {
 }
 
 /// Satu pernyataan di body; `is_true` wajib (Q-126).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatementInput {
     pub id: Option<String>,
     pub content: String,
@@ -92,7 +95,7 @@ pub struct StatementInput {
 }
 
 /// Satu pasangan di body.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairInput {
     pub id: Option<String>,
     pub left_content: String,
@@ -101,7 +104,8 @@ pub struct PairInput {
 
 /// Body `POST` dan `PUT`; field yang tidak dikirim berupa string kosong, `None`, atau daftar
 /// kosong. Pada `PUT`, `kind` boleh tidak dikirim tetapi bila dikirim harus sama dengan tipe soal.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// Juga isi berkas import soal yang disimpan untuk job (Q-136).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct QuestionInput {
     pub kind: Option<String>,
     /// Wacana paket yang sama; `None` atau kosong = tanpa wacana.
@@ -127,7 +131,18 @@ fn audit(
     package: QuestionPackageId,
     id: QuestionId,
 ) -> AuditEntry {
-    let mut entry = AuditEntry::new(Actor::User(who.user), action, Some(who.client_ip));
+    audit_entry(who.user, who.client_ip, action, package, id)
+}
+
+/// Entri audit soal `id` di `package` oleh `user` dari `ip`.
+pub(crate) fn audit_entry(
+    user: UserId,
+    ip: IpAddr,
+    action: AuditAction,
+    package: QuestionPackageId,
+    id: QuestionId,
+) -> AuditEntry {
+    let mut entry = AuditEntry::new(Actor::User(user), action, Some(ip));
     entry.resource_type = Some(RESOURCE_TYPE.to_owned());
     entry.resource_id = Some(id.to_string());
     entry
@@ -292,13 +307,188 @@ fn texts(draft: &QuestionDraft) -> Vec<(String, &str)> {
     texts
 }
 
-/// Galat `missing_answer_key` atau `duplicate_options` untuk soal bernomor `number`.
-fn numbered(code: ValidationCode, number: u32) -> AppError {
+/// Semua media yang dirujuk isi soal.
+fn draft_media(draft: &QuestionDraft) -> BTreeSet<MediaAssetId> {
+    texts(draft)
+        .iter()
+        .flat_map(|(_, text)| media_refs(text))
+        .collect()
+}
+
+/// Bagian dari `refs` yang bukan media soal milik `tenant` yang belum dihapus.
+async fn absent_media<Q: QuestionStore>(
+    store: &Q,
+    tenant: TenantId,
+    refs: BTreeSet<MediaAssetId>,
+) -> Result<HashSet<MediaAssetId>, QuestionPortError> {
+    if refs.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let refs: Vec<MediaAssetId> = refs.into_iter().collect();
+    Ok(store
+        .missing_media(tenant, &refs)
+        .await?
+        .into_iter()
+        .collect())
+}
+
+/// Galat `missing_answer_key` atau `duplicate_options` untuk soal bernomor `numbers`.
+fn numbered(code: ValidationCode, numbers: Vec<u32>) -> AppError {
     AppError::Validation {
         code,
         fields: Vec::new(),
-        details: json!({ "numbers": [number] }),
+        details: json!({ "numbers": numbers }),
     }
+}
+
+/// Hasil memeriksa satu body soal yang sudah dibaca.
+enum Checked {
+    Ready(QuestionType, QuestionBody),
+    /// Ada galat field; sudah dicatat di `fields`.
+    Invalid,
+    MissingKey,
+    Duplicates,
+}
+
+/// Memeriksa body yang sudah dibaca (`fields` berisi galat pembacaannya): rujukan media
+/// (`missing` = media yang tidak ada), wacana (`passage_ok`), lalu [`validate_question`]. Galat
+/// field didahulukan, lalu tanpa kunci, lalu isi kembar (Q-126).
+fn check(
+    fields: &mut Fields,
+    parsed: Parsed,
+    missing: &HashSet<MediaAssetId>,
+    passage_ok: bool,
+) -> Checked {
+    let Parsed {
+        kind,
+        passage,
+        weight,
+        draft,
+    } = parsed;
+    let media_fields: Vec<String> = texts(&draft)
+        .into_iter()
+        .filter(|(_, text)| media_refs(text).iter().any(|id| missing.contains(id)))
+        .map(|(field, _)| field)
+        .collect();
+    let validated = kind.map(|kind| (kind, validate_question(kind, draft)));
+    if let Some((_, Err(issues))) = &validated {
+        for (field, code) in &issues.fields {
+            fields.push(field, code);
+        }
+    }
+    for field in &media_fields {
+        fields.push(field, "invalid");
+    }
+    if !passage_ok {
+        fields.push("passage_id", "invalid");
+    }
+    if !fields.is_empty() {
+        return Checked::Invalid;
+    }
+    match (validated, passage, weight) {
+        (Some((_, Err(issues))), _, _) if issues.missing_key => Checked::MissingKey,
+        (Some((_, Err(_))), _, _) => Checked::Duplicates,
+        (Some((kind, Ok(valid))), Some(passage), Some(weight)) => {
+            Checked::Ready(kind, body(valid, passage, weight))
+        }
+        // Tipe, wacana, atau bobot yang tidak terbaca selalu tercatat di `fields`.
+        _ => Checked::Invalid,
+    }
+}
+
+/// Galat import per soal (Q-136); nomor soal di berkas mulai 1.
+#[derive(Debug, Default)]
+pub(crate) struct BatchIssues {
+    /// `(nomor, galat field)`; field tanpa awalan `questions[i].`.
+    pub(crate) fields: Vec<(u32, FieldError)>,
+    pub(crate) missing_key: Vec<u32>,
+    pub(crate) duplicates: Vec<u32>,
+}
+
+impl BatchIssues {
+    fn is_empty(&self) -> bool {
+        self.fields.is_empty() && self.missing_key.is_empty() && self.duplicates.is_empty()
+    }
+
+    /// Galat request: field `questions[i].…` (i mulai 0) didahulukan, lalu
+    /// `missing_answer_key`, lalu `duplicate_options`, keduanya dengan `details.numbers`.
+    pub(crate) fn into_error(self) -> AppError {
+        if !self.fields.is_empty() {
+            return AppError::validation(
+                self.fields
+                    .into_iter()
+                    .map(|(number, error)| FieldError {
+                        field: format!("questions[{}].{}", number.saturating_sub(1), error.field),
+                        code: error.code,
+                    })
+                    .collect(),
+            );
+        }
+        if !self.missing_key.is_empty() {
+            return numbered(ValidationCode::MissingAnswerKey, self.missing_key);
+        }
+        numbered(ValidationCode::DuplicateOptions, self.duplicates)
+    }
+}
+
+/// Memeriksa body soal import untuk `package` (Q-136) seperti membuat satu soal: ID turunan tidak
+/// boleh dikirim, rujukan media dan wacana diperiksa sekali untuk semua soal.
+pub(crate) async fn check_batch<Q: QuestionStore>(
+    store: &Q,
+    tenant: TenantId,
+    package: QuestionPackageId,
+    inputs: Vec<QuestionInput>,
+) -> Result<Result<Vec<(QuestionType, QuestionBody)>, BatchIssues>, QuestionPortError> {
+    let parsed: Vec<(Fields, Parsed)> = inputs
+        .into_iter()
+        .map(|input| {
+            let mut fields = Fields::default();
+            let parsed = parse(&mut fields, input, None);
+            (fields, parsed)
+        })
+        .collect();
+    let refs: BTreeSet<MediaAssetId> = parsed
+        .iter()
+        .flat_map(|(_, parsed)| draft_media(&parsed.draft))
+        .collect();
+    let missing = absent_media(store, tenant, refs).await?;
+    let mut usable: HashMap<PassageId, bool> = HashMap::new();
+    for (_, parsed) in &parsed {
+        if let Some(Some(id)) = parsed.passage
+            && !usable.contains_key(&id)
+        {
+            let ok = store.passage_usable(tenant, package, id).await?;
+            usable.insert(id, ok);
+        }
+    }
+
+    let mut issues = BatchIssues::default();
+    let mut ready = Vec::with_capacity(parsed.len());
+    for (at, (mut fields, parsed)) in parsed.into_iter().enumerate() {
+        let number = u32::try_from(at + 1).map_err(QuestionPortError::new)?;
+        let passage_ok = match parsed.passage {
+            Some(Some(id)) => usable.get(&id).copied().unwrap_or(false),
+            _ => true,
+        };
+        match check(&mut fields, parsed, &missing, passage_ok) {
+            Checked::Ready(kind, body) => ready.push((kind, body)),
+            Checked::Invalid if fields.is_empty() => {
+                return Err(QuestionPortError::new(
+                    "soal tidak lengkap setelah validasi",
+                ));
+            }
+            Checked::Invalid => issues
+                .fields
+                .extend(fields.into_inner().into_iter().map(|error| (number, error))),
+            Checked::MissingKey => issues.missing_key.push(number),
+            Checked::Duplicates => issues.duplicates.push(number),
+        }
+    }
+    Ok(if issues.is_empty() {
+        Ok(ready)
+    } else {
+        Err(issues)
+    })
 }
 
 /// Isi siap simpan: turunan tanpa ID mendapat ID baru.
@@ -378,65 +568,20 @@ where
         number: u32,
     ) -> Result<(QuestionType, QuestionBody), AppError> {
         let mut fields = Fields::default();
-        let Parsed {
-            kind,
-            passage,
-            weight,
-            draft,
-        } = parse(&mut fields, input, existing);
-        let passage_ok = match passage {
+        let parsed = parse(&mut fields, input, existing);
+        let passage_ok = match parsed.passage {
             Some(Some(id)) => self.store.passage_usable(who.tenant, package, id).await?,
             _ => true,
         };
-
-        let refs: BTreeSet<MediaAssetId> = texts(&draft)
-            .iter()
-            .flat_map(|(_, text)| media_refs(text))
-            .collect();
-        let missing: HashSet<MediaAssetId> = if refs.is_empty() {
-            HashSet::new()
-        } else {
-            let refs: Vec<MediaAssetId> = refs.into_iter().collect();
-            self.store
-                .missing_media(who.tenant, &refs)
-                .await?
-                .into_iter()
-                .collect()
-        };
-        let media_fields: Vec<String> = texts(&draft)
-            .into_iter()
-            .filter(|(_, text)| media_refs(text).iter().any(|id| missing.contains(id)))
-            .map(|(field, _)| field)
-            .collect();
-
-        let Some(kind) = kind else {
-            fields.finish()?;
-            return Err(AppError::internal("tipe soal tidak terbaca"));
-        };
-        let validated = validate_question(kind, draft);
-        let issues = match &validated {
-            Ok(_) => QuestionIssues::default(),
-            Err(issues) => issues.clone(),
-        };
-        for (field, code) in &issues.fields {
-            fields.push(field, code);
-        }
-        for field in &media_fields {
-            fields.push(field, "invalid");
-        }
-        if !passage_ok {
-            fields.push("passage_id", "invalid");
-        }
-        fields.finish()?;
-        if issues.missing_key {
-            return Err(numbered(ValidationCode::MissingAnswerKey, number));
-        }
-        if issues.duplicates {
-            return Err(numbered(ValidationCode::DuplicateOptions, number));
-        }
-        match (validated, passage, weight) {
-            (Ok(valid), Some(passage), Some(weight)) => Ok((kind, body(valid, passage, weight))),
-            _ => Err(AppError::internal("soal tidak lengkap setelah validasi")),
+        let missing = absent_media(&self.store, who.tenant, draft_media(&parsed.draft)).await?;
+        match check(&mut fields, parsed, &missing, passage_ok) {
+            Checked::Ready(kind, body) => Ok((kind, body)),
+            Checked::Invalid => {
+                fields.finish()?;
+                Err(AppError::internal("soal tidak lengkap setelah validasi"))
+            }
+            Checked::MissingKey => Err(numbered(ValidationCode::MissingAnswerKey, vec![number])),
+            Checked::Duplicates => Err(numbered(ValidationCode::DuplicateOptions, vec![number])),
         }
     }
 
@@ -597,14 +742,15 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Mutex;
 
-    use domain::tenant::TenantId;
+    use domain::question_import::DuplicateMode;
     use shared::error::ErrorCode;
     use time::OffsetDateTime;
 
     use super::*;
+    use crate::ports::questions::{ImportItem, ImportSaved};
     use crate::question_bank::packages::tests::{
         Fake, GURU, OTHER, PACKAGE, fields, guru, package, pairs, principal,
     };
@@ -615,18 +761,23 @@ mod tests {
     const MEDIA: &str = "0193a000-0000-7000-8000-0000000000a1";
 
     #[derive(Default)]
-    struct Store {
-        existing: Option<Question>,
-        next: u32,
-        missing: Vec<MediaAssetId>,
-        passages: Vec<PassageId>,
-        passage_gone: bool,
-        created: Mutex<Vec<(NewQuestion, AuditEntry)>>,
-        updated: Mutex<Vec<QuestionBody>>,
-        deleted: Option<QuestionDeleted>,
+    pub(crate) struct Store {
+        pub(crate) existing: Option<Question>,
+        /// Isi paket untuk [`QuestionStore::all`].
+        pub(crate) all: Vec<Question>,
+        pub(crate) imports: Mutex<Vec<(Vec<ImportItem>, DuplicateMode)>>,
+        /// Hasil [`QuestionStore::import`]; `None` = semua tersimpan.
+        pub(crate) import_outcome: Option<ImportSaved>,
+        pub(crate) next: u32,
+        pub(crate) missing: Vec<MediaAssetId>,
+        pub(crate) passages: Vec<PassageId>,
+        pub(crate) passage_gone: bool,
+        pub(crate) created: Mutex<Vec<(NewQuestion, AuditEntry)>>,
+        pub(crate) updated: Mutex<Vec<QuestionBody>>,
+        pub(crate) deleted: Option<QuestionDeleted>,
         /// Paket sudah dikerjakan peserta: buat dan ubah dijawab `Locked`.
-        locked: bool,
-        queries: Mutex<Vec<QuestionQuery>>,
+        pub(crate) locked: bool,
+        pub(crate) queries: Mutex<Vec<QuestionQuery>>,
     }
 
     impl QuestionStore for &Store {
@@ -684,6 +835,14 @@ mod tests {
                 .collect())
         }
 
+        async fn all(
+            &self,
+            _: TenantId,
+            _: QuestionPackageId,
+        ) -> Result<Vec<Question>, QuestionPortError> {
+            Ok(self.all.clone())
+        }
+
         async fn passage_usable(
             &self,
             _: TenantId,
@@ -691,6 +850,20 @@ mod tests {
             passage: PassageId,
         ) -> Result<bool, QuestionPortError> {
             Ok(self.passages.contains(&passage))
+        }
+
+        async fn import(
+            &self,
+            _: TenantId,
+            _: QuestionPackageId,
+            items: &[ImportItem],
+            mode: DuplicateMode,
+        ) -> Result<ImportSaved, QuestionPortError> {
+            self.imports.lock().unwrap().push((items.to_vec(), mode));
+            Ok(self.import_outcome.clone().unwrap_or(ImportSaved::Saved {
+                created: u32::try_from(items.len()).unwrap(),
+                skipped: Vec::new(),
+            }))
         }
 
         async fn create(
@@ -743,7 +916,7 @@ mod tests {
         }
     }
 
-    fn question(kind: QuestionType, body: QuestionBody) -> Question {
+    pub(crate) fn question(kind: QuestionType, body: QuestionBody) -> Question {
         Question {
             id: QUESTION,
             package_id: PACKAGE,
