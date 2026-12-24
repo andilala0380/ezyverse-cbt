@@ -338,6 +338,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("questions:create"),
     ),
     (
+        Verb::Post,
+        "/api/v1/admin/question-packages/{id}/questions/bulk",
+        Expect::Perm("questions:create"),
+    ),
+    (
         Verb::Get,
         "/api/v1/admin/question-packages/{id}/questions/{question_id}",
         Expect::Perm("questions:view"),
@@ -1016,6 +1021,30 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 &format!("/api/v1/admin/question-packages/{id}/questions"),
                 access,
             )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/question-packages/{id}/questions/bulk") => {
+            // Satu soal sintetis; job-nya hanya dibuat, tidak dijalankan worker di suite ini.
+            let id = insert_package(env, who).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/question-packages/{id}/questions/bulk"),
+                    access,
+                )
+                .header("Idempotency-Key", Uuid::new_v4().to_string()),
+                &json!({
+                    "format": "docx",
+                    "questions": [{
+                        "type": "multiple_choice",
+                        "content": "Uji otorisasi impor?",
+                        "options": [
+                            { "content": "Ya", "is_correct": true },
+                            { "content": "Tidak" },
+                        ],
+                    }],
+                }),
+            ))
             .await
         }
         (Verb::Post, "/api/v1/admin/question-packages/{id}/questions") => {
