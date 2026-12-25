@@ -3,6 +3,9 @@
 //!
 //! Setiap penulisan memegang [`lock_tenant_rbac`], sehingga proteksi admin terakhir dan pemeriksaan
 //! peran terkunci berurutan dengan penulisan staf lain dan perubahan penugasan.
+//!
+//! Profil dibaca lewat subkueri skalar, bukan `LEFT JOIN`: nullability kolom `LEFT JOIN` ditebak
+//! sqlx dari rencana kueri, yang berbeda antar-basis data, sehingga cache `.sqlx` tidak stabil.
 
 use application::ports::audit::AuditEntry;
 use application::ports::rbac::{AssignOutcome, AssignmentValidity, NewAssignment};
@@ -63,10 +66,11 @@ impl TryFrom<StaffRow> for Staff {
 async fn fetch_staff(tx: &mut TenantTx<'_>, id: UserId) -> Result<Staff, StaffPortError> {
     sqlx::query_as!(
         StaffRow,
-        r#"SELECT u.id, u.username, sp.name AS "name?", u.role, u.status, u.is_primary,
-                  u.created_at, u.updated_at
+        r#"SELECT u.id, u.username,
+                  (SELECT sp.name FROM staff_profiles sp
+                    WHERE sp.tenant_id = u.tenant_id AND sp.user_id = u.id) AS "name?",
+                  u.role, u.status, u.is_primary, u.created_at, u.updated_at
              FROM users u
-             LEFT JOIN staff_profiles sp ON sp.tenant_id = u.tenant_id AND sp.user_id = u.id
             WHERE u.tenant_id = $1 AND u.id = $2"#,
         tx.tenant_id().as_uuid(),
         id.as_uuid()
@@ -228,7 +232,12 @@ impl StaffStore for PgStaff {
             r#"SELECT u.id, u.username, sp.name AS "name?", u.role, u.status, u.is_primary,
                       u.created_at, u.updated_at
                  FROM users u
-                 LEFT JOIN staff_profiles sp ON sp.tenant_id = u.tenant_id AND sp.user_id = u.id
+                 CROSS JOIN LATERAL (
+                     SELECT (SELECT p.name FROM staff_profiles p
+                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id) AS name,
+                            (SELECT p.deleted_at FROM staff_profiles p
+                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id) AS deleted_at
+                 ) sp
                 WHERE u.tenant_id = $1 AND u.role <> $2 AND sp.deleted_at IS NULL
                   AND ($3::text IS NULL OR sp.name ILIKE $3 OR u.username ILIKE $3)
                   AND ($4::text IS NULL OR u.role = $4)

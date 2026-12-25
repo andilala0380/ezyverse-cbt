@@ -124,12 +124,15 @@ async fn fetch_package(
     let row = sqlx::query_as!(
         PackageRow,
         r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,
-                  u.username AS owner_username, sp.name AS "owner_name?",
+                  u.username AS owner_username,
+                  -- Subkueri, bukan LEFT JOIN: nullability kolom LEFT JOIN ditebak sqlx dari
+                  -- rencana kueri, yang berbeda antar-basis data.
+                  (SELECT sp.name FROM staff_profiles sp
+                    WHERE sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id) AS "owner_name?",
                   question_package_locked(p.tenant_id, p.id) AS "locked!",
                   p.created_at, p.updated_at
              FROM question_packages p
              JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
-             LEFT JOIN staff_profiles sp ON sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id
             WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL"#,
         tx.tenant_id().as_uuid(),
         id.as_uuid()
@@ -218,12 +221,14 @@ impl QuestionPackageStore for PgQuestionPackages {
         let rows = sqlx::query_as!(
             PackageRow,
             r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id,
-                      p.owner_id, u.username AS owner_username, sp.name AS "owner_name?",
+                      p.owner_id, u.username AS owner_username,
+                      (SELECT sp.name FROM staff_profiles sp
+                        WHERE sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id)
+                        AS "owner_name?",
                       question_package_locked(p.tenant_id, p.id) AS "locked!",
                       p.created_at, p.updated_at
                  FROM question_packages p
                  JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
-                 LEFT JOIN staff_profiles sp ON sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id
                 WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
                   AND ($2::uuid IS NULL OR p.owner_id = $2
                        OR EXISTS (SELECT 1 FROM question_package_shares s

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, sp.name AS \"name?\", u.role, u.status, u.is_primary,\n                  u.created_at, u.updated_at\n             FROM users u\n             LEFT JOIN staff_profiles sp ON sp.tenant_id = u.tenant_id AND sp.user_id = u.id\n            WHERE u.tenant_id = $1 AND u.id = $2",
+  "query": "SELECT u.id, u.username,\n                  (SELECT sp.name FROM staff_profiles sp\n                    WHERE sp.tenant_id = u.tenant_id AND sp.user_id = u.id) AS \"name?\",\n                  u.role, u.status, u.is_primary, u.created_at, u.updated_at\n             FROM users u\n            WHERE u.tenant_id = $1 AND u.id = $2",
   "describe": {
     "columns": [
       {
@@ -29,12 +29,7 @@
         "ordinal": 2,
         "name": "name?",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "staff_profiles",
-            "name": "name"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 3,
@@ -101,7 +96,7 @@
     "nullable": [
       false,
       false,
-      false,
+      null,
       false,
       false,
       false,
@@ -109,5 +104,5 @@
       false
     ]
   },
-  "hash": "75c5f4c83ea6b0551e10794ce0e38e9f506d240a3e5d61df41997c13a2f8ce0e"
+  "hash": "2d3c8b6a9e55e9e1825a478c6c4c21112073bb416e50ccec5116a69e3a019085"
 }
