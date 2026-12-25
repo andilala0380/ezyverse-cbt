@@ -17,6 +17,7 @@ pub mod questions;
 pub mod rbac;
 pub mod realtime;
 pub mod review;
+pub mod sheets;
 pub mod staff;
 pub mod storage;
 pub mod student_exams;

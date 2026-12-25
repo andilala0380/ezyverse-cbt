@@ -14,7 +14,7 @@ use crate::ports::authz::EffectivePermissions;
 use crate::ports::platform::PlatformPortError;
 use crate::ports::rbac::AssignOutcome;
 use crate::ports::realtime::Event;
-use crate::ports::staff::UpdatedStaff;
+use crate::ports::staff::{StaffUsernameOwner, UpdatedStaff};
 
 const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
 const ADMIN: UserId = UserId::from_uuid(Uuid::from_u128(2));
@@ -118,6 +118,14 @@ impl StaffStore for &Fake {
     async fn list(&self, _: TenantId, query: &StaffQuery) -> Result<Vec<Staff>, StaffPortError> {
         self.queries.lock().unwrap().push(query.clone());
         Ok(self.rows.clone())
+    }
+
+    async fn username_owner(
+        &self,
+        _: TenantId,
+        _: &StaffUsername,
+    ) -> Result<StaffUsernameOwner, StaffPortError> {
+        unreachable!("hanya dipakai import")
     }
 
     async fn create(

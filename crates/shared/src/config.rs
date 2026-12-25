@@ -249,13 +249,16 @@ pub struct WorkerConfig {
     pub lease_secs: u64,
     /// Berkas import yang diunggah API (Q-115).
     pub s3: S3Config,
-    /// Hash password Kartu Login siswa hasil import.
+    /// Hash password akun siswa dan staf hasil import.
     pub password_hash: PasswordHashConfig,
     /// Enkripsi password Kartu Login dengan DEK tenant (BE §8.6).
     pub kek: KekConfig,
     /// `PHOTO_MAX_BYTES`: ukuran foto siswa terbesar setelah dekompresi, bawaan 2 MB (Q-121);
     /// paling besar 100 MB, batas `media_assets`.
     pub photo_max_bytes: u64,
+    /// `JWT_ACCESS_TTL_SECS`, nilainya sama dengan `ezcbt-api`: lama penanda sesi yang dicabut saat
+    /// import mengganti password (Q-143).
+    pub access_ttl_secs: u64,
 }
 
 /// Bawaan `PHOTO_MAX_BYTES` (Q-121): 2 × 1024 × 1024 byte.
@@ -383,6 +386,7 @@ impl WorkerConfig {
                 "PHOTO_MAX_BYTES tidak boleh lebih dari {MAX_MEDIA_BYTES}"
             ));
         }
+        let access_ttl_secs = access_ttl_secs(&mut r);
         r.finish(Self {
             common,
             queue_url,
@@ -398,6 +402,7 @@ impl WorkerConfig {
             password_hash,
             kek,
             photo_max_bytes,
+            access_ttl_secs,
         })
     }
 }
@@ -494,6 +499,11 @@ impl DatabaseConfig {
     }
 }
 
+/// `JWT_ACCESS_TTL_SECS`, bawaan 12 jam (PRD AUTH-09); dibaca `ezcbt-api` dan `ezcbt-worker`.
+fn access_ttl_secs(r: &mut Reader) -> u64 {
+    r.positive("JWT_ACCESS_TTL_SECS", 43_200)
+}
+
 impl JwtConfig {
     fn read(r: &mut Reader) -> Self {
         let access_secret = r.secret("JWT_ACCESS_SECRET");
@@ -513,7 +523,7 @@ impl JwtConfig {
         Self {
             access_secret,
             refresh_secret,
-            access_ttl_secs: r.positive("JWT_ACCESS_TTL_SECS", 43_200),
+            access_ttl_secs: access_ttl_secs(r),
             refresh_ttl_secs: r.positive("JWT_REFRESH_TTL_SECS", 604_800),
         }
     }
@@ -960,6 +970,7 @@ mod tests {
         assert_eq!(c.s3.bucket, "ezcbt");
         assert_eq!(c.password_hash.memory_kib, 19_456);
         assert_eq!(c.photo_max_bytes, 2 * 1024 * 1024);
+        assert_eq!(c.access_ttl_secs, 43_200);
         for secret in [
             "rahasia-db",
             "rahasia-app",
@@ -996,6 +1007,7 @@ mod tests {
             "WORKER_BATCH_SIZE",
             "WORKER_LEASE_SECS",
             "PHOTO_MAX_BYTES",
+            "JWT_ACCESS_TTL_SECS",
         ] {
             let err = WorkerConfig::from_vars(with(vars(), name, "0")).expect_err("nol ditolak");
             assert!(err.to_string().contains(name), "{name}: {err}");

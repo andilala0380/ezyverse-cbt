@@ -5,17 +5,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use application::identity::RevocationNotice;
 use application::photo_import::RunPhotoImport;
 use application::question_bank::import::RunQuestionImport;
+use application::staff_import::RunStaffImport;
 use application::student_import::RunStudentImport;
 use infrastructure::archive::ZipArchives;
 use infrastructure::crypto::KeyRing;
-use infrastructure::dragonfly::{self, DragonflyPublisher};
+use infrastructure::dragonfly::{self, DragonflyPublisher, DragonflyRevocations};
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgPartitionMaintenance, PgQuestions, PgStudents,
-    PgTenantJobs, connect_pool,
+    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgPartitionMaintenance, PgQuestions, PgStaff,
+    PgStudents, PgTenantJobs, connect_pool,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -23,6 +25,7 @@ use shared::config::WorkerConfig;
 use worker::assignment_expiry::AssignmentExpiryJob;
 use worker::import_photos::ImportPhotosJob;
 use worker::import_questions::ImportQuestionsJob;
+use worker::import_staff::ImportStaffJob;
 use worker::import_students::ImportStudentsJob;
 use worker::partition::PartitionMaintenanceJob;
 use worker::runner::{JobHandler, Runner, RunnerSettings};
@@ -94,7 +97,24 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
         CalamineSheets,
         PgTenantJobs::new(app_pool.clone()),
         PgStudents::new(app_pool.clone()),
-        PgCardCredentials::new(app_pool.clone(), KeyRing::from_config(&config.kek), hasher),
+        PgCardCredentials::new(
+            app_pool.clone(),
+            KeyRing::from_config(&config.kek),
+            hasher.clone(),
+        ),
+        DragonflyPublisher::new(dragonfly.clone()),
+    );
+    let import_staff = RunStaffImport::new(
+        S3Storage::new(&config.s3),
+        CalamineSheets,
+        PgTenantJobs::new(app_pool.clone()),
+        PgStaff::new(app_pool.clone()),
+        hasher,
+        RevocationNotice::new(
+            DragonflyRevocations::new(dragonfly.clone()),
+            DragonflyPublisher::new(dragonfly.clone()),
+            Duration::from_secs(config.access_ttl_secs),
+        ),
         DragonflyPublisher::new(dragonfly.clone()),
     );
     let import_photos = RunPhotoImport::new(
@@ -121,6 +141,7 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
             DragonflyPublisher::new(dragonfly),
         )),
         Arc::new(ImportStudentsJob::new(import_students)),
+        Arc::new(ImportStaffJob::new(import_staff)),
         Arc::new(ImportPhotosJob::new(import_photos)),
         Arc::new(ImportQuestionsJob::new(import_questions)),
     ];

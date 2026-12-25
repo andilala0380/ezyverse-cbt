@@ -726,6 +726,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/system-users/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["import_staff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/system-users/{id}": {
         parameters: {
             query?: never;
@@ -2406,6 +2422,16 @@ export interface components {
             /** Format: int32 */
             max_count: number;
             roles: components["schemas"]["RoleResponse"][];
+        };
+        /** @description Body `multipart/form-data`. */
+        StaffImportForm: {
+            /**
+             * Format: binary
+             * @description Satu berkas `.xlsx`, maks. 5 MB dan 5.000 baris data. Sheet pertama, header di baris 1:
+             *     `username` dan `nama` wajib; `peran` (kode atau nama peran sistem) dan `password` (8–64
+             *     karakter) wajib untuk akun baru. Peran akun yang sudah ada tidak diubah.
+             */
+            file: string;
         };
         StaffListResponse: {
             /** @description Belum dihapus, urut nama lalu username; akun tanpa nama di akhir. */
@@ -5096,6 +5122,42 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk peran `admin_sekolah`; `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `required`, `invalid` untuk `name` dan `role`; `invalid` untuk `password`); `constraint_violation` (`cardinality_max_active`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_staff: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan berkas yang sama dalam 24 jam mengembalikan job yang sama. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["StaffImportForm"];
+            };
+        };
+        responses: {
+            /** @description Berkas diterima; baris dikerjakan job latar. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `users:manage` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; `required`, `too_large`, `type_not_allowed` untuk `file`), `idempotency_conflict` bila kunci sudah dipakai dengan berkas lain. */
             default: {
                 headers: {
                     [name: string]: unknown;

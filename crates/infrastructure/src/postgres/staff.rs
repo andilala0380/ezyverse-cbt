@@ -11,13 +11,13 @@ use application::ports::audit::AuditEntry;
 use application::ports::rbac::{AssignOutcome, AssignmentValidity, NewAssignment};
 use application::ports::staff::{
     CreateStaffOutcome, NewStaff, Staff, StaffPatch, StaffPortError, StaffQuery, StaffRefusal,
-    StaffStore, UpdatedStaff,
+    StaffStore, StaffUsernameOwner, UpdatedStaff,
 };
 use domain::audit::{Actor, AuditAction};
 use domain::authz::RoleId;
 use domain::authz::constraints::{AssignmentScope, CardinalityRule, ConstraintCode};
 use domain::identity::{SessionId, UserId, UserRole, UserStatus};
-use domain::staff::StaffName;
+use domain::staff::{StaffName, StaffUsername};
 use domain::tenant::TenantId;
 use serde_json::json;
 use sqlx::PgPool;
@@ -264,6 +264,40 @@ impl StaffStore for PgStaff {
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
         rows.into_iter().map(Staff::try_from).collect()
+    }
+
+    async fn username_owner(
+        &self,
+        tenant: TenantId,
+        username: &StaffUsername,
+    ) -> Result<StaffUsernameOwner, StaffPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        // EXISTS, bukan LEFT JOIN: nullability kolom join ditebak sqlx dari rencana query.
+        let owner = sqlx::query!(
+            r#"SELECT u.id, u.role,
+                      EXISTS (SELECT 1 FROM staff_profiles sp
+                               WHERE sp.tenant_id = u.tenant_id AND sp.user_id = u.id
+                                 AND sp.deleted_at IS NOT NULL) AS "deleted!"
+                 FROM users u
+                WHERE u.tenant_id = $1 AND lower(u.username) = lower($2)"#,
+            tenant.as_uuid(),
+            username.as_str()
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        let Some(owner) = owner else {
+            return Ok(StaffUsernameOwner::Nobody);
+        };
+        Ok(match UserRole::parse(&owner.role).map_err(port)? {
+            UserRole::Siswa => StaffUsernameOwner::Student,
+            _ if owner.deleted => StaffUsernameOwner::DeletedStaff,
+            role => StaffUsernameOwner::Staff {
+                id: UserId::from_uuid(owner.id),
+                role,
+            },
+        })
     }
 
     async fn create(

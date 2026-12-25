@@ -4,6 +4,7 @@
 //! `access:manage`: tanpa itu izin terkunci dapat diperoleh lewat akun baru atau password baru.
 
 use std::fmt;
+use std::net::IpAddr;
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::RoleAssignmentId;
@@ -121,10 +122,46 @@ struct ChosenPassword {
     generated: bool,
 }
 
-fn audit(who: &Principal, action: AuditAction, id: UserId) -> AuditEntry {
-    let mut entry = AuditEntry::new(Actor::User(who.user), action, Some(who.client_ip));
+fn audit(actor: UserId, ip: IpAddr, action: AuditAction, id: UserId) -> AuditEntry {
+    let mut entry = AuditEntry::new(Actor::User(actor), action, Some(ip));
     entry.resource_type = Some("user".to_owned());
     entry.resource_id = Some(id.to_string());
+    entry
+}
+
+/// Entri `user:create` untuk `staff`.
+pub(crate) fn create_audit(staff: &NewStaff) -> AuditEntry {
+    let mut entry = audit(
+        staff.created_by,
+        staff.ip,
+        AuditAction::UserCreate,
+        staff.id,
+    );
+    entry
+        .details
+        .insert("role".to_owned(), json!(staff.role.as_str()));
+    entry
+}
+
+/// Entri `user:update`: field yang diubah `patch`, tanpa nama dan password.
+pub(crate) fn update_audit(
+    actor: UserId,
+    ip: IpAddr,
+    id: UserId,
+    patch: &StaffPatch,
+) -> AuditEntry {
+    let mut entry = audit(actor, ip, AuditAction::UserUpdate, id);
+    if let Some(active) = patch.active {
+        entry.details.insert("is_active".to_owned(), json!(active));
+    }
+    if patch.name.is_some() {
+        entry.details.insert("name_changed".to_owned(), json!(true));
+    }
+    if patch.password_hash.is_some() {
+        entry
+            .details
+            .insert("password_changed".to_owned(), json!(true));
+    }
     entry
 }
 
@@ -270,10 +307,7 @@ where
             created_by: who.user,
             ip: who.client_ip,
         };
-        let mut entry = audit(who, AuditAction::UserCreate, staff.id);
-        entry
-            .details
-            .insert("role".to_owned(), json!(role.as_str()));
+        let entry = create_audit(&staff);
         match self.store.create(who.tenant, &staff, &entry).await? {
             CreateStaffOutcome::Created(staff) => Ok(SavedStaff {
                 staff: *staff,
@@ -322,18 +356,7 @@ where
             active: input.is_active,
             password_hash,
         };
-        let mut entry = audit(who, AuditAction::UserUpdate, id);
-        if let Some(active) = patch.active {
-            entry.details.insert("is_active".to_owned(), json!(active));
-        }
-        if patch.name.is_some() {
-            entry.details.insert("name_changed".to_owned(), json!(true));
-        }
-        if patch.password_hash.is_some() {
-            entry
-                .details
-                .insert("password_changed".to_owned(), json!(true));
-        }
+        let entry = update_audit(who.user, who.client_ip, id, &patch);
         let mut outcome = self
             .store
             .update(who.tenant, id, &patch, false, &entry)
@@ -356,7 +379,7 @@ where
     /// Soft delete; akun dinonaktifkan, sesinya dicabut, dan username-nya tetap terpakai (Q-142).
     pub async fn delete(&self, who: &Principal, id: UserId) -> Result<(), AppError> {
         self.permit(who, perm::USERS_MANAGE).await?;
-        let entry = audit(who, AuditAction::UserDelete, id);
+        let entry = audit(who.user, who.client_ip, AuditAction::UserDelete, id);
         let mut outcome = self.store.delete(who.tenant, id, false, &entry).await?;
         if outcome == Err(StaffRefusal::LockedRole) {
             self.permit(who, perm::ACCESS_MANAGE).await?;
