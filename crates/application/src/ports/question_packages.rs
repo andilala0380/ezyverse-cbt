@@ -105,7 +105,7 @@ pub struct NewPackage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CreatePackageOutcome {
-    Created(QuestionPackage),
+    Created(Box<QuestionPackage>),
     /// Mapel atau jenis ujian tidak ada atau sudah dihapus.
     Missing {
         subject: bool,

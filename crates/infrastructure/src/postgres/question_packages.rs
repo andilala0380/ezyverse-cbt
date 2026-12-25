@@ -333,7 +333,7 @@ impl QuestionPackageStore for PgQuestionPackages {
             .await?
             .ok_or_else(|| port("paket yang baru dibuat tidak terbaca"))?;
         tx.commit().await.map_err(port)?;
-        Ok(CreatePackageOutcome::Created(created))
+        Ok(CreatePackageOutcome::Created(Box::new(created)))
     }
 
     async fn rename(
