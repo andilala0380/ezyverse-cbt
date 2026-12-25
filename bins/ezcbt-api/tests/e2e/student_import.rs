@@ -10,7 +10,7 @@ use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HOST};
 use axum::http::{Method, Request, StatusCode};
 use domain::identity::UserRole;
-use domain::student_import::MAX_IMPORT_ROWS;
+use domain::sheet_import::MAX_IMPORT_ROWS;
 use domain::tenant::TenantId;
 use infrastructure::crypto::{WrappedDek, card_password_aad};
 use infrastructure::dragonfly::DragonflyPublisher;

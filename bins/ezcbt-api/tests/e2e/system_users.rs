@@ -74,7 +74,7 @@ fn usernames(reply: &Reply) -> Vec<&str> {
 }
 
 /// Akun baru dengan password [`PASSWORD`]; mengembalikan ID-nya.
-async fn account(env: &Env, who: &Login, username: &str, role: &str) -> String {
+pub async fn account(env: &Env, who: &Login, username: &str, role: &str) -> String {
     let reply = create(
         env,
         who,
@@ -85,7 +85,7 @@ async fn account(env: &Env, who: &Login, username: &str, role: &str) -> String {
     reply.body["id"].as_str().expect("id").to_owned()
 }
 
-async fn try_login(env: &Env, username: &str, password: &str) -> Reply {
+pub async fn try_login(env: &Env, username: &str, password: &str) -> Reply {
     let request = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/auth/login")
@@ -97,13 +97,13 @@ async fn try_login(env: &Env, username: &str, password: &str) -> Reply {
     env.send(request.expect("request")).await
 }
 
-async fn me(env: &Env, access: &str) -> StatusCode {
+pub async fn me(env: &Env, access: &str) -> StatusCode {
     call(env, Method::GET, "/api/v1/auth/me", access, None)
         .await
         .status
 }
 
-async fn sql(env: &Env, sql: String) {
+pub async fn sql(env: &Env, sql: String) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
         .execute(&mut env.superuser().await)
         .await
@@ -111,7 +111,7 @@ async fn sql(env: &Env, sql: String) {
 }
 
 /// Peran kustom `key` milik tenant A dengan izin `keys`, ditugaskan ke `user`.
-async fn custom_role(env: &Env, key: &str, keys: &[&str], user: &str) {
+pub async fn custom_role(env: &Env, key: &str, keys: &[&str], user: &str) {
     let keys = keys.join("','");
     sql(
         env,
