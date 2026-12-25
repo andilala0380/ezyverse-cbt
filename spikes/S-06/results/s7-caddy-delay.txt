@@ -1,0 +1,2 @@
+02:58:46 reload paksa caddy-w (stream_close_delay 10m)
+{"level":"info","ts":1798167526.4247022,"msg":"adapted config to JSON","adapter":"caddyfile"}

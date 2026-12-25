@@ -1,0 +1,12 @@
+02:54:26
+{"level":"info","ts":1798167266.7581072,"msg":"using config from file","file":"/etc/caddy/Caddyfile"}
+{"level":"info","ts":1798167266.7605286,"msg":"adapted config to JSON","adapter":"caddyfile"}
+# WS Caddy setelah reload:
+{"at":"2026-12-25T02:54:26.772Z","host":"sekolah-a.goschool.id","ev":"close","conn":2,"code":1001,"reason":""}
+{"at":"2026-12-25T02:54:26.772Z","host":"sekolah-a.goschool.id","ev":"close","conn":1,"code":1001,"reason":""}
+{"at":"2026-12-25T02:54:26.773Z","host":"sekolah-a.goschool.id","ev":"close","conn":0,"code":1001,"reason":""}
+{"at":"2026-12-25T02:54:27.059Z","host":"sekolah-a.goschool.id","ev":"open","conn":0,"opens":2}
+{"at":"2026-12-25T02:54:27.063Z","host":"sekolah-a.goschool.id","ev":"open","conn":1,"opens":2}
+{"at":"2026-12-25T02:54:27.069Z","host":"sekolah-a.goschool.id","ev":"open","conn":2,"opens":2}
+02:55:00 reload dengan stream_close_delay (memutus koneksi lama yang dibuka tanpa delay)
+02:55:08 reload ke konfigurasi dengan stream_close_delay 10m

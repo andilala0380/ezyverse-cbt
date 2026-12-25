@@ -1,0 +1,17 @@
+{"at":"2026-12-25T02:55:21.140Z","host":"cbt.sekolah-uji.sch.id","ev":"open","conn":0,"opens":1}
+{"at":"2026-12-25T02:55:21.141Z","host":"cbt.sekolah-uji.sch.id","ev":"open","conn":1,"opens":1}
+{"at":"2026-12-25T02:55:21.155Z","host":"cbt.sekolah-uji.sch.id","ev":"open","conn":2,"opens":1}
+{"at":"2026-12-25T03:00:21.577Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":300,"maxJumpMs":4,"closes":[0,0,0]}
+{"at":"2026-12-25T03:05:22.090Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":601,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:10:22.553Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":901,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:15:23.021Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":1202,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:20:23.491Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":1502,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:25:23.915Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":1803,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:30:24.383Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":2103,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:35:24.810Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":2404,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:40:25.226Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":2704,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:45:25.637Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":3005,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:50:26.106Z","host":"cbt.sekolah-uji.sch.id","ev":"progress","elapsedS":3305,"maxJumpMs":70,"closes":[0,0,0]}
+{"at":"2026-12-25T03:55:21.585Z","host":"cbt.sekolah-uji.sch.id","ev":"summary","durationS":3600,"maxJumpMs":70,"conns":[{"conn":0,"opens":1,"closes":[],"msgs":59,"probes":59,"rttP50":3,"rttP99":7,"rttMax":7,"connectedS":3600},{"conn":1,"opens":1,"closes":[],"msgs":59,"probes":59,"rttP50":3,"rttP99":6,"rttMax":6,"connectedS":3600},{"conn":2,"opens":1,"closes":[],"msgs":59,"probes":59,"rttP50":3,"rttP99":6,"rttMax":6,"connectedS":3600}]}
+./run.sh: line 132: syntax error near unexpected token `ip'
+EXIT=2

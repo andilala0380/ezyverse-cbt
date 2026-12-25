@@ -1,0 +1,1 @@
+{"at":"2026-12-25T03:57:02.705Z","host":"tidakada.sekolah-uji.sch.id","via":"172.30.6.30","expect":"fail","pass":true,"tls":{"ms":12,"ok":false,"error":"ERR_SSL_TLSV1_UNRECOGNIZED_NAME"},"bootstrap":null}

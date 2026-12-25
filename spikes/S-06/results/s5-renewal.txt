@@ -1,0 +1,24 @@
+# Perpanjangan di Caddy utama (UTC); sertifikat Pebble 30 menit
+02:48:02 certificate obtained successfully sekolah-a.goschool.id
+02:48:03 certificate renewed successfully sekolah-a.goschool.id
+02:48:03 certificate obtained successfully sekolah-c.ezyverse.id
+02:48:05 certificate obtained successfully cbt.sekolah-uji.sch.id
+02:48:05 certificate renewed successfully sekolah-c.ezyverse.id
+02:48:06 certificate renewed successfully cbt.sekolah-uji.sch.id
+02:48:07 certificate renewed successfully cbt.sekolah-uji.sch.id
+02:48:07 certificate renewed successfully sekolah-c.ezyverse.id
+02:48:07 certificate renewed successfully sekolah-a.goschool.id
+02:49:10 certificate renewed successfully cbt.sekolah-uji.sch.id
+02:50:20 certificate renewed successfully sekolah-a.goschool.id
+02:52:10 certificate renewed successfully sekolah-a.goschool.id
+02:53:31 certificate obtained successfully baru.sekolah-uji.sch.id
+02:53:32 certificate renewed successfully baru.sekolah-uji.sch.id
+02:54:28 certificate renewed successfully sekolah-a.goschool.id
+02:55:09 certificate renewed successfully sekolah-a.goschool.id
+02:55:21 certificate renewed successfully cbt.sekolah-uji.sch.id
+03:26:33 certificate renewed successfully cbt.sekolah-uji.sch.id
+03:26:34 certificate renewed successfully sekolah-c.ezyverse.id
+03:26:34 certificate renewed successfully cbt.sekolah-uji.sch.id
+03:26:35 certificate renewed successfully sekolah-c.ezyverse.id
+# Penerbitan yang pernah dimulai untuk host yang ditolak: 0
+identitas host ditolak di log Pebble: 0

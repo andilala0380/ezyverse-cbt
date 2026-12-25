@@ -1,0 +1,3 @@
+{"at":"2026-12-25T02:53:28.467Z","host":"baru.sekolah-uji.sch.id","expect":"fail","pass":true,"tls":{"ms":38,"ok":false,"error":"ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR"},"bootstrap":null}
+# setelah baris tenant_domains ditambahkan (tanpa reload Caddy)
+{"at":"2026-12-25T02:53:31.625Z","host":"baru.sekolah-uji.sch.id","expect":"ok","pass":true,"tls":{"ms":1343,"ok":true,"authError":null,"issuer":"Pebble Intermediate CA 7047b7","san":"DNS:baru.sekolah-uji.sch.id","notBefore":"Dec 25 02:53:30 2026 GMT","notAfter":"Dec 25 03:23:29 2026 GMT","serial":"481CFD7981583EDB"},"bootstrap":{"status":200,"kind":"tenant","tenant":"SMA Contoh A"}}

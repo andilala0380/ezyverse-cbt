@@ -1,0 +1,17 @@
+{"at":"2026-12-25T02:52:10.941Z","host":"npm-a.goschool.id","ev":"open","conn":0,"opens":1}
+{"at":"2026-12-25T02:52:10.953Z","host":"npm-a.goschool.id","ev":"open","conn":1,"opens":1}
+{"at":"2026-12-25T02:52:10.967Z","host":"npm-a.goschool.id","ev":"open","conn":2,"opens":1}
+{"at":"2026-12-25T02:57:11.413Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":300,"maxJumpMs":13,"closes":[0,0,0]}
+{"at":"2026-12-25T03:02:11.848Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":601,"maxJumpMs":13,"closes":[0,0,0]}
+{"at":"2026-12-25T03:07:12.281Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":901,"maxJumpMs":13,"closes":[0,0,0]}
+{"at":"2026-12-25T03:12:12.734Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":1202,"maxJumpMs":13,"closes":[0,0,0]}
+{"at":"2026-12-25T03:17:13.251Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":1502,"maxJumpMs":67,"closes":[0,0,0]}
+{"at":"2026-12-25T03:22:13.649Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":1803,"maxJumpMs":67,"closes":[0,0,0]}
+{"at":"2026-12-25T03:27:14.073Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":2103,"maxJumpMs":67,"closes":[0,0,0]}
+{"at":"2026-12-25T03:32:14.504Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":2404,"maxJumpMs":67,"closes":[0,0,0]}
+{"at":"2026-12-25T03:37:14.935Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":2704,"maxJumpMs":67,"closes":[0,0,0]}
+{"at":"2026-12-25T03:42:15.348Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":3004,"maxJumpMs":67,"closes":[0,0,0]}
+{"at":"2026-12-25T03:47:15.763Z","host":"npm-a.goschool.id","ev":"progress","elapsedS":3305,"maxJumpMs":67,"closes":[0,0,0]}
+{"at":"2026-12-25T03:52:11.186Z","host":"npm-a.goschool.id","ev":"summary","durationS":3600,"maxJumpMs":67,"conns":[{"conn":0,"opens":1,"closes":[],"msgs":59,"probes":59,"rttP50":3,"rttP99":9,"rttMax":9,"connectedS":3600},{"conn":1,"opens":1,"closes":[],"msgs":59,"probes":59,"rttP50":3,"rttP99":9,"rttMax":9,"connectedS":3600},{"conn":2,"opens":1,"closes":[],"msgs":59,"probes":59,"rttP50":3,"rttP99":9,"rttMax":9,"connectedS":3600}]}
+./run.sh: line 132: syntax error near unexpected token `ip'
+EXIT=2

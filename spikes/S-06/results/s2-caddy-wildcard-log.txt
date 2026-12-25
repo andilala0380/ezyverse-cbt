@@ -1,0 +1,14 @@
+02:56:46.743 info tls.obtain acquiring lock *.goschool.id  
+02:56:46.743 info tls.obtain acquiring lock *.ezyverse.id  
+02:56:46.749 info tls.obtain lock acquired *.goschool.id  
+02:56:46.749 info tls.obtain lock acquired *.ezyverse.id  
+02:56:46.749 info tls.obtain obtaining certificate *.goschool.id  
+02:56:46.750 info tls.obtain obtaining certificate *.ezyverse.id  
+02:56:46.780 info http.acme_client trying to solve challenge *.ezyverse.id dns-01 
+02:56:47.041 info http.acme_client trying to solve challenge *.goschool.id dns-01 
+02:56:50.104 info http.acme_client got renewal info   
+02:56:50.121 info tls.obtain certificate obtained successfully *.ezyverse.id  
+02:56:50.121 info tls.obtain releasing lock *.ezyverse.id  
+02:56:50.361 info http.acme_client got renewal info   
+02:56:50.410 info tls.obtain certificate obtained successfully *.goschool.id  
+02:56:50.410 info tls.obtain releasing lock *.goschool.id  

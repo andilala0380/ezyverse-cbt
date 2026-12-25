@@ -1,0 +1,10 @@
+{"at":"2026-12-25T02:58:01.098Z","host":"wtest.goschool.id","ev":"open","conn":0,"opens":1}
+{"at":"2026-12-25T02:58:01.100Z","host":"wtest.goschool.id","ev":"open","conn":1,"opens":1}
+{"at":"2026-12-25T03:03:01.548Z","host":"wtest.goschool.id","ev":"progress","elapsedS":300,"maxJumpMs":4,"closes":[0,0]}
+{"at":"2026-12-25T03:08:01.982Z","host":"wtest.goschool.id","ev":"progress","elapsedS":601,"maxJumpMs":4,"closes":[0,0]}
+{"at":"2026-12-25T03:08:46.475Z","host":"wtest.goschool.id","ev":"close","conn":0,"code":1001,"reason":""}
+{"at":"2026-12-25T03:08:46.478Z","host":"wtest.goschool.id","ev":"close","conn":1,"code":1001,"reason":""}
+{"at":"2026-12-25T03:08:47.210Z","host":"wtest.goschool.id","ev":"open","conn":0,"opens":2}
+{"at":"2026-12-25T03:08:47.214Z","host":"wtest.goschool.id","ev":"open","conn":1,"opens":2}
+{"at":"2026-12-25T03:12:01.492Z","host":"wtest.goschool.id","ev":"summary","durationS":840,"maxJumpMs":137,"conns":[{"conn":0,"opens":2,"closes":[{"at":"2026-12-25T03:08:46.475Z","code":1001,"reason":""}],"msgs":13,"probes":13,"rttP50":3,"rttP99":7,"rttMax":7,"connectedS":840},{"conn":1,"opens":2,"closes":[{"at":"2026-12-25T03:08:46.478Z","code":1001,"reason":""}],"msgs":13,"probes":13,"rttP50":3,"rttP99":7,"rttMax":7,"connectedS":840}]}
+EXIT=1

@@ -1,0 +1,9 @@
+sekolah-a.goschool.id 7 02:48:01 02:48:02 02:48:06 02:50:19 02:52:08 02:54:27 02:55:08
+sekolah-c.ezyverse.id 5 02:48:02 02:48:03 02:48:06 03:26:33 03:26:34
+cbt.sekolah-uji.sch.id 7 02:48:03 02:48:05 02:48:06 02:49:09 02:55:20 03:26:32 03:26:33
+belum.sekolah-uji.sch.id 2 02:48:05x 02:48:06x
+tidakada.sekolah-uji.sch.id 2 02:48:05x 02:48:06x
+npm-baru.sekolah-uji.sch.id 1 02:49:42x
+baru.sekolah-uji.sch.id 3 02:53:28x 02:53:30 02:53:31
+tidak.ada.goschool.id 1 02:57:20x
+goschool.id 1 03:27:18x

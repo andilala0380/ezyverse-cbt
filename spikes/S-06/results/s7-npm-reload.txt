@@ -1,0 +1,26 @@
+02:53:39
+{"at":"2026-12-25T02:53:44.942Z","host":"npm-baru.sekolah-uji.sch.id","certId":4,"proxyHostId":4,"certMs":3206,"proxyHostMs":369}
+{"at":"2026-12-25T02:53:46.111Z","host":"npm-baru.sekolah-uji.sch.id","expect":"ok","pass":true,"tls":{"ms":20,"ok":true,"authError":null,"issuer":"Pebble Intermediate CA 7047b7","san":"DNS:npm-baru.sekolah-uji.sch.id","notBefore":"Dec 25 02:53:43 2026 GMT","notAfter":"Dec 25 03:23:42 2026 GMT","serial":"7A6BCC59E9E6FAC8"},"bootstrap":{"status":404,"kind":null,"tenant":null}}
+# WS NPM setelah reload:
+worker_shutdown_timeout: tidak diatur
+217 nginx: master process nginx 
+455 nginx: worker process is shutting down 
+456 nginx: worker process is shutting down 
+459 nginx: worker process is shutting down 
+508 nginx: worker process 
+509 nginx: worker process 
+510 nginx: worker process 
+511 nginx: worker process 
+512 nginx: worker process 
+513 nginx: worker process 
+514 nginx: worker process 
+515 nginx: worker process 
+516 nginx: worker process 
+517 nginx: worker process 
+518 nginx: worker process 
+519 nginx: worker process 
+520 nginx: worker process 
+521 nginx: worker process 
+522 nginx: worker process 
+523 nginx: worker process 
+524 nginx: cache manager process 

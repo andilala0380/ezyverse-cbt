@@ -1,0 +1,104 @@
+# Spike S-06: reverse proxy dengan TLS on-demand (Q-141 opsi c, tahap a).
+# Semua sertifikat diterbitkan Pebble (ACME uji), bukan Let's Encrypt. Data sintetis.
+# Dijalankan lewat run.sh, yang menyiapkan .run/ (kunci TSIG, zona DNS) dan variabel lingkungan.
+name: ezcbt-s06
+
+networks:
+  s06:
+    ipam:
+      config:
+        - subnet: 172.30.6.0/24
+  dev:
+    name: ezcbt-dev_default
+    external: true
+
+services:
+  # DNS otoritatif tiruan untuk goschool.id, ezyverse.id, sekolah-uji.sch.id. Menerima pembaruan
+  # RFC 2136 bertanda TSIG (DNS-01 untuk wildcard).
+  bind:
+    image: internetsystemsconsortium/bind9:9.20
+    # named membuang hak root sendiri; konfigurasi disalin dari mount ke /etc/bind milik user bind.
+    user: root
+    entrypoint: ["sh", "-c", "cp /run/s06/* /etc/bind/ && chown -R bind:bind /etc/bind && exec named -g -u bind -c /etc/bind/named.conf"]
+    volumes:
+      - ./.run/bind:/run/s06
+    networks:
+      s06:
+        ipv4_address: 172.30.6.53
+
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:latest
+    command: ["-config", "/s06/${PEBBLE_CONFIG:-pebble-caddy.json}", "-dnsserver", "172.30.6.53:53"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+    volumes:
+      - ./pebble:/s06:ro
+    networks:
+      s06:
+        ipv4_address: 172.30.6.10
+
+  # Pemeriksaan "boleh terbit?" untuk on_demand_tls.ask (prototipe; bukan endpoint produksi).
+  ask:
+    image: node:26
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      ASK_DATABASE_URL: ${ASK_DATABASE_URL}
+      ASK_BASE_DOMAINS: goschool.id,ezyverse.id
+    volumes:
+      - ./ask:/app
+    networks:
+      s06:
+        ipv4_address: 172.30.6.11
+      dev: {}
+
+  # ezcbt-api dev (binary debug dari volume target bersama), di belakang proxy.
+  api:
+    image: rust:1.100.1
+    working_dir: /w
+    command: ["sh", "-c", ". /w/spikes/S-06/api-env.sh && exec target/debug/ezcbt-api"]
+    volumes:
+      - ../..:/w
+      - ezcbt-target:/w/target
+    networks:
+      s06:
+        ipv4_address: 172.30.6.12
+      dev: {}
+
+  caddy:
+    build: ./caddy
+    image: ezcbt-s06-caddy
+    environment:
+      TSIG_SECRET: ${TSIG_SECRET}
+    volumes:
+      - ./caddy/${CADDYFILE:-Caddyfile.ondemand}:/etc/caddy/Caddyfile:ro
+      - ./pebble/pebble.minica.pem:/s06/pebble.minica.pem:ro
+      - caddy-data:/data
+    networks:
+      s06:
+        ipv4_address: 172.30.6.20
+
+  npm:
+    image: jc21/nginx-proxy-manager:latest
+    environment:
+      # certbot ke Pebble (LE_SERVER = --server); CA direktori Pebble dipercaya lewat REQUESTS_CA_BUNDLE.
+      LE_SERVER: https://pebble:14000/dir
+      REQUESTS_CA_BUNDLE: /s06/pebble.minica.pem
+      DISABLE_IPV6: "true"
+      INITIAL_ADMIN_EMAIL: admin@s06.example
+      INITIAL_ADMIN_PASSWORD: ${NPM_ADMIN_PASSWORD}
+    volumes:
+      - ./pebble/pebble.minica.pem:/s06/pebble.minica.pem:ro
+      - npm-data:/data
+      - npm-le:/etc/letsencrypt
+    networks:
+      s06:
+        ipv4_address: 172.30.6.30
+
+volumes:
+  caddy-data: {}
+  npm-data: {}
+  npm-le: {}
+  ezcbt-target:
+    external: true
