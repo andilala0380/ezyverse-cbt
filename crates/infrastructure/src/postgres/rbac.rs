@@ -104,7 +104,10 @@ async fn insert_edge(
     Ok(true)
 }
 
-async fn role_id_by_key(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Uuid>, sqlx::Error> {
+pub(super) async fn role_id_by_key(
+    tx: &mut TenantTx<'_>,
+    key: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar!(
         "SELECT id FROM roles WHERE tenant_id = $1 AND key = $2",
         tx.tenant_id().as_uuid(),
@@ -225,10 +228,29 @@ pub(super) async fn seed_in(
     }
     outcome.assignments_created = usize::try_from(assign_account_roles(tx, actor).await?)?;
     outcome.constraints_created = usize::try_from(seed_system_constraints(tx, actor).await?)?;
+    mark_primary_admin(tx).await?;
     if outcome != SeedOutcome::default() {
         bump_epoch(tx).await?;
     }
     Ok(outcome)
+}
+
+/// Admin utama (SET-05, Q-142): `admin_sekolah` tertua, bila tenant belum punya. Saat provisioning
+/// itu admin pertama yang baru dibuat. Tidak memengaruhi izin, jadi `authz_epoch` tidak naik.
+async fn mark_primary_admin(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET is_primary = true
+          WHERE tenant_id = $1
+            AND id = (SELECT id FROM users
+                       WHERE tenant_id = $1 AND role = $2
+                       ORDER BY created_at, id LIMIT 1)
+            AND NOT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND is_primary)",
+        tx.tenant_id().as_uuid(),
+        UserRole::AdminSekolah.as_str()
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 /// Galat [`seed_in`].
@@ -581,7 +603,7 @@ fn to_u32(value: i32) -> Result<u32, sqlx::Error> {
 }
 
 /// `role_cardinality` peran `role`, bila ada.
-async fn load_cardinality(
+pub(super) async fn load_cardinality(
     tx: &mut TenantTx<'_>,
     role: Uuid,
 ) -> Result<Option<CardinalityRule>, sqlx::Error> {
@@ -783,7 +805,7 @@ async fn master_scope_check(
     Ok(None)
 }
 
-async fn assign_in(
+pub(super) async fn assign_in(
     tx: &mut TenantTx<'_>,
     a: &NewAssignment,
     audit: &AuditEntry,

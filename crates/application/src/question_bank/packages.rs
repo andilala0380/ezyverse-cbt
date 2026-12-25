@@ -514,6 +514,7 @@ pub(crate) mod tests {
             exam_type_id: ExamTypeId::from_uuid(EXAM_TYPE),
             owner_id: owner,
             owner_username: "guru".to_owned(),
+            owner_name: Some("Bu Guru".to_owned()),
             shares,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,

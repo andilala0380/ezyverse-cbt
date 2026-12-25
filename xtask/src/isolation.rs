@@ -333,6 +333,7 @@ mod tests {
                 "session_active_roles",
                 "sessions",
                 "sod_constraints",
+                "staff_profiles",
                 "students",
                 "subjects",
                 "tenant_domains",

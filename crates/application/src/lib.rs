@@ -17,6 +17,7 @@ pub mod rbac;
 pub mod realtime;
 pub mod review;
 pub mod session_roles;
+pub mod staff;
 pub mod student_exams;
 pub mod student_import;
 pub mod tenancy;

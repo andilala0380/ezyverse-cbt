@@ -53,11 +53,13 @@ pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 pub mod perm {
     use super::{
         AUTHORING, EXAM_OWNED, EXAM_READ, ExamRes, Locked, Normal, PermissionDef, QuestionPackage,
-        TENANT, TenantRes, p,
+        Sensitive, TENANT, TenantRes, p,
     };
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
     pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, TenantRes);
+    pub const USERS_VIEW: &PermissionDef = &p("users:view", Normal, TENANT, TenantRes);
+    pub const USERS_MANAGE: &PermissionDef = &p("users:manage", Sensitive, TENANT, TenantRes);
     pub const MASTER_VIEW: &PermissionDef = &p("master:view", Normal, TENANT, TenantRes);
     pub const MASTER_MANAGE: &PermissionDef = &p("master:manage", Normal, TENANT, TenantRes);
     /// Sumber dayanya tenant, karena yang dibuat belum ada (Q-117); dipakai juga untuk upload media.
@@ -118,11 +120,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("master:view", Normal, TENANT, TenantRes),
     p("master:manage", Normal, TENANT, TenantRes),
     p("accounts:unlock", Normal, TENANT, User),
-    p("users:view", Normal, TENANT, TenantRes),
+    *perm::USERS_VIEW,
     p("credentials:reset", Sensitive, TENANT_CLASS, User),
     p("credentials:decrypt", Locked, TENANT_CLASS, User),
     // Pengaturan sekolah, pengguna, kontrol akses, audit.
-    p("users:manage", Sensitive, TENANT, TenantRes),
+    *perm::USERS_MANAGE,
     p("settings:view", Normal, TENANT, TenantRes),
     p("settings:update", Sensitive, TENANT, TenantRes),
     p("settings:security", Locked, TENANT, TenantRes),

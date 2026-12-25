@@ -44,6 +44,7 @@ struct PackageRow {
     exam_type_id: Uuid,
     owner_id: Uuid,
     owner_username: String,
+    owner_name: Option<String>,
     locked: bool,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
@@ -69,6 +70,7 @@ fn package(
         exam_type_id: ExamTypeId::from_uuid(row.exam_type_id),
         owner_id: UserId::from_uuid(row.owner_id),
         owner_username: row.owner_username,
+        owner_name: row.owner_name,
         shares,
         locked: row.locked,
         created_at: row.created_at,
@@ -122,11 +124,12 @@ async fn fetch_package(
     let row = sqlx::query_as!(
         PackageRow,
         r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,
-                  u.username AS owner_username,
+                  u.username AS owner_username, sp.name AS "owner_name?",
                   question_package_locked(p.tenant_id, p.id) AS "locked!",
                   p.created_at, p.updated_at
              FROM question_packages p
              JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
+             LEFT JOIN staff_profiles sp ON sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id
             WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL"#,
         tx.tenant_id().as_uuid(),
         id.as_uuid()
@@ -215,11 +218,12 @@ impl QuestionPackageStore for PgQuestionPackages {
         let rows = sqlx::query_as!(
             PackageRow,
             r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id,
-                      p.owner_id, u.username AS owner_username,
+                      p.owner_id, u.username AS owner_username, sp.name AS "owner_name?",
                       question_package_locked(p.tenant_id, p.id) AS "locked!",
                       p.created_at, p.updated_at
                  FROM question_packages p
                  JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
+                 LEFT JOIN staff_profiles sp ON sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id
                 WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
                   AND ($2::uuid IS NULL OR p.owner_id = $2
                        OR EXISTS (SELECT 1 FROM question_package_shares s

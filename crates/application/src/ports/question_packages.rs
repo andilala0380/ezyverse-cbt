@@ -49,8 +49,9 @@ pub struct QuestionPackage {
     pub grade_level: u8,
     pub exam_type_id: ExamTypeId,
     pub owner_id: UserId,
-    /// `users.username` pemilik; nama guru menyusul bersama `staff_profiles` (F1-03.1, Q-125).
     pub owner_username: String,
+    /// `staff_profiles.name` pemilik; `None` bila akunnya tanpa profil (Q-125, Q-142).
+    pub owner_name: Option<String>,
     /// Urut ID pengguna.
     pub shares: Vec<PackageShare>,
     /// Sudah dikerjakan peserta: soal dan wacananya tidak dapat diubah lagi (QB-12, Q-135).

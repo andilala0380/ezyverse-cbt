@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET is_primary = true\n          WHERE tenant_id = $1\n            AND id = (SELECT id FROM users\n                       WHERE tenant_id = $1 AND role = $2\n                       ORDER BY created_at, id LIMIT 1)\n            AND NOT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND is_primary)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "948e4a9e6bc488fd9857d16d19efe97ba8ee7fb6dd60010cfa59c3830080dfa6"
+}

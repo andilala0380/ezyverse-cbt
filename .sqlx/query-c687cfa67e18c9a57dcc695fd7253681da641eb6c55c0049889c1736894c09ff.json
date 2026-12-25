@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT role_id FROM user_role_assignments\n          WHERE tenant_id = $1 AND user_id = $2 AND scope_type = 'tenant'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_role_assignments",
+            "name": "role_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c687cfa67e18c9a57dcc695fd7253681da641eb6c55c0049889c1736894c09ff"
+}

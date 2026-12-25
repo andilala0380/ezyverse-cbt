@@ -25,6 +25,9 @@ text_enum!(AuthzError;
         CardinalityMaxActive => "cardinality_max_active",
         PrerequisiteScope => "prerequisite_scope",
         PrerequisiteActiveStaff => "prerequisite_active_staff",
+        // Proteksi akun staf (SET-05, Q-142): akun sendiri dan admin utama.
+        SelfAccount => "self_account",
+        PrimaryAdmin => "primary_admin",
     }
 );
 

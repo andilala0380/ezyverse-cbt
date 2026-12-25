@@ -147,8 +147,9 @@ pub struct PackageResponse {
     pub exam_type_id: String,
     /// Pembuat dan pemilik paket.
     pub owner_id: String,
-    /// Username pemilik; nama guru menyusul bersama data staf (F1-03.1).
     pub owner_username: String,
+    /// Nama guru pemilik; `null` bila akunnya belum punya nama.
+    pub owner_name: Option<String>,
     /// Urut `user_id`.
     pub shares: Vec<PackageShareResponse>,
     /// `true` bila paket sudah dikerjakan peserta (ada peserta yang pernah mulai ujian dengan paket
@@ -172,6 +173,7 @@ impl From<QuestionPackage> for PackageResponse {
             exam_type_id: package.exam_type_id.to_string(),
             owner_id: package.owner_id.to_string(),
             owner_username: package.owner_username,
+            owner_name: package.owner_name,
             shares: package
                 .shares
                 .into_iter()
