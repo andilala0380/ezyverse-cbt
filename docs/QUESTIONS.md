@@ -1402,7 +1402,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) (a) sekarang; (b) dijalankan sebelum ADR diubah ke `Accepted`.
 - Jawaban: (c) — pemilik produk, 2026-12-25. HyperNGX tidak disebutkan lokasinya; perbandingan memakai Nginx Proxy Manager publik.
 
-## Q-142 · OPEN · 2026-12-25
+## Q-142 · ANSWERED · 2026-12-25
 - Tugas: F1-03.1; memengaruhi F1-03.2 (import) dan F1-15.2 (halaman guru/staf)
 - Dokumen: Q-109 (a) (`/admin/system-users`, `users:view`/`users:manage`); PRD MST-08 ("Guru dan staf: CRUD"); PRD SET-05 ("proteksi hapus akun sendiri, admin utama, dan admin aktif terakhir; halaman tetap terbuka walau ada data akun tidak lengkap"); PRD 8 (`staff_profiles` tanpa rincian kolom); PRD 3.3 (`users:manage` sensitif, boleh masuk peran kustom; `access:manage` terkunci); PRD 3.4; PRD 10.2 (tanpa password bawaan); Q-037 (`users.role`), Q-061 (daftar `details.constraint`), Q-062 ("penonaktifan akun dicek F1-03"), Q-102 (password acak sekali tampil), Q-108, Q-114, Q-125 (`owner_name` menyusul F1-03.1)
 - Pertanyaan: (1) Kolom `staff_profiles` selain nama? (2) Aturan username dan password staf: diketik, dibuat server, atau keduanya, dan apakah tampil di respons? (3) Peran apa yang bisa dipilih saat akun dibuat, dan bolehkah diubah lewat rute ini? (4) Bolehkah pemegang `users:manage` tanpa `access:manage` membuat akun Admin Sekolah atau mengganti password Admin Sekolah? (5) Bagaimana "admin utama" dikenali? (6) Apa arti hapus, dan kode apa untuk ketiga proteksi SET-05? (7) Bagaimana akun tanpa `staff_profiles` (misalnya admin pertama) ditampilkan? (8) Urutan, pencarian, dan filter daftar?
@@ -1421,4 +1421,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Paket soal.** Respons paket ditambah `owner_name` (nullable), sesuai Q-125.
   - (b) Seperti (a), ditambah `nip` opsional (18 digit, unik per tenant) dan `phone` opsional di profil.
   - (c) Seperti (a), tetapi peran juga bisa diubah lewat `PATCH role` di rute ini, dengan pemeriksaan yang sama.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-25.
