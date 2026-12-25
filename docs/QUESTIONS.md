@@ -1386,3 +1386,18 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi respons penugasan ditambah label rujukan (`exam_title`, `class_code`, dst.); mengubah kontrak respons, lewat ADR.
   - (c) Seperti (a), tetapi kelas atau mapel yang tidak ada → 422 `validation_failed` (`scope.class_id`/`scope.subject_id`: `invalid`), bukan 404.
 - Jawaban: (a) — pemilik produk, 2026-12-25.
+
+## Q-141 · OPEN · 2026-12-25
+- Tugas: S-06
+- Dokumen: TASKLIST.md §2 (S-06), ARCHITECTURE-BACKEND.md §19.2, §20 (V-07), PRD §4.3, PLT-07
+- Pertanyaan: (1) Di mana sertifikat diuji? Kriteria lulus meminta sertifikat terbit untuk `*.goschool.id`, `*.ezyverse.id`, dan 1 domain kustom. Itu butuh host publik dengan port 80/443, kendali DNS kedua domain, dan (untuk sertifikat wildcard lewat DNS-01) token API penyedia DNS. Tidak ada satu pun yang tertulis. (2) Dari mana HyperNGX ("Nginx Proxy Manager internal") diperoleh: repo, image, atau dokumentasinya? (3) TLS on-demand perlu pemeriksaan "domain ini boleh diberi sertifikat?" (Caddy: `on_demand_tls.ask`) agar orang tidak bisa memicu penerbitan untuk domain sembarang. Endpoint ini tidak ada di BE.
+- Dampak bila salah: tanpa host publik dan DNS, penerbitan sertifikat sungguhan tidak bisa dibuktikan; tanpa HyperNGX, perbandingan hanya satu kandidat; pemeriksaan domain yang ditebak bisa membuka penyalahgunaan kuota ACME atau memakai kontrak yang belum disetujui.
+- Opsi yang terlihat:
+  - (a) Spike lokal dulu, sertifikat sungguhan di tugas infrastruktur produksi.
+    - **ACME tiruan.** Docker Compose dengan Pebble (server ACME uji dari Let's Encrypt) dan `pebble-challtestsrv` sebagai DNS. `*.goschool.id`, `*.ezyverse.id`, dan `cbt.sekolah-uji.sch.id` diarahkan ke proxy di DNS tiruan itu. Diuji: penerbitan on-demand per host (HTTP-01/TLS-ALPN-01), wildcard lewat DNS-01, penolakan host yang tidak terdaftar, perpanjangan, dan WebSocket 1 jam lewat proxy ke `ezcbt-api` dev.
+    - **Pemeriksaan domain.** Prototipe kecil di `spikes/S-06/` yang membaca `tenant_domains` (subdomain, atau domain kustom dengan `verified_at` terisi). Bentuk endpoint produksinya hanya diusulkan di ADR, bukan dibuat.
+    - **HyperNGX.** Bila tidak tersedia, dibandingkan dengan Nginx Proxy Manager publik sebagai pengganti terdekat, dan ADR mencatat bahwa HyperNGX belum diuji.
+    - Langkah verifikasi dengan Let's Encrypt sungguhan ditulis di ADR sebagai checklist untuk tugas infrastruktur F4.
+  - (b) Pemilik produk menyediakan host publik uji, akses DNS (token API penyedia DNS lewat variabel lingkungan, tidak di repositori), dan satu domain kustom uji. Spike memakai Let's Encrypt staging lalu produksi.
+  - (c) (a) sekarang; (b) dijalankan sebelum ADR diubah ke `Accepted`.
+- Jawaban: (diisi pemilik produk)
