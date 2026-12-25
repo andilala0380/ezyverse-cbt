@@ -1387,7 +1387,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi kelas atau mapel yang tidak ada → 422 `validation_failed` (`scope.class_id`/`scope.subject_id`: `invalid`), bukan 404.
 - Jawaban: (a) — pemilik produk, 2026-12-25.
 
-## Q-141 · OPEN · 2026-12-25
+## Q-141 · ANSWERED · 2026-12-25
 - Tugas: S-06
 - Dokumen: TASKLIST.md §2 (S-06), ARCHITECTURE-BACKEND.md §19.2, §20 (V-07), PRD §4.3, PLT-07
 - Pertanyaan: (1) Di mana sertifikat diuji? Kriteria lulus meminta sertifikat terbit untuk `*.goschool.id`, `*.ezyverse.id`, dan 1 domain kustom. Itu butuh host publik dengan port 80/443, kendali DNS kedua domain, dan (untuk sertifikat wildcard lewat DNS-01) token API penyedia DNS. Tidak ada satu pun yang tertulis. (2) Dari mana HyperNGX ("Nginx Proxy Manager internal") diperoleh: repo, image, atau dokumentasinya? (3) TLS on-demand perlu pemeriksaan "domain ini boleh diberi sertifikat?" (Caddy: `on_demand_tls.ask`) agar orang tidak bisa memicu penerbitan untuk domain sembarang. Endpoint ini tidak ada di BE.
@@ -1400,4 +1400,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - Langkah verifikasi dengan Let's Encrypt sungguhan ditulis di ADR sebagai checklist untuk tugas infrastruktur F4.
   - (b) Pemilik produk menyediakan host publik uji, akses DNS (token API penyedia DNS lewat variabel lingkungan, tidak di repositori), dan satu domain kustom uji. Spike memakai Let's Encrypt staging lalu produksi.
   - (c) (a) sekarang; (b) dijalankan sebelum ADR diubah ke `Accepted`.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (c) — pemilik produk, 2026-12-25. HyperNGX tidak disebutkan lokasinya; perbandingan memakai Nginx Proxy Manager publik.
