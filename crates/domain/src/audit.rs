@@ -46,6 +46,10 @@ text_enum!(AuditError;
         ExamCreate => "exam:create",
         ExamUpdate => "exam:update",
         ExamDelete => "exam:delete",
+        // Akun guru dan staf (F1-03.1, Q-142); detailnya tidak memuat password.
+        UserCreate => "user:create",
+        UserUpdate => "user:update",
+        UserDelete => "user:delete",
     }
 );
 

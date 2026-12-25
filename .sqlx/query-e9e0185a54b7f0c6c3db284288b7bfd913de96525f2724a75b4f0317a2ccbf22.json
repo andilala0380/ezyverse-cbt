@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,\n                  u.username AS owner_username,\n                  question_package_locked(p.tenant_id, p.id) AS \"locked!\",\n                  p.created_at, p.updated_at\n             FROM question_packages p\n             JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id\n            WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL",
+  "query": "SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,\n                  u.username AS owner_username,\n                  -- Subkueri, bukan LEFT JOIN: nullability kolom LEFT JOIN ditebak sqlx dari\n                  -- rencana kueri, yang berbeda antar-basis data.\n                  (SELECT sp.name FROM staff_profiles sp\n                    WHERE sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id) AS \"owner_name?\",\n                  question_package_locked(p.tenant_id, p.id) AS \"locked!\",\n                  p.created_at, p.updated_at\n             FROM question_packages p\n             JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id\n            WHERE p.tenant_id = $1 AND p.id = $2 AND p.deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -93,12 +93,18 @@
       },
       {
         "ordinal": 8,
+        "name": "owner_name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
         "name": "locked!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -109,7 +115,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -136,9 +142,10 @@
       false,
       false,
       null,
+      null,
       false,
       false
     ]
   },
-  "hash": "16ec27dfc66d5ac77b59caa65cc0951e3526f916b5da92a4c33df8b12a6d37fc"
+  "hash": "e9e0185a54b7f0c6c3db284288b7bfd913de96525f2724a75b4f0317a2ccbf22"
 }

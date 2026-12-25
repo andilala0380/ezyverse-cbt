@@ -316,6 +316,46 @@ async fn seed_ulang_tidak_mengembalikan_izin_yang_dicabut_dan_menugaskan_penggun
     assert_eq!(restored, 0);
 }
 
+/// SET-05, Q-142: seed menandai `admin_sekolah` tertua sebagai admin utama, sekali saja.
+#[tokio::test]
+async fn seed_menandai_satu_admin_utama_tertua_dan_tidak_berpindah() {
+    let db = postgres().await;
+    let newer = add_user(&db, "admin-baru", "admin_sekolah").await;
+    let oldest = add_user(&db, "admin-lama", "admin_sekolah").await;
+    let teacher = add_user(&db, "guru-tertua", "guru").await;
+    let backdate = |user: Uuid, days: i32| {
+        let db = &db;
+        async move {
+            sqlx::query(
+                "UPDATE users SET created_at = now() - make_interval(days => $2) WHERE id = $1",
+            )
+            .bind(user)
+            .bind(days)
+            .execute(&mut db.su().await)
+            .await
+            .expect("mundurkan");
+        }
+    };
+    backdate(oldest, 10).await;
+    backdate(teacher, 20).await;
+    let store = db.store().await;
+    for round in 0..2 {
+        store
+            .seed_system_roles(A, SYSTEM_ROLES, Actor::System)
+            .await
+            .expect("seed");
+        let primary: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM users WHERE tenant_id = $1 AND is_primary")
+                .bind(A.as_uuid())
+                .fetch_all(&mut db.su().await)
+                .await
+                .expect("admin utama");
+        assert_eq!(primary, [oldest], "putaran {round}");
+        // Seed ulang tidak memindahkannya walau kini ada admin yang lebih tua.
+        backdate(newer, 30).await;
+    }
+}
+
 #[tokio::test]
 async fn sisi_hierarki_yang_membentuk_siklus_ditolak() {
     let db = postgres().await;

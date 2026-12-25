@@ -16,13 +16,13 @@ import {
   listScopeExams,
   listScopeRooms,
   listScopeSubjects,
+  listStaff,
   reviewPermission,
   reviewUser,
   setRolePermissions,
   simulate,
   type AssignBody,
   type SimulateBody,
-  type UserRef,
 } from "./api";
 
 type ListParams = { pageSize: PageSize; cursor?: string };
@@ -34,7 +34,7 @@ export const accessKeys = {
   permissions: ["access", "permissions"] as const,
   assignments: (params: AssignmentFilter & ListParams) =>
     ["access", "assignments", params] as const,
-  users: ["access", "users"] as const,
+  users: (sources: UserSources) => ["access", "users", sources] as const,
   constraints: ["access", "constraints"] as const,
   policies: ["access", "policies"] as const,
   whoCan: (params: { key: string } & ListParams) => ["access", "who-can", params] as const,
@@ -42,6 +42,9 @@ export const accessKeys = {
   scopeRefs: (kind: ScopeRefKind) => ["access", "scope-refs", kind] as const,
 };
 
+/** Sumber pemilih pengguna yang boleh dibaca pemanggil. */
+type UserSources = { assignments: boolean; staff: boolean };
+type UserChoice = { id: string; username: string; name: string | null };
 type ScopeRefKind = "exams" | "classes" | "subjects" | "rooms";
 
 const SCOPE_REF_STALE = 60_000;
@@ -109,17 +112,27 @@ export function useAssignments(params: AssignmentFilter & ListParams) {
 }
 
 /**
- * Pengguna yang dapat dipilih (Q-108 a): pengguna unik dari semua halaman penugasan, urut
- * username. Pengguna tanpa penugasan menunggu rute daftar staf F1-03.
+ * Pengguna yang dapat dipilih (Q-108 a), urut username: pengguna unik dari semua halaman penugasan
+ * (termasuk siswa) digabung dengan daftar staf, yang juga memuat akun tanpa penugasan dan namanya.
  */
-export function useAssignableUsers(enabled: boolean) {
+export function useAssignableUsers(sources: UserSources) {
   return useQuery({
-    queryKey: accessKeys.users,
-    enabled,
+    queryKey: accessKeys.users(sources),
+    enabled: sources.assignments || sources.staff,
     queryFn: async () => {
-      const items = await collectAll((cursor) => listAssignments({ cursor, limit: MAX_LIMIT }));
-      const users = new Map<string, UserRef>();
-      for (const item of items) users.set(item.user.id, item.user);
+      const [assignments, staff] = await Promise.all([
+        sources.assignments
+          ? collectAll((cursor) => listAssignments({ cursor, limit: MAX_LIMIT }))
+          : [],
+        sources.staff ? listStaff() : [],
+      ]);
+      const users = new Map<string, UserChoice>();
+      for (const { user } of assignments) {
+        users.set(user.id, { id: user.id, username: user.username, name: null });
+      }
+      for (const { id, username, name } of staff) {
+        users.set(id, { id, username, name: name ?? null });
+      }
       return [...users.values()].sort((a, b) => a.username.localeCompare(b.username));
     },
   });

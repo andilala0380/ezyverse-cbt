@@ -317,25 +317,31 @@ impl SessionStore for PgSessionStore {
         if role.as_deref() != Some(UserRole::Siswa.as_str()) {
             return Ok(None);
         }
-        let revoked = sqlx::query_scalar!(
-            r#"UPDATE sessions SET revoked_at = now()
-               WHERE tenant_id = $1 AND user_id = $2
-                 AND revoked_at IS NULL AND expires_at > now()
-               RETURNING id"#,
-            tenant.as_uuid(),
-            user.as_uuid()
-        )
-        .fetch_all(tx.conn())
-        .await
-        .map_err(port)?;
+        let revoked = revoke_all(&mut tx, user).await.map_err(port)?;
         // Di bawah kunci baris yang sama dengan login, agar login yang mengantre melihat kunci
         // `session` yang sudah dilepas.
         release().await?;
         tx.commit().await.map_err(port)?;
-        Ok(Some(
-            revoked.into_iter().map(SessionId::from_uuid).collect(),
-        ))
+        Ok(Some(revoked))
     }
+}
+
+/// Mencabut semua sesi aktif `user` dan mengembalikan ID-nya.
+pub(super) async fn revoke_all(
+    tx: &mut TenantTx<'_>,
+    user: UserId,
+) -> Result<Vec<SessionId>, sqlx::Error> {
+    let revoked = sqlx::query_scalar!(
+        r#"UPDATE sessions SET revoked_at = now()
+               WHERE tenant_id = $1 AND user_id = $2
+                 AND revoked_at IS NULL AND expires_at > now()
+               RETURNING id"#,
+        tx.tenant_id().as_uuid(),
+        user.as_uuid()
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(revoked.into_iter().map(SessionId::from_uuid).collect())
 }
 
 impl SessionDevices for PgSessionStore {

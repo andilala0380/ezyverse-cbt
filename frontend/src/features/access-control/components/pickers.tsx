@@ -7,7 +7,7 @@ import { SearchableSelect } from "@/shared/ui/searchable-select";
 
 import { useAssignableUsers, usePermissionCatalog } from "../queries";
 
-/** Pengguna dari data penugasan (Q-108 a); daftar itu butuh `access:manage`. */
+/** Pengguna dari data penugasan (`access:manage`) dan daftar staf (`users:view`) (Q-108 a). */
 export function UserPicker({
   id,
   value,
@@ -22,12 +22,16 @@ export function UserPicker({
   label?: string;
 }) {
   const { t } = useTranslation();
-  const canList = useCan("access:manage");
-  const users = useAssignableUsers(canList);
-  if (!canList) {
+  const assignments = useCan("access:manage");
+  const staff = useCan("users:view");
+  const users = useAssignableUsers({ assignments, staff });
+  if (!assignments && !staff) {
     return <p className="text-sm text-muted-foreground">{t("access.users.unavailable")}</p>;
   }
-  const options = (users.data ?? []).map((user) => ({ value: user.id, label: user.username }));
+  const options = (users.data ?? []).map((user) => ({
+    value: user.id,
+    label: user.name ? `${user.name} (${user.username})` : user.username,
+  }));
   return (
     <SearchableSelect
       id={id}

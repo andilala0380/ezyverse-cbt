@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id,\n                      p.owner_id, u.username AS owner_username,\n                      question_package_locked(p.tenant_id, p.id) AS \"locked!\",\n                      p.created_at, p.updated_at\n                 FROM question_packages p\n                 JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id\n                WHERE p.tenant_id = $1 AND p.deleted_at IS NULL\n                  AND ($2::uuid IS NULL OR p.owner_id = $2\n                       OR EXISTS (SELECT 1 FROM question_package_shares s\n                                   WHERE s.tenant_id = p.tenant_id AND s.package_id = p.id\n                                     AND s.user_id = $2))\n                  AND ($3::text IS NULL OR p.code ILIKE $3 OR p.name ILIKE $3)\n                  AND ($4::text IS NULL OR p.code COLLATE \"C\" > $4)\n                ORDER BY p.code COLLATE \"C\"\n                LIMIT $5",
+  "query": "SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id,\n                      p.owner_id, u.username AS owner_username,\n                      (SELECT sp.name FROM staff_profiles sp\n                        WHERE sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id)\n                        AS \"owner_name?\",\n                      question_package_locked(p.tenant_id, p.id) AS \"locked!\",\n                      p.created_at, p.updated_at\n                 FROM question_packages p\n                 JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id\n                WHERE p.tenant_id = $1 AND p.deleted_at IS NULL\n                  AND ($2::uuid IS NULL OR p.owner_id = $2\n                       OR EXISTS (SELECT 1 FROM question_package_shares s\n                                   WHERE s.tenant_id = p.tenant_id AND s.package_id = p.id\n                                     AND s.user_id = $2))\n                  AND ($3::text IS NULL OR p.code ILIKE $3 OR p.name ILIKE $3)\n                  AND ($4::text IS NULL OR p.code COLLATE \"C\" > $4)\n                ORDER BY p.code COLLATE \"C\"\n                LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -93,12 +93,18 @@
       },
       {
         "ordinal": 8,
+        "name": "owner_name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
         "name": "locked!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -109,7 +115,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -139,9 +145,10 @@
       false,
       false,
       null,
+      null,
       false,
       false
     ]
   },
-  "hash": "6eb7110e07a8145facd4d8c42fbd282c8332abbe4202ced14955a38ddb924a38"
+  "hash": "33cf9ad5864d697f98c7d2025aa05bf8d1ff54ca7bb3cd7a7e45870c3f943ff2"
 }

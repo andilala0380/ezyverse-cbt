@@ -30,6 +30,7 @@ const pkg = (id: string, subject: string, examType: string, name: string) => ({
   grade_level: 10,
   owner_id: "u1",
   owner_username: "guru",
+  owner_name: null,
   shares: [],
   locked: false,
   created_at: "2026-12-01T00:00:00Z",

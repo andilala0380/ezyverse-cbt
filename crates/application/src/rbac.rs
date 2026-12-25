@@ -169,39 +169,41 @@ impl<S: RbacStore, P: EventPublisher> AssignRole<S, P> {
                 json!(cmd.scope.scope_type().as_str()),
             ),
         ]);
-        match self
-            .store
-            .assign_role(cmd.tenant, &assignment, &audit)
-            .await?
-        {
-            AssignOutcome::Assigned => {
-                publish_authz_changed(&self.publisher, cmd.tenant).await;
-                Ok(id)
-            }
-            AssignOutcome::UserNotFound => Err(AppError::not_found("user")),
-            AssignOutcome::RoleNotFound => Err(AppError::not_found("role")),
-            AssignOutcome::NotActiveStaff => {
-                Err(violation(ConstraintCode::PrerequisiteActiveStaff, None))
-            }
-            // SSD peran yang dihitung adalah SSD sistem Siswa ↔ staf (Q-060); SSD konflik
-            // kepentingan punya hasilnya sendiri (Q-129).
-            AssignOutcome::Ssd { constraint_id } => Err(violation(
-                ConstraintCode::SsdStudentStaff,
-                Some(("constraint_id", json!(constraint_id.to_string()))),
-            )),
-            AssignOutcome::MaxActive => Err(violation(ConstraintCode::CardinalityMaxActive, None)),
-            AssignOutcome::PlatformRole => platform_role(),
-            AssignOutcome::ExamNotFound => Err(AppError::not_found("exam")),
-            AssignOutcome::ClassNotFound => Err(AppError::not_found("class")),
-            AssignOutcome::SubjectNotFound => Err(AppError::not_found("subject")),
-            AssignOutcome::PrerequisiteScope => {
-                Err(violation(ConstraintCode::PrerequisiteScope, None))
-            }
-            AssignOutcome::ConflictOfInterest { constraint_id } => Err(violation(
-                ConstraintCode::SsdPackageAuthorProctor,
-                Some(("constraint_id", json!(constraint_id.to_string()))),
-            )),
+        assigned(
+            self.store
+                .assign_role(cmd.tenant, &assignment, &audit)
+                .await?,
+        )?;
+        publish_authz_changed(&self.publisher, cmd.tenant).await;
+        Ok(id)
+    }
+}
+
+/// Penugasan yang ditolak menjadi galat; dipakai juga untuk peran awal akun staf (F1-03.1).
+pub(crate) fn assigned(outcome: AssignOutcome) -> Result<(), AppError> {
+    match outcome {
+        AssignOutcome::Assigned => Ok(()),
+        AssignOutcome::UserNotFound => Err(AppError::not_found("user")),
+        AssignOutcome::RoleNotFound => Err(AppError::not_found("role")),
+        AssignOutcome::NotActiveStaff => {
+            Err(violation(ConstraintCode::PrerequisiteActiveStaff, None))
         }
+        // SSD peran yang dihitung adalah SSD sistem Siswa ↔ staf (Q-060); SSD konflik
+        // kepentingan punya hasilnya sendiri (Q-129).
+        AssignOutcome::Ssd { constraint_id } => Err(violation(
+            ConstraintCode::SsdStudentStaff,
+            Some(("constraint_id", json!(constraint_id.to_string()))),
+        )),
+        AssignOutcome::MaxActive => Err(violation(ConstraintCode::CardinalityMaxActive, None)),
+        AssignOutcome::PlatformRole => platform_role(),
+        AssignOutcome::ExamNotFound => Err(AppError::not_found("exam")),
+        AssignOutcome::ClassNotFound => Err(AppError::not_found("class")),
+        AssignOutcome::SubjectNotFound => Err(AppError::not_found("subject")),
+        AssignOutcome::PrerequisiteScope => Err(violation(ConstraintCode::PrerequisiteScope, None)),
+        AssignOutcome::ConflictOfInterest { constraint_id } => Err(violation(
+            ConstraintCode::SsdPackageAuthorProctor,
+            Some(("constraint_id", json!(constraint_id.to_string()))),
+        )),
     }
 }
 

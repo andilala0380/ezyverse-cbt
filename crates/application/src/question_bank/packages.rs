@@ -219,7 +219,7 @@ where
         entry: AuditEntry,
     ) -> Result<QuestionPackage, AppError> {
         match self.store.create(who.tenant, &package, &entry).await? {
-            CreatePackageOutcome::Created(package) => Ok(package),
+            CreatePackageOutcome::Created(package) => Ok(*package),
             CreatePackageOutcome::Missing { subject, exam_type } => {
                 let mut fields = Fields::default();
                 if subject {
@@ -514,6 +514,7 @@ pub(crate) mod tests {
             exam_type_id: ExamTypeId::from_uuid(EXAM_TYPE),
             owner_id: owner,
             owner_username: "guru".to_owned(),
+            owner_name: Some("Bu Guru".to_owned()),
             shares,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
@@ -626,7 +627,7 @@ pub(crate) mod tests {
             let mut created = package(new.owner_id, Vec::new());
             created.id = new.id;
             created.name = new.name.as_str().to_owned();
-            Ok(CreatePackageOutcome::Created(created))
+            Ok(CreatePackageOutcome::Created(Box::new(created)))
         }
 
         async fn rename(

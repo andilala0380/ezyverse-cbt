@@ -158,8 +158,8 @@
   "title": "Access Control",
   "users": {
     "empty": "No users found.",
-    "placeholder": "Search username…",
-    "unavailable": "The user list requires the access management permission. Pick a user from the Who can X results."
+    "placeholder": "Search name or username…",
+    "unavailable": "The user list requires the access management or view users permission. Pick a user from the Who can X results."
   },
   "validity": {
     "range": "{open, select, yes {From {from, date, medium}, no end} other {{from, date, medium} – {until, date, medium}}}"

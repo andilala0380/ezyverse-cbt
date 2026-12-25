@@ -44,6 +44,7 @@ struct PackageRow {
     exam_type_id: Uuid,
     owner_id: Uuid,
     owner_username: String,
+    owner_name: Option<String>,
     locked: bool,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
@@ -69,6 +70,7 @@ fn package(
         exam_type_id: ExamTypeId::from_uuid(row.exam_type_id),
         owner_id: UserId::from_uuid(row.owner_id),
         owner_username: row.owner_username,
+        owner_name: row.owner_name,
         shares,
         locked: row.locked,
         created_at: row.created_at,
@@ -123,6 +125,10 @@ async fn fetch_package(
         PackageRow,
         r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id, p.owner_id,
                   u.username AS owner_username,
+                  -- Subkueri, bukan LEFT JOIN: nullability kolom LEFT JOIN ditebak sqlx dari
+                  -- rencana kueri, yang berbeda antar-basis data.
+                  (SELECT sp.name FROM staff_profiles sp
+                    WHERE sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id) AS "owner_name?",
                   question_package_locked(p.tenant_id, p.id) AS "locked!",
                   p.created_at, p.updated_at
              FROM question_packages p
@@ -216,6 +222,9 @@ impl QuestionPackageStore for PgQuestionPackages {
             PackageRow,
             r#"SELECT p.id, p.code, p.name, p.subject_id, p.grade_level, p.exam_type_id,
                       p.owner_id, u.username AS owner_username,
+                      (SELECT sp.name FROM staff_profiles sp
+                        WHERE sp.tenant_id = p.tenant_id AND sp.user_id = p.owner_id)
+                        AS "owner_name?",
                       question_package_locked(p.tenant_id, p.id) AS "locked!",
                       p.created_at, p.updated_at
                  FROM question_packages p
@@ -329,7 +338,7 @@ impl QuestionPackageStore for PgQuestionPackages {
             .await?
             .ok_or_else(|| port("paket yang baru dibuat tidak terbaca"))?;
         tx.commit().await.map_err(port)?;
-        Ok(CreatePackageOutcome::Created(created))
+        Ok(CreatePackageOutcome::Created(Box::new(created)))
     }
 
     async fn rename(

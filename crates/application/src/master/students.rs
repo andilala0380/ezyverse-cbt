@@ -113,12 +113,12 @@ impl StudentCursor {
 }
 
 /// Teks opsional: `None` atau kosong setelah dipangkas = tidak diisi.
-fn given(text: Option<&str>) -> Option<&str> {
+pub(crate) fn given(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|text| !text.is_empty())
 }
 
 impl Fields {
-    fn required<T, E>(
+    pub(crate) fn required<T, E>(
         &mut self,
         field: &str,
         text: &str,
@@ -136,7 +136,7 @@ impl Fields {
     }
 
     /// `Some(None)` bila tidak diisi; `None` bila tidak sah.
-    fn optional<T, E>(
+    pub(crate) fn optional<T, E>(
         &mut self,
         field: &str,
         text: Option<&str>,
