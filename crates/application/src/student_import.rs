@@ -12,36 +12,30 @@
 //! berakhir, berhasil maupun gagal. Bagian yang sama dengan job unggahan lain ada di
 //! [`crate::upload_job`].
 
-use std::sync::Arc;
-
 use domain::authz::catalog::perm;
+use domain::authz::constraints::ConstraintCode;
 use domain::identity::UserId;
-use domain::student::{CardPassword, StudentId};
-use domain::student_import::{
-    Column, ImportStudent, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, RowChecker, RowError, RowErrorCode,
-    XLSX_CONTENT_TYPE, is_zip, storage_key,
+use domain::sheet_import::{
+    MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, RowError, RowErrorCode, storage_key,
 };
+use domain::student::{CardPassword, StudentId};
+use domain::student_import::{Column, ImportStudent, RowChecker};
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
 use shared::error::AppError;
 use uuid::Uuid;
 
-use crate::media::file_rejected;
 use crate::ports::authz::{Authorizer, Principal, Resource};
-use crate::ports::job_runs::{
-    IdempotentRequest, JobRowError, JobRun, JobRunError, JobStatus, NewJobRun, TenantJobs,
-};
+use crate::ports::job_runs::{JobRun, JobRunError, JobStatus, TenantJobs};
 use crate::ports::realtime::EventPublisher;
+use crate::ports::sheets::{SheetError, SheetReader};
 use crate::ports::storage::{ByteSource, ObjectStorage, StoragePortError};
 use crate::ports::students::{
-    CardCredentials, CreateStudentOutcome, NewStudent, SealedCredentials, SheetError,
-    StudentConflict, StudentPatch, StudentPortError, StudentSheetReader, StudentStore,
-    UpdateStudentOutcome, UsernameOwner,
+    CardCredentials, CreateStudentOutcome, NewStudent, SealedCredentials, StudentConflict,
+    StudentPatch, StudentPortError, StudentStore, UpdateStudentOutcome, UsernameOwner,
 };
-use crate::upload_job::{
-    Chunks, DownloadError, Progress, download, launch, read_limited, remove_object, replayed,
-    request_hash,
-};
+use crate::sheet_import::{Received, enqueue, job_row_error, receive};
+use crate::upload_job::{DownloadError, Progress, download, remove_object};
 
 /// Jenis job (BE §12).
 pub const JOB_KIND: &str = "import_students";
@@ -57,7 +51,7 @@ pub struct StartStudentImport<S, R, J, A> {
 impl<S, R, J, A> StartStudentImport<S, R, J, A>
 where
     S: ObjectStorage,
-    R: StudentSheetReader,
+    R: SheetReader<Column>,
     J: TenantJobs,
     A: Authorizer,
 {
@@ -91,59 +85,25 @@ pub struct ImportPermit<'a, S, R, J, A> {
 impl<S, R, J, A> ImportPermit<'_, S, R, J, A>
 where
     S: ObjectStorage,
-    R: StudentSheetReader,
+    R: SheetReader<Column>,
     J: TenantJobs,
     A: Authorizer,
 {
     /// Membuat job import dari berkas `body` dengan kunci idempoten `key`; mengembalikan
     /// `job_id`. Kunci yang sama dengan berkas yang sama mengembalikan `job_id` yang sama.
     pub async fn start<B: ByteSource>(self, key: Uuid, body: B) -> Result<Uuid, AppError> {
-        let bytes = read_limited(body, MAX_IMPORT_BYTES).await?;
-        let tenant = self.who.tenant;
-        let request = IdempotentRequest {
-            key,
-            user: self.who.user,
-            route: ROUTE,
-            request_hash: request_hash(ROUTE, &bytes),
-        };
-        let jobs = &self.start.jobs;
-        if let Some(id) = replayed(jobs.replay(tenant, &request).await?)? {
-            return Ok(id);
-        }
-        if !is_zip(&bytes) {
-            return Err(file_rejected("type_not_allowed"));
-        }
-        let rows = match self.start.reader.read(bytes.clone(), MAX_IMPORT_ROWS).await {
-            Ok(rows) => rows,
-            Err(SheetError::Unreadable(error)) => {
-                tracing::debug!(%error, "berkas import tidak terbaca");
-                return Err(file_rejected("type_not_allowed"));
-            }
-            Err(SheetError::CompressionRatio) => return Err(file_rejected("compression_ratio")),
-            Err(SheetError::TooManyRows) => return Err(file_rejected("too_large")),
-            Err(error @ SheetError::Failed(_)) => return Err(AppError::internal(error)),
-        };
-        let total = u32::try_from(rows.len()).map_err(AppError::internal)?;
-
-        let id = Uuid::now_v7();
-        let job = NewJobRun {
-            id,
-            kind: JOB_KIND,
-            created_by: self.who.user,
-            total,
-            payload: json!({ "ip": self.who.client_ip.to_string() }),
-        };
-        launch(
-            &self.start.storage,
+        let StartStudentImport {
+            storage,
+            reader,
             jobs,
-            tenant,
-            &request,
-            &job,
-            &storage_key(tenant, id),
-            XLSX_CONTENT_TYPE,
-            Chunks::new(Arc::from(bytes)),
-        )
-        .await
+            ..
+        } = self.start;
+        let sheet = match receive(reader, jobs, self.who, ROUTE, key, body).await? {
+            Received::Replayed(id) => return Ok(id),
+            Received::New(sheet) => sheet,
+        };
+        let payload = json!({ "ip": self.who.client_ip.to_string() });
+        enqueue(storage, jobs, self.who, JOB_KIND, payload, sheet).await
     }
 }
 
@@ -182,7 +142,7 @@ impl From<DownloadError> for ImportFailure {
 enum Saved {
     Created,
     Updated,
-    Rejected(Vec<RowError>),
+    Rejected(Vec<RowError<Column>>),
 }
 
 pub struct RunStudentImport<S, R, J, T, C, P> {
@@ -197,7 +157,7 @@ pub struct RunStudentImport<S, R, J, T, C, P> {
 impl<S, R, J, T, C, P> RunStudentImport<S, R, J, T, C, P>
 where
     S: ObjectStorage,
-    R: StudentSheetReader,
+    R: SheetReader<Column>,
     J: TenantJobs,
     T: StudentStore,
     C: CardCredentials,
@@ -326,7 +286,9 @@ where
             UsernameOwner::Student {
                 staff_conflict: true,
                 ..
-            } => Ok(reject(RowErrorCode::SsdStudentStaff)),
+            } => Ok(reject(RowErrorCode::Constraint(
+                ConstraintCode::SsdStudentStaff,
+            ))),
             UsernameOwner::Student { id, .. } => {
                 let credentials = match &student.password {
                     Some(password) => Some(self.seal(tenant, id, password).await?),
@@ -398,7 +360,7 @@ where
 }
 
 /// Bentrokan penyimpanan sebagai galat baris, dengan nama kolom berkas.
-fn row_errors(row: u32, conflicts: &[StudentConflict]) -> Vec<RowError> {
+fn row_errors(row: u32, conflicts: &[StudentConflict]) -> Vec<RowError<Column>> {
     conflicts
         .iter()
         .map(|conflict| {
@@ -414,16 +376,6 @@ fn row_errors(row: u32, conflicts: &[StudentConflict]) -> Vec<RowError> {
         .collect()
 }
 
-/// Laporan galat sebagai entri `job_runs.errors`.
-pub fn job_row_error(error: &RowError) -> JobRowError {
-    JobRowError {
-        row: error.row,
-        field: error.field.as_str().to_owned(),
-        code: error.code.code().to_owned(),
-        constraint: error.code.constraint().map(str::to_owned),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -432,17 +384,21 @@ mod tests {
 
     use domain::identity::SessionId;
     use domain::master::ClassId;
+    use domain::sheet_import::{Cell, RawRow, XLSX_CONTENT_TYPE};
     use domain::student::StudentUsername;
-    use domain::student_import::{Cell, ImportLookups, RawRow};
+    use domain::student_import::ImportLookups;
     use shared::error::{DenyReason, ErrorCode};
     use time::OffsetDateTime;
 
     use super::*;
     use crate::ports::authz::{Action, EffectivePermissions};
-    use crate::ports::job_runs::{JobCounts, Replay, StartOutcome};
+    use crate::ports::job_runs::{
+        IdempotentRequest, JobCounts, JobRowError, NewJobRun, Replay, StartOutcome,
+    };
     use crate::ports::realtime::Event;
     use crate::ports::storage::{ObjectInfo, PutError, StreamError};
     use crate::ports::students::{DeleteStudentOutcome, Student, StudentQuery};
+    use crate::upload_job::request_hash;
 
     const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
     const ADMIN: UserId = UserId::from_uuid(Uuid::from_u128(2));
@@ -462,7 +418,7 @@ mod tests {
         }
     }
 
-    fn row(number: u32, cells: &[(Column, &str)]) -> RawRow {
+    fn row(number: u32, cells: &[(Column, &str)]) -> RawRow<Column> {
         let mut row = RawRow::new(number);
         for (column, text) in cells {
             row.set(*column, Cell::from_text(text));
@@ -470,7 +426,7 @@ mod tests {
         row
     }
 
-    fn valid(number: u32, username: &str) -> RawRow {
+    fn valid(number: u32, username: &str) -> RawRow<Column> {
         row(
             number,
             &[
@@ -498,7 +454,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         deny: bool,
-        rows: Vec<RawRow>,
+        rows: Vec<RawRow<Column>>,
         sheet_error: Option<fn() -> SheetError>,
         replay: Option<Replay>,
         start_outcome: Option<StartOutcome>,
@@ -544,8 +500,12 @@ mod tests {
         }
     }
 
-    impl StudentSheetReader for &Fake {
-        async fn read(&self, _: Vec<u8>, max_rows: usize) -> Result<Vec<RawRow>, SheetError> {
+    impl SheetReader<Column> for &Fake {
+        async fn read(
+            &self,
+            _: Vec<u8>,
+            max_rows: usize,
+        ) -> Result<Vec<RawRow<Column>>, SheetError> {
             assert_eq!(max_rows, MAX_IMPORT_ROWS);
             *self.read_calls.lock().unwrap() += 1;
             match self.sheet_error {

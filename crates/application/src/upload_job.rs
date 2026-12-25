@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use domain::identity::UserId;
-use domain::student_import::MAX_ROW_ERRORS;
+use domain::sheet_import::MAX_ROW_ERRORS;
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

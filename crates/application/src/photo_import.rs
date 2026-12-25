@@ -24,8 +24,8 @@ use domain::photo_import::{
     MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, PhotoErrorCode, PlannedPhoto, ZIP_CONTENT_TYPE, photo_stem,
     plan, storage_key,
 };
+use domain::sheet_import::is_zip;
 use domain::student::StudentId;
-use domain::student_import::is_zip;
 use domain::tenant::TenantId;
 use serde_json::json;
 use shared::error::AppError;

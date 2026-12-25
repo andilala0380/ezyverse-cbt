@@ -10,7 +10,7 @@ use domain::master::{ClassId, RoomId, SessionSlotId};
 use domain::media::MediaAssetId;
 use domain::photo_import::PhotoTargets;
 use domain::student::{CardPassword, Nisn, StudentId, StudentName, StudentUsername};
-use domain::student_import::{ImportLookups, RawRow};
+use domain::student_import::ImportLookups;
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
@@ -286,35 +286,6 @@ pub trait StudentPhotos: Send + Sync {
         student: StudentId,
         photo: &NewMediaAsset,
     ) -> impl Future<Output = Result<SetPhotoOutcome, StudentPortError>> + Send;
-}
-
-/// Galat membaca berkas import.
-#[derive(Debug, thiserror::Error)]
-pub enum SheetError {
-    /// Bukan berkas `.xlsx` yang dapat dibaca, atau tanpa sheet.
-    #[error("berkas bukan xlsx yang dapat dibaca")]
-    Unreadable(#[source] Box<dyn StdError + Send + Sync>),
-    /// Baris data melebihi batas pemanggil.
-    #[error("baris data melebihi batas")]
-    TooManyRows,
-    /// Rasio dekompresi arsip melebihi batas (Q-121); isinya tidak dibaca.
-    #[error("rasio dekompresi berkas melebihi batas")]
-    CompressionRatio,
-    /// Galat lain (mis. tugas pembaca gagal).
-    #[error("pembacaan berkas import gagal")]
-    Failed(#[source] Box<dyn StdError + Send + Sync>),
-}
-
-/// Pembaca berkas import siswa (Q-115): sheet pertama, baris 1 header, hanya kolom yang dikenali
-/// [`domain::student_import::Header`]. Baris yang semua selnya kosong dilewati. CPU-berat, sehingga
-/// adapter menjalankannya di luar executor async.
-pub trait StudentSheetReader: Send + Sync {
-    /// Baris data urut nomor baris; `TooManyRows` begitu jumlahnya melewati `max_rows`.
-    fn read(
-        &self,
-        bytes: Vec<u8>,
-        max_rows: usize,
-    ) -> impl Future<Output = Result<Vec<RawRow>, SheetError>> + Send;
 }
 
 /// Pembuatan, hash, dan enkripsi password Kartu Login (AUTH-10, BE §8.2, §8.6).

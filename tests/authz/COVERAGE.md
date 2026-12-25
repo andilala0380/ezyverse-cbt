@@ -3,7 +3,7 @@
 Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
 jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
 
-Jumlah rute: 93 (publik 5, terautentikasi 6, berizin 77, platform 5). Setiap rute punya kasus positif dan negatif.
+Jumlah rute: 94 (publik 5, terautentikasi 6, berizin 78, platform 5). Setiap rute punya kasus positif dan negatif.
 
 | Metode | Path | Akses | Positif (2xx) | Negatif |
 | --- | --- | --- | --- | --- |
@@ -62,6 +62,7 @@ Jumlah rute: 93 (publik 5, terautentikasi 6, berizin 77, platform 5). Setiap rut
 | POST | `/api/v1/admin/system-users` | izin `users:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | PATCH | `/api/v1/admin/system-users/{id}` | izin `users:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | DELETE | `/api/v1/admin/system-users/{id}` | izin `users:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| POST | `/api/v1/admin/system-users/import` | izin `users:manage` | `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/students/import` | izin `master:manage` | `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/students/photos` | izin `master:manage` | `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/media` | izin `questions:create` | `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `proktor`, `siswa`: 403 `forbidden` + `authz_decision_logs` |

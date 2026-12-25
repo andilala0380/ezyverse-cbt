@@ -8,14 +8,15 @@ use std::sync::Arc;
 use application::media::{FILE_FIELD, file_rejected};
 use application::ports::authz::Authorizer;
 use application::ports::job_runs::TenantJobs;
+use application::ports::sheets::SheetReader;
 use application::ports::storage::ObjectStorage;
-use application::ports::students::StudentSheetReader;
 use application::student_import::StartStudentImport;
 use axum::Json;
 use axum::extract::{FromRef, FromRequest, Multipart, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use domain::authz::catalog::perm::MASTER_MANAGE;
-use domain::student_import::MAX_IMPORT_BYTES;
+use domain::sheet_import::MAX_IMPORT_BYTES;
+use domain::student_import::Column;
 use serde::Serialize;
 use shared::error::{AppError, FieldError};
 use utoipa::ToSchema;
@@ -54,7 +55,7 @@ impl<S, R, J, A> Clone for StudentImportState<S, R, J, A> {
 impl<S, R, J, A> StudentImportState<S, R, J, A>
 where
     S: ObjectStorage,
-    R: StudentSheetReader,
+    R: SheetReader<Column>,
     J: TenantJobs,
     A: Authorizer,
 {
@@ -76,7 +77,7 @@ impl<S, R, J, A> FromRef<StudentImportState<S, R, J, A>> for Authenticator {
 pub fn routes<S, R, J, A>(state: StudentImportState<S, R, J, A>) -> RouteTable
 where
     S: ObjectStorage + 'static,
-    R: StudentSheetReader + 'static,
+    R: SheetReader<Column> + 'static,
     J: TenantJobs + 'static,
     A: Authorizer + 'static,
 {
@@ -145,7 +146,7 @@ pub async fn import_students<S, R, J, A>(
 ) -> Result<(StatusCode, Json<JobAccepted>), ApiError>
 where
     S: ObjectStorage,
-    R: StudentSheetReader,
+    R: SheetReader<Column>,
     J: TenantJobs,
     A: Authorizer,
 {

@@ -4,6 +4,7 @@ pub mod assignment_expiry;
 pub mod cron;
 pub mod import_photos;
 pub mod import_questions;
+pub mod import_staff;
 pub mod import_students;
 pub mod partition;
 pub mod runner;

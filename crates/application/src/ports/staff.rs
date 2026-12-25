@@ -124,6 +124,20 @@ pub enum StaffRefusal {
     Constraint(ConstraintCode),
 }
 
+/// Pemilik sebuah username di antara semua akun tenant (Q-143).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaffUsernameOwner {
+    Nobody,
+    Student,
+    /// Akun staf terhapus; username-nya tetap terpakai (Q-142).
+    DeletedStaff,
+    Staff {
+        id: UserId,
+        /// `users.role`.
+        role: UserRole,
+    },
+}
+
 /// Akun setelah diubah dan sesi yang dicabut dalam transaksi yang sama.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdatedStaff {
@@ -143,6 +157,13 @@ pub trait StaffStore: Send + Sync {
         tenant: TenantId,
         query: &StaffQuery,
     ) -> impl Future<Output = Result<Vec<Staff>, StaffPortError>> + Send;
+
+    /// Pemilik `username`, dicocokkan tanpa membedakan huruf besar/kecil.
+    fn username_owner(
+        &self,
+        tenant: TenantId,
+        username: &StaffUsername,
+    ) -> impl Future<Output = Result<StaffUsernameOwner, StaffPortError>> + Send;
 
     /// Akun, profil, dan penugasan perannya dalam satu transaksi. Entri audit penugasan ditulis
     /// store; `audit` untuk akunnya.

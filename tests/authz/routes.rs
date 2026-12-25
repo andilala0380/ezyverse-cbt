@@ -299,6 +299,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Post,
+        "/api/v1/admin/system-users/import",
+        Expect::Perm("users:manage"),
+    ),
+    (
+        Verb::Post,
         "/api/v1/admin/students/import",
         Expect::Perm("master:manage"),
     ),
@@ -930,7 +935,10 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
-        (Verb::Post, "/api/v1/admin/students/import") => {
+        (
+            Verb::Post,
+            "/api/v1/admin/students/import" | "/api/v1/admin/system-users/import",
+        ) => {
             // Berkas sintetis; job-nya hanya dibuat, tidak dijalankan worker di suite ini.
             let file = xlsx(&[&["username", "nama", "kelas"], &["authz-impor", "Uji", "X-1"]]);
             let mut body = b"--batas-authz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"siswa.xlsx\"\r\n\r\n".to_vec();

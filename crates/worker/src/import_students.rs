@@ -7,9 +7,11 @@ use std::sync::Arc;
 use application::ports::job_runs::TenantJobs;
 use application::ports::jobs::{AbandonedJob, ClaimedJob};
 use application::ports::realtime::EventPublisher;
+use application::ports::sheets::SheetReader;
 use application::ports::storage::ObjectStorage;
-use application::ports::students::{CardCredentials, StudentSheetReader, StudentStore};
+use application::ports::students::{CardCredentials, StudentStore};
 use application::student_import::{JOB_KIND, RunStudentImport};
+use domain::student_import::Column;
 
 use crate::runner::{HandlerFuture, JobHandler, error_chain};
 
@@ -26,7 +28,7 @@ impl<S, R, J, T, C, P> ImportStudentsJob<S, R, J, T, C, P> {
 impl<S, R, J, T, C, P> JobHandler for ImportStudentsJob<S, R, J, T, C, P>
 where
     S: ObjectStorage + 'static,
-    R: StudentSheetReader + 'static,
+    R: SheetReader<Column> + 'static,
     J: TenantJobs + 'static,
     T: StudentStore + 'static,
     C: CardCredentials + 'static,

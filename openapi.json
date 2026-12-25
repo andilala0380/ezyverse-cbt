@@ -3433,6 +3433,62 @@
         ]
       }
     },
+    "/api/v1/admin/system-users/import": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "import_staff",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan berkas yang sama dalam 24 jam mengembalikan job yang sama.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffImportForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Berkas diterima; baris dikerjakan job latar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `users:manage` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`; `required`, `too_large`, `type_not_allowed` untuk `file`), `idempotency_conflict` bila kunci sudah dipakai dengan berkas lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/system-users/{id}": {
       "delete": {
         "tags": [
@@ -7702,6 +7758,20 @@
             "items": {
               "$ref": "#/components/schemas/RoleResponse"
             }
+          }
+        }
+      },
+      "StaffImportForm": {
+        "type": "object",
+        "description": "Body `multipart/form-data`.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Satu berkas `.xlsx`, maks. 5 MB dan 5.000 baris data. Sheet pertama, header di baris 1:\n`username` dan `nama` wajib; `peran` (kode atau nama peran sistem) dan `password` (8–64\nkarakter) wajib untuk akun baru. Peran akun yang sudah ada tidak diubah."
           }
         }
       },

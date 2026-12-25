@@ -2,17 +2,17 @@
 //!
 //! Sel dibaca satu per satu (`worksheet_cells_reader`), bukan sebagai rentang padat, sehingga
 //! dimensi sheet yang dipalsukan tidak memesan memori besar. Hanya sel kolom yang dikenali
-//! [`Header`] yang disalin, isinya dibatasi [`domain::student_import::MAX_CELL_CHARS`], dan
+//! [`Header`] yang disalin, isinya dibatasi [`domain::sheet_import::MAX_CELL_CHARS`], dan
 //! pembacaan berhenti begitu baris data melewati batas. Sebelum dibaca, rasio dekompresi arsipnya
 //! diperiksa dari direktori pusat (Q-121), sehingga zip bomb ditolak tanpa didekompresi. Pembacaan
 //! berjalan di thread blocking karena CPU-berat.
 
 use std::io::Cursor;
 
-use application::ports::students::{SheetError, StudentSheetReader};
+use application::ports::sheets::{SheetError, SheetReader};
 use calamine::{DataRef, Reader, Xlsx};
 use domain::archive::ratio_exceeded;
-use domain::student_import::{Cell, Header, RawRow};
+use domain::sheet_import::{Cell, Header, RawRow, SheetColumn};
 use zip::ZipArchive;
 
 use crate::archive::entry_infos;
@@ -40,7 +40,10 @@ fn cell(value: &DataRef<'_>) -> Cell {
 
 /// Baris data sheet pertama: baris 1 header, baris yang semua selnya kosong dilewati. Baris yang
 /// hanya berisi kolom tak dikenal tetap dihitung (dan ditolak `required` oleh pemeriksa baris).
-pub fn read_rows(bytes: Vec<u8>, max_rows: usize) -> Result<Vec<RawRow>, SheetError> {
+pub fn read_rows<C: SheetColumn>(
+    bytes: Vec<u8>,
+    max_rows: usize,
+) -> Result<Vec<RawRow<C>>, SheetError> {
     let entries = ZipArchive::new(Cursor::new(bytes.as_slice()))
         .and_then(|archive| entry_infos(&archive))
         .map_err(unreadable)?;
@@ -55,8 +58,8 @@ pub fn read_rows(bytes: Vec<u8>, max_rows: usize) -> Result<Vec<RawRow>, SheetEr
         .ok_or_else(|| unreadable("berkas tanpa sheet"))?;
     let mut cells = book.worksheet_cells_reader(&first).map_err(unreadable)?;
     let mut header_cells: Vec<Option<String>> = Vec::new();
-    let mut header: Option<Header> = None;
-    let mut rows: Vec<RawRow> = Vec::new();
+    let mut header: Option<Header<C>> = None;
+    let mut rows: Vec<RawRow<C>> = Vec::new();
     while let Some(found) = cells.next_cell().map_err(unreadable)? {
         let value = cell(found.get_value());
         if value == Cell::Empty {
@@ -90,12 +93,12 @@ pub fn read_rows(bytes: Vec<u8>, max_rows: usize) -> Result<Vec<RawRow>, SheetEr
     Ok(rows)
 }
 
-/// [`StudentSheetReader`] dengan `calamine`.
+/// [`SheetReader`] dengan `calamine`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CalamineSheets;
 
-impl StudentSheetReader for CalamineSheets {
-    async fn read(&self, bytes: Vec<u8>, max_rows: usize) -> Result<Vec<RawRow>, SheetError> {
+impl<C: SheetColumn> SheetReader<C> for CalamineSheets {
+    async fn read(&self, bytes: Vec<u8>, max_rows: usize) -> Result<Vec<RawRow<C>>, SheetError> {
         tokio::task::spawn_blocking(move || read_rows(bytes, max_rows))
             .await
             .map_err(|error| SheetError::Failed(Box::new(error)))?
@@ -131,7 +134,7 @@ mod tests {
         book.save_to_buffer().unwrap()
     }
 
-    fn text(row: &RawRow, column: Column) -> Option<&str> {
+    fn text(row: &RawRow<Column>, column: Column) -> Option<&str> {
         match row.get(column) {
             Cell::Text(text) => Some(text),
             _ => None,
@@ -177,14 +180,17 @@ mod tests {
             &[Some("b")],
             &[Some("c")],
         ]);
-        assert_eq!(read_rows(bytes.clone(), 3).expect("pas").len(), 3);
-        assert!(matches!(read_rows(bytes, 2), Err(SheetError::TooManyRows)));
+        assert_eq!(read_rows::<Column>(bytes.clone(), 3).expect("pas").len(), 3);
+        assert!(matches!(
+            read_rows::<Column>(bytes, 2),
+            Err(SheetError::TooManyRows)
+        ));
     }
 
     #[test]
     fn bukan_xlsx_tidak_terbaca() {
         assert!(matches!(
-            read_rows(b"PK\x03\x04bukan zip utuh".to_vec(), 10),
+            read_rows::<Column>(b"PK\x03\x04bukan zip utuh".to_vec(), 10),
             Err(SheetError::Unreadable(_))
         ));
     }
@@ -204,14 +210,15 @@ mod tests {
         writer.write_all(&vec![b' '; 4 * 1024 * 1024]).unwrap();
         let bomb = writer.finish().unwrap().into_inner();
         assert!(matches!(
-            read_rows(bomb, 10),
+            read_rows::<Column>(bomb, 10),
             Err(SheetError::CompressionRatio)
         ));
     }
 
     #[test]
     fn hanya_header_tanpa_baris() {
-        let rows = read_rows(xlsx(&[&[Some("username"), Some("nama")]]), 10).expect("terbaca");
+        let rows =
+            read_rows::<Column>(xlsx(&[&[Some("username"), Some("nama")]]), 10).expect("terbaca");
         assert!(rows.is_empty());
     }
 }

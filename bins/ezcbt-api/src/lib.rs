@@ -25,6 +25,7 @@ use api::question_import::{self, QuestionImportState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
 use api::staff::{self, StaffState};
+use api::staff_import::{self, StaffImportState};
 use api::student::{self, StudentExamState};
 use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
@@ -48,6 +49,7 @@ use application::question_bank::passages::ManagePassages;
 use application::question_bank::questions::ManageQuestions;
 use application::realtime::Realtime;
 use application::staff::ManageStaff;
+use application::staff_import::StartStaffImport;
 use application::student_exams::TakeExams;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -259,6 +261,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let staff_import_state = StaffImportState::new(
+        StartStaffImport::new(
+            storage.clone(),
+            CalamineSheets,
+            PgTenantJobs::new(pool.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let student_import_state = StudentImportState::new(
         StartStudentImport::new(
             storage.clone(),
@@ -378,6 +389,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::slots::room_routes(rooms))
         .merge(master::students::routes(students))
         .merge(staff::routes(staff_state))
+        .merge(staff_import::routes(staff_import_state))
         .merge(student_import::routes(student_import_state))
         .merge(photo_import::routes(photo_import_state))
         .merge(jobs::routes(job_state))

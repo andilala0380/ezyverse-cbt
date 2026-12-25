@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, u.role,\n                      EXISTS (SELECT 1 FROM staff_profiles sp\n                               WHERE sp.tenant_id = u.tenant_id AND sp.user_id = u.id\n                                 AND sp.deleted_at IS NOT NULL) AS \"deleted!\"\n                 FROM users u\n                WHERE u.tenant_id = $1 AND lower(u.username) = lower($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "5d5c39d31b67c2baaa4b7b851e2816705bc1c917880ff7da385ddd54c8933204"
+}
