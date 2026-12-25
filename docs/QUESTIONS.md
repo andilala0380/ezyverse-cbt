@@ -1423,7 +1423,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi peran juga bisa diubah lewat `PATCH role` di rute ini, dengan pemeriksaan yang sama.
 - Jawaban: (a) — pemilik produk, 2026-12-25.
 
-## Q-143 · OPEN · 2026-12-25
+## Q-143 · ANSWERED · 2026-12-25
 - Tugas: F1-03.2; memengaruhi F1-15.2 (UI import guru/staf)
 - Dokumen: Q-109 (a) (`POST /admin/system-users/import`, `users:manage`); PRD MST-08 ("import Excel dengan upsert", tanpa kolom); PRD 3.4 (batasan dicek ulang saat import pengguna massal); PRD 9 (`Idempotency-Key`, `202` + `job_id`); BE §12 (daftar job on-demand tanpa import staf); Q-115 dan Q-118 (import siswa: format, batas, job, laporan baris); Q-142 (a) (aturan akun staf: password buatan server tampil sekali, peran hanya diubah lewat Kontrol Akses, pencegahan naik hak); Q-004 (format v1.6 belum terbaca)
 - Pertanyaan: (1) Kolom berkas dan mana yang wajib? (2) Password kosong untuk akun baru: import berjalan sebagai job, sehingga password buatan server tidak punya respons untuk "tampil sekali" (Q-142). (3) Peran di berkas berbeda dari peran akun yang sudah ada: diubah, diabaikan, atau ditolak? (4) Pengimpor tanpa `access:manage` mengirim baris Admin Sekolah atau baris akun berperan terkunci: seluruh berkas ditolak atau barisnya saja, dan kapan izin itu dicek (job tidak punya sesi pengguna)? (5) Kode alasan per baris selain yang ada di Q-115? (6) Nama jenis job?
@@ -1438,4 +1438,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Job dan audit.** Jenis job `import_staff`, `max_attempts = 1`. Audit `user:create`/`user:update` per baris dengan `details.import_job_id`.
   - (b) Seperti (a), tetapi password kosong pada akun baru diterima: server membuat password acak yang tidak ditampilkan, dan admin menggantinya satu per satu lewat `PATCH` sebelum guru bisa masuk.
   - (c) Seperti (a), tetapi `peran` yang berbeda mengganti penugasan peran akun, dengan pemeriksaan batasan yang sama. Mengubah keputusan Q-142 tentang peran.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-25.
