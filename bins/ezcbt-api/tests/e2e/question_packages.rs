@@ -247,6 +247,26 @@ async fn paket_yang_dibuat_bersamaan_tidak_mendapat_nomor_sama() {
     let next = create(env, &users.guru, &subject, &exam_type, "Paket baru").await;
     assert_eq!(next["code"], "BING-X-PSAT-013");
     assert_eq!(next["owner_username"], "authz-guru");
+    // Nama pemilik ikut tampil begitu akunnya punya profil staf (Q-125, Q-142).
+    assert_eq!(next["owner_name"], Value::Null);
+    sqlx::query(
+        "INSERT INTO staff_profiles (tenant_id, user_id, name)
+         SELECT tenant_id, id, 'Bu Guru' FROM users
+          WHERE tenant_id = $1::uuid AND username = 'authz-guru'",
+    )
+    .bind(A)
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("profil");
+    let named = call(
+        env,
+        Method::GET,
+        &format!("{PACKAGES}?q=PSAT-013"),
+        &users.guru,
+        None,
+    )
+    .await;
+    assert_eq!(named.body["items"][0]["owner_name"], "Bu Guru");
     assert_eq!(next["grade_level"], 10);
 }
 

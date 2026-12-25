@@ -24,6 +24,7 @@ use api::question_bank::{self, PackageState, QuestionState};
 use api::question_import::{self, QuestionImportState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
+use api::staff::{self, StaffState};
 use api::student::{self, StudentExamState};
 use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
@@ -46,6 +47,7 @@ use application::question_bank::packages::ManagePackages;
 use application::question_bank::passages::ManagePassages;
 use application::question_bank::questions::ManageQuestions;
 use application::realtime::Realtime;
+use application::staff::ManageStaff;
 use application::student_exams::TakeExams;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -66,7 +68,7 @@ use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses, PgExamTypes,
     PgExams, PgLoginAttempts, PgMediaAssets, PgParticipants, PgPassages, PgPlatformAuditLog,
     PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgQuestionPackages,
-    PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore,
+    PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStaff,
     PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner,
     PgTenantRegistry,
 };
@@ -140,16 +142,15 @@ pub fn app(deps: Deps<'_>) -> App {
         PgSessionRoleStore::new(pool.clone()),
         sessions.clone(),
     );
-    // Siswa yang dinonaktifkan atau dihapus kehilangan sesinya (Q-114).
-    let student_sessions = EndStudentSessions::new(
-        sessions.clone(),
-        registry.clone(),
-        RevocationNotice::new(
-            DragonflyRevocations::new(dragonfly.clone()),
-            DragonflyPublisher::new(dragonfly.clone()),
-            tokens.access_ttl(),
-        ),
+    let notice = RevocationNotice::new(
+        DragonflyRevocations::new(dragonfly.clone()),
+        DragonflyPublisher::new(dragonfly.clone()),
+        tokens.access_ttl(),
     );
+    // Siswa yang dinonaktifkan atau dihapus kehilangan sesinya (Q-114).
+    let student_sessions =
+        EndStudentSessions::new(sessions.clone(), registry.clone(), notice.clone());
+    let staff_passwords = hasher.clone();
     let card_credentials = PgCardCredentials::new(pool.clone(), keys.clone(), hasher.clone());
     let hub = Hub::new(realtime, subscriber, hub);
     tokio::spawn(hub.clone().run(messages));
@@ -248,6 +249,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
         media_urls.clone(),
+    );
+    let staff_state = StaffState::new(
+        ManageStaff::new(
+            PgStaff::new(pool.clone()),
+            staff_passwords,
+            notice,
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
     );
     let student_import_state = StudentImportState::new(
         StartStudentImport::new(
@@ -367,6 +377,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::slots::session_slot_routes(session_slots))
         .merge(master::slots::room_routes(rooms))
         .merge(master::students::routes(students))
+        .merge(staff::routes(staff_state))
         .merge(student_import::routes(student_import_state))
         .merge(photo_import::routes(photo_import_state))
         .merge(jobs::routes(job_state))

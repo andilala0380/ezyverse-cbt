@@ -278,6 +278,26 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("master:manage"),
     ),
     (
+        Verb::Get,
+        "/api/v1/admin/system-users",
+        Expect::Perm("users:view"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/system-users",
+        Expect::Perm("users:manage"),
+    ),
+    (
+        Verb::Patch,
+        "/api/v1/admin/system-users/{id}",
+        Expect::Perm("users:manage"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/system-users/{id}",
+        Expect::Perm("users:manage"),
+    ),
+    (
         Verb::Post,
         "/api/v1/admin/students/import",
         Expect::Perm("master:manage"),
@@ -882,6 +902,30 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             env.send(empty(request(
                 route.verb,
                 &format!("/api/v1/admin/students/{id}"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/system-users") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "username": next_staff_username(), "name": "Uji Otorisasi", "role": "guru" }),
+            ))
+            .await
+        }
+        (Verb::Patch, "/api/v1/admin/system-users/{id}") => {
+            let id = insert_staff(env).await;
+            env.send(json_body(
+                request(route.verb, &format!("/api/v1/admin/system-users/{id}"), access),
+                &json!({ "name": "Uji Otorisasi Diubah" }),
+            ))
+            .await
+        }
+        (Verb::Delete, "/api/v1/admin/system-users/{id}") => {
+            let id = insert_staff(env).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/system-users/{id}"),
                 access,
             )))
             .await
@@ -1558,6 +1602,17 @@ async fn insert_student(env: &Env) -> String {
     .fetch_one(&mut env.superuser().await)
     .await
     .expect("siswa")
+}
+
+fn next_staff_username() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    format!("uji-staf-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Akun guru baru tenant A tanpa profil dan tanpa penugasan, ditulis langsung sebagai superuser.
+async fn insert_staff(env: &Env) -> String {
+    env.add_user_as(A, &next_staff_username(), PASSWORD, "guru", "active")
+        .await
 }
 
 /// ID dan izin langsung peran `key` tenant A.

@@ -20,6 +20,7 @@ pub mod question_bank;
 pub mod question_import;
 pub mod router;
 pub mod routing;
+pub mod staff;
 mod stream;
 pub mod student;
 pub mod student_import;
