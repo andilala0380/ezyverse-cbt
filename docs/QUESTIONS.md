@@ -956,13 +956,13 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (a) di F0-25 pemilih pengguna diisi dari pengguna yang muncul di `GET /admin/access/assignments` (semua halaman, dicari di klien menurut username), sehingga pengguna tanpa penugasan belum dapat dipilih sampai rute daftar staf F1-03 ada; penugasan baru hanya bercakupan `tenant`, dan cakupan ujian/kelas/mapel/ruang ditampilkan di daftar tetapi pembuatannya menyusul bersama data master F1; (b) rute baru `GET /admin/access/users?q=` (`access:review` atau `access:manage`) mengembalikan `id`, `username`, `role`, `status` dengan cursor, ditambahkan di F0-25; cakupan sama seperti (a).
 - Jawaban: (a). Pemilih pengguna diisi dari pengguna di `GET /admin/access/assignments` (semua halaman, dicari di klien menurut username); pengguna tanpa penugasan menunggu rute daftar staf F1-03; penugasan baru hanya bercakupan `tenant`, cakupan lain ditampilkan di daftar dan pembuatannya menyusul bersama data master F1.
 
-## Q-109 · OPEN · 2026-12-18
+## Q-109 · ANSWERED · 2026-12-18
 - Tugas: F1-03.1, F1-03.2 (dipecah di F0-26); memengaruhi F1-15.2 dan pemilih pengguna Kontrol Akses (Q-108)
 - Dokumen: PRD MST-08 (guru dan staf: CRUD dan import Excel dengan upsert); PRD SET-05 (pengguna sistem: kelola admin/operator/guru); PRD 9 (hanya `/admin/system-users` di baris Pengaturan dengan izin "Admin", tanpa rute guru/staf di baris Master); katalog izin (`users:view`, `users:manage`, `master:manage`)
 - Pertanyaan: Rute dan izin apa untuk CRUD dan import guru/staf (MST-08)? Apakah sama dengan `/admin/system-users` (SET-05), dan izin mana yang dipakai (`users:manage` atau `master:manage`)?
 - Dampak bila salah: rute dan izin yang ditebak harus diubah bersama tes otorisasi dan UI; Operator bisa mendapat atau kehilangan akses kelola akun staf yang tidak dimaksud.
 - Opsi yang terlihat: (a) satu sumber `/admin/system-users` untuk MST-08 dan SET-05 (CRUD dan `POST /admin/system-users/import`) dengan `users:view` / `users:manage`; (b) rute master terpisah (misalnya `/admin/staff` dengan `master:*`) untuk data guru/staf, sedangkan `/admin/system-users` (`users:manage`) hanya untuk akun dan perannya.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-25.
 
 ## Q-110 · ANSWERED · 2026-12-18
 - Tugas: F1-01.1
@@ -1401,3 +1401,24 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Pemilik produk menyediakan host publik uji, akses DNS (token API penyedia DNS lewat variabel lingkungan, tidak di repositori), dan satu domain kustom uji. Spike memakai Let's Encrypt staging lalu produksi.
   - (c) (a) sekarang; (b) dijalankan sebelum ADR diubah ke `Accepted`.
 - Jawaban: (c) — pemilik produk, 2026-12-25. HyperNGX tidak disebutkan lokasinya; perbandingan memakai Nginx Proxy Manager publik.
+
+## Q-142 · OPEN · 2026-12-25
+- Tugas: F1-03.1; memengaruhi F1-03.2 (import) dan F1-15.2 (halaman guru/staf)
+- Dokumen: Q-109 (a) (`/admin/system-users`, `users:view`/`users:manage`); PRD MST-08 ("Guru dan staf: CRUD"); PRD SET-05 ("proteksi hapus akun sendiri, admin utama, dan admin aktif terakhir; halaman tetap terbuka walau ada data akun tidak lengkap"); PRD 8 (`staff_profiles` tanpa rincian kolom); PRD 3.3 (`users:manage` sensitif, boleh masuk peran kustom; `access:manage` terkunci); PRD 3.4; PRD 10.2 (tanpa password bawaan); Q-037 (`users.role`), Q-061 (daftar `details.constraint`), Q-062 ("penonaktifan akun dicek F1-03"), Q-102 (password acak sekali tampil), Q-108, Q-114, Q-125 (`owner_name` menyusul F1-03.1)
+- Pertanyaan: (1) Kolom `staff_profiles` selain nama? (2) Aturan username dan password staf: diketik, dibuat server, atau keduanya, dan apakah tampil di respons? (3) Peran apa yang bisa dipilih saat akun dibuat, dan bolehkah diubah lewat rute ini? (4) Bolehkah pemegang `users:manage` tanpa `access:manage` membuat akun Admin Sekolah atau mengganti password Admin Sekolah? (5) Bagaimana "admin utama" dikenali? (6) Apa arti hapus, dan kode apa untuk ketiga proteksi SET-05? (7) Bagaimana akun tanpa `staff_profiles` (misalnya admin pertama) ditampilkan? (8) Urutan, pencarian, dan filter daftar?
+- Dampak bila salah: peran kustom dengan `users:manage` dapat membuat atau mengambil alih akun Admin Sekolah, sehingga izin terkunci `access:manage` bisa didapat lewat jalan belakang; sekolah kehilangan admin terakhirnya; password tampil atau tercatat di tempat yang salah; kolom profil yang keliru butuh migrasi setelah data guru diimport.
+- Opsi yang terlihat:
+  - (a) Aturan ketat, profil minimal.
+    - **Profil.** `staff_profiles`: `user_id` (satu-satu, FK komposit ke `users`), `name` (wajib, dipangkas, 1–100 karakter), `created_at`, `updated_at`, `deleted_at`. NIP dan kontak tidak disimpan karena tidak diminta dokumen; bisa ditambah kemudian.
+    - **Username.** Aturan siswa (Q-114): 3–50 karakter `A–Z a–z 0–9 . _ -`, unik terhadap semua akun tanpa membedakan huruf besar/kecil, tidak dapat diubah.
+    - **Password.** Opsional di body. Bila kosong, server membuat password acak dengan pembuat yang sama seperti admin pertama (Q-102). Bila diketik, 8–64 karakter. Password buatan server tampil sekali di respons `POST`/`PATCH`; password yang diketik tidak dikembalikan. Hanya hash argon2id yang disimpan (tanpa salinan terenkripsi seperti Kartu Login). Mengganti password mencabut semua sesi akun itu.
+    - **Peran.** `role` wajib saat dibuat, salah satu dari enam peran staf sistem. Akun, profil, dan penugasan bercakupan `tenant` dibuat dalam satu transaksi dan tunduk SSD serta kardinalitas. Setelah itu peran diubah lewat Kontrol Akses, bukan rute ini.
+    - **Cegah naik hak.** Tanpa `access:manage`, pemegang `users:manage` tidak dapat membuat akun `admin_sekolah`, dan tidak dapat mengubah, menonaktifkan, atau menghapus akun yang memegang peran `is_locked` (`admin_sekolah`, `operator`) → 403 `forbidden`.
+    - **Hapus dan nonaktif.** Hapus = soft delete profil, akun `inactive`, sesi dicabut, username tetap terpakai (seperti Q-114). Nonaktif lewat `PATCH { "is_active": false }`.
+    - **Proteksi.** Berlaku untuk hapus dan nonaktif → 409 `constraint_violation`: akun sendiri `self_account`, admin utama `primary_admin` (dua kode baru, menambah Q-061), admin aktif terakhir `cardinality_min_active`. Admin utama = akun yang dibuat saat provisioning, ditandai kolom baru `users.is_primary`; untuk tenant yang sudah ada, `admin_sekolah` tertua.
+    - **Data tidak lengkap.** Akun staf tanpa profil tetap tampil dengan `name: null`; `PATCH name` membuat profilnya.
+    - **Daftar.** Urut nama lalu username, akun tanpa nama di akhir; `?cursor=&limit=` (1–100, bawaan 25); `q` mencari nama atau username; filter `role` dan `is_active`. Dapat dipakai pemilih pengguna Kontrol Akses (Q-108).
+    - **Paket soal.** Respons paket ditambah `owner_name` (nullable), sesuai Q-125.
+  - (b) Seperti (a), ditambah `nip` opsional (18 digit, unik per tenant) dan `phone` opsional di profil.
+  - (c) Seperti (a), tetapi peran juga bisa diubah lewat `PATCH role` di rute ini, dengan pemeriksaan yang sama.
+- Jawaban: (diisi pemilik produk)
