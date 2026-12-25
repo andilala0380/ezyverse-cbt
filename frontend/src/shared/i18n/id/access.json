@@ -158,8 +158,8 @@
   "title": "Kontrol Akses",
   "users": {
     "empty": "Pengguna tidak ditemukan.",
-    "placeholder": "Cari username…",
-    "unavailable": "Daftar pengguna butuh izin kelola akses. Pilih pengguna dari hasil Siapa bisa X."
+    "placeholder": "Cari nama atau username…",
+    "unavailable": "Daftar pengguna butuh izin kelola akses atau lihat pengguna. Pilih pengguna dari hasil Siapa bisa X."
   },
   "validity": {
     "range": "{open, select, yes {Sejak {from, date, medium}, tanpa batas} other {{from, date, medium} – {until, date, medium}}}"

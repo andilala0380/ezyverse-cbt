@@ -708,6 +708,42 @@ export interface paths {
         patch: operations["update_subject"];
         trace?: never;
     };
+    "/api/v1/admin/system-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Akun guru dan staf tenant, satu halaman. Akun siswa tidak termasuk. */
+        get: operations["list_staff"];
+        put?: never;
+        /** Membuat akun staf beserta penugasan peran awalnya bercakupan seluruh sekolah (Q-142). */
+        post: operations["create_staff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/system-users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Menghapus akun staf (soft delete); akunnya dinonaktifkan dan sesinya dicabut (Q-142). */
+        delete: operations["delete_staff"];
+        options?: never;
+        head?: never;
+        /** Mengubah nama, status, atau password akun staf. Peran diubah lewat Kontrol Akses. */
+        patch: operations["update_staff"];
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -1340,6 +1376,34 @@ export interface components {
             name?: string;
         };
         /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
+        CreateStaffRequest: {
+            /**
+             * @description Wajib, 1–100 karakter setelah dipangkas.
+             * @default
+             * @example Budi Santoso
+             */
+            name?: string;
+            /**
+             * @description 8–64 karakter; kosong atau tidak dikirim = dibuat server.
+             * @default null
+             */
+            password?: string | null;
+            /**
+             * @description Wajib: `admin_sekolah` (butuh `access:manage`), `operator`, `koordinator_kurikulum`, `guru`,
+             *     `proktor`, atau `pengawas`.
+             * @default
+             * @example guru
+             */
+            role?: string;
+            /**
+             * @description Wajib, 3–50 karakter `A–Z a–z 0–9 . _ -` setelah dipangkas; unik per tenant di antara semua
+             *     akun tanpa membedakan huruf besar/kecil. Tidak dapat diubah.
+             * @default
+             * @example budi.santoso
+             */
+            username?: string;
+        };
+        /** @description Body `POST`. Field yang tidak dikirim dianggap kosong. */
         CreateStudentRequest: {
             /**
              * @description Wajib; kelas yang belum dihapus.
@@ -1750,7 +1814,8 @@ export interface components {
             name: string;
             /** @description Pembuat dan pemilik paket. */
             owner_id: string;
-            /** @description Username pemilik; nama guru menyusul bersama data staf (F1-03.1). */
+            /** @description Nama guru pemilik; `null` bila akunnya belum punya nama. */
+            owner_name?: string | null;
             owner_username: string;
             /** @description Urut `user_id`. */
             shares: components["schemas"]["PackageShareResponse"][];
@@ -2177,6 +2242,14 @@ export interface components {
         RolesResponse: {
             items: components["schemas"]["RoleDetailResponse"][];
         };
+        /** @description Akun setelah dibuat atau diubah. */
+        SavedStaffResponse: components["schemas"]["StaffResponse"] & {
+            /**
+             * @description Password buatan server, hanya tampil di respons ini; `null` bila password diketik atau tidak
+             *     diganti.
+             */
+            generated_password?: string | null;
+        };
         /**
          * @description Cakupan penugasan baru (PRD 3.3; Q-140), sebentuk dengan `ScopeResponse`: `exam` butuh
          *     `exam_id`, `exam_session` juga `session_slot_id`, `exam_room` juga `room_id`, `class` butuh
@@ -2333,6 +2406,30 @@ export interface components {
             /** Format: int32 */
             max_count: number;
             roles: components["schemas"]["RoleResponse"][];
+        };
+        StaffListResponse: {
+            /** @description Belum dihapus, urut nama lalu username; akun tanpa nama di akhir. */
+            items: components["schemas"]["StaffResponse"][];
+            /** @description Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis. */
+            next_cursor?: string | null;
+        };
+        /** @description Satu akun guru atau staf, tanpa password. */
+        StaffResponse: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description ID akun login, sama dengan `user_id` di Kontrol Akses. */
+            id: string;
+            /** @description Admin utama sekolah: tidak dapat dinonaktifkan atau dihapus. */
+            is_primary: boolean;
+            /** @description `null` bila akun belum punya nama (misalnya admin pertama). */
+            name?: string | null;
+            /** @description Peran saat akun dibuat. Penugasan sesudahnya ada di Kontrol Akses. */
+            role: string;
+            /** @description Status akun: `active`, `inactive`, atau `blocked_violation`. */
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+            username: string;
         };
         /** @description Body `POST /student/exams/{id}/start`. */
         StartExamRequest: {
@@ -2603,6 +2700,21 @@ export interface components {
             capacity?: number | null;
             /** @default null */
             name?: string | null;
+        };
+        /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah. */
+        UpdateStaffRequest: {
+            /**
+             * @description `false` menonaktifkan akun dan mencabut sesinya; `true` mengaktifkan akun yang `inactive`.
+             * @default null
+             */
+            is_active?: boolean | null;
+            /** @default null */
+            name?: string | null;
+            /**
+             * @description Password baru 8–64 karakter; string kosong = dibuat server. Mencabut semua sesi akun.
+             * @default null
+             */
+            password?: string | null;
         };
         /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah; `null` mengosongkan field opsional. */
         UpdateStudentRequest: {
@@ -4911,6 +5023,145 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`subject`), `validation_failed` (`required`, `invalid` untuk `code`, `name`; `taken` untuk `code`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_staff: {
+        parameters: {
+            query?: {
+                /** @description Mencari di nama atau username (tanpa membedakan huruf besar/kecil), maks. 100 karakter. */
+                q?: string;
+                /** @description Peran saat akun dibuat. */
+                role?: string;
+                /** @description `true` = hanya akun `active`, `false` = selain itu. */
+                is_active?: string;
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 100, bawaan 25. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Satu halaman akun staf. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffListResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `users:view`, `validation_failed` (`invalid` untuk `q`, `role`, `is_active`, `cursor`, `limit`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStaffRequest"];
+            };
+        };
+        responses: {
+            /** @description Akun dibuat. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedStaffResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk peran `admin_sekolah`; `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `required`, `invalid` untuk `name` dan `role`; `invalid` untuk `password`); `constraint_violation` (`cardinality_max_active`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID akun. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Akun dihapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk akun berperan terkunci; `not_found` (`user`); `constraint_violation` (`self_account`, `primary_admin`, `cardinality_min_active`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID akun. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStaffRequest"];
+            };
+        };
+        responses: {
+            /** @description Akun setelah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedStaffResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk akun berperan terkunci; `not_found` (`user`); `validation_failed` (kode sama dengan `POST`); `constraint_violation` (`self_account`, `primary_admin`, `cardinality_min_active`, `cardinality_max_active`). */
             default: {
                 headers: {
                     [name: string]: unknown;

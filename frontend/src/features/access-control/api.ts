@@ -53,6 +53,16 @@ export async function listAssignments(query: {
   return need(data);
 }
 
+/** Akun guru dan staf (F1-03.1), termasuk yang belum punya penugasan; butuh `users:view`. */
+export async function listStaff() {
+  return collectAll(async (cursor) => {
+    const { data } = await api.GET("/api/v1/admin/system-users", {
+      params: { query: { cursor, limit: String(MAX_LIMIT) } },
+    });
+    return need(data);
+  });
+}
+
 export async function createAssignment(body: AssignBody) {
   return need((await api.POST("/api/v1/admin/access/assignments", { body })).data);
 }
