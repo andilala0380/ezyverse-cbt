@@ -3,14 +3,14 @@
 Format dan alur status: AGENT.md §4.2 (`OPEN` → `ANSWERED` → `APPLIED`).
 Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak tercatat di sumber ditulis apa adanya, tidak dikarang.
 
-## Q-001 · OPEN · 2026-11-30
+## Q-001 · ANSWERED · 2026-12-26
 - Tugas: F1-09 (finalisasi)
 - Dokumen: TASKLIST.md §1; ARCHITECTURE-BACKEND.md §13.2
 - Pertanyaan: Apakah tambahan waktu (Tambah Waktu, Buka Kembali dengan waktu) juga memperpanjang batas jendela sesi, atau hanya durasi peserta?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1). Sampai dijawab, perilaku v1.6 dipertahankan lewat porting.
 - Opsi yang terlihat: (a) hanya durasi peserta, (b) durasi peserta dan batas jendela sesi.
 - Temuan (F1-09.1, 2026-12-26): kode v1.6 berperilaku seperti (b). Mulai, simpan jawaban, dan submit menambahkan total tambahan waktu ke batas jendela sesi.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (b) — pemilik produk, 2026-12-26.
 
 ## Q-002 · ANSWERED · 2026-12-17
 - Tugas: F0-18, F0-25
