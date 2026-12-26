@@ -52,8 +52,8 @@ pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 /// dan dipakai juga di [`PERMISSIONS`], sehingga kunci tidak tersalin dan tidak dicari saat runtime.
 pub mod perm {
     use super::{
-        AUTHORING, EXAM_OWNED, EXAM_READ, ExamRes, Locked, Normal, PermissionDef, QuestionPackage,
-        Sensitive, TENANT, TenantRes, p,
+        AUTHORING, EXAM_OWNED, EXAM_READ, ExamRes, Locked, Normal, Participant, PermissionDef,
+        QuestionPackage, Sensitive, TENANT, TenantRes, p,
     };
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
@@ -78,6 +78,7 @@ pub mod perm {
     pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ExamRes);
     /// Siswa mengikuti ujian (daftar dan mulai).
     pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ExamRes);
+    pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, Participant);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -133,7 +134,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("audit:view", Normal, TENANT, TenantRes),
     // Siswa.
     *perm::EXAMS_TAKE,
-    p("answers:save", Normal, TENANT, Participant),
+    *perm::ANSWERS_SAVE,
     p("exams:submit", Normal, TENANT, Participant),
 ];
 

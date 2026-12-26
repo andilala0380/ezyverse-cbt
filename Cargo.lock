@@ -1324,6 +1324,7 @@ version = "0.1.0"
 dependencies = [
  "infer",
  "proptest",
+ "serde_json",
  "thiserror",
  "time",
  "uuid",
