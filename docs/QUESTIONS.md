@@ -1439,3 +1439,21 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi password kosong pada akun baru diterima: server membuat password acak yang tidak ditampilkan, dan admin menggantinya satu per satu lewat `PATCH` sebelum guru bisa masuk.
   - (c) Seperti (a), tetapi `peran` yang berbeda mengganti penugasan peran akun, dengan pemeriksaan batasan yang sama. Mengubah keputusan Q-142 tentang peran.
 - Jawaban: (a) — pemilik produk, 2026-12-25.
+
+## Q-144 · OPEN · 2026-12-26
+- Tugas: F1-15.2
+- Dokumen: PRD MST-01, MST-02, MST-03, MST-05 ("sesi/ruang baru bisa diketik; nilai lama yang tak ada di master tetap tampil"), MST-08, MST-10 (aksi massal), SET-05, AUTH-10; FE §10 (event `job_progress` tidak tercantum), §16, §17; Q-109 (halaman `/admin/system-users`), Q-114, Q-115, Q-121, Q-138 (pola tabel dan aksi massal), Q-139 (agama tanpa endpoint), Q-142, Q-143
+- Pertanyaan: (1) `StudentResponse` hanya memuat `class_id`, `session_slot_id`, `room_id`. Kelas, sesi, atau ruang yang sudah dihapus dari master tetap dirujuk siswa, tetapi namanya tidak bisa diketahui browser. Dari mana nama nilai lama itu? (2) Aksi massal apa untuk siswa dan untuk guru/staf? (3) Sesi/ruang baru yang diketik di form siswa: kapan dibuat, dan bagaimana kapasitasnya? (4) Bagaimana form siswa memilih agama tanpa endpoint daftar agama? (5) Bagaimana halaman mengikuti job import: event `job_progress` atau membaca `GET /jobs/{id}` berkala, dan tiap berapa detik? (6) Apakah unggah ZIP foto (MST-03) termasuk tugas ini? Tidak ada tugas lain untuk halamannya. (7) Apakah berkas contoh Excel disediakan?
+- Dampak bila salah: siswa tampil dengan UUID atau kolom kosong; ribuan akun dinonaktifkan atau dihapus lewat aksi yang tidak diminta; sesi/ruang ganda di master; admin menutup halaman tanpa tahu baris mana yang gagal.
+- Opsi yang terlihat:
+  - (a) Lengkap, dengan tiga field baca baru di API siswa.
+    - **Nilai lama.** `StudentResponse` ditambah `class_code`, `session_slot_name`, dan `room_name` (dua terakhir nullable), termasuk untuk master yang sudah dihapus. Form menampilkan nilai lama dengan keterangan *tidak ada di data master*, dan hanya mengirim field yang diubah sehingga nilai lama tidak ditolak.
+    - **Rute.** `/admin/students` (menu *Siswa*, `master:view`; ubah dengan `master:manage`) dan `/admin/system-users` (menu *Guru & Staf*, `users:view`; ubah dengan `users:manage`).
+    - **Tabel.** Pencarian, saringan (siswa: kelas, sesi, ruang; staf: peran, status), dan cursor dari server; jumlah baris 10/25/50/100/Semua, *Semua* mengambil halaman berisi 100 berurutan.
+    - **Aksi massal.** *Nonaktifkan*, *Aktifkan*, dan *Hapus* terpilih di kedua halaman, dengan pola Q-138: dialog berisi daftar terpilih, konfirmasi kedua, `PATCH`/`DELETE` per item berurutan, lalu hasil `processed`/`skipped` beserta alasannya.
+    - **Form siswa.** Kelas dari master. Sesi dan ruang dapat diketik (*Gunakan "…"*); yang baru dibuat saat form disimpan, lewat `POST` master tanpa kapasitas, sebelum siswanya disimpan. Agama isian teks bebas seperti Q-139; galat 422 tampil di field. Password hanya saat membuat, kosong = dibuat server dan tidak ditampilkan (Q-114); penggantiannya bagian AUTH-10.
+    - **Form staf.** Username dan peran hanya saat membuat; pilihan Admin Sekolah hanya untuk pemegang `access:manage`. Password buatan server tampil sekali dengan tombol salin. Hapus dan nonaktif dimatikan untuk admin utama dan akun sendiri; akun tanpa nama tetap tampil.
+    - **Import.** Dialog *Import Excel* di kedua halaman dan *Import foto (ZIP)* di halaman siswa. Dialog memuat daftar kolom beserta aturannya, tanpa berkas contoh. `GET /jobs/{id}` dibaca tiap 2 detik sampai job berakhir; hasil berupa jumlah dibuat/diperbarui/gagal dan tabel galat (baris atau nama berkas, kolom, alasan). Menutup dialog tidak menghentikan job, dan hasilnya bisa dibuka lagi selama halaman belum ditinggalkan.
+  - (b) Seperti (a), tetapi tanpa perubahan API: nilai lama tampil sebagai *Tidak ada di data master* tanpa nama aslinya.
+  - (c) Seperti (a), tetapi aksi massal hanya *Hapus* dan import foto ZIP dipisah ke tugas baru.
+- Jawaban: (diisi pemilik produk)
