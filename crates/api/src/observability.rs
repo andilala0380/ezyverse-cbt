@@ -62,7 +62,7 @@ fn record_request(route: &str, status: u16, tenant: &str, elapsed: Duration) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::{Arc, Mutex, PoisonError};
 
     use metrics::{
@@ -71,21 +71,12 @@ mod tests {
 
     use super::record_request;
 
-    /// Recorder metrik tiruan: mencatat kunci (nama + label) setiap histogram yang diisi.
+    /// Recorder metrik tiruan: mencatat kunci (nama + label) setiap histogram dan counter yang diisi.
     #[derive(Clone, Default)]
-    struct Keys(Arc<Mutex<Vec<String>>>);
+    pub(crate) struct Keys(Arc<Mutex<Vec<String>>>);
 
-    impl Recorder for Keys {
-        fn describe_counter(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
-        fn describe_gauge(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
-        fn describe_histogram(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
-        fn register_counter(&self, _: &Key, _: &Metadata<'_>) -> Counter {
-            Counter::noop()
-        }
-        fn register_gauge(&self, _: &Key, _: &Metadata<'_>) -> Gauge {
-            Gauge::noop()
-        }
-        fn register_histogram(&self, key: &Key, _: &Metadata<'_>) -> Histogram {
+    impl Keys {
+        fn push(&self, key: &Key) {
             let labels: Vec<String> = key
                 .labels()
                 .map(|l| format!("{}={}", l.key(), l.value()))
@@ -94,6 +85,29 @@ mod tests {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(format!("{}{{{}}}", key.name(), labels.join(",")));
+        }
+
+        pub(crate) fn recorded(&self) -> Vec<String> {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        }
+    }
+
+    impl Recorder for Keys {
+        fn describe_counter(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+        fn describe_gauge(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+        fn describe_histogram(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+        fn register_counter(&self, key: &Key, _: &Metadata<'_>) -> Counter {
+            self.push(key);
+            Counter::noop()
+        }
+        fn register_gauge(&self, _: &Key, _: &Metadata<'_>) -> Gauge {
+            Gauge::noop()
+        }
+        fn register_histogram(&self, key: &Key, _: &Metadata<'_>) -> Histogram {
+            self.push(key);
             Histogram::noop()
         }
     }
@@ -110,9 +124,8 @@ mod tests {
                 std::time::Duration::from_millis(5),
             );
         });
-        let recorded = keys.0.lock().unwrap_or_else(PoisonError::into_inner);
         assert_eq!(
-            *recorded,
+            keys.recorded(),
             [
                 "http_request_duration_seconds{route=/items/{id},status=404,tenant=}",
                 "http_request_duration_seconds{route=/x,status=200,tenant=0193a000-0000-7000-8000-00000000a001}",

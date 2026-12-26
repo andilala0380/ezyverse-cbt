@@ -746,3 +746,222 @@ async fn pelanggaran_memblokir_indikasi_dan_rate_limit_laporan() {
         .expect("Retry-After");
     assert!((1..=60).contains(&retry), "{retry}");
 }
+
+async fn put_answer(env: &Env, who: &Login, exam: &str, question: &str, body: Value) -> Reply {
+    call(
+        env,
+        Method::PUT,
+        &format!("{STUDENT_EXAMS}/{exam}/answers/{question}"),
+        who,
+        Some(body),
+    )
+    .await
+}
+
+async fn sync_answers(env: &Env, who: &Login, exam: &str, answers: Value) -> Reply {
+    call(
+        env,
+        Method::POST,
+        &format!("{STUDENT_EXAMS}/{exam}/answers/sync"),
+        who,
+        Some(json!({ "answers": answers })),
+    )
+    .await
+}
+
+/// Isi jawaban yang sah untuk soal paper itu.
+fn answer_for(question: &Value) -> Value {
+    let option = |n: usize| question["options"][n]["id"].clone();
+    let key = |part: &Value| part["id"].as_str().expect("id").to_owned();
+    match question["type"].as_str().expect("tipe") {
+        "complex_multiple_choice" => json!([option(0), option(2)]),
+        "multiple_true_false" => json!({ (key(&question["statements"][0])): true }),
+        "matching" => json!({ (key(&question["matching"]["left"][1])): 0 }),
+        "essay" => json!("Jawaban uraian."),
+        _ => option(1),
+    }
+}
+
+#[tokio::test]
+async fn jawaban_semua_tipe_tersimpan_berversi_dan_dilanjutkan() {
+    let users = prepared().await;
+    let env = &users.env;
+    let master = bing_psat(&users).await;
+    let kelas = class(env, &users.admin, "X-1").await;
+    let sesi = slot(env, &users.admin, "Sesi 1").await;
+    let created = exam(
+        &users,
+        &master,
+        "PSAT jawaban",
+        (at(-time::Duration::hours(1)), at(time::Duration::hours(2))),
+        (&kelas, &sesi),
+        false,
+        &every_kind(),
+    )
+    .await;
+    let exam_id = id(&created);
+    let token = created["token"].as_str().expect("token").to_owned();
+    let siswa = student(env, "siswa-jawab", &kelas, &sesi).await;
+    let paper_path = format!("{STUDENT_EXAMS}/{exam_id}/paper");
+    let state_path = format!("{STUDENT_EXAMS}/{exam_id}/state");
+    let nil = Uuid::nil().to_string();
+
+    // Belum mulai: 409 dengan status.
+    let body = json!({ "version": 1, "value": null });
+    let reply = put_answer(env, &siswa, &exam_id, &nil, body.clone()).await;
+    assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+    assert_eq!(reply.body["details"]["status"], "terjadwal");
+    let reply = start(env, &siswa, &exam_id, &token).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    let paper = call(env, Method::GET, &paper_path, &siswa, None).await.body;
+    let questions = paper["questions"].as_array().expect("soal").clone();
+    assert!(questions.iter().all(|q| q["version"] == 0), "{paper}");
+
+    // Satu soal per tipe lewat PUT; `/state` mengembalikannya persis, urut nomor soal.
+    let mut expected = Vec::new();
+    for question in &questions {
+        let question_id = id(question);
+        let value = answer_for(question);
+        let body = json!({ "version": 2, "value": value, "doubtful": true });
+        let reply = put_answer(env, &siswa, &exam_id, &question_id, body).await;
+        assert_eq!(reply.status, StatusCode::OK, "{question}: {}", reply.body);
+        assert_eq!(reply.body, json!({ "applied": true, "version": 2 }));
+        expected.push(json!({
+            "question_id": question_id, "version": 2, "value": value, "doubtful": true,
+        }));
+    }
+    let reply = call(env, Method::GET, &state_path, &siswa, None).await;
+    assert_eq!(reply.body["answers"], json!(expected));
+    let paper = call(env, Method::GET, &paper_path, &siswa, None).await.body;
+    let versions = paper["questions"].as_array().expect("soal");
+    assert!(versions.iter().all(|q| q["version"] == 2), "{paper}");
+
+    // Versi lama, isi tidak sah, field yang hilang, dan soal di luar paper.
+    let first = id(&questions[0]);
+    let stale = json!({ "version": 1, "value": null });
+    let reply = put_answer(env, &siswa, &exam_id, &first, stale).await;
+    assert_eq!(reply.body, json!({ "applied": false, "version": 2 }));
+    for (body, fields) in [
+        (
+            json!({ "version": 3, "value": 7 }),
+            json!([{ "field": "value", "code": "invalid" }]),
+        ),
+        (
+            json!({ "version": 0 }),
+            json!([
+                { "field": "version", "code": "invalid" },
+                { "field": "value", "code": "required" },
+            ]),
+        ),
+    ] {
+        let reply = put_answer(env, &siswa, &exam_id, &first, body).await;
+        assert_code(
+            &reply,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_failed",
+        );
+        assert_eq!(reply.body["details"]["fields"], fields);
+    }
+    for question in [nil.as_str(), "bukan-uuid"] {
+        let reply = put_answer(env, &siswa, &exam_id, question, body.clone()).await;
+        assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
+        assert_eq!(reply.body["details"]["entity"], "question");
+    }
+
+    // Sync: item tidak sah dilewati, yang lain tersimpan.
+    let essay = questions
+        .iter()
+        .find(|q| q["type"] == "essay")
+        .map(id)
+        .expect("uraian");
+    let reply = sync_answers(
+        env,
+        &siswa,
+        &exam_id,
+        json!([
+            { "question_id": essay, "version": 3, "value": null },
+            { "question_id": first, "version": 1, "value": null },
+            { "question_id": first, "version": "tiga", "value": null },
+            { "question_id": "bukan-uuid", "version": 1, "value": null },
+        ]),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let failed = |id: &str, code: &str| json!({ "question_id": id, "applied": false, "version": null, "error": code });
+    assert_eq!(
+        reply.body["results"],
+        json!([
+            { "question_id": essay, "applied": true, "version": 3, "error": null },
+            { "question_id": first, "applied": false, "version": 2, "error": null },
+            failed(&first, "validation_failed"),
+            failed("bukan-uuid", "not_found"),
+        ])
+    );
+    let reply = sync_answers(env, &siswa, &exam_id, json!([])).await;
+    assert_code(
+        &reply,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation_failed",
+    );
+
+    // Uraian terpanjang diterima, body lebih dari 2 MB ditolak.
+    let long = json!({ "version": 4, "value": "é".repeat(50_000) });
+    let reply = put_answer(env, &siswa, &exam_id, &essay, long).await;
+    assert_eq!(reply.body, json!({ "applied": true, "version": 4 }));
+    let huge = json!({ "version": 5, "value": "x".repeat(2 * 1024 * 1024) });
+    let reply = put_answer(env, &siswa, &exam_id, &essay, huge).await;
+    assert_code(
+        &reply,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation_failed",
+    );
+
+    // Siswa yang bukan peserta.
+    let other_class = class(env, &users.admin, "X-2").await;
+    let luar = student(env, "siswa-luar-jawab", &other_class, &sesi).await;
+    let reply = put_answer(env, &luar, &exam_id, &first, body.clone()).await;
+    assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(reply.body["details"]["entity"], "exam");
+
+    // Tenggat peserta lewat tanpa toleransi, sedangkan jendela sesi masih terbuka.
+    sqlx::query("UPDATE exams SET duration_minutes = 1, late_cut = true WHERE id = $1::uuid")
+        .bind(&exam_id)
+        .execute(&mut env.superuser().await)
+        .await
+        .expect("durasi");
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, answer_grace_minutes) VALUES ($1::uuid, 0)
+         ON CONFLICT (tenant_id) DO UPDATE SET answer_grace_minutes = 0",
+    )
+    .bind(A)
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("toleransi");
+    let last = json!({ "version": 9, "value": null });
+    let reply = put_answer(env, &siswa, &exam_id, &first, last.clone()).await;
+    assert_code(&reply, StatusCode::CONFLICT, "time_over");
+    let reply = sync_answers(
+        env,
+        &siswa,
+        &exam_id,
+        json!([{ "question_id": first, "version": 9, "value": null }]),
+    )
+    .await;
+    assert_code(&reply, StatusCode::CONFLICT, "time_over");
+
+    // Selesai: ditolak, dan `/state` tidak lagi membawa jawaban.
+    sqlx::query(
+        "UPDATE exam_participants SET status = 'selesai', finished_at = now()
+          WHERE tenant_id = $1::uuid AND exam_id = $2::uuid",
+    )
+    .bind(A)
+    .bind(&exam_id)
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("selesai");
+    let reply = put_answer(env, &siswa, &exam_id, &first, last).await;
+    assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+    let reply = call(env, Method::GET, &state_path, &siswa, None).await;
+    assert_eq!(reply.body["answers"], json!([]), "{}", reply.body);
+}

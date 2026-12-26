@@ -989,6 +989,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/exams/{id}/answers/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mengirim ulang jawaban yang tertunda, paling banyak 200, dalam satu transaksi. */
+        post: operations["sync_answers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student/exams/{id}/answers/{qid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Menyimpan satu jawaban berversi. Versi yang tidak lebih baru diabaikan tanpa galat. */
+        put: operations["save_answer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/student/exams/{id}/indicators": {
         parameters: {
             query?: never;
@@ -1564,6 +1598,8 @@ export interface components {
         };
         /** @description `GET /student/exams/{id}/state`. */
         ExamStateResponse: {
+            /** @description Jawaban tersimpan urut nomor soal, selama `berlangsung` atau `diblokir`; selain itu kosong. */
+            answers: components["schemas"]["SavedAnswerResponse"][];
             /**
              * Format: date-time
              * @description Tenggat peserta dari server (BE §13.2); `null` bila belum pernah mulai.
@@ -1911,6 +1947,11 @@ export interface components {
              *     `matching`, atau `essay`.
              */
             type: string;
+            /**
+             * Format: int64
+             * @description Versi jawaban tersimpan, 0 bila belum ada; klien melanjutkan penghitungnya dari sini.
+             */
+            version: number;
         };
         /** @description `GET /student/exams/{id}/paper`. */
         PaperResponse: {
@@ -2260,6 +2301,49 @@ export interface components {
         RolesResponse: {
             items: components["schemas"]["RoleDetailResponse"][];
         };
+        /**
+         * @description Body `PUT /student/exams/{id}/answers/{qid}` (Q-145). Tanpa `Debug`: isi jawaban tidak boleh
+         *     masuk log.
+         */
+        SaveAnswerRequest: {
+            /**
+             * @description Tanda ragu-ragu.
+             * @default false
+             */
+            doubtful?: boolean;
+            /**
+             * @description Isi menurut tipe soal, dengan ID dan indeks dari paper; `null` mengosongkan jawaban.
+             *     `multiple_choice`, `true_false`: ID opsi. `complex_multiple_choice`: larik ID opsi tanpa
+             *     duplikat. `multiple_true_false`: objek ID pernyataan → boolean. `matching`: objek ID kiri →
+             *     indeks kanan. `essay`: teks, maksimal 50.000 karakter.
+             */
+            value: unknown;
+            /**
+             * Format: int64
+             * @description Penghitung klien per soal, mulai 1.
+             * @default null
+             */
+            version: number;
+        };
+        SaveAnswerResponse: {
+            /** @description `false` bila versi tersimpan sama atau lebih baru (`stale_write`); tidak ada yang berubah. */
+            applied: boolean;
+            /**
+             * Format: int64
+             * @description Versi yang kini tersimpan di server.
+             */
+            version: number;
+        };
+        /** @description Jawaban tersimpan. Tanpa `Debug`: isi jawaban tidak boleh masuk log. */
+        SavedAnswerResponse: {
+            /** @description Tanda ragu-ragu. */
+            doubtful: boolean;
+            question_id: string;
+            /** @description Persis seperti dikirim; `null` bila dikosongkan. */
+            value: unknown;
+            /** Format: int64 */
+            version: number;
+        };
         /** @description Akun setelah dibuat atau diubah. */
         SavedStaffResponse: components["schemas"]["StaffResponse"] & {
             /**
@@ -2568,6 +2652,51 @@ export interface components {
             items: components["schemas"]["StudentResponse"][];
             /** @description Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis. */
             next_cursor?: string | null;
+        };
+        /**
+         * @description Satu jawaban `POST /student/exams/{id}/answers/sync`; `version`, `value`, dan `doubtful` seperti
+         *     [`SaveAnswerRequest`].
+         */
+        SyncAnswerRequest: {
+            /** @default false */
+            doubtful?: boolean;
+            /** @default  */
+            question_id: string;
+            value: unknown;
+            /**
+             * Format: int64
+             * @default null
+             */
+            version: number;
+        };
+        /**
+         * @description Body `POST /student/exams/{id}/answers/sync`. Setiap item dibaca sendiri, sehingga satu item yang
+         *     rusak tidak menolak seluruh kiriman (Q-145).
+         */
+        SyncAnswersRequest: {
+            /**
+             * @description 1 sampai 200 jawaban.
+             * @default []
+             */
+            answers: components["schemas"]["SyncAnswerRequest"][];
+        };
+        SyncAnswersResponse: {
+            /** @description Satu hasil per jawaban, urut kiriman. */
+            results: components["schemas"]["SyncResultResponse"][];
+        };
+        /** @description Hasil satu jawaban sync. */
+        SyncResultResponse: {
+            /** @description `false` bila versi tersimpan sama atau lebih baru, atau bila `error` terisi. */
+            applied: boolean;
+            /** @description `not_found` (soal tidak ada di paper), `validation_failed`, atau `null`. */
+            error?: string | null;
+            /** @description Seperti dikirim; kosong bila tidak ada atau bukan teks. */
+            question_id: string;
+            /**
+             * Format: int64
+             * @description Versi yang kini tersimpan di server; `null` bila `error` terisi.
+             */
+            version?: number | null;
         };
         TenantBootstrap: {
             /** @description `#rrggbb`; `null` = aksen bawaan. */
@@ -5735,6 +5864,80 @@ export interface operations {
             };
         };
     };
+    sync_answers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncAnswersRequest"];
+            };
+        };
+        responses: {
+            /** @description Satu hasil per jawaban, urut kiriman. Jawaban yang tidak sah dilewati dengan `error`; yang lain tetap tersimpan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncAnswersResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `answers:save`; `not_found` (`exam`) bila bukan peserta; `validation_failed` bila body tidak terbaca, lebih dari 2 MB, atau tidak berisi 1–200 jawaban; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `time_over` di luar batas simpan. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    save_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description ID soal dari paper. */
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Jawaban tersimpan, atau `applied: false` bila versi tersimpan sama atau lebih baru. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveAnswerResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `answers:save`; `not_found` (`exam`) bila bukan peserta, (`question`) bila soal tidak ada di paper; `validation_failed` bila `version` atau `value` tidak sah, atau body lebih dari 2 MB; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `time_over` di luar batas simpan. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     report_indicator: {
         parameters: {
             query?: never;
@@ -5851,7 +6054,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. */
+            /** @description State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan selama `berlangsung` atau `diblokir`. */
             200: {
                 headers: {
                     [name: string]: unknown;
