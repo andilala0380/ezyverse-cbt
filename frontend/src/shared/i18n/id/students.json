@@ -1,0 +1,61 @@
+{
+  "all": {
+    "class_id": "Semua kelas",
+    "room_id": "Semua ruang",
+    "session_slot_id": "Semua sesi"
+  },
+  "create": "Tambah siswa",
+  "empty": "Belum ada siswa.",
+  "empty_search": "Tidak ada siswa yang cocok.",
+  "fields": {
+    "class_id": "Kelas",
+    "name": "Nama",
+    "nisn": "NISN",
+    "password": "Password",
+    "religion": "Agama",
+    "room_id": "Ruang",
+    "session_slot_id": "Sesi",
+    "status": "Status",
+    "username": "Username"
+  },
+  "filter": "Saring {field}",
+  "form": {
+    "create_title": "Tambah siswa",
+    "edit_title": "Ubah {name}",
+    "no_options": "Tidak ada pilihan yang cocok.",
+    "stale": "{name} (tidak ada di data master)",
+    "submit": "Simpan"
+  },
+  "hints": {
+    "nisn": "10 digit, boleh kosong.",
+    "password": "6–64 karakter. Kosongkan agar dibuat sistem.",
+    "religion": "Tulis sesuai daftar agama sekolah, boleh kosong.",
+    "room_id": "Pilih, atau ketik nama untuk menambah ruang baru.",
+    "session_slot_id": "Pilih, atau ketik nama untuk menambah sesi baru.",
+    "username": "3–50 karakter: huruf, angka, titik, garis bawah, atau strip."
+  },
+  "import": {
+    "columns": {
+      "agama": "Sesuai daftar agama sekolah.",
+      "kelas": "Kode kelas yang ada di Data Master.",
+      "nama": "Maks. 100 karakter.",
+      "nisn": "10 digit.",
+      "password": "6–64 karakter. Untuk siswa baru, kosong berarti dibuat sistem.",
+      "ruang": "Nama ruang yang ada di Data Master.",
+      "sesi": "Nama sesi yang ada di Data Master.",
+      "username": "3–50 karakter: huruf, angka, titik, garis bawah, atau strip."
+    },
+    "description": "Berkas .xlsx, maks. 5 MB dan 5.000 baris. Baris pertama di sheet pertama berisi nama kolom di bawah ini. Username yang sudah ada diperbarui, dan sel kosong tidak mengubah data lama.",
+    "field": "Kolom",
+    "open": "Import Excel",
+    "title": "Import siswa dari Excel"
+  },
+  "photos": {
+    "description": "Berkas .zip, maks. 100 MB dan 5.000 foto. Beri nama tiap foto dengan username atau NISN siswa, misalnya budi.jpg. Format JPG, PNG, atau WebP. Foto lama diganti.",
+    "field": "Nama berkas",
+    "open": "Import foto",
+    "title": "Import foto siswa"
+  },
+  "search": "Cari nama, username, atau NISN",
+  "title": "Siswa"
+}

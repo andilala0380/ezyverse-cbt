@@ -1,0 +1,76 @@
+{
+  "constraints": {
+    "cardinality_min_active": "At least one School Admin must stay active.",
+    "primary_admin": "The primary admin cannot be deactivated or deleted.",
+    "self_account": "You cannot deactivate or delete your own account."
+  },
+  "create": "Add account",
+  "empty": "No teacher or staff accounts yet.",
+  "empty_search": "No matching accounts.",
+  "fields": {
+    "name": "Name",
+    "password": "Password",
+    "role": "Role",
+    "status": "Status",
+    "username": "Username"
+  },
+  "filter": {
+    "all_roles": "All roles",
+    "all_statuses": "All statuses",
+    "not_active": "Inactive or blocked",
+    "role": "Filter role",
+    "status": "Filter status"
+  },
+  "form": {
+    "create_title": "Add teacher or staff account",
+    "edit_description": "The username cannot be changed. Roles are changed in Access Control.",
+    "edit_title": "Edit {name}",
+    "role_placeholder": "Pick a role",
+    "submit": "Save"
+  },
+  "generated": {
+    "copied": "Password copied.",
+    "copy": "Copy password",
+    "done": "Done",
+    "title": "Save this password",
+    "warning": "The password is shown only once. Copy it and give it to the account owner before closing this window."
+  },
+  "hints": {
+    "own_password": "8–64 characters. You will be signed out and must sign in with the new password.",
+    "password": "8–64 characters. Leave empty to have one generated and shown once.",
+    "role": "After the account is created, change its role in Access Control.",
+    "username": "3–50 characters: letters, digits, dots, underscores, or hyphens. Cannot be changed later."
+  },
+  "import": {
+    "columns": {
+      "nama": "Name, up to 100 characters.",
+      "password": "8–64 characters, required for new accounts. If filled in for an existing account, the password changes and its sessions end.",
+      "peran": "Role, required for new accounts, for example Guru or Proktor. The role of an existing account cannot be changed here.",
+      "username": "3–50 characters: letters, digits, dots, underscores, or hyphens."
+    },
+    "description": "An .xlsx file, up to 5 MB and 5,000 rows. The first row of the first sheet contains the column names below. Existing usernames are updated, and empty cells keep the current data.",
+    "field": "Column",
+    "open": "Import Excel",
+    "title": "Import teachers and staff from Excel"
+  },
+  "no_name": "No name yet",
+  "password": {
+    "action": "Change password",
+    "description": "All sessions of this account end immediately.",
+    "field": "New password",
+    "submit": "Change password",
+    "title": "Change password of {name}?"
+  },
+  "primary": "Primary admin",
+  "roles": {
+    "admin_sekolah": "School Admin",
+    "guru": "Teacher",
+    "koordinator_kurikulum": "Curriculum Coordinator",
+    "operator": "Operator",
+    "pengawas": "Supervisor",
+    "proktor": "Proctor"
+  },
+  "search": "Search name or username",
+  "self": "Your account",
+  "title": "Teachers & Staff"
+}

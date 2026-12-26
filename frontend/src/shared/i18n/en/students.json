@@ -1,0 +1,61 @@
+{
+  "all": {
+    "class_id": "All classes",
+    "room_id": "All rooms",
+    "session_slot_id": "All sessions"
+  },
+  "create": "Add student",
+  "empty": "No students yet.",
+  "empty_search": "No matching students.",
+  "fields": {
+    "class_id": "Class",
+    "name": "Name",
+    "nisn": "NISN",
+    "password": "Password",
+    "religion": "Religion",
+    "room_id": "Room",
+    "session_slot_id": "Session",
+    "status": "Status",
+    "username": "Username"
+  },
+  "filter": "Filter {field}",
+  "form": {
+    "create_title": "Add student",
+    "edit_title": "Edit {name}",
+    "no_options": "No matching options.",
+    "stale": "{name} (not in master data)",
+    "submit": "Save"
+  },
+  "hints": {
+    "nisn": "10 digits, optional.",
+    "password": "6–64 characters. Leave empty to have one generated.",
+    "religion": "Must match the school's religion list, optional.",
+    "room_id": "Pick one, or type a name to add a new room.",
+    "session_slot_id": "Pick one, or type a name to add a new session.",
+    "username": "3–50 characters: letters, digits, dots, underscores, or hyphens."
+  },
+  "import": {
+    "columns": {
+      "agama": "Religion, as in the school's list.",
+      "kelas": "Class code from Master Data.",
+      "nama": "Name, up to 100 characters.",
+      "nisn": "10 digits.",
+      "password": "6–64 characters. For new students, empty means it is generated.",
+      "ruang": "Room name from Master Data.",
+      "sesi": "Session name from Master Data.",
+      "username": "3–50 characters: letters, digits, dots, underscores, or hyphens."
+    },
+    "description": "An .xlsx file, up to 5 MB and 5,000 rows. The first row of the first sheet contains the column names below. Existing usernames are updated, and empty cells keep the current data.",
+    "field": "Column",
+    "open": "Import Excel",
+    "title": "Import students from Excel"
+  },
+  "photos": {
+    "description": "A .zip file, up to 100 MB and 5,000 photos. Name each photo after the student's username or NISN, for example budi.jpg. JPG, PNG, or WebP. Existing photos are replaced.",
+    "field": "File name",
+    "open": "Import photos",
+    "title": "Import student photos"
+  },
+  "search": "Search name, username, or NISN",
+  "title": "Students"
+}

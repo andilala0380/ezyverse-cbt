@@ -1,11 +1,13 @@
 // Kunci query dan hook data master (FE §7.2): `staleTime` 30 detik untuk data master (FE §7).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { masterListKey } from "@/shared/lib/master-key";
+
 import type { MasterEntity, MasterTabKey } from "./entities";
 
 export const masterKeys = {
   all: ["master"] as const,
-  list: (key: MasterTabKey) => ["master", key] as const,
+  list: (key: MasterTabKey) => masterListKey(key),
 };
 
 const STALE_MS = 30_000;

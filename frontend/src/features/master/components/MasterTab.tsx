@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { errorMessage } from "@/shared/lib/api-client";
 import { useCan } from "@/shared/lib/authz";
 import { pageLocally, useCursorPager } from "@/shared/lib/cursor";
+import { BulkActionDialog } from "@/shared/ui/bulk-action-dialog";
 import { BulkSelectControls, useSelection, type Selection } from "@/shared/ui/bulk-select";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
@@ -25,7 +26,6 @@ import { Input } from "@/shared/ui/input";
 import type { MasterEntity } from "../entities";
 import { masterKeys, useMasterList, useMasterMutation } from "../queries";
 
-import { BulkDeleteDialog } from "./BulkDeleteDialog";
 import { MasterFormDialog } from "./MasterFormDialog";
 
 type Action<T> =
@@ -253,9 +253,18 @@ export function MasterTab<T extends { id: string }>({ entity }: { entity: Master
         />
       ) : null}
       {action?.kind === "bulk" ? (
-        <BulkDeleteDialog
+        <BulkActionDialog
           items={selectedItems}
-          remove={entity.remove}
+          texts={{
+            title: t("master.bulk.title", { total: selectedItems.length }),
+            description: t("master.bulk.description"),
+            confirmCheck: t("master.bulk.confirm_check", { total: selectedItems.length }),
+            confirm: t("master.bulk.confirm"),
+            resultTitle: t("master.bulk.result_title"),
+            resultSummary: (result) => t("master.bulk.result_summary", result),
+          }}
+          destructive
+          run={entity.remove}
           onDone={(result) => {
             selection.setMany(result.processed, false);
             void client.invalidateQueries({ queryKey: masterKeys.list(entity.key) });
