@@ -38,7 +38,8 @@ Pemeriksaan lapis rute (BE §5.8 butir 1–3) ditambahkan setelah registri rute 
 1. Buat migrasi dengan templat RLS BE §5.3 (lihat skill `.agents/skills/tabel-tenant`).
 2. Tambahkan `fixtures/<tabel>.sql` yang mengisi minimal satu baris untuk tenant A dan satu untuk tenant B.
    Gunakan ID tenant dari `tenants.sql` dan data sintetis saja. Bila tabel bergantung pada tabel tenant lain,
-   beri nama berkas yang terurut setelah induknya, atau isi induknya di berkas yang sama.
+   beri nama berkas yang terurut setelah induknya, atau isi induknya di berkas yang sama. Bila nama tabel
+   terurut sebelum induknya, matikan pemeriksaan kunci asing selama berkas itu seperti `fixtures/answers.sql`.
 3. Jalankan `cargo xtask isolation-list` (harus OK) dan `cargo test -p isolation`.
 
 Tabel platform baru hanya masuk `platform-tables.txt` bila BE §5.5 menyebutnya.
