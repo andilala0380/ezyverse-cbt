@@ -1486,7 +1486,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi satu item sync yang tidak sah menolak seluruh kiriman dengan 422 dan nomor itemnya; klien harus membuang item itu lalu mengirim ulang.
 - Jawaban: (a) — pemilik produk, 2026-12-26.
 
-## Q-146 · OPEN · 2026-12-27
+## Q-146 · ANSWERED · 2026-12-27
 - Tugas: F1-12.2; memengaruhi F1-13.3 (submit dari antrean offline), F2-03, F2-04, F2-06 (paksa kumpul, kumpul otomatis, buka kembali), F3-01 (daftar nilai), F3-02 (koreksi esai), F3-04 (hitung ulang), migrasi data v1.x
 - Dokumen: PRD 9 (`POST /student/exams/:id/submit`; `Idempotency-Key` wajib pada submit), RES-01, 02, 03, STU-12 (nilai hanya tampil bila *Tampil Nilai* aktif), EXM-10, ABAC-03, 7.3 (`participant_status`); PRD 8 (tidak menyebut kolom nilai akhir di tabel mana pun); PRD migrasi ("nilai akhir dihitung ulang di v2.0 sama persis dengan nilai v1.6"); BE §13.2, §13.3, §13.4; Q-115 (kunci idempoten 24 jam), Q-130, Q-132, Q-145; kode v1.6 `usecase/exam_scoring.go` dan `SubmitExam` (commit `bddbeec`)
 - Pertanyaan: (1) Di mana nilai akhir disimpan, dan dengan ketelitian berapa? (2) Apa isi respons submit, dan di mana lagi siswa melihat nilainya? (3) Bagaimana `Idempotency-Key` bekerja, dan apa yang terjadi bila ujian sudah `selesai` dengan kunci lain? (4) Apa galat submit di luar batas waktu? (5) Bagaimana nilai ujian yang esainya belum dikoreksi? (6) Soal mana yang dihitung?
@@ -1510,4 +1510,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Event** `participant_status` ke staf ujian sesudah commit, seperti `start`. Tanpa audit baru; jejak ada di `participant_status_history`.
   - (b) Seperti (a), tetapi `final_score` untuk siswa tetap `null` selama ada esai yang belum dikoreksi. Nilai tetap disimpan dan terlihat staf. Berbeda dari v1.6.
   - (c) Seperti (a), tetapi submit pada ujian yang sudah `selesai` dengan kunci lain dibalas 200 berisi hasil yang tersimpan, bukan 409. Berbeda dari v1.6.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-27.
