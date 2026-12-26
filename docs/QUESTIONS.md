@@ -9,6 +9,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Pertanyaan: Apakah tambahan waktu (Tambah Waktu, Buka Kembali dengan waktu) juga memperpanjang batas jendela sesi, atau hanya durasi peserta?
 - Dampak bila salah: (tidak tercatat di TASKLIST §1). Sampai dijawab, perilaku v1.6 dipertahankan lewat porting.
 - Opsi yang terlihat: (a) hanya durasi peserta, (b) durasi peserta dan batas jendela sesi.
+- Temuan (F1-09.1, 2026-12-26): kode v1.6 berperilaku seperti (b). Mulai, simpan jawaban, dan submit menambahkan total tambahan waktu ke batas jendela sesi.
 - Jawaban: (diisi pemilik produk)
 
 ## Q-002 · ANSWERED · 2026-12-17
@@ -27,13 +28,14 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
 - Jawaban: (diisi pemilik produk)
 
-## Q-004 · OPEN · 2026-11-30
+## Q-004 · ANSWERED · 2026-12-26
 - Tugas: F1-06, F1-09, F1-12, F1-13
 - Dokumen: TASKLIST.md §1; ARCHITECTURE-FRONTEND.md §18
 - Pertanyaan: Lokasi repositori kode v1.6 dan izin baca untuk agen. Dibutuhkan untuk porting aturan waktu, penilaian, parser DOCX, renderer Markdown, dan `useQuestionZoom`.
 - Dampak bila salah: (tidak tercatat di TASKLIST §1)
-- Opsi yang terlihat: (tidak tercatat di TASKLIST §1)
-- Jawaban: (diisi pemilik produk)
+- Opsi yang terlihat: (a) folder lokal repositori GoCBT, hanya dibaca; (b) repositori GitHub `gocbt`; (c) lokasi lain; (d) tanpa kode v1.6, aturan ditulis ulang dari PRD.
+- Jawaban: (a) — pemilik produk, 2026-12-26. Aturan hasil porting boleh masuk ke repositori ini.
+- Catatan: v1.6.0 tidak punya commit sendiri. Acuan porting adalah commit `bddbeec` (v1.7.0, memuat v1.2.0–v1.6.0), bukan HEAD (v1.11.3); perubahan setelah v1.6.0 menurut CHANGELOG tidak ikut diporting.
 
 ## Q-005 · OPEN · 2026-11-30
 - Tugas: S-03, S-07, F4-06
