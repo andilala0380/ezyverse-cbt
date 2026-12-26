@@ -11,7 +11,9 @@ import enCommon from "./en/common.json";
 import enErrors from "./en/errors.json";
 import enExams from "./en/exams.json";
 import enMaster from "./en/master.json";
+import enStaff from "./en/staff.json";
 import enStudentExams from "./en/student_exams.json";
+import enStudents from "./en/students.json";
 import enTenants from "./en/tenants.json";
 import idAccess from "./id/access.json";
 import idAuth from "./id/auth.json";
@@ -19,7 +21,9 @@ import idCommon from "./id/common.json";
 import idErrors from "./id/errors.json";
 import idExams from "./id/exams.json";
 import idMaster from "./id/master.json";
+import idStaff from "./id/staff.json";
 import idStudentExams from "./id/student_exams.json";
+import idStudents from "./id/students.json";
 import idTenants from "./id/tenants.json";
 
 export const LANGUAGES = ["id", "en"] as const;
@@ -44,7 +48,9 @@ void i18n
         errors: idErrors,
         exams: idExams,
         master: idMaster,
+        staff: idStaff,
         student_exams: idStudentExams,
+        students: idStudents,
         tenants: idTenants,
       },
       en: {
@@ -54,14 +60,27 @@ void i18n
         errors: enErrors,
         exams: enExams,
         master: enMaster,
+        staff: enStaff,
         student_exams: enStudentExams,
+        students: enStudents,
         tenants: enTenants,
       },
     },
     lng: "id",
     fallbackLng: "id",
     supportedLngs: LANGUAGES,
-    ns: ["access", "auth", "common", "errors", "exams", "master", "student_exams", "tenants"],
+    ns: [
+      "access",
+      "auth",
+      "common",
+      "errors",
+      "exams",
+      "master",
+      "staff",
+      "student_exams",
+      "students",
+      "tenants",
+    ],
     defaultNS: "common",
     nsSeparator: ".",
     keySeparator: ".",

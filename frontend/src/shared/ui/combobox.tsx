@@ -51,12 +51,15 @@ function ComboboxInput({
   showTrigger = true,
   showClear = false,
   triggerLabel,
+  clearLabel,
   ...props
 }: ComboboxPrimitive.Input.Props & {
   showTrigger?: boolean;
   showClear?: boolean;
   /** Nama aksesibel tombol pembuka daftar (WCAG 4.1.2). */
   triggerLabel?: string;
+  /** Nama aksesibel tombol pengosong (WCAG 4.1.2). */
+  clearLabel?: string;
 }) {
   return (
     <InputGroup className={cn("w-auto", className)}>
@@ -73,7 +76,7 @@ function ComboboxInput({
             disabled={disabled}
           />
         )}
-        {showClear && <ComboboxClear disabled={disabled} />}
+        {showClear && <ComboboxClear disabled={disabled} aria-label={clearLabel} />}
       </InputGroupAddon>
       {children}
     </InputGroup>

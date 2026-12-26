@@ -5841,23 +5841,23 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "`required`, `invalid`, `taken`, `role_conflict`, `duplicate_in_file`, atau\n`constraint_violation`."
+            "description": "Import siswa dan staf: `required`, `invalid`, `taken`, `role_conflict`,\n`duplicate_in_file`, `role_change_not_allowed`, `forbidden`, atau\n`constraint_violation`. Import foto: `not_found`, `duplicate_in_file`,\n`type_not_allowed`, atau `too_large`."
           },
           "constraint": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Untuk `constraint_violation`: `ssd_student_staff`."
+            "description": "Untuk `constraint_violation`: kode kendala, mis. `ssd_student_staff`."
           },
           "field": {
             "type": "string",
-            "description": "Nama kolom, mis. `username` atau `kelas`."
+            "description": "Nama kolom, mis. `username` atau `kelas`; untuk foto, nama entri ZIP."
           },
           "row": {
             "type": "integer",
             "format": "int32",
-            "description": "Nomor baris di spreadsheet (header = 1).",
+            "description": "Nomor baris di spreadsheet (header = 1), atau urutan entri di ZIP foto.",
             "minimum": 0
           }
         }
@@ -8001,11 +8001,16 @@
           "username",
           "name",
           "class_id",
+          "class_code",
           "status",
           "created_at",
           "updated_at"
         ],
         "properties": {
+          "class_code": {
+            "type": "string",
+            "description": "Kode kelas; tetap terisi bila kelas sudah dihapus dari master."
+          },
           "class_id": {
             "type": "string"
           },
@@ -8045,11 +8050,25 @@
               "null"
             ]
           },
+          "room_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nama ruang; tetap terisi bila ruang sudah dihapus dari master."
+          },
           "session_slot_id": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "session_slot_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nama sesi; tetap terisi bila sesi sudah dihapus dari master."
           },
           "status": {
             "type": "string",

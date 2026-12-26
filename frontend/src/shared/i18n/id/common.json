@@ -1,4 +1,38 @@
 {
+  "accounts": {
+    "activate": {
+      "action": "Aktifkan",
+      "bulk_check": "Saya yakin ingin mengaktifkan {total, plural, one {# akun} other {# akun}} ini.",
+      "bulk_title": "Aktifkan {total, plural, one {# akun} other {# akun}}?",
+      "confirm_title": "Aktifkan {name}?",
+      "description": "Akun yang diaktifkan bisa masuk lagi."
+    },
+    "blocked": "Akun diblokir karena pelanggaran, jadi statusnya tidak diubah.",
+    "column": "Aksi",
+    "deactivate": {
+      "action": "Nonaktifkan",
+      "bulk_check": "Saya yakin ingin menonaktifkan {total, plural, one {# akun} other {# akun}} ini.",
+      "bulk_title": "Nonaktifkan {total, plural, one {# akun} other {# akun}}?",
+      "confirm_title": "Nonaktifkan {name}?",
+      "description": "Akun yang dinonaktifkan langsung keluar dan tidak bisa masuk sampai diaktifkan lagi."
+    },
+    "delete": {
+      "action": "Hapus",
+      "bulk_check": "Saya yakin ingin menghapus {total, plural, one {# akun} other {# akun}} ini.",
+      "bulk_title": "Hapus {total, plural, one {# akun} other {# akun}}?",
+      "confirm_title": "Hapus {name}?",
+      "description": "Akun yang dihapus langsung keluar dan tidak dapat dikembalikan. Username-nya tidak bisa dipakai lagi."
+    },
+    "edit": "Ubah",
+    "open": "Aksi untuk {name}",
+    "result_summary": "{processed} berhasil, {skipped} dilewati.",
+    "result_title": "Hasil aksi",
+    "status": {
+      "active": "Aktif",
+      "blocked_violation": "Diblokir",
+      "inactive": "Nonaktif"
+    }
+  },
   "actions": {
     "cancel": "Batal",
     "close": "Tutup",
@@ -11,9 +45,13 @@
   "bulk": {
     "column": "Pilih",
     "open": "Pilih Banyak",
+    "progress": "Memproses {done} dari {total}. Jangan tutup halaman ini.",
+    "search": "Cari di daftar terpilih",
     "select_all": "Pilih semua hasil ({total})",
     "select_row": "Pilih {name}",
-    "selected": "{total} terpilih"
+    "selected": "{total} terpilih",
+    "selected_list": "Data terpilih",
+    "skipped_list": "Data yang dilewati"
   },
   "discard": {
     "confirm": "Buang",
@@ -30,12 +68,55 @@
   "impersonation": {
     "banner": "Mode impersonasi Support: sesi berakhir pukul {endsAt, time, short} ({minutes, plural, one {# menit} other {# menit}} lagi). Semua tindakan tercatat di audit."
   },
+  "import": {
+    "again": "Import berkas lain",
+    "background": "Anda boleh menutup jendela ini; import tetap berjalan di server. Selama Anda tetap di halaman ini, hasilnya bisa dibuka lagi dari tombol yang sama.",
+    "codes": {
+      "constraint_violation": "Melanggar aturan pembatasan peran.",
+      "duplicate_in_file": "Muncul lebih dari sekali di berkas.",
+      "forbidden": "Anda tidak berwenang mengubah akun ini.",
+      "invalid": "Isian tidak valid atau tidak ada di data master.",
+      "not_found": "Tidak ada siswa dengan username atau NISN ini.",
+      "required": "Wajib diisi.",
+      "role_change_not_allowed": "Peran akun yang sudah ada hanya diubah lewat Kontrol Akses.",
+      "role_conflict": "Username sudah dipakai akun jenis lain.",
+      "taken": "Username sudah dipakai akun yang dihapus.",
+      "too_large": "Ukuran foto terlalu besar.",
+      "type_not_allowed": "Bukan gambar JPG, PNG, atau WebP yang bisa dibaca."
+    },
+    "columns": "Kolom berkas",
+    "constraints": {
+      "cardinality_max_active": "Jumlah pemegang peran ini sudah mencapai batas.",
+      "ssd_student_staff": "Akun siswa ini juga memegang peran staf."
+    },
+    "counts": {
+      "created": "Dibuat",
+      "failed": "Gagal",
+      "updated": "Diperbarui"
+    },
+    "errors": "Baris yang gagal",
+    "file": "Berkas",
+    "progress": "Progres import",
+    "reason": "Alasan",
+    "required": "Wajib.",
+    "row": "Baris",
+    "status": {
+      "failed": "Import berhenti karena galat server. Data yang sudah diproses tetap tersimpan.",
+      "queued": "Menunggu giliran…",
+      "running": "Memproses {processed} dari {total}…",
+      "succeeded": "Import selesai: {processed} dari {total} diproses."
+    },
+    "submit": "Import",
+    "uploading": "Mengunggah…"
+  },
   "nav": {
     "access_control": "Kontrol Akses",
     "dashboard": "Dasbor",
     "exams": "Ujian",
     "master": "Data Master",
     "menu": "Menu",
+    "staff": "Guru & Staf",
+    "students": "Siswa",
     "tenants": "Tenant"
   },
   "pages": {
@@ -53,7 +134,10 @@
     "update_available": "Versi baru tersedia."
   },
   "select": {
-    "show_options": "Tampilkan pilihan"
+    "clear": "Kosongkan pilihan",
+    "options": "Daftar pilihan",
+    "show_options": "Tampilkan pilihan",
+    "use_custom": "Gunakan \"{text}\""
   },
   "setting": {
     "info": "Keterangan {title}"
@@ -82,11 +166,14 @@
     "version": "Versi {version}"
   },
   "validation": {
+    "compression_ratio": "Berkas ditolak karena rasio kompresinya terlalu tinggi.",
     "duplicate": "Tidak boleh ganda.",
     "invalid": "Isian tidak valid.",
     "not_found": "Tidak ditemukan atau sudah dihapus.",
     "prerequisite_scope": "Tidak dipakai ujian ini.",
     "required": "Wajib diisi.",
-    "taken": "Sudah dipakai."
+    "taken": "Sudah dipakai.",
+    "too_large": "Berkas terlalu besar atau isinya terlalu banyak.",
+    "type_not_allowed": "Jenis berkas tidak didukung."
   }
 }

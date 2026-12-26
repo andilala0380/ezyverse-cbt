@@ -1,7 +1,7 @@
 // API Kontrol Akses (PRD 3.2–3.8, 9; F0-17, F0-28): kelola butuh `access:manage`, tinjauan dan
 // simulasi butuh `access:review`.
 import { api } from "@/shared/lib/api-client";
-import { collectAll, MAX_LIMIT } from "@/shared/lib/cursor";
+import { ACCOUNT_MAX_LIMIT, collectAll, MAX_LIMIT } from "@/shared/lib/cursor";
 import type { components } from "@/shared/types/api";
 
 type S = components["schemas"];
@@ -57,7 +57,7 @@ export async function listAssignments(query: {
 export async function listStaff() {
   return collectAll(async (cursor) => {
     const { data } = await api.GET("/api/v1/admin/system-users", {
-      params: { query: { cursor, limit: String(MAX_LIMIT) } },
+      params: { query: { cursor, limit: String(ACCOUNT_MAX_LIMIT) } },
     });
     return need(data);
   });

@@ -1,4 +1,38 @@
 {
+  "accounts": {
+    "activate": {
+      "action": "Activate",
+      "bulk_check": "I am sure I want to activate {total, plural, one {this account} other {these # accounts}}.",
+      "bulk_title": "Activate {total, plural, one {# account} other {# accounts}}?",
+      "confirm_title": "Activate {name}?",
+      "description": "Activated accounts can sign in again."
+    },
+    "blocked": "The account is blocked for a violation, so its status was not changed.",
+    "column": "Actions",
+    "deactivate": {
+      "action": "Deactivate",
+      "bulk_check": "I am sure I want to deactivate {total, plural, one {this account} other {these # accounts}}.",
+      "bulk_title": "Deactivate {total, plural, one {# account} other {# accounts}}?",
+      "confirm_title": "Deactivate {name}?",
+      "description": "Deactivated accounts are signed out immediately and cannot sign in until they are activated again."
+    },
+    "delete": {
+      "action": "Delete",
+      "bulk_check": "I am sure I want to delete {total, plural, one {this account} other {these # accounts}}.",
+      "bulk_title": "Delete {total, plural, one {# account} other {# accounts}}?",
+      "confirm_title": "Delete {name}?",
+      "description": "Deleted accounts are signed out immediately and cannot be restored. Their usernames cannot be used again."
+    },
+    "edit": "Edit",
+    "open": "Actions for {name}",
+    "result_summary": "{processed} succeeded, {skipped} skipped.",
+    "result_title": "Result",
+    "status": {
+      "active": "Active",
+      "blocked_violation": "Blocked",
+      "inactive": "Inactive"
+    }
+  },
   "actions": {
     "cancel": "Cancel",
     "close": "Close",
@@ -11,9 +45,13 @@
   "bulk": {
     "column": "Select",
     "open": "Select Multiple",
+    "progress": "Processing {done} of {total}. Do not close this page.",
+    "search": "Search the selected items",
     "select_all": "Select all results ({total})",
     "select_row": "Select {name}",
-    "selected": "{total} selected"
+    "selected": "{total} selected",
+    "selected_list": "Selected items",
+    "skipped_list": "Skipped items"
   },
   "discard": {
     "confirm": "Discard",
@@ -30,12 +68,55 @@
   "impersonation": {
     "banner": "Support impersonation mode: the session ends at {endsAt, time, short} ({minutes, plural, one {# minute} other {# minutes}} left). All actions are audited."
   },
+  "import": {
+    "again": "Import another file",
+    "background": "You can close this window; the import keeps running on the server. While you stay on this page, you can reopen the result from the same button.",
+    "codes": {
+      "constraint_violation": "Violates the role restrictions.",
+      "duplicate_in_file": "Appears more than once in the file.",
+      "forbidden": "You are not allowed to change this account.",
+      "invalid": "Invalid value or not found in master data.",
+      "not_found": "No student has this username or NISN.",
+      "required": "Required.",
+      "role_change_not_allowed": "The role of an existing account can only be changed in Access Control.",
+      "role_conflict": "The username belongs to another kind of account.",
+      "taken": "The username belongs to a deleted account.",
+      "too_large": "The photo is too large.",
+      "type_not_allowed": "Not a readable JPG, PNG, or WebP image."
+    },
+    "columns": "File columns",
+    "constraints": {
+      "cardinality_max_active": "This role already has the maximum number of holders.",
+      "ssd_student_staff": "This student account also holds a staff role."
+    },
+    "counts": {
+      "created": "Created",
+      "failed": "Failed",
+      "updated": "Updated"
+    },
+    "errors": "Failed rows",
+    "file": "File",
+    "progress": "Import progress",
+    "reason": "Reason",
+    "required": "Required.",
+    "row": "Row",
+    "status": {
+      "failed": "The import stopped because of a server error. Data already processed is saved.",
+      "queued": "Waiting in the queue…",
+      "running": "Processing {processed} of {total}…",
+      "succeeded": "Import finished: {processed} of {total} processed."
+    },
+    "submit": "Import",
+    "uploading": "Uploading…"
+  },
   "nav": {
     "access_control": "Access Control",
     "dashboard": "Dashboard",
     "exams": "Exams",
     "master": "Master Data",
     "menu": "Menu",
+    "staff": "Teachers & Staff",
+    "students": "Students",
     "tenants": "Tenants"
   },
   "pages": {
@@ -53,7 +134,10 @@
     "update_available": "A new version is available."
   },
   "select": {
-    "show_options": "Show options"
+    "clear": "Clear selection",
+    "options": "Options",
+    "show_options": "Show options",
+    "use_custom": "Use \"{text}\""
   },
   "setting": {
     "info": "About {title}"
@@ -82,11 +166,14 @@
     "version": "Version {version}"
   },
   "validation": {
+    "compression_ratio": "The file was rejected because its compression ratio is too high.",
     "duplicate": "Must not be repeated.",
     "invalid": "This value is not valid.",
     "not_found": "Not found or already deleted.",
     "prerequisite_scope": "Not used by this exam.",
     "required": "This field is required.",
-    "taken": "Already in use."
+    "taken": "Already in use.",
+    "too_large": "The file is too large or has too much content.",
+    "type_not_allowed": "This file type is not supported."
   }
 }

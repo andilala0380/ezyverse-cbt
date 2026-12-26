@@ -48,6 +48,40 @@ export function useSelection() {
   );
 }
 
+/**
+ * `useSelection` untuk daftar ber-cursor: baris terpilih diingat, sehingga pilihan di halaman lain
+ * tetap punya data. `rows` = halaman yang sedang tampil.
+ */
+export function useRowSelection<T extends { id: string }>(rows: readonly T[]) {
+  const selection = useSelection();
+  const [picked, setPicked] = useState<ReadonlyMap<string, T>>(() => new Map());
+  const { setMany: mark } = selection;
+
+  const setMany = useCallback(
+    (ids: readonly string[], on: boolean) => {
+      mark(ids, on);
+      if (!on) return;
+      setPicked((current) => {
+        const next = new Map(current);
+        for (const row of rows) if (ids.includes(row.id)) next.set(row.id, row);
+        return next;
+      });
+    },
+    [mark, rows],
+  );
+
+  return useMemo(() => {
+    const latest = new Map(rows.map((row) => [row.id, row]));
+    const items = [...selection.selected].flatMap((id) => latest.get(id) ?? picked.get(id) ?? []);
+    return {
+      ...selection,
+      setMany,
+      toggle: (id: string, on: boolean) => setMany([id], on),
+      items,
+    };
+  }, [selection, setMany, rows, picked]);
+}
+
 /** Kotak centang tiga keadaan (kosong, sebagian, semua) atas `visibleIds`. */
 export function SelectAllButton({
   visibleIds,

@@ -60,14 +60,16 @@ pub fn routes<J: TenantJobs + 'static>(state: JobState<J>) -> RouteTable {
 /// Satu baris berkas yang ditolak.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct JobErrorResponse {
-    /// Nomor baris di spreadsheet (header = 1).
+    /// Nomor baris di spreadsheet (header = 1), atau urutan entri di ZIP foto.
     pub row: u32,
-    /// Nama kolom, mis. `username` atau `kelas`.
+    /// Nama kolom, mis. `username` atau `kelas`; untuk foto, nama entri ZIP.
     pub field: String,
-    /// `required`, `invalid`, `taken`, `role_conflict`, `duplicate_in_file`, atau
-    /// `constraint_violation`.
+    /// Import siswa dan staf: `required`, `invalid`, `taken`, `role_conflict`,
+    /// `duplicate_in_file`, `role_change_not_allowed`, `forbidden`, atau
+    /// `constraint_violation`. Import foto: `not_found`, `duplicate_in_file`,
+    /// `type_not_allowed`, atau `too_large`.
     pub code: String,
-    /// Untuk `constraint_violation`: `ssd_student_staff`.
+    /// Untuk `constraint_violation`: kode kendala, mis. `ssd_student_staff`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub constraint: Option<String>,
 }

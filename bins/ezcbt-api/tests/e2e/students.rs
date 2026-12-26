@@ -588,6 +588,82 @@ async fn ubah_nonaktif_dan_hapus_mencabut_sesi() {
     );
 }
 
+/// Q-144: kelas, sesi, dan ruang yang sudah dihapus dari master tetap terbaca namanya, dan data
+/// siswa lain masih dapat diubah tanpa mengirim ulang rujukan lama itu.
+#[tokio::test]
+async fn nama_master_yang_dihapus_tetap_terbaca() {
+    let (env, admin) = prepared().await;
+    let kelas = class(&env, A, "X-IPA-1", 10).await;
+    let mut master = Vec::new();
+    for (path, name) in [("session-slots", "Sesi 1"), ("rooms", "Lab A")] {
+        let path = format!("/api/v1/admin/{path}");
+        let reply = call(
+            &env,
+            Method::POST,
+            &path,
+            &admin,
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        let id = reply.body["id"].as_str().expect("id").to_owned();
+        master.push((format!("{path}/{id}"), id));
+    }
+    let reply = create(
+        &env,
+        &admin,
+        json!({
+            "username": "ani",
+            "name": "Ani",
+            "class_id": kelas,
+            "session_slot_id": master[0].1,
+            "room_id": master[1].1,
+        }),
+    )
+    .await;
+    let (ani, _) = created(&reply);
+    let check = |body: &Value| {
+        assert_eq!(body["class_code"], "X-IPA-1", "{body}");
+        assert_eq!(body["session_slot_name"], "Sesi 1", "{body}");
+        assert_eq!(body["room_name"], "Lab A", "{body}");
+    };
+    check(&reply.body);
+
+    let class_path = format!("/api/v1/admin/classes/{kelas}");
+    for path in [&class_path, &master[0].0, &master[1].0] {
+        let reply = call(&env, Method::DELETE, path, &admin, None).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::NO_CONTENT,
+            "{path}: {}",
+            reply.body
+        );
+    }
+    let reply = list(&env, &admin, "").await;
+    assert_eq!(names(&reply), ["Ani"]);
+    check(&reply.body["items"][0]);
+
+    let reply = patch(&env, &admin, &ani, json!({ "name": "Ani Baru" })).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["name"], "Ani Baru");
+    check(&reply.body);
+    let reply = patch(&env, &admin, &ani, json!({ "room_id": master[1].1 })).await;
+    assert_eq!(
+        fields(&reply),
+        json!([{ "field": "room_id", "code": "invalid" }])
+    );
+    let reply = patch(
+        &env,
+        &admin,
+        &ani,
+        json!({ "session_slot_id": null, "room_id": null }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["session_slot_name"], Value::Null);
+    assert_eq!(reply.body["room_name"], Value::Null);
+}
+
 #[tokio::test]
 async fn siswa_tidak_dapat_diberi_peran_staf() {
     let (env, admin) = prepared().await;

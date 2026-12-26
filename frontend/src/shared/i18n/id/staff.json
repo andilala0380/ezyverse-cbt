@@ -1,0 +1,76 @@
+{
+  "constraints": {
+    "cardinality_min_active": "Harus ada minimal satu Admin Sekolah yang aktif.",
+    "primary_admin": "Admin utama tidak dapat dinonaktifkan atau dihapus.",
+    "self_account": "Akun Anda sendiri tidak dapat dinonaktifkan atau dihapus."
+  },
+  "create": "Tambah akun",
+  "empty": "Belum ada akun guru atau staf.",
+  "empty_search": "Tidak ada akun yang cocok.",
+  "fields": {
+    "name": "Nama",
+    "password": "Password",
+    "role": "Peran",
+    "status": "Status",
+    "username": "Username"
+  },
+  "filter": {
+    "all_roles": "Semua peran",
+    "all_statuses": "Semua status",
+    "not_active": "Nonaktif atau diblokir",
+    "role": "Saring peran",
+    "status": "Saring status"
+  },
+  "form": {
+    "create_title": "Tambah akun guru atau staf",
+    "edit_description": "Username tidak dapat diubah. Peran diubah lewat Kontrol Akses.",
+    "edit_title": "Ubah {name}",
+    "role_placeholder": "Pilih peran",
+    "submit": "Simpan"
+  },
+  "generated": {
+    "copied": "Password disalin.",
+    "copy": "Salin password",
+    "done": "Selesai",
+    "title": "Simpan password ini",
+    "warning": "Password hanya ditampilkan sekali. Salin dan berikan ke pemilik akun sebelum menutup jendela ini."
+  },
+  "hints": {
+    "own_password": "8–64 karakter. Anda akan keluar dan harus masuk lagi dengan password baru.",
+    "password": "8–64 karakter. Kosongkan agar dibuat sistem dan ditampilkan sekali.",
+    "role": "Setelah akun dibuat, peran diubah lewat Kontrol Akses.",
+    "username": "3–50 karakter: huruf, angka, titik, garis bawah, atau strip. Tidak dapat diubah nanti."
+  },
+  "import": {
+    "columns": {
+      "nama": "Maks. 100 karakter.",
+      "password": "8–64 karakter, wajib untuk akun baru. Jika diisi untuk akun yang sudah ada, password diganti dan sesinya berakhir.",
+      "peran": "Wajib untuk akun baru, misalnya Guru atau Proktor. Peran akun yang sudah ada tidak bisa diubah di sini.",
+      "username": "3–50 karakter: huruf, angka, titik, garis bawah, atau strip."
+    },
+    "description": "Berkas .xlsx, maks. 5 MB dan 5.000 baris. Baris pertama di sheet pertama berisi nama kolom di bawah ini. Username yang sudah ada diperbarui, dan sel kosong tidak mengubah data lama.",
+    "field": "Kolom",
+    "open": "Import Excel",
+    "title": "Import guru dan staf dari Excel"
+  },
+  "no_name": "Belum ada nama",
+  "password": {
+    "action": "Ganti password",
+    "description": "Semua sesi akun ini langsung berakhir.",
+    "field": "Password baru",
+    "submit": "Ganti password",
+    "title": "Ganti password {name}?"
+  },
+  "primary": "Admin utama",
+  "roles": {
+    "admin_sekolah": "Admin Sekolah",
+    "guru": "Guru",
+    "koordinator_kurikulum": "Koordinator Kurikulum",
+    "operator": "Operator",
+    "pengawas": "Pengawas",
+    "proktor": "Proktor"
+  },
+  "search": "Cari nama atau username",
+  "self": "Akun Anda",
+  "title": "Guru & Staf"
+}

@@ -15,10 +15,6 @@
     "open": "Delete selected",
     "result_summary": "{processed} deleted, {skipped} skipped.",
     "result_title": "Deletion result",
-    "running": "Deleting…",
-    "search": "Search selected items",
-    "selected_list": "Selected items",
-    "skipped_list": "Skipped items",
     "title": "Delete {total, plural, one {# item} other {# items}}?"
   },
   "delete": {

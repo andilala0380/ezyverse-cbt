@@ -15,10 +15,6 @@
     "open": "Hapus terpilih",
     "result_summary": "{processed} dihapus, {skipped} dilewati.",
     "result_title": "Hasil penghapusan",
-    "running": "Menghapus…",
-    "search": "Cari di daftar terpilih",
-    "selected_list": "Data terpilih",
-    "skipped_list": "Data yang dilewati",
     "title": "Hapus {total, plural, one {# data} other {# data}}?"
   },
   "delete": {

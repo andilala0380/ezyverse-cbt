@@ -8,18 +8,29 @@ import { RequirePermission } from "@/app/guards/RequirePermission";
 import { NotFoundPage, UnderConstruction } from "@/areas/public/StatusPages";
 import { AppLayout } from "@/layouts/tailadmin/AppLayout";
 import type { NavItem } from "@/layouts/tailadmin/nav";
-import { FileTextIcon, LayoutGridIcon, TableIcon, UserCircleIcon } from "@/shared/ui/icons";
+import {
+  FileTextIcon,
+  KeyIcon,
+  LayoutGridIcon,
+  TableIcon,
+  UserCircleIcon,
+} from "@/shared/ui/icons";
 
 const AccessControlPage = lazy(() => import("@/features/access-control/pages/AccessControlPage"));
 const MasterDataPage = lazy(() => import("@/features/master/pages/MasterDataPage"));
+const StudentsPage = lazy(() => import("@/features/students/pages/StudentsPage"));
+const StaffPage = lazy(() => import("@/features/staff/pages/StaffPage"));
 const ExamsPage = lazy(() => import("@/features/exams/pages/ExamsPage"));
 const ExamFormPage = lazy(() => import("@/features/exams/pages/ExamFormPage"));
 
 /** Kontrol Akses (FE §9): kelola dengan `access:manage`, tinjauan juga dengan `access:review`. */
 const ACCESS_PERMS = ["access:manage", "access:review"] as const;
 
-/** Data Master (PRD 6.3): lihat dengan `master:view`, ubah dengan `master:manage` di halaman. */
+/** Data Master dan Siswa (PRD 6.3): lihat dengan `master:view`, ubah dengan `master:manage` di halaman. */
 const MASTER_PERM = "master:view";
+
+/** Guru & Staf (Q-109): lihat dengan `users:view`, ubah dengan `users:manage` di halaman. */
+const STAFF_PERM = "users:view";
 
 /** Ujian (PRD 6.5, Q-139): lihat dengan `exams:view`; buat dengan `exams:create`. */
 const EXAMS_PERM = "exams:view";
@@ -40,9 +51,21 @@ const NAV: NavItem[] = [
     perm: MASTER_PERM,
   },
   {
+    path: "/admin/students",
+    labelKey: "common.nav.students",
+    icon: <UserCircleIcon aria-hidden="true" />,
+    perm: MASTER_PERM,
+  },
+  {
+    path: "/admin/system-users",
+    labelKey: "common.nav.staff",
+    icon: <UserCircleIcon aria-hidden="true" />,
+    perm: STAFF_PERM,
+  },
+  {
     path: "/admin/access-control",
     labelKey: "common.nav.access_control",
-    icon: <UserCircleIcon aria-hidden="true" />,
+    icon: <KeyIcon aria-hidden="true" />,
     perm: ACCESS_PERMS,
   },
 ];
@@ -88,6 +111,24 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
             element={
               <Suspense fallback={<Loading />}>
                 <MasterDataPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="students"
+            element={
+              <Suspense fallback={<Loading />}>
+                <StudentsPage />
+              </Suspense>
+            }
+          />
+        </Route>
+        <Route element={<RequirePermission perm={STAFF_PERM} />}>
+          <Route
+            path="system-users"
+            element={
+              <Suspense fallback={<Loading />}>
+                <StaffPage />
               </Suspense>
             }
           />

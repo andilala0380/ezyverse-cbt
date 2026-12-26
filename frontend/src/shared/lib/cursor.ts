@@ -7,6 +7,9 @@ export type PageSize = (typeof PAGE_SIZES)[number];
 /** Batas atas `limit` rute daftar (1–200); dipakai mode *Semua* untuk mengambil semua halaman. */
 export const MAX_LIMIT = 200;
 
+/** Batas atas `limit` daftar siswa dan akun staf (Q-114, Q-142), lebih kecil dari rute lain. */
+export const ACCOUNT_MAX_LIMIT = 100;
+
 export type Page<T> = { items: T[]; next_cursor?: string | null };
 
 /**

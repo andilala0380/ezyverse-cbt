@@ -1,6 +1,6 @@
-// Hapus massal data master (Q-138 opsi a; FE §17): daftar item terpilih dengan pencarian dan jumlah,
-// konfirmasi kedua, lalu `DELETE` per item berurutan. Hasil: `processed` dan `skipped` beserta
-// alasan dari server (PRD 9).
+// Dialog aksi massal (PRD MST-10; Q-138, Q-144; FE §17): daftar item terpilih dengan pencarian dan
+// jumlah, konfirmasi kedua, lalu aksi per item berurutan di browser. Hasil: `processed` dan
+// `skipped` beserta alasan dari server (PRD 9). Menutup dialog ditahan selama aksi berjalan.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -20,34 +20,53 @@ import { Label } from "@/shared/ui/label";
 
 export type BulkItem = { id: string; label: string };
 
-export function BulkDeleteDialog({
+export type BulkActionTexts = {
+  title: string;
+  description: string;
+  /** Kalimat kotak centang konfirmasi kedua. */
+  confirmCheck: string;
+  confirm: string;
+  resultTitle: string;
+  resultSummary: (result: { processed: number; skipped: number }) => string;
+};
+
+export function BulkActionDialog({
   items,
-  remove,
+  texts,
+  destructive = false,
+  run,
   onDone,
   onClose,
 }: {
   items: readonly BulkItem[];
-  remove: (id: string) => Promise<unknown>;
+  texts: BulkActionTexts;
+  destructive?: boolean;
+  run: (id: string) => Promise<unknown>;
   /** Dipanggil sekali setelah semua item diproses. */
   onDone: (result: BulkResult) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  // Daftar saat dialog dibuka: pilihan di halaman berubah begitu item selesai diproses.
+  const [targets] = useState(items);
   const [query, setQuery] = useState("");
   const [sure, setSure] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState<number | null>(null);
   const [result, setResult] = useState<BulkResult | null>(null);
-  const labels = new Map(items.map((item) => [item.id, item.label]));
+  const running = done !== null && result === null;
+  const labels = new Map(targets.map((item) => [item.id, item.label]));
   const needle = query.trim().toLowerCase();
-  const shown = needle ? items.filter((item) => item.label.toLowerCase().includes(needle)) : items;
+  const shown = needle
+    ? targets.filter((item) => item.label.toLowerCase().includes(needle))
+    : targets;
 
   const confirm = async () => {
-    setRunning(true);
+    setDone(0);
     const outcome = await runEach(
-      items.map((item) => item.id),
-      remove,
+      targets.map((item) => item.id),
+      run,
+      setDone,
     );
-    setRunning(false);
     setResult(outcome);
     onDone(outcome);
   };
@@ -58,9 +77,9 @@ export function BulkDeleteDialog({
         {result ? (
           <>
             <DialogHeader>
-              <DialogTitle>{t("master.bulk.result_title")}</DialogTitle>
+              <DialogTitle>{texts.resultTitle}</DialogTitle>
               <DialogDescription>
-                {t("master.bulk.result_summary", {
+                {texts.resultSummary({
                   processed: result.processed.length,
                   skipped: result.skipped.length,
                 })}
@@ -68,7 +87,7 @@ export function BulkDeleteDialog({
             </DialogHeader>
             {result.skipped.length ? (
               <ul
-                aria-label={t("master.bulk.skipped_list")}
+                aria-label={t("common.bulk.skipped_list")}
                 className="max-h-60 overflow-y-auto rounded-md border border-border text-sm"
               >
                 {result.skipped.map((skip) => (
@@ -86,18 +105,18 @@ export function BulkDeleteDialog({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>{t("master.bulk.title", { total: items.length })}</DialogTitle>
-              <DialogDescription>{t("master.bulk.description")}</DialogDescription>
+              <DialogTitle>{texts.title}</DialogTitle>
+              <DialogDescription>{texts.description}</DialogDescription>
             </DialogHeader>
             <Input
               type="search"
-              aria-label={t("master.bulk.search")}
-              placeholder={t("master.bulk.search")}
+              aria-label={t("common.bulk.search")}
+              placeholder={t("common.bulk.search")}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
             <ul
-              aria-label={t("master.bulk.selected_list")}
+              aria-label={t("common.bulk.selected_list")}
               className="max-h-60 overflow-y-auto rounded-md border border-border text-sm"
             >
               {shown.map((item) => (
@@ -108,25 +127,26 @@ export function BulkDeleteDialog({
             </ul>
             <div className="flex items-center gap-2">
               <Checkbox
-                id="master-bulk-sure"
+                id="bulk-sure"
                 checked={sure}
                 disabled={running}
                 onCheckedChange={(checked) => setSure(checked)}
               />
-              <Label htmlFor="master-bulk-sure">
-                {t("master.bulk.confirm_check", { total: items.length })}
-              </Label>
+              <Label htmlFor="bulk-sure">{texts.confirmCheck}</Label>
             </div>
+            <p role="status" className="text-sm text-muted-foreground">
+              {running ? t("common.bulk.progress", { done, total: targets.length }) : ""}
+            </p>
             <DialogFooter>
               <Button variant="outline" onClick={onClose} disabled={running}>
                 {t("common.actions.cancel")}
               </Button>
               <Button
-                variant="destructive"
+                variant={destructive ? "destructive" : "default"}
                 disabled={!sure || running}
                 onClick={() => void confirm()}
               >
-                {running ? t("master.bulk.running") : t("master.bulk.confirm")}
+                {texts.confirm}
               </Button>
             </DialogFooter>
           </>
