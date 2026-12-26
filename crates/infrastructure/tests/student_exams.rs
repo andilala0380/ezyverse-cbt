@@ -3,22 +3,28 @@
 //! daftar, isolasi tenant, serta urutan soal dan opsi peserta yang dibuat sekali pada mulai pertama
 //! dan tidak dibuat ulang oleh Keluarkan atau Buka Kembali. Paper peserta (Q-132 opsi a) mengikuti
 //! urutan tersimpan: soal, opsi, pernyataan, sisi kiri dan kanan menjodohkan, dan wacana tanpa
-//! duplikat. Data sintetis.
+//! duplikat. Jawaban berversi (Q-145 opsi a): versi lama, simpan bersamaan, status, batas waktu, isi
+//! kiriman sync, dan isolasi tenant. Data sintetis.
 
 use std::collections::BTreeSet;
 
 use application::ports::participants::{ParticipantStore, StartOutcome};
-use application::ports::student_exams::StudentExamStore;
+use application::ports::student_exams::{AnswerDraft, AnswerResult, SaveOutcome, StudentExamStore};
+use domain::answer::AnswerValue;
 use domain::exam::ExamId;
+use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::participant::{ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus};
+use domain::question_bank::QuestionId;
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use infrastructure::postgres::{PgParticipants, PgStudentExams, connect_pool};
+use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool};
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 const BOOTSTRAP_SQL: &str = include_str!("../../migrator/sql/bootstrap.sql");
@@ -663,4 +669,336 @@ async fn tanpa_acak_urutan_mengikuti_ujian_dan_app_tidak_dapat_mengubah_urutan()
             .to_string();
         assert!(err.contains("permission denied"), "{err}");
     }
+}
+
+/// Siswa ke-1 yang sedang mengerjakan ujian 1.
+struct Running {
+    db: Db,
+    store: PgStudentExams,
+    participants: PgParticipants,
+    participant: ParticipantId,
+    started_at: OffsetDateTime,
+}
+
+impl Running {
+    async fn new() -> Self {
+        let db = postgres().await;
+        seed(&db).await;
+        let participants = PgParticipants::new(db.pool().await);
+        let participant = participants
+            .ensure(
+                A,
+                ExamId::from_uuid(UJIAN_1),
+                StudentId::from_uuid(student(1)),
+            )
+            .await
+            .expect("ensure")
+            .expect("peserta");
+        let StartOutcome::Started { started_at } = participants
+            .start(A, participant, uid(1))
+            .await
+            .expect("mulai")
+        else {
+            panic!("mulai pertama berpindah");
+        };
+        Self {
+            store: PgStudentExams::new(db.pool().await),
+            db,
+            participants,
+            participant,
+            started_at,
+        }
+    }
+
+    /// Jendela terbuka 1 jam ke dua arah; durasi 30 menit sejak mulai.
+    fn time(&self) -> ExamTime {
+        ExamTime {
+            starts_at: self.started_at - Duration::hours(1),
+            ends_at: self.started_at + Duration::hours(1),
+            duration_minutes: 30,
+            late_cut: false,
+            extension_minutes: 0,
+        }
+    }
+
+    async fn save_at(&self, now: OffsetDateTime, answers: Vec<AnswerDraft>) -> SaveOutcome {
+        self.store
+            .save_answers(A, self.participant, self.time(), now, answers)
+            .await
+            .expect("simpan")
+    }
+
+    async fn save(&self, answers: Vec<AnswerDraft>) -> Vec<AnswerResult> {
+        match self.save_at(self.started_at, answers).await {
+            SaveOutcome::Done(results) => results,
+            other => panic!("tersimpan: {other:?}"),
+        }
+    }
+
+    /// (soal, versi, isi, ragu-ragu) seperti dibaca siswa.
+    async fn stored(&self) -> Vec<(Uuid, i64, Value, bool)> {
+        let mut rows: Vec<_> = self
+            .store
+            .answers(A, self.participant)
+            .await
+            .expect("jawaban")
+            .into_iter()
+            .map(|a| (a.question.as_uuid(), a.version, a.value.0, a.doubtful))
+            .collect();
+        rows.sort_by_key(|row| row.0);
+        rows
+    }
+}
+
+fn draft(question: Uuid, version: i64, value: Value) -> AnswerDraft {
+    AnswerDraft {
+        question: QuestionId::from_uuid(question),
+        version,
+        value: AnswerValue(value),
+        doubtful: false,
+    }
+}
+
+/// ID bagian soal ke-n seperti di JSON jawaban.
+fn id_text(n: u128) -> Value {
+    json!(id(n).to_string())
+}
+
+const fn saved(applied: bool, version: i64) -> AnswerResult {
+    AnswerResult::Saved { applied, version }
+}
+
+#[tokio::test]
+async fn jawaban_berversi_hanya_digantikan_versi_yang_lebih_baru() {
+    let run = Running::new().await;
+    assert!(run.stored().await.is_empty());
+
+    assert_eq!(
+        run.save(vec![draft(URAIAN, 3, json!("tiga"))]).await,
+        [saved(true, 3)]
+    );
+    // Versi sama atau lebih lama: diabaikan, versi tersimpan dikembalikan.
+    for version in [3, 2] {
+        assert_eq!(
+            run.save(vec![draft(URAIAN, version, json!("lama"))]).await,
+            [saved(false, 3)]
+        );
+    }
+    assert_eq!(
+        run.stored().await,
+        [(URAIAN, 3, json!("tiga"), false)],
+        "isi tidak berubah"
+    );
+    // Dikosongkan: baris tetap ada, versi naik, dan tanda ragu-ragu ikut versi itu.
+    let mut cleared = draft(URAIAN, 4, Value::Null);
+    cleared.doubtful = true;
+    assert_eq!(run.save(vec![cleared]).await, [saved(true, 4)]);
+    assert_eq!(run.stored().await, [(URAIAN, 4, Value::Null, true)]);
+
+    // Paper membawa versi per soal; 0 bila belum pernah dijawab.
+    let paper = run.store.paper(A, run.participant).await.expect("paper");
+    for question in paper.questions {
+        let expected = if question.id.as_uuid() == URAIAN {
+            4
+        } else {
+            0
+        };
+        assert_eq!(question.version, expected);
+    }
+
+    // Partisi mengikuti `started_at` peserta, bukan waktu simpan.
+    let created_at: OffsetDateTime =
+        sqlx::query_scalar("SELECT created_at FROM answers WHERE participant_id = $1")
+            .bind(run.participant.as_uuid())
+            .fetch_one(&mut run.db.su().await)
+            .await
+            .expect("created_at");
+    assert_eq!(created_at, run.started_at);
+}
+
+#[tokio::test]
+async fn sync_melewati_item_tidak_sah_dan_memakai_versi_tertinggi_soal_kembar() {
+    let run = Running::new().await;
+    let results = run
+        .save(vec![
+            draft(PG, 1, id_text(612)),
+            // Opsi milik soal lain.
+            draft(BS, 1, id_text(612)),
+            draft(JODOH, 1, json!({ (id(631).to_string()): 2 })),
+            draft(URAIAN, 2, json!("dua")),
+            draft(URAIAN, 5, json!("lima")),
+            draft(URAIAN, 4, json!("empat")),
+            // Dihapus sebelum peserta mulai, dan soal yang tidak ada.
+            draft(PG_DIHAPUS, 1, Value::Null),
+            draft(id(999), 1, Value::Null),
+        ])
+        .await;
+    assert_eq!(
+        results,
+        [
+            saved(true, 1),
+            AnswerResult::InvalidValue,
+            saved(true, 1),
+            saved(false, 5),
+            saved(true, 5),
+            saved(false, 5),
+            AnswerResult::UnknownQuestion,
+            AnswerResult::UnknownQuestion,
+        ]
+    );
+    assert_eq!(
+        run.stored().await,
+        [
+            (PG, 1, id_text(612), false),
+            (JODOH, 1, json!({ (id(631).to_string()): 2 }), false),
+            (URAIAN, 5, json!("lima"), false),
+        ]
+    );
+
+    // Kiriman yang diulang karena jaringan putus tidak mengubah apa pun.
+    assert_eq!(
+        run.save(vec![
+            draft(PG, 1, id_text(611)),
+            draft(URAIAN, 6, json!("enam")),
+        ])
+        .await,
+        [saved(false, 1), saved(true, 6)]
+    );
+
+    // Soal yang dihapus sesudah peserta mulai tidak dapat dijawab lagi.
+    run.db
+        .exec(&format!(
+            "UPDATE questions SET deleted_at = now() WHERE id = '{PG}'"
+        ))
+        .await;
+    assert_eq!(
+        run.save(vec![draft(PG, 2, id_text(611))]).await,
+        [AnswerResult::UnknownQuestion]
+    );
+}
+
+#[tokio::test]
+async fn simpan_bersamaan_menyisakan_versi_tertinggi() {
+    let run = std::sync::Arc::new(Running::new().await);
+    let mut tasks = tokio::task::JoinSet::new();
+    for version in 1..=20i64 {
+        let run = run.clone();
+        // Urutan soal berselang-seling: penulisan urut soal mencegah deadlock.
+        let mut answers = vec![
+            draft(URAIAN, version, json!(version.to_string())),
+            draft(PG, version, id_text(611)),
+            draft(BS, version, id_text(621)),
+        ];
+        if version % 2 == 0 {
+            answers.reverse();
+        }
+        tasks.spawn(async move { run.save(answers).await });
+    }
+    while let Some(results) = tasks.join_next().await {
+        for result in results.expect("tanpa panik") {
+            assert!(matches!(result, AnswerResult::Saved { .. }), "{result:?}");
+        }
+    }
+    assert_eq!(
+        run.stored().await,
+        [
+            (PG, 20, id_text(611), false),
+            (BS, 20, id_text(621), false),
+            (URAIAN, 20, json!("20"), false),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn simpan_menunggu_perpindahan_status_lalu_ditolak() {
+    let run = std::sync::Arc::new(Running::new().await);
+    run.save(vec![draft(URAIAN, 1, json!("awal"))]).await;
+
+    // Submit yang belum di-commit memegang baris peserta.
+    let mut su = run.db.su().await;
+    let mut tx = su.begin().await.expect("tx");
+    sqlx::query(
+        "UPDATE exam_participants SET status = 'selesai', finished_at = now() WHERE id = $1",
+    )
+    .bind(run.participant.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .expect("selesai");
+    let saving = tokio::spawn({
+        let run = run.clone();
+        async move {
+            run.save_at(run.started_at, vec![draft(URAIAN, 2, json!("telat"))])
+                .await
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!saving.is_finished(), "menunggu kunci peserta");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        saving.await.expect("tugas"),
+        SaveOutcome::Invalid {
+            from: ParticipantStatus::Selesai
+        }
+    );
+    assert_eq!(run.stored().await, [(URAIAN, 1, json!("awal"), false)]);
+}
+
+#[tokio::test]
+async fn simpan_menurut_batas_waktu_toleransi_status_dan_tenant() {
+    let run = Running::new().await;
+    let answer = |version| vec![draft(URAIAN, version, json!("isi"))];
+    // Tenggat 30 menit sesudah mulai, ditambah toleransi bawaan 5 menit.
+    let limit = run.started_at + Duration::minutes(35);
+    let ok = |version| SaveOutcome::Done(vec![saved(true, version)]);
+    assert_eq!(run.save_at(limit, answer(1)).await, ok(1));
+    assert_eq!(
+        run.save_at(limit + Duration::seconds(1), answer(2)).await,
+        SaveOutcome::TimeOver
+    );
+    run.db
+        .exec(&format!(
+            "INSERT INTO tenant_settings (tenant_id, answer_grace_minutes) VALUES ('{}', 10)
+             ON CONFLICT (tenant_id) DO UPDATE SET answer_grace_minutes = 10",
+            A.as_uuid()
+        ))
+        .await;
+    assert_eq!(
+        run.save_at(limit + Duration::minutes(5), answer(2)).await,
+        ok(2),
+        "toleransi tenant"
+    );
+
+    // Tenant lain tidak melihat peserta maupun jawabannya.
+    assert_eq!(
+        run.store
+            .save_answers(B, run.participant, run.time(), run.started_at, answer(3))
+            .await
+            .expect("tenant B"),
+        SaveOutcome::NotFound
+    );
+    assert!(
+        run.store
+            .answers(B, run.participant)
+            .await
+            .expect("tenant B")
+            .is_empty()
+    );
+
+    // Diblokir: ditolak, jawaban tersimpan tetap terbaca.
+    run.participants
+        .transition(
+            A,
+            run.participant,
+            ParticipantEvent::Block,
+            ParticipantActor::User(UserId::from_uuid(GURU)),
+        )
+        .await
+        .expect("blokir");
+    assert_eq!(
+        run.save_at(run.started_at, answer(3)).await,
+        SaveOutcome::Invalid {
+            from: ParticipantStatus::Diblokir
+        }
+    );
+    assert_eq!(run.stored().await, [(URAIAN, 2, json!("isi"), false)]);
 }

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.question_id, a.version, a.value, a.doubtful\n           FROM exam_participants p\n           JOIN answers a\n             ON a.tenant_id = p.tenant_id AND a.participant_id = p.id\n            AND a.created_at = p.started_at\n           JOIN participant_question_orders o\n             ON o.tenant_id = a.tenant_id AND o.participant_id = a.participant_id\n            AND o.question_id = a.question_id\n          WHERE p.tenant_id = $1 AND p.id = $2\n          ORDER BY o.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "question_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "answers",
+            "name": "question_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "answers",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "value",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "answers",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "doubtful",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "answers",
+            "name": "doubtful"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c0a9aad71b78bf106d0b5f001eaf16693cab126b4533fbd2e9046f3fb9bae411"
+}

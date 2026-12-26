@@ -1,5 +1,5 @@
-//! Daftar, mulai, state, dan paper ujian siswa (PRD STU-01, 04, EXM-03, 04, 9, SEC-001; BE §8.5,
-//! §13.1, §13.2; Q-131 dan Q-132 opsi a).
+//! Daftar, mulai, state, paper, dan jawaban ujian siswa (PRD STU-01, 04, 05, EXM-03, 04, 10, 9,
+//! SEC-001; BE §8.5, §13.1–§13.3; Q-131, Q-132, dan Q-145 opsi a).
 //!
 //! - **Daftar:** semua ujian tempat siswa menjadi peserta. Token hanya disertakan bila
 //!   `hide_token` mati (EXM-03). Butuh grant `exams:take`.
@@ -11,9 +11,13 @@
 //!   sesudah commit. Penghitung token tanpa cadangan: bila Dragonfly gagal, mulai ditolak
 //!   `internal_error` seperti login siswa (gagal tertutup, Q-040).
 //! - **State:** status peserta, saat mulai, dan tenggat untuk semua status (cara klien tahu ia
-//!   diblokir atau selesai).
+//!   diblokir atau selesai), dengan jawaban tersimpan selama `berlangsung` atau `diblokir`.
 //! - **Paper:** hanya untuk `berlangsung`; status lain → `invalid_transition` dengan
 //!   `details.status`. Soal dari urutan tersimpan tanpa kunci jawaban.
+//! - **Simpan jawaban** (Q-145): izin `answers:save`, bukan `exams:take`, agar tetap berlaku saat
+//!   tenant ditangguhkan (ABAC-03). Bukan peserta → `not_found`; tidak `berlangsung` →
+//!   `invalid_transition` dengan `details.status`; di luar batas simpan → `time_over`. Versi yang
+//!   tidak lebih baru bukan galat. Isi jawaban tidak pernah dicatat ke log.
 //! - **Pelanggaran dan indikasi fokus** (Q-134): bukan peserta → `not_found`; belum pernah mulai
 //!   → `invalid_transition` dengan `details.status`; rate limit per peserta terlampaui →
 //!   `quota_exceeded` dengan `Retry-After` dan `details.scope = "violation"` (Dragonfly gagal →
@@ -28,16 +32,19 @@ use domain::exam::{DRAFT_STATUS, ExamId, ExamToken};
 use domain::exam_time::ExamTime;
 use domain::participant::{ParticipantId, ParticipantStatus};
 use serde_json::{Value, json};
-use shared::error::{AppError, ConflictCode, DenyReason, RateLimitCode, ValidationCode};
+use shared::error::{
+    AppError, ConflictCode, DenyReason, FieldError, RateLimitCode, ValidationCode,
+};
 use time::OffsetDateTime;
 
-use crate::ports::authz::{Authorizer, ExamRef, Principal, Resource, Target};
+use crate::ports::authz::{Authorizer, ExamRef, ParticipantRef, Principal, Resource, Target};
 use crate::ports::participants::{
     IndicatorOutcome, ParticipantStore, Report, StartOutcome, ViolationOutcome,
 };
 use crate::ports::realtime::{Event, EventPublisher, ViolationAudience};
 use crate::ports::student_exams::{
-    Paper, ReportRateLimiter, StudentExam, StudentExamPortError, StudentExamStore, TokenAttempts,
+    AnswerDraft, AnswerResult, Paper, ReportRateLimiter, SaveOutcome, SavedAnswer, StudentExam,
+    StudentExamPortError, StudentExamStore, TokenAttempts,
 };
 
 impl From<StudentExamPortError> for AppError {
@@ -77,7 +84,7 @@ fn exam_time(exam: &StudentExam) -> ExamTime {
 }
 
 /// State peserta pada satu ujian (Q-132).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExamState {
     /// `None` bila belum pernah mulai.
     pub participant: Option<ParticipantId>,
@@ -85,9 +92,12 @@ pub struct ExamState {
     pub started_at: Option<OffsetDateTime>,
     /// Tenggat peserta (BE §13.2 tanpa tambahan waktu); `None` bila belum pernah mulai.
     pub deadline: Option<OffsetDateTime>,
+    /// Kosong kecuali `berlangsung` atau `diblokir` (Q-145).
+    pub answers: Vec<SavedAnswer>,
 }
 
 impl ExamState {
+    /// Tanpa jawaban tersimpan.
     fn of(exam: &StudentExam) -> Self {
         Self {
             participant: exam.participant,
@@ -96,8 +106,18 @@ impl ExamState {
             deadline: exam
                 .started_at
                 .map(|started_at| exam_time(exam).deadline(started_at)),
+            answers: Vec::new(),
         }
     }
+}
+
+/// Hasil simpan satu jawaban (Q-145).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedVersion {
+    /// `false` bila versi tersimpan sama atau lebih baru (`stale_write`).
+    pub applied: bool,
+    /// Versi yang kini tersimpan.
+    pub version: i64,
 }
 
 /// Paper peserta yang sedang mengerjakan.
@@ -116,13 +136,17 @@ pub struct ParticipantPaper {
 fn resource(who: &Principal, exam: &StudentExam) -> Resource {
     Resource {
         tenant: who.tenant,
-        target: Target::Exam(ExamRef {
-            id: exam.id.as_uuid(),
-            owner: exam.created_by,
-            status: DRAFT_STATUS.to_owned(),
-            class_id: None,
-            subject_id: Some(exam.subject_id.as_uuid()),
-        }),
+        target: Target::Exam(exam_ref(exam)),
+    }
+}
+
+fn exam_ref(exam: &StudentExam) -> ExamRef {
+    ExamRef {
+        id: exam.id.as_uuid(),
+        owner: exam.created_by,
+        status: DRAFT_STATUS.to_owned(),
+        class_id: None,
+        subject_id: Some(exam.subject_id.as_uuid()),
     }
 }
 
@@ -240,7 +264,81 @@ where
 
     /// State peserta pada ujian `id`.
     pub async fn state(&self, who: &Principal, id: ExamId) -> Result<ExamState, AppError> {
-        Ok(ExamState::of(&self.taken(who, id).await?))
+        let mut state = ExamState::of(&self.taken(who, id).await?);
+        if let (Some(participant), ParticipantStatus::Berlangsung | ParticipantStatus::Diblokir) =
+            (state.participant, state.status)
+        {
+            state.answers = self.store.answers(who.tenant, participant).await?;
+        }
+        Ok(state)
+    }
+
+    /// Menyimpan jawaban pelaku pada ujian `id` yang tiba di server pada `now`, dalam satu
+    /// transaksi. Satu hasil per jawaban, urut kiriman.
+    pub async fn save_answers(
+        &self,
+        who: &Principal,
+        id: ExamId,
+        answers: Vec<AnswerDraft>,
+        now: OffsetDateTime,
+    ) -> Result<Vec<AnswerResult>, AppError> {
+        let exam = self
+            .store
+            .find(who.tenant, who.user, id)
+            .await?
+            .ok_or(AppError::not_found(ENTITY))?;
+        let Some(participant) = exam.participant else {
+            return Err(not_running(exam.status));
+        };
+        let target = Resource {
+            tenant: who.tenant,
+            target: Target::Participant(ParticipantRef {
+                id: participant.as_uuid(),
+                exam: exam_ref(&exam),
+                // Cakupan sesi, ruang, dan kelas hanya untuk staf.
+                session_slot_id: None,
+                room_id: None,
+                class_id: None,
+            }),
+        };
+        self.authorizer
+            .authorize(who, perm::ANSWERS_SAVE, &target)
+            .await?;
+        match self
+            .store
+            .save_answers(who.tenant, participant, exam_time(&exam), now, answers)
+            .await?
+        {
+            SaveOutcome::Done(results) => Ok(results),
+            SaveOutcome::Invalid { from } => Err(not_running(from)),
+            SaveOutcome::TimeOver => Err(conflict(ConflictCode::TimeOver)),
+            SaveOutcome::NotFound => Err(AppError::not_found(ENTITY)),
+        }
+    }
+
+    /// Seperti [`Self::save_answers`] untuk satu jawaban; yang tidak sah menjadi galat.
+    pub async fn save_answer(
+        &self,
+        who: &Principal,
+        id: ExamId,
+        answer: AnswerDraft,
+        now: OffsetDateTime,
+    ) -> Result<SavedVersion, AppError> {
+        match self
+            .save_answers(who, id, vec![answer], now)
+            .await?
+            .as_slice()
+        {
+            [AnswerResult::Saved { applied, version }] => Ok(SavedVersion {
+                applied: *applied,
+                version: *version,
+            }),
+            [AnswerResult::InvalidValue] => Err(AppError::validation(vec![FieldError {
+                field: "value".to_owned(),
+                code: "invalid".to_owned(),
+            }])),
+            _ => Err(AppError::not_found("question")),
+        }
     }
 
     /// Paper ujian `id`; hanya bila peserta `berlangsung`.
@@ -460,11 +558,13 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
     use std::sync::Mutex;
 
+    use domain::answer::AnswerValue;
     use domain::authz::RoleId;
     use domain::authz::constraints::AssignmentScope;
     use domain::identity::{SessionId, UserId};
     use domain::master::SubjectId;
     use domain::participant::{ParticipantActor, ParticipantEvent};
+    use domain::question_bank::QuestionId;
     use domain::student::StudentId;
     use domain::tenant::TenantId;
     use shared::error::ErrorCode;
@@ -548,6 +648,8 @@ mod tests {
         violation: Option<ViolationOutcome>,
         indicator: Option<IndicatorOutcome>,
         recorded: Mutex<u32>,
+        saved: Option<SaveOutcome>,
+        saves: Mutex<Vec<(ExamTime, OffsetDateTime, usize)>>,
     }
 
     fn fake(exams: Vec<StudentExam>) -> Fake {
@@ -592,6 +694,28 @@ mod tests {
             assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
             *self.papers.lock().unwrap() += 1;
             Ok(Paper::default())
+        }
+
+        async fn save_answers(
+            &self,
+            tenant: TenantId,
+            participant: ParticipantId,
+            time: ExamTime,
+            now: OffsetDateTime,
+            answers: Vec<AnswerDraft>,
+        ) -> Result<SaveOutcome, StudentExamPortError> {
+            assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
+            self.saves.lock().unwrap().push((time, now, answers.len()));
+            Ok(self.saved.clone().unwrap_or(SaveOutcome::NotFound))
+        }
+
+        async fn answers(
+            &self,
+            tenant: TenantId,
+            participant: ParticipantId,
+        ) -> Result<Vec<SavedAnswer>, StudentExamPortError> {
+            assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
+            Ok(vec![saved_answer()])
         }
     }
 
@@ -705,6 +829,10 @@ mod tests {
         ) -> Result<(), AppError> {
             let owner = match &resource.target {
                 Target::Exam(exam) => Some(exam.owner),
+                Target::Participant(participant) => {
+                    assert_eq!(participant.id, PARTICIPANT.as_uuid());
+                    Some(participant.exam.owner)
+                }
                 _ => None,
             };
             self.authorized.lock().unwrap().push((action.key, owner));
@@ -1138,6 +1266,134 @@ mod tests {
             done.authorized.lock().unwrap().as_slice(),
             &[("exams:take", Some(GURU))]
         );
+    }
+
+    fn saved_answer() -> SavedAnswer {
+        SavedAnswer {
+            question: QuestionId::from_uuid(Uuid::from_u128(60)),
+            version: 4,
+            value: AnswerValue(json!("isi")),
+            doubtful: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn state_menyertakan_jawaban_hanya_selama_berlangsung_atau_diblokir() {
+        for (status, count) in [
+            (ParticipantStatus::Berlangsung, 1),
+            (ParticipantStatus::Diblokir, 1),
+            (ParticipantStatus::Terjadwal, 0),
+            (ParticipantStatus::Selesai, 0),
+        ] {
+            let fake = fake(vec![started(status, false)]);
+            let state = take(&fake).state(&who(), EXAM).await.expect("state");
+            assert_eq!(state.answers, vec![saved_answer(); count], "{status:?}");
+        }
+    }
+
+    fn draft(n: u128) -> AnswerDraft {
+        AnswerDraft {
+            question: QuestionId::from_uuid(Uuid::from_u128(n)),
+            version: 1,
+            value: AnswerValue(json!("isi")),
+            doubtful: false,
+        }
+    }
+
+    /// Peserta `berlangsung` yang penyimpanannya menjawab `outcome`.
+    fn saving(outcome: SaveOutcome) -> Fake {
+        let mut fake = fake(vec![started(ParticipantStatus::Berlangsung, true)]);
+        fake.saved = Some(outcome);
+        fake
+    }
+
+    #[tokio::test]
+    async fn simpan_jawaban_memakai_izin_answers_save_dan_aturan_waktu_ujian() {
+        let results = vec![
+            AnswerResult::Saved {
+                applied: true,
+                version: 1,
+            },
+            AnswerResult::InvalidValue,
+        ];
+        let fake = saving(SaveOutcome::Done(results.clone()));
+        let saved = take(&fake)
+            .save_answers(&who(), EXAM, vec![draft(60), draft(61)], at(NOW))
+            .await
+            .expect("tersimpan");
+        assert_eq!(saved, results);
+        // Tanpa `exams:take`, yang ditolak saat tenant ditangguhkan (ABAC-03).
+        assert_eq!(
+            *fake.authorized.lock().unwrap(),
+            vec![("answers:save", Some(GURU))]
+        );
+        let time = ExamTime {
+            starts_at: at(STARTS),
+            ends_at: at(ENDS),
+            duration_minutes: 90,
+            late_cut: true,
+            extension_minutes: 0,
+        };
+        assert_eq!(*fake.saves.lock().unwrap(), vec![(time, at(NOW), 2)]);
+    }
+
+    #[tokio::test]
+    async fn simpan_satu_jawaban_yang_tidak_sah_menjadi_galat() {
+        let save = async |result| {
+            take(&saving(SaveOutcome::Done(vec![result])))
+                .save_answer(&who(), EXAM, draft(60), at(NOW))
+                .await
+        };
+        let stale = save(AnswerResult::Saved {
+            applied: false,
+            version: 9,
+        })
+        .await
+        .expect("versi lama bukan galat");
+        assert_eq!((stale.applied, stale.version), (false, 9));
+        let err = save(AnswerResult::UnknownQuestion).await.expect_err("404");
+        assert!(matches!(err, AppError::NotFound { entity: "question" }));
+        let err = save(AnswerResult::InvalidValue).await.expect_err("422");
+        let AppError::Validation { fields, .. } = err else {
+            panic!("422: {err:?}");
+        };
+        assert_eq!(
+            (fields[0].field.as_str(), fields[0].code.as_str()),
+            ("value", "invalid")
+        );
+    }
+
+    #[tokio::test]
+    async fn simpan_jawaban_ditolak_menurut_status_waktu_dan_kepesertaan() {
+        let save = async |fake: Fake| {
+            let err = take(&fake)
+                .save_answers(&who(), EXAM, vec![draft(60)], at(NOW))
+                .await
+                .expect_err("ditolak");
+            (err, fake.saves.lock().unwrap().len())
+        };
+        let (err, saves) = save(fake(Vec::new())).await;
+        assert!(matches!(err, AppError::NotFound { entity: "exam" }));
+        assert_eq!(saves, 0);
+
+        let (err, saves) = save(fake(vec![exam(true)])).await;
+        assert_eq!(err.public_details(), json!({ "status": "terjadwal" }));
+        assert_eq!(saves, 0);
+
+        let mut denied = saving(SaveOutcome::NotFound);
+        denied.denied = true;
+        let (err, saves) = save(denied).await;
+        assert_eq!((err.code(), saves), (ErrorCode::Forbidden, 0));
+
+        let (err, _) = save(saving(SaveOutcome::Invalid {
+            from: ParticipantStatus::Selesai,
+        }))
+        .await;
+        assert_eq!(err.code(), ErrorCode::InvalidTransition);
+        assert_eq!(err.public_details(), json!({ "status": "selesai" }));
+
+        let (err, _) = save(saving(SaveOutcome::TimeOver)).await;
+        assert_eq!(err.code(), ErrorCode::TimeOver);
     }
 
     #[tokio::test]

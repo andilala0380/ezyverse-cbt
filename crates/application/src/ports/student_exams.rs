@@ -1,11 +1,14 @@
-//! Ujian milik siswa, paper peserta, dan batas percobaan token (PRD STU-01, 04, EXM-03, 04, 9,
-//! SEC-001; BE §8.5, §13.1; Q-131 dan Q-132 opsi a). Implementasi di `infrastructure`.
+//! Ujian milik siswa, paper dan jawaban peserta, dan batas percobaan token (PRD STU-01, 04, 05,
+//! EXM-03, 04, 10, 9, SEC-001; BE §8.5, §13.1, §13.3; Q-131, Q-132, dan Q-145 opsi a). Implementasi
+//! di `infrastructure`.
 
 use std::error::Error as StdError;
 use std::future::Future;
 use std::time::Duration;
 
+use domain::answer::AnswerValue;
 use domain::exam::{ExamId, ExamToken};
+use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::master::SubjectId;
 use domain::participant::{ParticipantId, ParticipantStatus};
@@ -85,6 +88,8 @@ pub struct PaperQuestion {
     pub left: Vec<PaperPart>,
     /// Isi sisi kanan menjodohkan dalam urutan `pair_ids` peserta, tanpa ID; dirujuk indeksnya.
     pub right: Vec<String>,
+    /// Versi jawaban tersimpan; 0 bila belum ada.
+    pub version: i64,
 }
 
 /// Wacana yang dirujuk soal paper.
@@ -102,6 +107,50 @@ pub struct Paper {
     pub questions: Vec<PaperQuestion>,
     /// Tanpa duplikat, urut kemunculan pertama di `questions`.
     pub passages: Vec<PaperPassage>,
+}
+
+/// Satu jawaban yang dikirim siswa. `version` paling kecil 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerDraft {
+    pub question: QuestionId,
+    pub version: i64,
+    pub value: AnswerValue,
+    /// Tanda ragu-ragu.
+    pub doubtful: bool,
+}
+
+/// Jawaban tersimpan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedAnswer {
+    pub question: QuestionId,
+    pub version: i64,
+    pub value: AnswerValue,
+    pub doubtful: bool,
+}
+
+/// Hasil satu [`AnswerDraft`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerResult {
+    /// `applied` false: versi tersimpan sama atau lebih baru, tidak ada yang berubah. `version` =
+    /// versi yang kini tersimpan.
+    Saved { applied: bool, version: i64 },
+    /// Soal tidak ada di paper peserta atau sudah dihapus.
+    UnknownQuestion,
+    /// Isi tidak sesuai tipe soal ([`domain::answer::AnswerParts::accepts`]).
+    InvalidValue,
+}
+
+/// Hasil [`StudentExamStore::save_answers`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveOutcome {
+    /// Satu hasil per jawaban, urut kiriman.
+    Done(Vec<AnswerResult>),
+    /// Peserta tidak `berlangsung`; tidak ada yang berubah.
+    Invalid { from: ParticipantStatus },
+    /// Di luar batas simpan (EXM-10); tidak ada yang berubah.
+    TimeOver,
+    /// Peserta tidak ada di tenant ini.
+    NotFound,
 }
 
 pub trait StudentExamStore: Send + Sync {
@@ -126,6 +175,26 @@ pub trait StudentExamStore: Send + Sync {
         tenant: TenantId,
         participant: ParticipantId,
     ) -> impl Future<Output = Result<Paper, StudentExamPortError>> + Send;
+
+    /// Menyimpan `answers` dalam satu transaksi yang mengunci baris peserta `FOR SHARE` (BE
+    /// §13.3), sehingga submit dan blokir yang bersamaan saling menunggu. Peserta harus
+    /// `berlangsung` dan `now` di dalam batas simpan `time` dengan toleransi tenant. Jawaban yang
+    /// tidak sah dilewati tanpa menggagalkan yang lain.
+    fn save_answers(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        time: ExamTime,
+        now: OffsetDateTime,
+        answers: Vec<AnswerDraft>,
+    ) -> impl Future<Output = Result<SaveOutcome, StudentExamPortError>> + Send;
+
+    /// Jawaban tersimpan peserta, urut nomor soalnya.
+    fn answers(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+    ) -> impl Future<Output = Result<Vec<SavedAnswer>, StudentExamPortError>> + Send;
 }
 
 /// Penghitung token salah per peserta `t:{tid}:rl:token:{participant}` (BE §8.5, EXM-04). Tanpa

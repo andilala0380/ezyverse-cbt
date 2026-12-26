@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO answers (tenant_id, participant_id, question_id, created_at, value, doubtful,\n                              version)\n         SELECT $1, $2, a.question_id, $3, a.value, a.doubtful, a.version\n           FROM unnest($4::uuid[], $5::jsonb[], $6::boolean[], $7::bigint[])\n                AS a (question_id, value, doubtful, version)\n          ORDER BY a.question_id\n         ON CONFLICT (tenant_id, participant_id, question_id, created_at)\n         DO UPDATE SET value = EXCLUDED.value, doubtful = EXCLUDED.doubtful,\n                       version = EXCLUDED.version, updated_at = now()\n          WHERE answers.version < EXCLUDED.version\n         RETURNING question_id, version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "question_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "answers",
+            "name": "question_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "answers",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "UuidArray",
+        "JsonbArray",
+        "BoolArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fd86b5bff214b0f10aa4a4242edf3157357cbc89d1e1410da0e4f120b46c73b5"
+}
