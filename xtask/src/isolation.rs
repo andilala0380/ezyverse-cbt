@@ -291,6 +291,7 @@ mod tests {
             found,
             set(&[
                 "academic_years",
+                "answers",
                 "audit_logs",
                 "authz_decision_logs",
                 "authz_divergences",
