@@ -51,7 +51,9 @@ struct StudentRow {
     class_code: String,
     grade_level: i16,
     session_slot_id: Option<Uuid>,
+    session_slot_name: Option<String>,
     room_id: Option<Uuid>,
+    room_name: Option<String>,
     status: String,
     photo_asset_id: Option<Uuid>,
     created_at: OffsetDateTime,
@@ -73,7 +75,9 @@ impl TryFrom<StudentRow> for Student {
             class_code: row.class_code,
             grade_level: u8::try_from(row.grade_level).map_err(port)?,
             session_slot_id: row.session_slot_id.map(SessionSlotId::from_uuid),
+            session_slot_name: row.session_slot_name,
             room_id: row.room_id.map(RoomId::from_uuid),
+            room_name: row.room_name,
             status: UserStatus::parse(&row.status).map_err(port)?,
             photo_asset_id: row.photo_asset_id.map(MediaAssetId::from_uuid),
             created_at: row.created_at,
@@ -183,7 +187,13 @@ async fn fetch_student(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Student, Stude
     let row = sqlx::query_as!(
         StudentRow,
         r#"SELECT s.id, s.user_id, u.username, s.nisn, s.name, s.religion, s.class_id,
-                  c.class_code, c.grade_level, s.session_slot_id, s.room_id, u.status,
+                  c.class_code, c.grade_level, s.session_slot_id,
+                  (SELECT w.name FROM exam_session_slots w
+                    WHERE w.tenant_id = s.tenant_id AND w.id = s.session_slot_id) AS session_slot_name,
+                  s.room_id,
+                  (SELECT r.name FROM rooms r
+                    WHERE r.tenant_id = s.tenant_id AND r.id = s.room_id) AS room_name,
+                  u.status,
                   s.photo_asset_id, s.created_at, s.updated_at
              FROM students s
              JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
@@ -346,7 +356,13 @@ impl StudentStore for PgStudents {
         let rows = sqlx::query_as!(
             StudentRow,
             r#"SELECT s.id, s.user_id, u.username, s.nisn, s.name, s.religion, s.class_id,
-                      c.class_code, c.grade_level, s.session_slot_id, s.room_id, u.status,
+                      c.class_code, c.grade_level, s.session_slot_id,
+                      (SELECT w.name FROM exam_session_slots w
+                        WHERE w.tenant_id = s.tenant_id AND w.id = s.session_slot_id) AS session_slot_name,
+                      s.room_id,
+                      (SELECT r.name FROM rooms r
+                        WHERE r.tenant_id = s.tenant_id AND r.id = s.room_id) AS room_name,
+                      u.status,
                       s.photo_asset_id, s.created_at, s.updated_at
                  FROM students s
                  JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id

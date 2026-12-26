@@ -40,7 +40,10 @@ pub struct Student {
     pub class_code: String,
     pub grade_level: u8,
     pub session_slot_id: Option<SessionSlotId>,
+    /// Nama sesi dan ruang yang dirujuk, termasuk yang sudah dihapus dari master (Q-144).
+    pub session_slot_name: Option<String>,
     pub room_id: Option<RoomId>,
+    pub room_name: Option<String>,
     pub status: UserStatus,
     /// Foto siswa (`media_assets` kategori `photos`, Q-121); `None` bila belum ada.
     pub photo_asset_id: Option<MediaAssetId>,

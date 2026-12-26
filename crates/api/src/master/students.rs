@@ -140,8 +140,14 @@ pub struct StudentResponse {
     pub name: String,
     pub religion: Option<String>,
     pub class_id: String,
+    /// Kode kelas; tetap terisi bila kelas sudah dihapus dari master.
+    pub class_code: String,
     pub session_slot_id: Option<String>,
+    /// Nama sesi; tetap terisi bila sesi sudah dihapus dari master.
+    pub session_slot_name: Option<String>,
     pub room_id: Option<String>,
+    /// Nama ruang; tetap terisi bila ruang sudah dihapus dari master.
+    pub room_name: Option<String>,
     /// Status akun: `active`, `inactive`, atau `blocked_violation`.
     pub status: &'static str,
     /// URL foto bertanda tangan, berlaku 60 menit (BE §14); `null` bila siswa belum punya foto.
@@ -162,8 +168,11 @@ impl StudentResponse {
             name: student.name,
             religion: student.religion,
             class_id: student.class_id.to_string(),
+            class_code: student.class_code,
             session_slot_id: student.session_slot_id.map(|id| id.to_string()),
+            session_slot_name: student.session_slot_name,
             room_id: student.room_id.map(|id| id.to_string()),
+            room_name: student.room_name,
             status: student.status.as_str(),
             photo_url: student
                 .photo_asset_id

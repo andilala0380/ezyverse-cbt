@@ -1679,17 +1679,19 @@ export interface components {
         /** @description Satu baris berkas yang ditolak. */
         JobErrorResponse: {
             /**
-             * @description `required`, `invalid`, `taken`, `role_conflict`, `duplicate_in_file`, atau
-             *     `constraint_violation`.
+             * @description Import siswa dan staf: `required`, `invalid`, `taken`, `role_conflict`,
+             *     `duplicate_in_file`, `role_change_not_allowed`, `forbidden`, atau
+             *     `constraint_violation`. Import foto: `not_found`, `duplicate_in_file`,
+             *     `type_not_allowed`, atau `too_large`.
              */
             code: string;
-            /** @description Untuk `constraint_violation`: `ssd_student_staff`. */
+            /** @description Untuk `constraint_violation`: kode kendala, mis. `ssd_student_staff`. */
             constraint?: string | null;
-            /** @description Nama kolom, mis. `username` atau `kelas`. */
+            /** @description Nama kolom, mis. `username` atau `kelas`; untuk foto, nama entri ZIP. */
             field: string;
             /**
              * Format: int32
-             * @description Nomor baris di spreadsheet (header = 1).
+             * @description Nomor baris di spreadsheet (header = 1), atau urutan entri di ZIP foto.
              */
             row: number;
         };
@@ -2535,6 +2537,8 @@ export interface components {
         };
         /** @description Satu siswa. Password Kartu Login tidak pernah dikembalikan (Q-114). */
         StudentResponse: {
+            /** @description Kode kelas; tetap terisi bila kelas sudah dihapus dari master. */
+            class_code: string;
             class_id: string;
             /** Format: date-time */
             created_at: string;
@@ -2546,7 +2550,11 @@ export interface components {
             photo_url?: string | null;
             religion?: string | null;
             room_id?: string | null;
+            /** @description Nama ruang; tetap terisi bila ruang sudah dihapus dari master. */
+            room_name?: string | null;
             session_slot_id?: string | null;
+            /** @description Nama sesi; tetap terisi bila sesi sudah dihapus dari master. */
+            session_slot_name?: string | null;
             /** @description Status akun: `active`, `inactive`, atau `blocked_violation`. */
             status: string;
             /** Format: date-time */
