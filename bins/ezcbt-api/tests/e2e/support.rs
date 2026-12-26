@@ -506,9 +506,12 @@ async fn node(
     (app, addr)
 }
 
-/// Berkas `.xlsx` sintetis untuk import (sheet pertama); `""` = sel kosong.
+/// Berkas `.xlsx` sintetis untuk import (sheet pertama); `""` = sel kosong. Waktu pembuatannya tetap,
+/// sehingga baris yang sama selalu menghasilkan byte yang sama (kunci idempoten membandingkan isi).
 pub fn xlsx(rows: &[&[&str]]) -> Vec<u8> {
+    let created = rust_xlsxwriter::ExcelDateTime::from_ymd(2026, 1, 1).expect("tanggal");
     let mut book = rust_xlsxwriter::Workbook::new();
+    book.set_properties(&rust_xlsxwriter::DocProperties::new().set_creation_datetime(&created));
     let sheet = book.add_worksheet();
     for (r, row) in rows.iter().enumerate() {
         for (c, value) in row.iter().enumerate() {

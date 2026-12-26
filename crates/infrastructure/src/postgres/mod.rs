@@ -2,6 +2,7 @@
 //! (`.sqlx/`). Tipe pool tidak diekspos ke `api` atau `application` (BE §5.4).
 
 pub mod access;
+mod answers;
 pub mod audit;
 pub mod authz;
 pub mod authz_review;

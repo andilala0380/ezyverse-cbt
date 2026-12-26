@@ -8,15 +8,16 @@
 //!
 //! Paper peserta (Q-132 opsi a) dibangun dari `participant_question_orders` tanpa membaca kolom
 //! kunci (`is_correct`, `is_true`, `explanation`, `weight`), sehingga kunci tidak pernah keluar
-//! dari basis data lewat jalur siswa (SEC-001).
+//! dari basis data lewat jalur siswa (SEC-001). Penyimpanan jawaban ada di [`super::answers`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use application::ports::student_exams::{
-    Paper, PaperPart, PaperPassage, PaperQuestion, StudentExam, StudentExamPortError,
-    StudentExamStore,
+    AnswerDraft, Paper, PaperPart, PaperPassage, PaperQuestion, SaveOutcome, SavedAnswer,
+    StudentExam, StudentExamPortError, StudentExamStore,
 };
 use domain::exam::{ExamId, ExamToken};
+use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::master::SubjectId;
 use domain::participant::{ParticipantId, ParticipantStatus};
@@ -24,11 +25,14 @@ use domain::question_bank::{PassageId, QuestionId, QuestionPartId, QuestionType}
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::PgTenantUnitOfWork;
+use super::{PgTenantUnitOfWork, answers};
 
-fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> StudentExamPortError {
+pub(super) fn port(
+    err: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+) -> StudentExamPortError {
     StudentExamPortError::new(err)
 }
 
@@ -160,8 +164,15 @@ impl StudentExamStore for PgStudentExams {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let orders = sqlx::query!(
             r#"SELECT o.question_id, o.position, o.option_ids, o.pair_ids,
-                      q.type AS kind, q.content, q.passage_id
+                      q.type AS kind, q.content, q.passage_id,
+                      COALESCE((SELECT a.version FROM answers a
+                                 WHERE a.tenant_id = o.tenant_id
+                                   AND a.participant_id = o.participant_id
+                                   AND a.question_id = o.question_id
+                                   AND a.created_at = p.started_at), 0) AS "version!"
                  FROM participant_question_orders o
+                 JOIN exam_participants p
+                   ON p.tenant_id = o.tenant_id AND p.id = o.participant_id
                  JOIN questions q ON q.tenant_id = o.tenant_id AND q.id = o.question_id
                 WHERE o.tenant_id = $1 AND o.participant_id = $2 AND q.deleted_at IS NULL
                 ORDER BY o.position"#,
@@ -249,6 +260,7 @@ impl StudentExamStore for PgStudentExams {
                     .iter()
                     .filter_map(|id| right.get(id).cloned())
                     .collect(),
+                version: order.version,
             });
         }
 
@@ -280,5 +292,30 @@ impl StudentExamStore for PgStudentExams {
                 .filter_map(|id| passages.remove(id))
                 .collect(),
         })
+    }
+
+    async fn save_answers(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        time: ExamTime,
+        now: OffsetDateTime,
+        drafts: Vec<AnswerDraft>,
+    ) -> Result<SaveOutcome, StudentExamPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let outcome = answers::save(tx.conn(), tenant, participant, time, now, drafts).await?;
+        tx.commit().await.map_err(port)?;
+        Ok(outcome)
+    }
+
+    async fn answers(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+    ) -> Result<Vec<SavedAnswer>, StudentExamPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let saved = answers::list(tx.conn(), tenant, participant).await?;
+        tx.commit().await.map_err(port)?;
+        Ok(saved)
     }
 }

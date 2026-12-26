@@ -449,6 +449,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("exams:take"),
     ),
     (
+        Verb::Put,
+        "/api/v1/student/exams/{id}/answers/{qid}",
+        Expect::Perm("answers:save"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/student/exams/{id}/answers/sync",
+        Expect::Perm("answers:save"),
+    ),
+    (
         Verb::Post,
         "/api/v1/student/exams/{id}/violations",
         Expect::Perm("exams:take"),
@@ -1249,6 +1259,34 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
+        (Verb::Put, "/api/v1/student/exams/{id}/answers/{qid}") => {
+            let exam = running_exam(env, who).await;
+            let question = insert_paper_essay(env, &exam).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/student/exams/{exam}/answers/{question}"),
+                    access,
+                ),
+                &json!({ "version": 1, "value": "Uji otorisasi" }),
+            ))
+            .await
+        }
+        (Verb::Post, "/api/v1/student/exams/{id}/answers/sync") => {
+            let exam = running_exam(env, who).await;
+            let question = insert_paper_essay(env, &exam).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/student/exams/{exam}/answers/sync"),
+                    access,
+                ),
+                &json!({ "answers": [
+                    { "question_id": question, "version": 1, "value": "Uji otorisasi" },
+                ] }),
+            ))
+            .await
+        }
         (Verb::Post, "/api/v1/student/exams/{id}/violations")
         | (Verb::Post, "/api/v1/student/exams/{id}/indicators") => {
             let exam = running_exam(env, who).await;
@@ -1494,6 +1532,34 @@ async fn running_exam(env: &Env, who: Option<&Login>) -> String {
         .expect("peserta berlangsung");
     }
     exam
+}
+
+/// Soal uraian di paket ujian itu dan di paper semua pesertanya.
+async fn insert_paper_essay(env: &Env, exam: &str) -> String {
+    let mut su = env.superuser().await;
+    let question: String = sqlx::query_scalar(
+        "INSERT INTO questions (tenant_id, id, package_id, type, content, sort_order, created_by)
+         SELECT tenant_id, gen_random_uuid(), package_id, 'essay', 'Uji otorisasi', 1, created_by
+           FROM exams WHERE tenant_id = $1::uuid AND id = $2::uuid
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(exam)
+    .fetch_one(&mut su)
+    .await
+    .expect("soal uraian");
+    sqlx::query(
+        "INSERT INTO participant_question_orders (tenant_id, participant_id, question_id, position)
+         SELECT tenant_id, id, $3::uuid, 1 FROM exam_participants
+          WHERE tenant_id = $1::uuid AND exam_id = $2::uuid",
+    )
+    .bind(A)
+    .bind(exam)
+    .bind(&question)
+    .execute(&mut su)
+    .await
+    .expect("urutan soal");
+    question
 }
 
 async fn open_exam(env: &Env, who: Option<&Login>) -> String {

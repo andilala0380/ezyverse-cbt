@@ -4256,6 +4256,129 @@
         ]
       }
     },
+    "/api/v1/student/exams/{id}/answers/sync": {
+      "post": {
+        "tags": [
+          "student"
+        ],
+        "summary": "Mengirim ulang jawaban yang tertunda, paling banyak 200, dalam satu transaksi.",
+        "operationId": "sync_answers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncAnswersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Satu hasil per jawaban, urut kiriman. Jawaban yang tidak sah dilewati dengan `error`; yang lain tetap tersimpan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncAnswersResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `answers:save`; `not_found` (`exam`) bila bukan peserta; `validation_failed` bila body tidak terbaca, lebih dari 2 MB, atau tidak berisi 1–200 jawaban; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `time_over` di luar batas simpan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/student/exams/{id}/answers/{qid}": {
+      "put": {
+        "tags": [
+          "student"
+        ],
+        "summary": "Menyimpan satu jawaban berversi. Versi yang tidak lebih baru diabaikan tanpa galat.",
+        "operationId": "save_answer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "qid",
+            "in": "path",
+            "description": "ID soal dari paper.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Jawaban tersimpan, atau `applied: false` bila versi tersimpan sama atau lebih baru.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveAnswerResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `answers:save`; `not_found` (`exam`) bila bukan peserta, (`question`) bila soal tidak ada di paper; `validation_failed` bila `version` atau `value` tidak sah, atau body lebih dari 2 MB; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `time_over` di luar batas simpan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/student/exams/{id}/indicators": {
       "post": {
         "tags": [
@@ -4437,7 +4560,7 @@
         ],
         "responses": {
           "200": {
-            "description": "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai.",
+            "description": "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan selama `berlangsung` atau `diblokir`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5579,9 +5702,17 @@
         "description": "`GET /student/exams/{id}/state`.",
         "required": [
           "status",
+          "answers",
           "server_now"
         ],
         "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedAnswerResponse"
+            },
+            "description": "Jawaban tersimpan urut nomor soal, selama `berlangsung` atau `diblokir`; selain itu kosong."
+          },
           "deadline": {
             "type": [
               "string",
@@ -6345,7 +6476,8 @@
           "type",
           "content",
           "options",
-          "statements"
+          "statements",
+          "version"
         ],
         "properties": {
           "content": {
@@ -6397,6 +6529,11 @@
           "type": {
             "type": "string",
             "description": "`multiple_choice`, `complex_multiple_choice`, `true_false`, `multiple_true_false`,\n`matching`, atau `essay`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Versi jawaban tersimpan, 0 bila belum ada; klien melanjutkan penghitungnya dari sini."
           }
         }
       },
@@ -7330,6 +7467,75 @@
           }
         }
       },
+      "SaveAnswerRequest": {
+        "type": "object",
+        "description": "Body `PUT /student/exams/{id}/answers/{qid}` (Q-145). Tanpa `Debug`: isi jawaban tidak boleh\nmasuk log.",
+        "required": [
+          "version",
+          "value"
+        ],
+        "properties": {
+          "doubtful": {
+            "type": "boolean",
+            "description": "Tanda ragu-ragu.",
+            "default": false
+          },
+          "value": {
+            "description": "Isi menurut tipe soal, dengan ID dan indeks dari paper; `null` mengosongkan jawaban.\n`multiple_choice`, `true_false`: ID opsi. `complex_multiple_choice`: larik ID opsi tanpa\nduplikat. `multiple_true_false`: objek ID pernyataan → boolean. `matching`: objek ID kiri →\nindeks kanan. `essay`: teks, maksimal 50.000 karakter."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Penghitung klien per soal, mulai 1.",
+            "default": null,
+            "minimum": 1
+          }
+        }
+      },
+      "SaveAnswerResponse": {
+        "type": "object",
+        "required": [
+          "applied",
+          "version"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "`false` bila versi tersimpan sama atau lebih baru (`stale_write`); tidak ada yang berubah."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Versi yang kini tersimpan di server."
+          }
+        }
+      },
+      "SavedAnswerResponse": {
+        "type": "object",
+        "description": "Jawaban tersimpan. Tanpa `Debug`: isi jawaban tidak boleh masuk log.",
+        "required": [
+          "question_id",
+          "version",
+          "value",
+          "doubtful"
+        ],
+        "properties": {
+          "doubtful": {
+            "type": "boolean",
+            "description": "Tanda ragu-ragu."
+          },
+          "question_id": {
+            "type": "string"
+          },
+          "value": {
+            "description": "Persis seperti dikirim; `null` bila dikosongkan."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "SavedStaffResponse": {
         "allOf": [
           {
@@ -8106,6 +8312,99 @@
               "null"
             ],
             "description": "Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis."
+          }
+        }
+      },
+      "SyncAnswerRequest": {
+        "type": "object",
+        "description": "Satu jawaban `POST /student/exams/{id}/answers/sync`; `version`, `value`, dan `doubtful` seperti\n[`SaveAnswerRequest`].",
+        "required": [
+          "question_id",
+          "version",
+          "value"
+        ],
+        "properties": {
+          "doubtful": {
+            "type": "boolean",
+            "default": false
+          },
+          "question_id": {
+            "type": "string",
+            "default": ""
+          },
+          "value": {},
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "default": null,
+            "minimum": 1
+          }
+        }
+      },
+      "SyncAnswersRequest": {
+        "type": "object",
+        "description": "Body `POST /student/exams/{id}/answers/sync`. Setiap item dibaca sendiri, sehingga satu item yang\nrusak tidak menolak seluruh kiriman (Q-145).",
+        "required": [
+          "answers"
+        ],
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncAnswerRequest"
+            },
+            "description": "1 sampai 200 jawaban.",
+            "default": [],
+            "maxItems": 200,
+            "minItems": 1
+          }
+        }
+      },
+      "SyncAnswersResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncResultResponse"
+            },
+            "description": "Satu hasil per jawaban, urut kiriman."
+          }
+        }
+      },
+      "SyncResultResponse": {
+        "type": "object",
+        "description": "Hasil satu jawaban sync.",
+        "required": [
+          "question_id",
+          "applied"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "`false` bila versi tersimpan sama atau lebih baru, atau bila `error` terisi."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`not_found` (soal tidak ada di paper), `validation_failed`, atau `null`."
+          },
+          "question_id": {
+            "type": "string",
+            "description": "Seperti dikirim; kosong bila tidak ada atau bukan teks."
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Versi yang kini tersimpan di server; `null` bila `error` terisi."
           }
         }
       },

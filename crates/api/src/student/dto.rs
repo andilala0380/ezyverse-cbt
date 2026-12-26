@@ -8,16 +8,21 @@ use std::collections::BTreeMap;
 
 use application::media_url::MediaUrls;
 use application::ports::participants::Report;
-use application::ports::student_exams::{PaperPart, PaperPassage, PaperQuestion};
-use application::student_exams::{
-    ExamState, IndicatorReceipt, ListedExam, ParticipantPaper, Started, ViolationReceipt,
+use application::ports::student_exams::{
+    AnswerDraft, AnswerResult, PaperPart, PaperPassage, PaperQuestion, SavedAnswer,
 };
+use application::student_exams::{
+    ExamState, IndicatorReceipt, ListedExam, ParticipantPaper, SavedVersion, Started,
+    ViolationReceipt,
+};
+use domain::answer::{AnswerValue, MAX_SYNC_ANSWERS};
 use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::participant::PAPER_MEDIA_GRACE;
-use domain::question_bank::{QuestionType, media_refs};
+use domain::question_bank::{QuestionId, QuestionType, media_refs};
 use domain::tenant::TenantId;
-use serde::{Deserialize, Serialize};
-use shared::error::{AppError, FieldError};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+use shared::error::{AppError, ErrorCode, FieldError};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
@@ -124,7 +129,7 @@ impl StartExamResponse {
 }
 
 /// `GET /student/exams/{id}/state`.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Serialize, ToSchema)]
 pub struct ExamStateResponse {
     /// `null` bila belum pernah mulai.
     pub participant_id: Option<String>,
@@ -136,6 +141,8 @@ pub struct ExamStateResponse {
     /// Tenggat peserta dari server (BE §13.2); `null` bila belum pernah mulai.
     #[schema(format = DateTime)]
     pub deadline: Option<String>,
+    /// Jawaban tersimpan urut nomor soal, selama `berlangsung` atau `diblokir`; selain itu kosong.
+    pub answers: Vec<SavedAnswerResponse>,
     /// Waktu server saat respons dibuat; klien menghitung selisih jamnya darinya (FE §11.2).
     #[schema(format = DateTime)]
     pub server_now: String,
@@ -148,7 +155,34 @@ impl ExamStateResponse {
             status: state.status.as_str().to_owned(),
             started_at: state.started_at.map(timestamp),
             deadline: state.deadline.map(timestamp),
+            answers: state
+                .answers
+                .into_iter()
+                .map(SavedAnswerResponse::from)
+                .collect(),
             server_now: timestamp(now),
+        }
+    }
+}
+
+/// Jawaban tersimpan. Tanpa `Debug`: isi jawaban tidak boleh masuk log.
+#[derive(Serialize, ToSchema)]
+pub struct SavedAnswerResponse {
+    pub question_id: String,
+    pub version: i64,
+    /// Persis seperti dikirim; `null` bila dikosongkan.
+    pub value: Value,
+    /// Tanda ragu-ragu.
+    pub doubtful: bool,
+}
+
+impl From<SavedAnswer> for SavedAnswerResponse {
+    fn from(answer: SavedAnswer) -> Self {
+        Self {
+            question_id: answer.question.to_string(),
+            version: answer.version,
+            value: answer.value.0,
+            doubtful: answer.doubtful,
         }
     }
 }
@@ -207,6 +241,8 @@ pub struct PaperQuestionResponse {
     pub statements: Vec<PaperPartResponse>,
     /// `null` kecuali Menjodohkan.
     pub matching: Option<PaperMatchingResponse>,
+    /// Versi jawaban tersimpan, 0 bila belum ada; klien melanjutkan penghitungnya dari sini.
+    pub version: i64,
 }
 
 impl From<PaperQuestion> for PaperQuestionResponse {
@@ -239,6 +275,7 @@ impl From<PaperQuestion> for PaperQuestionResponse {
                 .map(PaperPartResponse::from)
                 .collect(),
             matching,
+            version: question.version,
         }
     }
 }
@@ -472,5 +509,299 @@ impl From<IndicatorReceipt> for IndicatorResponse {
             recorded: receipt.recorded,
             count: receipt.count,
         }
+    }
+}
+
+/// Body `PUT /student/exams/{id}/answers/{qid}` (Q-145). Tanpa `Debug`: isi jawaban tidak boleh
+/// masuk log.
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct SaveAnswerRequest {
+    /// Penghitung klien per soal, mulai 1.
+    #[schema(required, nullable = false, minimum = 1)]
+    pub version: Option<i64>,
+    /// Isi menurut tipe soal, dengan ID dan indeks dari paper; `null` mengosongkan jawaban.
+    /// `multiple_choice`, `true_false`: ID opsi. `complex_multiple_choice`: larik ID opsi tanpa
+    /// duplikat. `multiple_true_false`: objek ID pernyataan → boolean. `matching`: objek ID kiri →
+    /// indeks kanan. `essay`: teks, maksimal 50.000 karakter.
+    #[schema(required, value_type = Value)]
+    #[serde(deserialize_with = "present")]
+    pub value: Option<Value>,
+    /// Tanda ragu-ragu.
+    pub doubtful: bool,
+}
+
+/// Satu jawaban `POST /student/exams/{id}/answers/sync`; `version`, `value`, dan `doubtful` seperti
+/// [`SaveAnswerRequest`].
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct SyncAnswerRequest {
+    #[schema(required)]
+    pub question_id: String,
+    #[schema(required, nullable = false, minimum = 1)]
+    pub version: Option<i64>,
+    #[schema(required, value_type = Value)]
+    #[serde(deserialize_with = "present")]
+    pub value: Option<Value>,
+    pub doubtful: bool,
+}
+
+/// Membedakan `value: null` (dikosongkan) dari `value` yang tidak dikirim (`None`).
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
+}
+
+/// ID soal dari klien; yang bukan UUID tidak pernah ada di paper.
+fn question_id(text: &str) -> QuestionId {
+    QuestionId::from_uuid(Uuid::parse_str(text).unwrap_or_default())
+}
+
+impl SaveAnswerRequest {
+    /// Field yang tidak ada `required`; versi di bawah 1 `invalid`.
+    pub fn draft(self, question: &str) -> Result<AnswerDraft, AppError> {
+        let version = match self.version {
+            Some(version) if version >= 1 => Ok(version),
+            Some(_) => Err("invalid"),
+            None => Err("required"),
+        };
+        match (version, self.value) {
+            (Ok(version), Some(value)) => Ok(AnswerDraft {
+                question: question_id(question),
+                version,
+                value: AnswerValue(value),
+                doubtful: self.doubtful,
+            }),
+            (version, value) => {
+                let mut fields = Vec::new();
+                let mut push = |field: &str, code: &str| {
+                    fields.push(FieldError {
+                        field: field.to_owned(),
+                        code: code.to_owned(),
+                    });
+                };
+                if let Err(code) = version {
+                    push("version", code);
+                }
+                if value.is_none() {
+                    push("value", "required");
+                }
+                Err(AppError::validation(fields))
+            }
+        }
+    }
+}
+
+/// Body `POST /student/exams/{id}/answers/sync`. Setiap item dibaca sendiri, sehingga satu item yang
+/// rusak tidak menolak seluruh kiriman (Q-145).
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct SyncAnswersRequest {
+    /// 1 sampai 200 jawaban.
+    #[schema(required, value_type = Vec<SyncAnswerRequest>, min_items = 1, max_items = 200)]
+    pub answers: Vec<Value>,
+}
+
+impl SyncAnswersRequest {
+    /// ID soal seperti dikirim dan jawabannya; `None` bila item tidak terbaca.
+    pub fn items(self) -> Result<Vec<(String, Option<AnswerDraft>)>, AppError> {
+        let code = match self.answers.len() {
+            0 => "required",
+            1..=MAX_SYNC_ANSWERS => {
+                return Ok(self.answers.into_iter().map(sync_item).collect());
+            }
+            _ => "invalid",
+        };
+        Err(AppError::validation(vec![FieldError {
+            field: "answers".to_owned(),
+            code: code.to_owned(),
+        }]))
+    }
+}
+
+fn sync_item(item: Value) -> (String, Option<AnswerDraft>) {
+    let question = item["question_id"].as_str().unwrap_or_default().to_owned();
+    let draft = serde_json::from_value::<SyncAnswerRequest>(item)
+        .ok()
+        .and_then(|item| {
+            let answer = SaveAnswerRequest {
+                version: item.version,
+                value: item.value,
+                doubtful: item.doubtful,
+            };
+            answer.draft(&item.question_id).ok()
+        });
+    (question, draft)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SaveAnswerResponse {
+    /// `false` bila versi tersimpan sama atau lebih baru (`stale_write`); tidak ada yang berubah.
+    pub applied: bool,
+    /// Versi yang kini tersimpan di server.
+    pub version: i64,
+}
+
+impl From<SavedVersion> for SaveAnswerResponse {
+    fn from(saved: SavedVersion) -> Self {
+        Self {
+            applied: saved.applied,
+            version: saved.version,
+        }
+    }
+}
+
+/// Hasil satu jawaban sync.
+#[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SyncResultResponse {
+    /// Seperti dikirim; kosong bila tidak ada atau bukan teks.
+    pub question_id: String,
+    /// `false` bila versi tersimpan sama atau lebih baru, atau bila `error` terisi.
+    pub applied: bool,
+    /// Versi yang kini tersimpan di server; `null` bila `error` terisi.
+    pub version: Option<i64>,
+    /// `not_found` (soal tidak ada di paper), `validation_failed`, atau `null`.
+    pub error: Option<String>,
+}
+
+impl SyncResultResponse {
+    fn new(question_id: String, result: AnswerResult) -> Self {
+        let (applied, version, error) = match result {
+            AnswerResult::Saved { applied, version } => (applied, Some(version), None),
+            AnswerResult::UnknownQuestion => (false, None, Some(ErrorCode::NotFound)),
+            AnswerResult::InvalidValue => (false, None, Some(ErrorCode::ValidationFailed)),
+        };
+        Self {
+            question_id,
+            applied,
+            version,
+            error: error.map(|code| code.as_str().to_owned()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SyncAnswersResponse {
+    /// Satu hasil per jawaban, urut kiriman.
+    pub results: Vec<SyncResultResponse>,
+}
+
+impl SyncAnswersResponse {
+    /// `items` = ID soal dan apakah itemnya terbaca; `saved` = hasil item yang terbaca, urut kiriman.
+    pub fn new(items: Vec<(String, bool)>, saved: Vec<AnswerResult>) -> Self {
+        let mut saved = saved.into_iter();
+        Self {
+            results: items
+                .into_iter()
+                .map(|(question, readable)| {
+                    let result = readable.then(|| saved.next()).flatten();
+                    SyncResultResponse::new(question, result.unwrap_or(AnswerResult::InvalidValue))
+                })
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const SOAL: &str = "0193a000-0000-7000-8000-000000000001";
+
+    fn put(body: Value) -> Result<AnswerDraft, AppError> {
+        serde_json::from_value::<SaveAnswerRequest>(body)
+            .expect("terbaca")
+            .draft(SOAL)
+    }
+
+    fn fields(err: AppError) -> Vec<(String, String)> {
+        let AppError::Validation { fields, .. } = err else {
+            panic!("422: {err:?}");
+        };
+        fields.into_iter().map(|f| (f.field, f.code)).collect()
+    }
+
+    #[test]
+    fn value_null_mengosongkan_sedangkan_value_yang_hilang_ditolak() {
+        let draft = put(json!({ "version": 3, "value": null })).expect("dikosongkan");
+        assert_eq!(draft.value, AnswerValue(Value::Null));
+        assert_eq!((draft.version, draft.doubtful), (3, false));
+        assert_eq!(
+            fields(put(json!({ "version": 0 })).expect_err("tanpa value")),
+            [
+                ("version".to_owned(), "invalid".to_owned()),
+                ("value".to_owned(), "required".to_owned()),
+            ]
+        );
+        assert_eq!(
+            fields(put(json!({ "value": "a" })).expect_err("tanpa versi")),
+            [("version".to_owned(), "required".to_owned())]
+        );
+    }
+
+    fn sync(answers: Value) -> Result<Vec<(String, Option<AnswerDraft>)>, AppError> {
+        serde_json::from_value::<SyncAnswersRequest>(json!({ "answers": answers }))
+            .expect("terbaca")
+            .items()
+    }
+
+    #[test]
+    fn sync_menerima_1_sampai_200_item() {
+        let item = json!({ "question_id": SOAL, "version": 1, "value": "a" });
+        assert_eq!(sync(json!(vec![&item; 200])).expect("200").len(), 200);
+        for (count, code) in [(0, "required"), (201, "invalid")] {
+            let err = sync(json!(vec![&item; count])).expect_err("batas");
+            assert_eq!(fields(err), [("answers".to_owned(), code.to_owned())]);
+        }
+    }
+
+    #[test]
+    fn item_sync_yang_rusak_tidak_menolak_item_lain() {
+        let items = sync(json!([
+            { "question_id": "lama", "version": "satu", "value": "a" },
+            { "question_id": SOAL, "version": 2, "value": "a", "doubtful": true },
+            7,
+            { "question_id": "bukan-uuid", "version": 1, "value": null },
+        ]))
+        .expect("kiriman");
+        assert_eq!(
+            items
+                .iter()
+                .map(|(id, draft)| (id.as_str(), draft.is_some()))
+                .collect::<Vec<_>>(),
+            [
+                ("lama", false),
+                (SOAL, true),
+                ("", false),
+                ("bukan-uuid", true)
+            ]
+        );
+        let readable = items.into_iter().map(|(id, d)| (id, d.is_some())).collect();
+        let response = SyncAnswersResponse::new(
+            readable,
+            vec![
+                AnswerResult::Saved {
+                    applied: true,
+                    version: 2,
+                },
+                AnswerResult::UnknownQuestion,
+            ],
+        );
+        let result = |id: &str, applied, version, error: Option<&str>| SyncResultResponse {
+            question_id: id.to_owned(),
+            applied,
+            version,
+            error: error.map(str::to_owned),
+        };
+        assert_eq!(
+            response.results,
+            [
+                result("lama", false, None, Some("validation_failed")),
+                result(SOAL, true, Some(2), None),
+                result("", false, None, Some("validation_failed")),
+                result("bukan-uuid", false, None, Some("not_found")),
+            ]
+        );
     }
 }

@@ -1,36 +1,44 @@
-//! F1-11.1, F1-11.2, dan F1-14.1: `/api/v1/student/exams` (PRD STU-01, 04, EXM-03, 04, AC-02,
-//! AC-03, AC-04, AC-06, 9, SEC-001; BE §13.1, §13.6, §14; Q-131, Q-132, dan Q-134 opsi a). Rute
-//! dideklarasikan dengan izin `exams:take` (BE §9.9); use case memutuskan siapa peserta, batas
+//! F1-11.1, F1-11.2, F1-12.1, dan F1-14.1: `/api/v1/student/exams` (PRD STU-01, 04, 05, EXM-03, 04,
+//! 10, AC-02, AC-03, AC-04, AC-06, 9, SEC-001; BE §13.1, §13.3, §13.6, §14, §16; Q-131, Q-132, Q-134,
+//! dan Q-145 opsi a). Rute dideklarasikan dengan izin `exams:take`, dan `answers:save` untuk simpan
+//! jawaban (BE §9.9); use case memutuskan siapa peserta, batas
 //! percobaan token, jendela sesi, perpindahan status, siapa boleh membuka paper, serta strike dan
 //! rate limit laporan anti-cheat.
 
 pub mod dto;
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use application::media_url::MediaUrls;
 use application::ports::authz::Authorizer;
 use application::ports::participants::ParticipantStore;
 use application::ports::realtime::EventPublisher;
-use application::ports::student_exams::{ReportRateLimiter, StudentExamStore, TokenAttempts};
+use application::ports::student_exams::{
+    AnswerResult, ReportRateLimiter, StudentExamStore, TokenAttempts,
+};
 use application::student_exams::TakeExams;
 use axum::Json;
 use axum::extract::{FromRef, Path, State};
+use domain::answer::ANSWER_BODY_LIMIT;
 use domain::anticheat::REPORT_BODY_LIMIT;
-use domain::authz::catalog::perm::EXAMS_TAKE;
+use domain::authz::catalog::perm::{ANSWERS_SAVE, EXAMS_TAKE};
 use domain::exam::ExamId;
+use domain::tenant::TenantId;
+use shared::metrics::{ANSWER_SAVE_DURATION_SECONDS, ANSWER_STALE_WRITES_TOTAL};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use self::dto::{
-    ExamStateResponse, IndicatorRequest, IndicatorResponse, PaperResponse, StartExamRequest,
-    StartExamResponse, StudentExamsResponse, ViolationRequest, ViolationResponse,
+    ExamStateResponse, IndicatorRequest, IndicatorResponse, PaperResponse, SaveAnswerRequest,
+    SaveAnswerResponse, StartExamRequest, StartExamResponse, StudentExamsResponse,
+    SyncAnswersRequest, SyncAnswersResponse, ViolationRequest, ViolationResponse,
 };
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
 use crate::error::ApiError;
 use crate::json::JsonBody;
-use crate::routing::{RouteTable, get, post};
+use crate::routing::{RouteTable, get, post, put};
 
 /// Dependensi rute ujian siswa.
 pub struct StudentExamState<S, P, T, R, E, A> {
@@ -99,6 +107,18 @@ where
             get("/api/v1/student/exams/{id}/state")
                 .perm(EXAMS_TAKE)
                 .handler(exam_state::<S, P, T, R, E, A>),
+        )
+        .register(
+            put("/api/v1/student/exams/{id}/answers/{qid}")
+                .perm(ANSWERS_SAVE)
+                .handler(save_answer::<S, P, T, R, E, A>)
+                .body_limit(ANSWER_BODY_LIMIT),
+        )
+        .register(
+            post("/api/v1/student/exams/{id}/answers/sync")
+                .perm(ANSWERS_SAVE)
+                .handler(sync_answers::<S, P, T, R, E, A>)
+                .body_limit(ANSWER_BODY_LIMIT),
         )
         .register(
             post("/api/v1/student/exams/{id}/violations")
@@ -233,7 +253,7 @@ where
     security(("bearer" = [])),
     params(("id" = String, Path, description = "ID ujian.")),
     responses(
-        (status = 200, description = "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai.", body = ExamStateResponse),
+        (status = 200, description = "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan selama `berlangsung` atau `diblokir`.", body = ExamStateResponse),
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta.", body = crate::openapi::ErrorEnvelope),
     )
 )]
@@ -257,6 +277,108 @@ where
         exam,
         OffsetDateTime::now_utc(),
     )))
+}
+
+/// Metrik simpan jawaban (BE §16): lama simpan per request dan jumlah versi lama yang diabaikan.
+fn record_save(tenant: TenantId, started: Instant, stale: usize) {
+    metrics::histogram!(ANSWER_SAVE_DURATION_SECONDS, "tenant" => tenant.to_string())
+        .record(started.elapsed().as_secs_f64());
+    if stale > 0 {
+        metrics::counter!(ANSWER_STALE_WRITES_TOTAL, "tenant" => tenant.to_string())
+            .increment(stale as u64);
+    }
+}
+
+/// Menyimpan satu jawaban berversi. Versi yang tidak lebih baru diabaikan tanpa galat.
+#[utoipa::path(
+    put,
+    path = "/api/v1/student/exams/{id}/answers/{qid}",
+    tag = "student",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("qid" = String, Path, description = "ID soal dari paper."),
+    ),
+    request_body = SaveAnswerRequest,
+    responses(
+        (status = 200, description = "Jawaban tersimpan, atau `applied: false` bila versi tersimpan sama atau lebih baru.", body = SaveAnswerResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `answers:save`; `not_found` (`exam`) bila bukan peserta, (`question`) bila soal tidak ada di paper; `validation_failed` bila `version` atau `value` tidak sah, atau body lebih dari 2 MB; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `time_over` di luar batas simpan.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn save_answer<S, P, T, R, E, A>(
+    State(state): State<StudentExamState<S, P, T, R, E, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path((id, question)): Path<(String, String)>,
+    JsonBody(body): JsonBody<SaveAnswerRequest>,
+) -> Result<Json<SaveAnswerResponse>, ApiError>
+where
+    S: StudentExamStore,
+    P: ParticipantStore,
+    T: TokenAttempts,
+    R: ReportRateLimiter,
+    E: EventPublisher,
+    A: Authorizer,
+{
+    let started = Instant::now();
+    let now = OffsetDateTime::now_utc();
+    let who = principal.actor(client.ip);
+    let draft = body.draft(&question)?;
+    let saved = state
+        .exams
+        .save_answer(&who, exam_id(&id), draft, now)
+        .await?;
+    record_save(who.tenant, started, usize::from(!saved.applied));
+    Ok(Json(saved.into()))
+}
+
+/// Mengirim ulang jawaban yang tertunda, paling banyak 200, dalam satu transaksi.
+#[utoipa::path(
+    post,
+    path = "/api/v1/student/exams/{id}/answers/sync",
+    tag = "student",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID ujian.")),
+    request_body = SyncAnswersRequest,
+    responses(
+        (status = 200, description = "Satu hasil per jawaban, urut kiriman. Jawaban yang tidak sah dilewati dengan `error`; yang lain tetap tersimpan.", body = SyncAnswersResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `answers:save`; `not_found` (`exam`) bila bukan peserta; `validation_failed` bila body tidak terbaca, lebih dari 2 MB, atau tidak berisi 1–200 jawaban; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `time_over` di luar batas simpan.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn sync_answers<S, P, T, R, E, A>(
+    State(state): State<StudentExamState<S, P, T, R, E, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<SyncAnswersRequest>,
+) -> Result<Json<SyncAnswersResponse>, ApiError>
+where
+    S: StudentExamStore,
+    P: ParticipantStore,
+    T: TokenAttempts,
+    R: ReportRateLimiter,
+    E: EventPublisher,
+    A: Authorizer,
+{
+    let started = Instant::now();
+    let now = OffsetDateTime::now_utc();
+    let who = principal.actor(client.ip);
+    let mut items = Vec::new();
+    let mut drafts = Vec::new();
+    for (question, draft) in body.items()? {
+        items.push((question, draft.is_some()));
+        drafts.extend(draft);
+    }
+    let saved = state
+        .exams
+        .save_answers(&who, exam_id(&id), drafts, now)
+        .await?;
+    let stale = saved
+        .iter()
+        .filter(|result| matches!(result, AnswerResult::Saved { applied: false, .. }))
+        .count();
+    record_save(who.tenant, started, stale);
+    Ok(Json(SyncAnswersResponse::new(items, saved)))
 }
 
 /// Melaporkan pelanggaran (keluar layar penuh, tab tersembunyi, jendela kehilangan fokus).
@@ -331,4 +453,29 @@ where
         .report_indicator(&who, exam_id(&id), report)
         .await?;
     Ok(Json(receipt.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::observability::tests::Keys;
+
+    #[test]
+    fn metrik_simpan_jawaban_berlabel_tenant_dan_hanya_menghitung_versi_lama() {
+        let tenant = TenantId::from_uuid(uuid::Uuid::from_u128(1));
+        let keys = Keys::default();
+        metrics::with_local_recorder(&keys, || {
+            record_save(tenant, Instant::now(), 0);
+            record_save(tenant, Instant::now(), 2);
+        });
+        let label = "{tenant=00000000-0000-0000-0000-000000000001}";
+        assert_eq!(
+            keys.recorded(),
+            [
+                format!("answer_save_duration_seconds{label}"),
+                format!("answer_save_duration_seconds{label}"),
+                format!("answer_stale_writes_total{label}"),
+            ]
+        );
+    }
 }
