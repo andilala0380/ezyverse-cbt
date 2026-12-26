@@ -2,7 +2,7 @@
 //! status kelima *Sudah Masuk/Login* tidak disimpan, melainkan diturunkan dari presence dan status
 //! `terjadwal` (BE §7.4), sehingga tidak ada perpindahan ke atau darinya.
 
-use time::{Duration, OffsetDateTime};
+use time::Duration;
 
 use crate::identity::UserId;
 use crate::question_bank::{QuestionId, QuestionPartId, QuestionType};
@@ -177,25 +177,6 @@ pub fn build_order(
 /// Masa berlaku URL media paper sesudah tenggat peserta (BE §14).
 pub const PAPER_MEDIA_GRACE: Duration = Duration::minutes(60);
 
-/// Tenggat peserta menurut BE §13.2 tanpa tambahan waktu (Q-132 opsi a; fitur Tambah Waktu belum
-/// ada): `started_at + durasi − (late_cut ? max(0, started_at − awal sesi) : 0)`. Durasi efektif
-/// tidak pernah negatif, sehingga tenggat tidak pernah mendahului `started_at`. Diserap
-/// `domain::exam_time` (F1-09.1).
-pub fn deadline(
-    started_at: OffsetDateTime,
-    duration_minutes: i32,
-    session_starts_at: OffsetDateTime,
-    late_cut: bool,
-) -> OffsetDateTime {
-    let duration = Duration::minutes(i64::from(duration_minutes.max(0)));
-    let late = if late_cut {
-        (started_at - session_starts_at).max(Duration::ZERO)
-    } else {
-        Duration::ZERO
-    };
-    started_at + (duration - late).max(Duration::ZERO)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,25 +283,6 @@ mod tests {
             source(4, QuestionType::MultipleTrueFalse, &[], &[]),
             source(5, QuestionType::Essay, &[], &[]),
         ]
-    }
-
-    fn at(minutes: i64) -> OffsetDateTime {
-        OffsetDateTime::UNIX_EPOCH + Duration::minutes(minutes)
-    }
-
-    #[test]
-    fn tenggat_durasi_penuh_tanpa_potong_keterlambatan() {
-        // Sesi mulai menit 0, siswa mulai menit 20, durasi 90.
-        assert_eq!(deadline(at(20), 90, at(0), false), at(110));
-    }
-
-    #[test]
-    fn potong_keterlambatan_mengurangi_durasi() {
-        assert_eq!(deadline(at(20), 90, at(0), true), at(90));
-        // Mulai sebelum jendela dibuka tidak menambah waktu.
-        assert_eq!(deadline(at(-5), 90, at(0), true), at(85));
-        // Terlambat melebihi durasi: tenggat = saat mulai, tidak mundur.
-        assert_eq!(deadline(at(120), 90, at(0), true), at(120));
     }
 
     fn ids(order: &[QuestionOrder]) -> Vec<u128> {

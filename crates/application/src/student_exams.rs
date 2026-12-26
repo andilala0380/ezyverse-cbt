@@ -25,7 +25,8 @@ use std::time::Duration;
 use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::authz::catalog::perm;
 use domain::exam::{DRAFT_STATUS, ExamId, ExamToken};
-use domain::participant::{self, ParticipantId, ParticipantStatus};
+use domain::exam_time::ExamTime;
+use domain::participant::{ParticipantId, ParticipantStatus};
 use serde_json::{Value, json};
 use shared::error::{AppError, ConflictCode, DenyReason, RateLimitCode, ValidationCode};
 use time::OffsetDateTime;
@@ -64,6 +65,17 @@ pub struct Started {
     pub started_at: OffsetDateTime,
 }
 
+/// Aturan waktu ujian bagi siswa ini. Tambahan waktu belum ada (F2-03).
+fn exam_time(exam: &StudentExam) -> ExamTime {
+    ExamTime {
+        starts_at: exam.starts_at,
+        ends_at: exam.ends_at,
+        duration_minutes: exam.duration_minutes,
+        late_cut: exam.late_cut,
+        extension_minutes: 0,
+    }
+}
+
 /// State peserta pada satu ujian (Q-132).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExamState {
@@ -81,14 +93,9 @@ impl ExamState {
             participant: exam.participant,
             status: exam.status,
             started_at: exam.started_at,
-            deadline: exam.started_at.map(|started_at| {
-                participant::deadline(
-                    started_at,
-                    exam.duration_minutes,
-                    exam.starts_at,
-                    exam.late_cut,
-                )
-            }),
+            deadline: exam
+                .started_at
+                .map(|started_at| exam_time(exam).deadline(started_at)),
         }
     }
 }
@@ -100,7 +107,7 @@ pub struct ParticipantPaper {
     pub title: String,
     pub participant: ParticipantId,
     pub started_at: OffsetDateTime,
-    /// URL media paper berlaku sampai `deadline` + [`participant::PAPER_MEDIA_GRACE`] (BE §14).
+    /// URL media paper berlaku sampai `deadline` + [`domain::participant::PAPER_MEDIA_GRACE`] (BE §14).
     pub deadline: OffsetDateTime,
     pub paper: Paper,
 }
@@ -287,7 +294,7 @@ where
                 details: Value::Null,
             });
         }
-        if now < exam.starts_at || now > exam.ends_at {
+        if !exam_time(&exam).is_open(now) {
             return Err(conflict(ConflictCode::ExamNotOpen));
         }
         if !exam.token.matches(token) {
