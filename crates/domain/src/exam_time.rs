@@ -1,7 +1,7 @@
 //! Batas waktu ujian (PRD EXM-07, EXM-10, PRC-10; BE §13.2). Satu-satunya tempat menghitung
 //! jendela sesi dan tenggat peserta.
 //!
-//! Tambahan waktu juga memperpanjang jendela sesi, seperti v1.6, sampai Q-001 dijawab.
+//! Tambahan waktu juga memperpanjang jendela sesi, seperti v1.6 (Q-001 opsi b).
 //!
 //! Berbeda dari v1.6 menurut BE §13.2: batas simpan jawaban ikut dipotong keterlambatan. Server
 //! v1.6 hanya memotong sisa waktu di layar, sedangkan jawaban tetap diterima selama durasi penuh.
