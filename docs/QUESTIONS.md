@@ -1460,7 +1460,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi aksi massal hanya *Hapus* dan import foto ZIP dipisah ke tugas baru.
 - Jawaban: (a) — pemilik produk, 2026-12-26.
 
-## Q-145 · OPEN · 2026-12-26
+## Q-145 · ANSWERED · 2026-12-26
 - Tugas: F1-12.1; memengaruhi F1-12.2 (submit dan penilaian), F1-13.2 (halaman pengerjaan, ragu-ragu), F1-13.3 (antrean offline), F2-02 (detail jawaban), migrasi data v1.x
 - Dokumen: PRD STU-03, STU-05, EXM-10, ABAC-03, 8 (`answers` unik per peserta dan soal, `version` monoton, partisi bulanan), 9 (`PUT …/answers/:qid`, `POST …/answers/sync`); BE §7.2 (`time_over`, `invalid_transition`, `stale_write`), §10.4 (kolom partisi `created_at`), §13.3 (SQL memakai `started_at_partition`; maksimal 200 jawaban, satu transaksi), §16 (metrik); FE §11.3; Q-132 (a) (bentuk jawaban menjodohkan, `version` di `/paper`, jawaban tersimpan di `/state`)
 - Pertanyaan: (1) Bentuk JSON `value` per tipe soal, selain menjodohkan yang sudah ditetapkan Q-132? (2) Apakah siswa boleh mengosongkan jawaban, dan berapa batas panjang uraian? (3) Apakah tanda ragu-ragu disimpan di server? v1.6 menyimpannya dan menampilkannya di Live Monitoring, sedangkan dokumen v2 tidak menyebut tempatnya. (4) Bila satu jawaban dalam kiriman sync tidak sah, apakah seluruh kiriman ditolak atau hanya jawaban itu? (5) Isi respons kedua endpoint? (6) Nama kolom partisi: `created_at` (§10.4) atau `started_at_partition` (§13.3)?
@@ -1484,4 +1484,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Metrik**: `answer_save_duration_seconds` dan `answer_stale_writes_total` diisi. Event `participant_progress` tidak dikirim; itu bagian F2-01.
   - (b) Seperti (a), tetapi ragu-ragu hanya disimpan di perangkat siswa: tanpa `doubtful` di API dan tabel, hilang saat pindah perangkat, dan tidak tampil di Live Monitoring.
   - (c) Seperti (a), tetapi satu item sync yang tidak sah menolak seluruh kiriman dengan 422 dan nomor itemnya; klien harus membuang item itu lalu mengirim ulang.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-26.
