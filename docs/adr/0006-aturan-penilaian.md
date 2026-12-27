@@ -47,4 +47,4 @@ Yang berbeda dari v1.6 hanya bentuk masukannya: ID opsi dan indeks sisi kanan (Q
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-27.
