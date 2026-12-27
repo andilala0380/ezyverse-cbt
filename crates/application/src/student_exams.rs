@@ -18,6 +18,10 @@
 //!   tenant ditangguhkan (ABAC-03). Bukan peserta → `not_found`; tidak `berlangsung` →
 //!   `invalid_transition` dengan `details.status`; di luar batas simpan → `time_over`. Versi yang
 //!   tidak lebih baru bukan galat. Isi jawaban tidak pernah dicatat ke log.
+//! - **Submit** (Q-146): izin `exams:submit`, juga saat tenant ditangguhkan. Penyimpanan memeriksa
+//!   kunci idempoten, status, lalu batas submit, dan menilai dalam transaksi yang sama; kiriman ulang
+//!   dibalas hasil pertama tanpa event. Nilai hanya keluar ke siswa bila *Tampil Nilai* aktif
+//!   (STU-12), juga di daftar ujian.
 //! - **Pelanggaran dan indikasi fokus** (Q-134): bukan peserta → `not_found`; belum pernah mulai
 //!   → `invalid_transition` dengan `details.status`; rate limit per peserta terlampaui →
 //!   `quota_exceeded` dengan `Retry-After` dan `details.scope = "violation"` (Dragonfly gagal →
@@ -36,16 +40,21 @@ use shared::error::{
     AppError, ConflictCode, DenyReason, FieldError, RateLimitCode, ValidationCode,
 };
 use time::OffsetDateTime;
+use uuid::Uuid;
 
-use crate::ports::authz::{Authorizer, ExamRef, ParticipantRef, Principal, Resource, Target};
+use crate::ports::authz::{
+    Action, Authorizer, ExamRef, ParticipantRef, Principal, Resource, Target,
+};
+use crate::ports::job_runs::IdempotentRequest;
 use crate::ports::participants::{
-    IndicatorOutcome, ParticipantStore, Report, StartOutcome, ViolationOutcome,
+    IndicatorOutcome, ParticipantStore, Report, StartOutcome, SubmitOutcome, ViolationOutcome,
 };
 use crate::ports::realtime::{Event, EventPublisher, ViolationAudience};
 use crate::ports::student_exams::{
     AnswerDraft, AnswerResult, Paper, ReportRateLimiter, SaveOutcome, SavedAnswer, StudentExam,
     StudentExamPortError, StudentExamStore, TokenAttempts,
 };
+use crate::upload_job::request_hash;
 
 impl From<StudentExamPortError> for AppError {
     fn from(err: StudentExamPortError) -> Self {
@@ -56,12 +65,26 @@ impl From<StudentExamPortError> for AppError {
 /// Nama entitas di galat `not_found`.
 const ENTITY: &str = "exam";
 
+/// Rute submit yang ikut di-hash bersama ID ujian (`request_hash`, ADR-0011).
+pub const SUBMIT_ROUTE: &str = "POST /api/v1/student/exams/{id}/submit";
+
 /// Satu ujian di daftar siswa.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ListedExam {
     pub exam: StudentExam,
     /// `None` bila `hide_token` menyala (EXM-03).
     pub token: Option<ExamToken>,
+    /// `None` bila *Tampil Nilai* mati (STU-12) atau belum ada nilai.
+    pub final_score: Option<f64>,
+}
+
+/// Hasil submit (Q-146).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Submitted {
+    pub participant: ParticipantId,
+    pub finished_at: OffsetDateTime,
+    /// `None` bila *Tampil Nilai* mati (STU-12).
+    pub final_score: Option<f64>,
 }
 
 /// Hasil mulai ujian.
@@ -244,6 +267,7 @@ where
             .into_iter()
             .map(|exam| ListedExam {
                 token: (!exam.hide_token).then(|| exam.token.clone()),
+                final_score: exam.final_score.filter(|_| exam.show_score),
                 exam,
             })
             .collect())
@@ -273,15 +297,13 @@ where
         Ok(state)
     }
 
-    /// Menyimpan jawaban pelaku pada ujian `id` yang tiba di server pada `now`, dalam satu
-    /// transaksi. Satu hasil per jawaban, urut kiriman.
-    pub async fn save_answers(
+    /// Ujian `id` yang sudah pernah dimulai pelaku, bila ia boleh `action` atas kepesertaannya.
+    async fn writer(
         &self,
         who: &Principal,
         id: ExamId,
-        answers: Vec<AnswerDraft>,
-        now: OffsetDateTime,
-    ) -> Result<Vec<AnswerResult>, AppError> {
+        action: Action,
+    ) -> Result<(StudentExam, ParticipantId), AppError> {
         let exam = self
             .store
             .find(who.tenant, who.user, id)
@@ -301,9 +323,20 @@ where
                 class_id: None,
             }),
         };
-        self.authorizer
-            .authorize(who, perm::ANSWERS_SAVE, &target)
-            .await?;
+        self.authorizer.authorize(who, action, &target).await?;
+        Ok((exam, participant))
+    }
+
+    /// Menyimpan jawaban pelaku pada ujian `id` yang tiba di server pada `now`, dalam satu
+    /// transaksi. Satu hasil per jawaban, urut kiriman.
+    pub async fn save_answers(
+        &self,
+        who: &Principal,
+        id: ExamId,
+        answers: Vec<AnswerDraft>,
+        now: OffsetDateTime,
+    ) -> Result<Vec<AnswerResult>, AppError> {
+        let (exam, participant) = self.writer(who, id, perm::ANSWERS_SAVE).await?;
         match self
             .store
             .save_answers(who.tenant, participant, exam_time(&exam), now, answers)
@@ -434,6 +467,52 @@ where
             participant,
             status: ParticipantStatus::Berlangsung,
             started_at,
+        })
+    }
+
+    /// Pelaku mengumpulkan ujian `id` pada waktu server `now` dengan kunci idempoten `key`.
+    pub async fn submit(
+        &self,
+        who: &Principal,
+        id: ExamId,
+        key: Uuid,
+        now: OffsetDateTime,
+    ) -> Result<Submitted, AppError> {
+        let (exam, participant) = self.writer(who, id, perm::EXAMS_SUBMIT).await?;
+        let request = IdempotentRequest {
+            key,
+            user: who.user,
+            route: SUBMIT_ROUTE,
+            request_hash: request_hash(SUBMIT_ROUTE, id.as_uuid().as_bytes()),
+        };
+        let submission = match self
+            .participants
+            .submit(who.tenant, participant, exam_time(&exam), now, &request)
+            .await
+            .map_err(AppError::internal)?
+        {
+            SubmitOutcome::Submitted(submission) => {
+                let event = Event::ParticipantStatus {
+                    exam: id,
+                    participant,
+                    student: exam.student,
+                    status: ParticipantStatus::Selesai,
+                };
+                self.events.publish(who.tenant, &event).await;
+                submission
+            }
+            SubmitOutcome::Replayed(submission) => submission,
+            SubmitOutcome::KeyConflict => {
+                return Err(conflict(ConflictCode::IdempotencyConflict));
+            }
+            SubmitOutcome::Invalid { from } => return Err(not_running(from)),
+            SubmitOutcome::TimeOver => return Err(conflict(ConflictCode::TimeOver)),
+            SubmitOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        };
+        Ok(Submitted {
+            participant,
+            finished_at: submission.finished_at,
+            final_score: exam.show_score.then_some(submission.final_score),
         })
     }
 
@@ -568,12 +647,11 @@ mod tests {
     use domain::student::StudentId;
     use domain::tenant::TenantId;
     use shared::error::ErrorCode;
-    use uuid::Uuid;
 
     use super::*;
-    use crate::ports::authz::{Action, EffectivePermissions, Grant};
+    use crate::ports::authz::{EffectivePermissions, Grant};
     use crate::ports::identity::PortError;
-    use crate::ports::participants::{ParticipantPortError, TransitionOutcome};
+    use crate::ports::participants::{ParticipantPortError, Submission, TransitionOutcome};
 
     const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
     const SISWA: UserId = UserId::from_uuid(Uuid::from_u128(2));
@@ -621,6 +699,8 @@ mod tests {
             participant: None,
             status: ParticipantStatus::Terjadwal,
             started_at: None,
+            show_score: false,
+            final_score: None,
             hide_token,
             token: ExamToken::from_number(42_424),
             created_by: GURU,
@@ -650,6 +730,8 @@ mod tests {
         recorded: Mutex<u32>,
         saved: Option<SaveOutcome>,
         saves: Mutex<Vec<(ExamTime, OffsetDateTime, usize)>>,
+        submitted: Option<SubmitOutcome>,
+        submits: Mutex<Vec<(ExamTime, OffsetDateTime, IdempotentRequest)>>,
     }
 
     fn fake(exams: Vec<StudentExam>) -> Fake {
@@ -750,6 +832,22 @@ mod tests {
             assert_eq!(participant, PARTICIPANT);
             self.started.lock().unwrap().push(actor);
             Ok(self.outcome.unwrap_or(StartOutcome::NotFound))
+        }
+
+        async fn submit(
+            &self,
+            tenant: TenantId,
+            participant: ParticipantId,
+            time: ExamTime,
+            now: OffsetDateTime,
+            request: &IdempotentRequest,
+        ) -> Result<SubmitOutcome, ParticipantPortError> {
+            assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
+            self.submits
+                .lock()
+                .unwrap()
+                .push((time, now, request.clone()));
+            Ok(self.submitted.unwrap_or(SubmitOutcome::NotFound))
         }
 
         async fn record_violation(
@@ -1394,6 +1492,125 @@ mod tests {
 
         let (err, _) = save(saving(SaveOutcome::TimeOver)).await;
         assert_eq!(err.code(), ErrorCode::TimeOver);
+    }
+
+    const KEY: Uuid = Uuid::from_u128(70);
+    const SUBMISSION: Submission = Submission {
+        finished_at: OffsetDateTime::UNIX_EPOCH,
+        final_score: 66.5,
+    };
+
+    /// Peserta `berlangsung` yang submitnya menghasilkan `outcome`.
+    fn submitting(outcome: SubmitOutcome, show_score: bool) -> Fake {
+        let mut exam = started(ParticipantStatus::Berlangsung, true);
+        exam.show_score = show_score;
+        let mut fake = fake(vec![exam]);
+        fake.submitted = Some(outcome);
+        fake
+    }
+
+    async fn submit(fake: &Fake) -> Result<Submitted, AppError> {
+        take(fake).submit(&who(), EXAM, KEY, at(NOW)).await
+    }
+
+    #[tokio::test]
+    async fn submit_menyiarkan_selesai_dan_nilai_mengikuti_tampil_nilai() {
+        for show_score in [true, false] {
+            let fake = submitting(SubmitOutcome::Submitted(SUBMISSION), show_score);
+            let submitted = submit(&fake).await.expect("terkumpul");
+            assert_eq!(
+                submitted,
+                Submitted {
+                    participant: PARTICIPANT,
+                    finished_at: SUBMISSION.finished_at,
+                    final_score: show_score.then_some(66.5),
+                }
+            );
+            // Tanpa `exams:take`, yang ditolak saat tenant ditangguhkan (ABAC-03).
+            assert_eq!(
+                *fake.authorized.lock().unwrap(),
+                vec![("exams:submit", Some(GURU))]
+            );
+            assert_eq!(
+                *fake.published.lock().unwrap(),
+                vec![Event::ParticipantStatus {
+                    exam: EXAM,
+                    participant: PARTICIPANT,
+                    student: STUDENT,
+                    status: ParticipantStatus::Selesai,
+                }]
+            );
+            let submits = fake.submits.lock().unwrap();
+            let (time, now, request) = &submits[0];
+            assert_eq!((time.ends_at, *now), (at(ENDS), at(NOW)));
+            assert_eq!((request.key, request.user), (KEY, SISWA));
+        }
+    }
+
+    #[tokio::test]
+    async fn submit_ulang_dibalas_hasil_pertama_tanpa_event() {
+        let fake = submitting(SubmitOutcome::Replayed(SUBMISSION), true);
+        let submitted = submit(&fake).await.expect("diulang");
+        assert_eq!(submitted.final_score, Some(66.5));
+        assert!(fake.published.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn kunci_submit_terikat_pada_ujiannya() {
+        let hash = |exam: ExamId| request_hash(SUBMIT_ROUTE, exam.as_uuid().as_bytes());
+        let fake = submitting(SubmitOutcome::Submitted(SUBMISSION), true);
+        submit(&fake).await.expect("terkumpul");
+        let submits = fake.submits.lock().unwrap();
+        assert_eq!(submits[0].2.request_hash, hash(EXAM));
+        assert_ne!(
+            hash(EXAM),
+            hash(ExamId::from_uuid(Uuid::from_u128(99))),
+            "ujian lain"
+        );
+    }
+
+    #[tokio::test]
+    async fn submit_ditolak_menurut_kepesertaan_status_waktu_kunci_dan_izin() {
+        let err = submit(&fake(Vec::new())).await.expect_err("bukan peserta");
+        assert!(matches!(err, AppError::NotFound { entity: "exam" }));
+        let err = submit(&fake(vec![exam(true)]))
+            .await
+            .expect_err("belum mulai");
+        assert_eq!(err.public_details(), json!({ "status": "terjadwal" }));
+
+        let mut denied = submitting(SubmitOutcome::Submitted(SUBMISSION), true);
+        denied.denied = true;
+        let err = submit(&denied).await.expect_err("tanpa izin");
+        assert_eq!(err.code(), ErrorCode::Forbidden);
+        assert!(denied.submits.lock().unwrap().is_empty());
+
+        for (outcome, code) in [
+            (SubmitOutcome::KeyConflict, ErrorCode::IdempotencyConflict),
+            (SubmitOutcome::TimeOver, ErrorCode::TimeOver),
+            (
+                SubmitOutcome::Invalid {
+                    from: ParticipantStatus::Diblokir,
+                },
+                ErrorCode::InvalidTransition,
+            ),
+            (SubmitOutcome::NotFound, ErrorCode::NotFound),
+        ] {
+            let fake = submitting(outcome, true);
+            let err = submit(&fake).await.expect_err("ditolak");
+            assert_eq!(err.code(), code);
+            assert!(fake.published.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn daftar_menyertakan_nilai_hanya_bila_tampil_nilai() {
+        for (show_score, expected) in [(true, Some(66.5)), (false, None)] {
+            let mut done = started(ParticipantStatus::Selesai, false);
+            done.show_score = show_score;
+            done.final_score = Some(66.5);
+            let listed = take(&fake(vec![done])).list(&who()).await.expect("daftar");
+            assert_eq!(listed[0].final_score, expected);
+        }
     }
 
     #[tokio::test]

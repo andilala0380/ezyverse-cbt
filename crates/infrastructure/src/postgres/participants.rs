@@ -13,20 +13,27 @@
 //!   Sebelum `started_at` diisi, baris paket ujian dikunci `FOR SHARE` (QB-12, Q-135): mutasi soal
 //!   dan wacana mengunci baris yang sama `FOR UPDATE` lalu memeriksa kunci paket, sehingga tidak
 //!   ada soal yang berubah setelah peserta pertama mulai.
+//! - **Nilai** (RES-01, 02; Q-146) dihitung `scoring::score` pada setiap perpindahan ke `selesai`,
+//!   sebelum status ditulis dan di transaksi yang sama. Simpan jawaban memegang baris peserta
+//!   `FOR SHARE`, sehingga jawaban yang dibaca sudah final. Gagal menilai → tidak ada yang berubah.
+//! - **Submit** (Q-146) memeriksa kunci idempoten sesudah baris peserta terkunci dan sebelum
+//!   status, lalu mencatat kunci itu bersama hasilnya.
 //! - **Pelanggaran dan indikasi fokus** (Q-134) memakai kunci yang sama: `client_event_id` yang
 //!   sudah ada tidak dicatat ulang (tabel berpartisi tidak bisa UNIQUE tanpa `created_at`), lalu
 //!   peserta harus `berlangsung`. `created_at` diisi `clock_timestamp()` sesudah kunci didapat,
 //!   sehingga laporan yang menunggu di belakang Buka blokir tercatat sesudah `strike_reset_at`.
 //!   Strike mencapai batas tenant → `block` oleh sistem dalam transaksi yang sama.
 
+use application::ports::job_runs::{IdempotentRequest, Replay};
 use application::ports::participants::{
-    IndicatorOutcome, ParticipantPortError, ParticipantStore, Report, StartOutcome,
-    TransitionOutcome, ViolationOutcome,
+    IndicatorOutcome, ParticipantPortError, ParticipantStore, Report, StartOutcome, Submission,
+    SubmitOutcome, TransitionOutcome, ViolationOutcome,
 };
 use domain::anticheat::{
     DEFAULT_STRIKE_LIMIT, FOCUS_INDICATOR_LIMIT, IndicatorKind, ViolationKind, reaches_limit,
 };
 use domain::exam::ExamId;
+use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::participant::{
     Begin, OrderSource, ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus,
@@ -35,11 +42,13 @@ use domain::participant::{
 use domain::question_bank::{QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
+use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use super::PgTenantUnitOfWork;
+use super::{PgTenantUnitOfWork, idempotency, scoring};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> ParticipantPortError {
     ParticipantPortError::new(err)
@@ -161,6 +170,7 @@ impl ParticipantStore for PgParticipants {
                     ParticipantActor::User(actor),
                 )
                 .await?
+                .started_at
                 .ok_or_else(|| port("start tanpa started_at"))?;
                 StartOutcome::Started { started_at }
             }
@@ -168,6 +178,54 @@ impl ParticipantStore for PgParticipants {
         create_orders(tx.conn(), tenant, participant, locked.exam).await?;
         tx.commit().await.map_err(port)?;
         Ok(outcome)
+    }
+
+    async fn submit(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        time: ExamTime,
+        now: OffsetDateTime,
+        request: &IdempotentRequest,
+    ) -> Result<SubmitOutcome, ParticipantPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let Some(locked) = lock(tx.conn(), tenant, participant).await? else {
+            return Ok(SubmitOutcome::NotFound);
+        };
+        match idempotency::replay(&mut tx, request).await.map_err(port)? {
+            Replay::Same(response) => {
+                return Ok(SubmitOutcome::Replayed(stored_submission(&response)?));
+            }
+            Replay::Conflict => return Ok(SubmitOutcome::KeyConflict),
+            Replay::Fresh => {}
+        }
+        let (from, event) = (locked.status, ParticipantEvent::Submit);
+        let Ok(to) = transition(from, event) else {
+            return Ok(SubmitOutcome::Invalid { from });
+        };
+        if !time.accepts_submit(now) {
+            return Ok(SubmitOutcome::TimeOver);
+        }
+        let actor = ParticipantActor::User(request.user);
+        let applied = apply(tx.conn(), tenant, participant, from, to, event, actor).await?;
+        let (Some(finished_at), Some(final_score)) = (applied.finished_at, applied.final_score)
+        else {
+            return Err(port("submit tanpa finished_at atau final_score"));
+        };
+        let submission = Submission {
+            finished_at,
+            final_score,
+        };
+        let response = submission_json(submission)?;
+        if !idempotency::claim(&mut tx, request, &response)
+            .await
+            .map_err(port)?
+        {
+            // Kunci yang sama baru saja dipakai peserta lain; transaksi ini dibatalkan.
+            return Ok(SubmitOutcome::KeyConflict);
+        }
+        tx.commit().await.map_err(port)?;
+        Ok(SubmitOutcome::Submitted(submission))
     }
 
     async fn record_violation(
@@ -352,8 +410,35 @@ async fn lock(
     }))
 }
 
-/// Menulis perpindahan `from` → `to` beserta kolom waktu dan jejaknya; mengembalikan
-/// `started_at` sesudahnya.
+/// Hasil submit untuk `idempotency_keys.response`. Nilai disimpan sebagai teks agar terbaca kembali
+/// persis sama.
+fn submission_json(submission: Submission) -> Result<Value, ParticipantPortError> {
+    Ok(json!({
+        "finished_at": submission.finished_at.format(&Rfc3339).map_err(port)?,
+        "final_score": submission.final_score.to_string(),
+    }))
+}
+
+fn stored_submission(response: &Value) -> Result<Submission, ParticipantPortError> {
+    let text = |key: &str| {
+        response[key]
+            .as_str()
+            .ok_or_else(|| port(format!("jawaban idempoten submit tanpa {key}")))
+    };
+    Ok(Submission {
+        finished_at: OffsetDateTime::parse(text("finished_at")?, &Rfc3339).map_err(port)?,
+        final_score: text("final_score")?.parse().map_err(port)?,
+    })
+}
+
+/// Kolom peserta sesudah perpindahan.
+struct Applied {
+    started_at: Option<OffsetDateTime>,
+    finished_at: Option<OffsetDateTime>,
+    final_score: Option<f64>,
+}
+
+/// Menulis perpindahan `from` → `to` beserta kolom waktu, nilai bila `selesai`, dan jejaknya.
 async fn apply(
     conn: &mut PgConnection,
     tenant: TenantId,
@@ -362,8 +447,17 @@ async fn apply(
     to: ParticipantStatus,
     event: ParticipantEvent,
     actor: ParticipantActor,
-) -> Result<Option<OffsetDateTime>, ParticipantPortError> {
-    let started_at = sqlx::query_scalar!(
+) -> Result<Applied, ParticipantPortError> {
+    let final_score = match to {
+        ParticipantStatus::Selesai => Some(
+            scoring::score(&mut *conn, tenant, participant)
+                .await
+                .map_err(port)?,
+        ),
+        _ => None,
+    };
+    let applied = sqlx::query_as!(
+        Applied,
         "UPDATE exam_participants
             SET status = $3,
                 started_at = CASE WHEN $4 = 'start' THEN COALESCE(started_at, now())
@@ -371,13 +465,15 @@ async fn apply(
                 finished_at = CASE WHEN $3 = 'selesai' THEN now() END,
                 strike_reset_at = CASE WHEN $4 = 'unblock' THEN now()
                                        ELSE strike_reset_at END,
+                final_score = $5,
                 updated_at = now()
           WHERE tenant_id = $1 AND id = $2
-         RETURNING started_at",
+         RETURNING started_at, finished_at, final_score",
         tenant.as_uuid(),
         participant.as_uuid(),
         to.as_str(),
         event.as_str(),
+        final_score,
     )
     .fetch_one(&mut *conn)
     .await
@@ -402,7 +498,7 @@ async fn apply(
     .execute(conn)
     .await
     .map_err(port)?;
-    Ok(started_at)
+    Ok(applied)
 }
 
 /// Urutan soal dan opsi peserta, bila belum ada (Q-131). Dipanggil dengan baris peserta terkunci,

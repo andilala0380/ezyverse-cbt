@@ -97,6 +97,17 @@ mod tests {
             unreachable!("tidak dipakai tes perpindahan")
         }
 
+        async fn submit(
+            &self,
+            _: TenantId,
+            _: ParticipantId,
+            _: domain::exam_time::ExamTime,
+            _: time::OffsetDateTime,
+            _: &crate::ports::job_runs::IdempotentRequest,
+        ) -> Result<crate::ports::participants::SubmitOutcome, ParticipantPortError> {
+            unreachable!("tidak dipakai tes perpindahan")
+        }
+
         async fn record_violation(
             &self,
             _: TenantId,

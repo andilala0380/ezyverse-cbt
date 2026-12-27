@@ -67,7 +67,8 @@ impl PgStudentExams {
                       e.religion_filter, slot.name AS session_slot_name, w.starts_at, w.ends_at,
                       COALESCE(p.status, 'terjadwal') AS "status!", e.hide_token, e.token,
                       e.created_by, e.late_cut, p.id AS "participant_id?",
-                      p.started_at AS "started_at?"
+                      p.started_at AS "started_at?", e.show_score,
+                      p.final_score AS "final_score?"
                  FROM students s
                  JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
                  JOIN exam_classes ec ON ec.tenant_id = s.tenant_id AND ec.class_id = s.class_id
@@ -114,6 +115,8 @@ impl PgStudentExams {
                     participant: row.participant_id.map(ParticipantId::from_uuid),
                     status: ParticipantStatus::parse(&row.status).map_err(port)?,
                     started_at: row.started_at,
+                    show_score: row.show_score,
+                    final_score: row.final_score,
                     hide_token: row.hide_token,
                     token: ExamToken::parse(&row.token)
                         .ok_or_else(|| port("token ujian tersimpan tidak sah"))?,
