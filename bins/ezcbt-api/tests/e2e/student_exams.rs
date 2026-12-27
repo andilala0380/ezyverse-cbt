@@ -12,10 +12,14 @@
 //! tidak menambah strike, laporan hanya dari peserta yang sedang mengerjakan, body divalidasi dan
 //! dibatasi 4 KB, dan laporan ke-61 dalam 60 detik ditolak `quota_exceeded`. Hitungan strike,
 //! batas 100 indikasi, dan buka blokir diuji rinci di `crates/infrastructure/tests/anticheat.rs`.
+//!
+//! F1-12.2 (Q-146 opsi a): submit menilai keenam tipe soal, `Idempotency-Key` wajib dan kiriman
+//! ulang mengembalikan hasil pertama, serta nilai hanya terlihat bila *Tampil Nilai* aktif.
 
 use application::ports::rbac::RbacStore as _;
-use axum::http::header::RETRY_AFTER;
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::header::{AUTHORIZATION, HOST, RETRY_AFTER};
+use axum::http::{Method, Request, StatusCode};
 use domain::audit::Actor;
 use domain::authz::catalog::SYSTEM_ROLES;
 use infrastructure::postgres::PgRbacStore;
@@ -27,7 +31,7 @@ use uuid::Uuid;
 use crate::authz::{Login, PASSWORD, login};
 use crate::exams::{class, slot, window};
 use crate::question_packages::{PACKAGES, Users, bing_psat, call, create, id, prepared, tenant};
-use crate::support::{A, Env, Reply};
+use crate::support::{A, Env, HOST_A, Reply};
 
 const STUDENT_EXAMS: &str = "/api/v1/student/exams";
 
@@ -964,4 +968,185 @@ async fn jawaban_semua_tipe_tersimpan_berversi_dan_dilanjutkan() {
     assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
     let reply = call(env, Method::GET, &state_path, &siswa, None).await;
     assert_eq!(reply.body["answers"], json!([]), "{}", reply.body);
+}
+
+async fn submit(env: &Env, who: &Login, exam: &str, key: Option<&str>) -> Reply {
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri(format!("{STUDENT_EXAMS}/{exam}/submit"))
+        .header(HOST, HOST_A)
+        .header(AUTHORIZATION, format!("Bearer {}", who.access));
+    if let Some(key) = key {
+        request = request.header("Idempotency-Key", key);
+    }
+    env.send(request.body(Body::empty()).expect("request"))
+        .await
+}
+
+/// ID opsi, pernyataan, atau sisi kiri berisi `content`.
+fn part_id(parts: &Value, content: &str) -> String {
+    let part = parts
+        .as_array()
+        .expect("bagian")
+        .iter()
+        .find(|part| part["content"] == content);
+    id(part.unwrap_or_else(|| panic!("{content} di {parts}")))
+}
+
+/// Jawaban [`every_kind`]: PG, Benar/Salah, dan menjodohkan benar; PG Kompleks dan Benar/Salah
+/// Majemuk benar separuh; uraian diisi.
+fn scored_answer(question: &Value) -> Value {
+    let option = |content| part_id(&question["options"], content);
+    match question["type"].as_str().expect("tipe") {
+        "multiple_choice" => json!(option("Satu")),
+        "complex_multiple_choice" => json!([option("Satu")]),
+        "true_false" => json!(option("Benar")),
+        "multiple_true_false" => json!({
+            (part_id(&question["statements"], "Pernyataan satu")): true,
+            (part_id(&question["statements"], "Pernyataan dua")): true,
+        }),
+        "matching" => {
+            let matching = &question["matching"];
+            let index = |content: &str| {
+                let right = matching["right"].as_array().expect("kanan").iter();
+                let item = right.into_iter().find(|item| item["content"] == content);
+                item.expect("sisi kanan")["index"].clone()
+            };
+            json!({
+                (part_id(&matching["left"], "Jakarta")): index("DKI"),
+                (part_id(&matching["left"], "Bandung")): index("Jawa Barat"),
+                (part_id(&matching["left"], "Surabaya")): index("Jawa Timur"),
+            })
+        }
+        _ => json!("Jawaban uraian."),
+    }
+}
+
+#[tokio::test]
+async fn submit_menilai_semua_tipe_dan_nilai_mengikuti_tampil_nilai() {
+    let users = prepared().await;
+    let env = &users.env;
+    let master = bing_psat(&users).await;
+    let kelas = class(env, &users.admin, "X-1").await;
+    let sesi = slot(env, &users.admin, "Sesi 1").await;
+    let window_at = || (at(-time::Duration::hours(1)), at(time::Duration::hours(2)));
+    let mut exams = Vec::new();
+    for title in ["PSAT submit", "PSAT submit lain"] {
+        let place = (kelas.as_str(), sesi.as_str());
+        let created = exam(
+            &users,
+            &master,
+            title,
+            window_at(),
+            place,
+            false,
+            &every_kind(),
+        )
+        .await;
+        exams.push((
+            id(&created),
+            created["token"].as_str().expect("token").to_owned(),
+        ));
+    }
+    let [(exam_id, token), (other_id, other_token)] = &exams[..] else {
+        panic!("dua ujian");
+    };
+    let show_score = async |show: bool| {
+        sqlx::query("UPDATE exams SET show_score = $2 WHERE id = $1::uuid")
+            .bind(exam_id)
+            .bind(show)
+            .execute(&mut env.superuser().await)
+            .await
+            .expect("tampil nilai");
+    };
+    show_score(true).await;
+    let siswa = student(env, "siswa-submit", &kelas, &sesi).await;
+    let listed = async |exam: &str| {
+        let list = call(env, Method::GET, STUDENT_EXAMS, &siswa, None).await;
+        assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+        let items = list.body["items"].as_array().expect("daftar").clone();
+        let found = items.into_iter().find(|item| item["id"] == exam);
+        found.expect("ujian di daftar")
+    };
+    let key = Uuid::now_v7().to_string();
+
+    // Kunci wajib berupa UUID; ujian yang belum dimulai tidak dapat dikumpulkan.
+    for (sent, code) in [(None, "required"), (Some("bukan-uuid"), "invalid")] {
+        let reply = submit(env, &siswa, exam_id, sent).await;
+        assert_code(
+            &reply,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_failed",
+        );
+        assert_eq!(
+            reply.body["details"]["fields"],
+            json!([{ "field": "Idempotency-Key", "code": code }])
+        );
+    }
+    let reply = submit(env, &siswa, exam_id, Some(&key)).await;
+    assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+    assert_eq!(reply.body["details"]["status"], "terjadwal");
+
+    for (exam, token) in [(exam_id, token), (other_id, other_token)] {
+        let reply = start(env, &siswa, exam, token).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
+    let paper_path = format!("{STUDENT_EXAMS}/{exam_id}/paper");
+    let paper = call(env, Method::GET, &paper_path, &siswa, None).await.body;
+    let answers: Vec<Value> = paper["questions"]
+        .as_array()
+        .expect("soal")
+        .iter()
+        .map(|q| json!({ "question_id": id(q), "version": 1, "value": scored_answer(q) }))
+        .collect();
+    assert_eq!(answers.len(), 6);
+    let reply = sync_answers(env, &siswa, exam_id, json!(answers)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(listed(exam_id).await["final_score"], Value::Null);
+
+    // 1 + 0,5 + 1 + 0,5 + 1 + 0 dari 6.
+    let first = submit(env, &siswa, exam_id, Some(&key)).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.body["status"], "selesai");
+    parse_time(&first.body["finished_at"]);
+    let score = first.body["final_score"].as_f64().expect("nilai");
+    assert!((score - 400.0 / 6.0).abs() < 1e-9, "{score}");
+    let item = listed(exam_id).await;
+    assert_eq!(item["status"], "selesai");
+    assert_eq!(item["final_score"], first.body["final_score"]);
+
+    // Kiriman ulang: hasil pertama. Kunci lain: sudah selesai. Kunci sama untuk ujian lain: bentrok.
+    let again = submit(env, &siswa, exam_id, Some(&key)).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    for field in ["participant_id", "status", "finished_at", "final_score"] {
+        assert_eq!(again.body[field], first.body[field], "{field}");
+    }
+    let reply = submit(env, &siswa, exam_id, Some(&Uuid::now_v7().to_string())).await;
+    assert_code(&reply, StatusCode::CONFLICT, "invalid_transition");
+    assert_eq!(reply.body["details"]["status"], "selesai");
+    let reply = submit(env, &siswa, other_id, Some(&key)).await;
+    assert_code(&reply, StatusCode::CONFLICT, "idempotency_conflict");
+
+    // Tampil Nilai mati: nilai tetap tersimpan, tetapi tidak dikirim ke siswa.
+    show_score(false).await;
+    assert_eq!(listed(exam_id).await["final_score"], Value::Null);
+    let hidden = submit(env, &siswa, exam_id, Some(&key)).await;
+    assert_eq!(hidden.status, StatusCode::OK, "{}", hidden.body);
+    assert_eq!(hidden.body["final_score"], Value::Null);
+
+    // Ujian lain dikumpulkan tanpa jawaban, dan siswa yang bukan peserta.
+    let reply = submit(env, &siswa, other_id, Some(&Uuid::now_v7().to_string())).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let stored: Option<f64> =
+        sqlx::query_scalar("SELECT final_score FROM exam_participants WHERE exam_id = $1::uuid")
+            .bind(other_id)
+            .fetch_one(&mut env.superuser().await)
+            .await
+            .expect("nilai");
+    assert_eq!(stored, Some(0.0));
+    let other_class = class(env, &users.admin, "X-2").await;
+    let luar = student(env, "siswa-luar-submit", &other_class, &sesi).await;
+    let reply = submit(env, &luar, exam_id, Some(&Uuid::now_v7().to_string())).await;
+    assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(reply.body["details"]["entity"], "exam");
 }

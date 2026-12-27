@@ -460,6 +460,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Post,
+        "/api/v1/student/exams/{id}/submit",
+        Expect::Perm("exams:submit"),
+    ),
+    (
+        Verb::Post,
         "/api/v1/student/exams/{id}/violations",
         Expect::Perm("exams:take"),
     ),
@@ -1285,6 +1290,20 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                     { "question_id": question, "version": 1, "value": "Uji otorisasi" },
                 ] }),
             ))
+            .await
+        }
+        (Verb::Post, "/api/v1/student/exams/{id}/submit") => {
+            let exam = running_exam(env, who).await;
+            env.send(
+                request(
+                    route.verb,
+                    &format!("/api/v1/student/exams/{exam}/submit"),
+                    access,
+                )
+                .header("Idempotency-Key", Uuid::new_v4().to_string())
+                .body(Body::empty())
+                .expect("request"),
+            )
             .await
         }
         (Verb::Post, "/api/v1/student/exams/{id}/violations")
