@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO idempotency_keys (tenant_id, key, user_id, route, request_hash, response)\n             VALUES ($1, $2, $3, $4, $5, $6)\n             ON CONFLICT (tenant_id, key) DO NOTHING\n             RETURNING key",
+  "query": "INSERT INTO idempotency_keys (tenant_id, key, user_id, route, request_hash, response)\n         VALUES ($1, $2, $3, $4, $5, $6)\n         ON CONFLICT (tenant_id, key) DO NOTHING\n         RETURNING key",
   "describe": {
     "columns": [
       {
@@ -29,5 +29,5 @@
       false
     ]
   },
-  "hash": "3eaf8d581c9300f99559f8a12f62e442386b4eabc34e9e8c5a6cc47a04ef3500"
+  "hash": "649d0f06516a5c589289fe5ebf06786f71460944beb3944472ec5034b5f07610"
 }

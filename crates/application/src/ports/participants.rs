@@ -6,12 +6,15 @@ use std::future::Future;
 
 use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::exam::ExamId;
+use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::participant::{ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use super::job_runs::IdempotentRequest;
 
 /// Galat adapter peserta; detailnya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +50,32 @@ pub enum StartOutcome {
     Resumed { started_at: OffsetDateTime },
     /// `diblokir` atau `selesai`; tidak ada yang berubah.
     Invalid { from: ParticipantStatus },
+    /// Peserta tidak ada di tenant ini.
+    NotFound,
+}
+
+/// Ujian yang sudah dikumpulkan dan dinilai.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Submission {
+    pub finished_at: OffsetDateTime,
+    /// 0–100 tanpa pembulatan.
+    pub final_score: f64,
+}
+
+/// Hasil [`ParticipantStore::submit`] (Q-146).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SubmitOutcome {
+    /// `berlangsung` → `selesai` dengan jejak dan nilainya.
+    Submitted(Submission),
+    /// Kunci idempoten sudah dipakai untuk peserta ini; isinya hasil pertama, dan tidak ada yang
+    /// berubah, juga bila ujian sudah dibuka kembali.
+    Replayed(Submission),
+    /// Kunci idempoten sudah dipakai request lain.
+    KeyConflict,
+    /// Peserta tidak `berlangsung`; tidak ada yang berubah.
+    Invalid { from: ParticipantStatus },
+    /// Di luar batas submit (EXM-10); tidak ada yang berubah.
+    TimeOver,
     /// Peserta tidak ada di tenant ini.
     NotFound,
 }
@@ -102,7 +131,8 @@ pub trait ParticipantStore: Send + Sync {
     /// Menerapkan `event` dalam satu transaksi: mengunci baris peserta, memeriksa diagram EXM-11,
     /// memperbarui status beserta `started_at` (diisi `start` pertama), `finished_at` (diisi saat
     /// masuk `selesai`, dikosongkan `reopen`), dan `strike_reset_at` (diisi `unblock`), lalu
-    /// mencatat jejak dengan pelakunya.
+    /// mencatat jejak dengan pelakunya. Masuk `selesai` juga menilai jawaban tersimpan
+    /// (`domain::scoring`); kegagalan menilai membatalkan perpindahan (RES-02).
     fn transition(
         &self,
         tenant: TenantId,
@@ -121,6 +151,19 @@ pub trait ParticipantStore: Send + Sync {
         participant: ParticipantId,
         actor: UserId,
     ) -> impl Future<Output = Result<StartOutcome, ParticipantPortError>> + Send;
+
+    /// Siswa mengumpulkan ujian pada waktu server `now` (Q-146), dalam satu transaksi yang mengunci
+    /// baris peserta: kunci idempoten `request` diperiksa lebih dulu, lalu status, lalu batas
+    /// submit `time`; sesudah itu berpindah `submit` dan dinilai seperti [`Self::transition`],
+    /// dengan `request.user` sebagai pelaku.
+    fn submit(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        time: ExamTime,
+        now: OffsetDateTime,
+        request: &IdempotentRequest,
+    ) -> impl Future<Output = Result<SubmitOutcome, ParticipantPortError>> + Send;
 
     /// Pelanggaran dalam satu transaksi yang mengunci baris peserta (Q-134): `client_event_id`
     /// yang sudah ada tidak dicatat ulang; selain itu peserta harus `berlangsung`. Strike =

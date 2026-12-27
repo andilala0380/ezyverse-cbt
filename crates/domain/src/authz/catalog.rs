@@ -79,6 +79,7 @@ pub mod perm {
     /// Siswa mengikuti ujian (daftar dan mulai).
     pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ExamRes);
     pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, Participant);
+    pub const EXAMS_SUBMIT: &PermissionDef = &p("exams:submit", Normal, TENANT, Participant);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -135,7 +136,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     // Siswa.
     *perm::EXAMS_TAKE,
     *perm::ANSWERS_SAVE,
-    p("exams:submit", Normal, TENANT, Participant),
+    *perm::EXAMS_SUBMIT,
 ];
 
 /// Izin katalog dengan kunci `key`.

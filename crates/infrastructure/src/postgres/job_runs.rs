@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{PgTenantUnitOfWork, TenantTx};
+use super::{PgTenantUnitOfWork, idempotency};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> JobRunError {
     JobRunError::new(err)
@@ -105,32 +105,6 @@ impl TryFrom<JobRunRow> for JobRun {
     }
 }
 
-/// Keadaan kunci yang belum kedaluwarsa dibandingkan dengan request ini.
-async fn replay_in(
-    tx: &mut TenantTx<'_>,
-    request: &IdempotentRequest,
-) -> Result<Replay, sqlx::Error> {
-    let stored = sqlx::query!(
-        "SELECT user_id, route, request_hash, response FROM idempotency_keys
-          WHERE tenant_id = $1 AND key = $2 AND created_at > now() - interval '24 hours'",
-        tx.tenant_id().as_uuid(),
-        request.key
-    )
-    .fetch_optional(tx.conn())
-    .await?;
-    Ok(match stored {
-        None => Replay::Fresh,
-        Some(row)
-            if row.user_id == request.user.as_uuid()
-                && row.route == request.route
-                && row.request_hash == request.request_hash =>
-        {
-            Replay::Same(row.response)
-        }
-        Some(_) => Replay::Conflict,
-    })
-}
-
 #[derive(Clone)]
 pub struct PgTenantJobs {
     uow: PgTenantUnitOfWork,
@@ -151,7 +125,7 @@ impl TenantJobs for PgTenantJobs {
         request: &IdempotentRequest,
     ) -> Result<Replay, JobRunError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let replay = replay_in(&mut tx, request).await.map_err(port)?;
+        let replay = idempotency::replay(&mut tx, request).await.map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(replay)
     }
@@ -164,34 +138,11 @@ impl TenantJobs for PgTenantJobs {
         response: &Value,
     ) -> Result<StartOutcome, JobRunError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        // Kunci yang sudah lewat 24 jam boleh dipakai lagi.
-        sqlx::query!(
-            "DELETE FROM idempotency_keys
-              WHERE tenant_id = $1 AND key = $2 AND created_at <= now() - interval '24 hours'",
-            tenant.as_uuid(),
-            request.key
-        )
-        .execute(tx.conn())
-        .await
-        .map_err(port)?;
-        // Request kembar yang berjalan bersamaan menunggu di sini hingga yang pertama selesai.
-        let inserted = sqlx::query_scalar!(
-            "INSERT INTO idempotency_keys (tenant_id, key, user_id, route, request_hash, response)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (tenant_id, key) DO NOTHING
-             RETURNING key",
-            tenant.as_uuid(),
-            request.key,
-            request.user.as_uuid(),
-            request.route,
-            &request.request_hash[..],
-            response
-        )
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(port)?;
-        if inserted.is_none() {
-            let replay = replay_in(&mut tx, request).await.map_err(port)?;
+        if !idempotency::claim(&mut tx, request, response)
+            .await
+            .map_err(port)?
+        {
+            let replay = idempotency::replay(&mut tx, request).await.map_err(port)?;
             tx.commit().await.map_err(port)?;
             return Ok(StartOutcome::Replayed(replay));
         }

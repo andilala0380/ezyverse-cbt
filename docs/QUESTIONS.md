@@ -1485,3 +1485,29 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi ragu-ragu hanya disimpan di perangkat siswa: tanpa `doubtful` di API dan tabel, hilang saat pindah perangkat, dan tidak tampil di Live Monitoring.
   - (c) Seperti (a), tetapi satu item sync yang tidak sah menolak seluruh kiriman dengan 422 dan nomor itemnya; klien harus membuang item itu lalu mengirim ulang.
 - Jawaban: (a) — pemilik produk, 2026-12-26.
+
+## Q-146 · ANSWERED · 2026-12-27
+- Tugas: F1-12.2; memengaruhi F1-13.3 (submit dari antrean offline), F2-03, F2-04, F2-06 (paksa kumpul, kumpul otomatis, buka kembali), F3-01 (daftar nilai), F3-02 (koreksi esai), F3-04 (hitung ulang), migrasi data v1.x
+- Dokumen: PRD 9 (`POST /student/exams/:id/submit`; `Idempotency-Key` wajib pada submit), RES-01, 02, 03, STU-12 (nilai hanya tampil bila *Tampil Nilai* aktif), EXM-10, ABAC-03, 7.3 (`participant_status`); PRD 8 (tidak menyebut kolom nilai akhir di tabel mana pun); PRD migrasi ("nilai akhir dihitung ulang di v2.0 sama persis dengan nilai v1.6"); BE §13.2, §13.3, §13.4; Q-115 (kunci idempoten 24 jam), Q-130, Q-132, Q-145; kode v1.6 `usecase/exam_scoring.go` dan `SubmitExam` (commit `bddbeec`)
+- Pertanyaan: (1) Di mana nilai akhir disimpan, dan dengan ketelitian berapa? (2) Apa isi respons submit, dan di mana lagi siswa melihat nilainya? (3) Bagaimana `Idempotency-Key` bekerja, dan apa yang terjadi bila ujian sudah `selesai` dengan kunci lain? (4) Apa galat submit di luar batas waktu? (5) Bagaimana nilai ujian yang esainya belum dikoreksi? (6) Soal mana yang dihitung?
+- Dampak bila salah: nilai siswa hilang, salah, atau tampil padahal disembunyikan; kiriman ulang dari antrean offline ditolak atau mengumpulkan ujian yang baru dibuka kembali; nilai hasil migrasi tidak sama dengan v1.6.
+- Opsi yang terlihat:
+  - (a)
+    - **Penyimpanan**: kolom baru `exam_participants.final_score double precision` (0–100, tanpa pembulatan, sama dengan v1.6; pembulatan hanya di tampilan). Hanya boleh terisi saat `selesai` (CHECK), sehingga Buka Kembali mengosongkannya bersama `finished_at`. Status, jejak, dan nilai ditulis dalam satu transaksi.
+    - **`POST /student/exams/{id}/submit`** (izin `exams:submit`): header `Idempotency-Key` (UUID) wajib, tanpa body. Jawaban yang belum terkirim harus dikirim klien lewat `sync` sebelum submit. Respons 200 `{participant_id, status, finished_at, final_score, server_now}`; `final_score` = `null` bila *Tampil Nilai* mati.
+    - **`GET /student/exams`** menambah `final_score` per ujian, `null` kecuali `selesai` dan *Tampil Nilai* aktif, seperti kartu ujian v1.6.
+    - **Idempoten**: memakai tabel `idempotency_keys` (24 jam, Q-115). Kunci diperiksa sesudah baris peserta terkunci dan sebelum status. Kunci dan ujian yang sama → respons pertama diulang tanpa mengubah apa pun, juga bila ujian sudah dibuka kembali. Kunci yang sama untuk ujian lain → 409 `idempotency_conflict`. Sudah `selesai` dengan kunci lain → 409 `invalid_transition` dengan `details.status`.
+    - **Galat lain**: bukan peserta → 404 `exam`; `terjadwal` atau `diblokir` → 409 `invalid_transition`; lewat dari 15 menit sesudah jendela berakhir, atau sebelum jendela mulai → 409 `time_over`. Submit tetap diterima sesudah tenggat peserta selama masih dalam batas itu.
+    - **Aturan skor** diporting dari v1.6 dan ditulis di ADR-0006. Nilai akhir = jumlah skor ÷ jumlah bobot × 100:
+      - PG dan Benar/Salah: bobot penuh bila benar.
+      - PG Kompleks: bobot × (benar dipilih − salah dipilih) ÷ jumlah kunci, minimal 0.
+      - B/S Majemuk: bobot × pernyataan yang benar ÷ jumlah pernyataan.
+      - Menjodohkan: bobot × pasangan yang benar ÷ jumlah pasangan. Yang dibandingkan adalah teks sisi kanan, sehingga dua sisi kanan berisi sama saling menggantikan.
+      - Soal yang tidak dijawab bernilai 0, dan bobotnya tetap dihitung.
+    - **Esai yang belum dikoreksi** dihitung 0 dengan bobot tetap masuk pembagi, seperti v1.6. Nilai siswa tampil lebih rendah sampai guru mengoreksi (F3-02); sekolah dapat mematikan *Tampil Nilai* selama itu.
+    - **Soal yang dihitung** = soal di paper peserta. Soal yang dihapus sesudah peserta mulai tidak dihitung, termasuk bobotnya, sama seperti di `/paper`.
+    - **Kegagalan membaca data** → galat, transaksi dibatalkan, status tetap `berlangsung`, dan kunci yang sama dapat dikirim ulang.
+    - **Event** `participant_status` ke staf ujian sesudah commit, seperti `start`. Tanpa audit baru; jejak ada di `participant_status_history`.
+  - (b) Seperti (a), tetapi `final_score` untuk siswa tetap `null` selama ada esai yang belum dikoreksi. Nilai tetap disimpan dan terlihat staf. Berbeda dari v1.6.
+  - (c) Seperti (a), tetapi submit pada ujian yang sudah `selesai` dengan kunci lain dibalas 200 berisi hasil yang tersimpan, bukan 409. Berbeda dari v1.6.
+- Jawaban: (a) — pemilik produk, 2026-12-27.

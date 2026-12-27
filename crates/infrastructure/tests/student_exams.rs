@@ -4,11 +4,15 @@
 //! dan tidak dibuat ulang oleh Keluarkan atau Buka Kembali. Paper peserta (Q-132 opsi a) mengikuti
 //! urutan tersimpan: soal, opsi, pernyataan, sisi kiri dan kanan menjodohkan, dan wacana tanpa
 //! duplikat. Jawaban berversi (Q-145 opsi a): versi lama, simpan bersamaan, status, batas waktu, isi
-//! kiriman sync, dan isolasi tenant. Data sintetis.
+//! kiriman sync, dan isolasi tenant. Submit (Q-146 opsi a): nilai, idempotensi, balapan dengan simpan
+//! jawaban, kegagalan memuat data penilaian, dan batas waktu. Data sintetis.
 
 use std::collections::BTreeSet;
 
-use application::ports::participants::{ParticipantStore, StartOutcome};
+use application::ports::job_runs::IdempotentRequest;
+use application::ports::participants::{
+    ParticipantStore, StartOutcome, SubmitOutcome, TransitionOutcome,
+};
 use application::ports::student_exams::{AnswerDraft, AnswerResult, SaveOutcome, StudentExamStore};
 use domain::answer::AnswerValue;
 use domain::exam::ExamId;
@@ -1001,4 +1005,252 @@ async fn simpan_menurut_batas_waktu_toleransi_status_dan_tenant() {
         }
     );
     assert_eq!(run.stored().await, [(URAIAN, 2, json!("isi"), false)]);
+}
+
+/// Kunci idempoten ke-n untuk submit ujian ber-hash `exam`.
+const fn submit_key(n: u128, exam: u8) -> IdempotentRequest {
+    IdempotentRequest {
+        key: id(9000 + n),
+        user: UserId::from_uuid(user(1)),
+        route: "POST /student/exams/{id}/submit",
+        request_hash: [exam; 32],
+    }
+}
+
+impl Running {
+    async fn submit_at(&self, now: OffsetDateTime, request: &IdempotentRequest) -> SubmitOutcome {
+        self.participants
+            .submit(A, self.participant, self.time(), now, request)
+            .await
+            .expect("submit")
+    }
+
+    async fn submit(&self, n: u128) -> SubmitOutcome {
+        self.submit_at(self.started_at, &submit_key(n, 1)).await
+    }
+
+    async fn event(&self, event: ParticipantEvent) {
+        let outcome = self
+            .participants
+            .transition(
+                A,
+                self.participant,
+                event,
+                ParticipantActor::User(UserId::from_uuid(GURU)),
+            )
+            .await
+            .expect("perpindahan");
+        assert!(
+            matches!(outcome, TransitionOutcome::Changed { .. }),
+            "{outcome:?}"
+        );
+    }
+
+    /// (status, sudah selesai, nilai) seperti tersimpan.
+    async fn result(&self) -> (String, bool, Option<f64>) {
+        sqlx::query_as(
+            "SELECT status, finished_at IS NOT NULL, final_score
+               FROM exam_participants WHERE id = $1",
+        )
+        .bind(self.participant.as_uuid())
+        .fetch_one(&mut self.db.su().await)
+        .await
+        .expect("peserta")
+    }
+
+    async fn submit_history(&self) -> i64 {
+        history_len(&self.db, self.participant).await
+    }
+
+    /// Jawaban menjodohkan yang semuanya benar menurut urutan sisi kanan peserta.
+    async fn all_pairs(&self) -> Value {
+        let rows = orders(&self.db, self.participant).await;
+        let right = &rows.iter().find(|row| row.0 == JODOH).expect("jodoh").3;
+        Value::Object(
+            right
+                .iter()
+                .enumerate()
+                .map(|(index, pair)| (pair.to_string(), json!(index)))
+                .collect(),
+        )
+    }
+}
+
+#[tokio::test]
+async fn submit_menilai_sekali_dan_kunci_yang_sama_mengembalikan_hasil_pertama() {
+    let run = Running::new().await;
+    // PG benar, BS salah, menjodohkan benar semua, uraian belum dikoreksi: 2 dari 4 soal berbobot 1.
+    run.save(vec![
+        draft(PG, 1, id_text(611)),
+        draft(BS, 1, id_text(622)),
+        draft(JODOH, 1, run.all_pairs().await),
+        draft(URAIAN, 1, json!("jawaban")),
+    ])
+    .await;
+    let before = run.submit_history().await;
+    let SubmitOutcome::Submitted(first) = run.submit(1).await else {
+        panic!("submit pertama");
+    };
+    assert_eq!(first.final_score, 50.0);
+    assert_eq!(run.result().await, ("selesai".into(), true, Some(50.0)));
+    assert_eq!(run.submit_history().await, before + 1);
+
+    // Kirim ulang: hasil yang sama persis, tanpa jejak baru. Kunci lain: sudah selesai.
+    assert_eq!(run.submit(1).await, SubmitOutcome::Replayed(first));
+    assert_eq!(
+        run.submit(2).await,
+        SubmitOutcome::Invalid {
+            from: ParticipantStatus::Selesai
+        }
+    );
+    // Kunci yang sama untuk ujian lain.
+    assert_eq!(
+        run.submit_at(run.started_at, &submit_key(1, 2)).await,
+        SubmitOutcome::KeyConflict
+    );
+    assert_eq!(run.submit_history().await, before + 1);
+
+    // Buka Kembali mengosongkan nilai; kiriman ulang yang terlambat tidak menutup ujian lagi.
+    run.event(ParticipantEvent::Reopen).await;
+    assert_eq!(run.result().await, ("berlangsung".into(), false, None));
+    assert_eq!(run.submit(1).await, SubmitOutcome::Replayed(first));
+    assert_eq!(run.result().await, ("berlangsung".into(), false, None));
+
+    run.save(vec![draft(BS, 2, id_text(621))]).await;
+    let SubmitOutcome::Submitted(second) = run.submit(3).await else {
+        panic!("submit sesudah dibuka kembali");
+    };
+    assert_eq!(second.final_score, 75.0);
+
+    // Selesai lewat jalur lain (Paksa Selesai) juga dinilai.
+    run.event(ParticipantEvent::Reopen).await;
+    run.save(vec![draft(PG, 2, id_text(612))]).await;
+    run.event(ParticipantEvent::ForceSubmit).await;
+    assert_eq!(run.result().await, ("selesai".into(), true, Some(50.0)));
+}
+
+#[tokio::test]
+async fn nilai_selalu_sesuai_jawaban_tersimpan_walau_submit_dan_simpan_bersamaan() {
+    let run = std::sync::Arc::new(Running::new().await);
+    let mut version = 0i64;
+    for round in 0..15u128 {
+        let mut saves = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            version += 1;
+            // Versi ganjil benar, versi genap salah.
+            let option = if version % 2 == 1 { 611 } else { 612 };
+            let answer = vec![draft(PG, version, id_text(option))];
+            let run = run.clone();
+            saves.spawn(async move { run.save_at(run.started_at, answer).await });
+        }
+        let SubmitOutcome::Submitted(submission) = run.submit(round).await else {
+            panic!("submit putaran {round}");
+        };
+        while let Some(outcome) = saves.join_next().await {
+            let outcome = outcome.expect("tanpa panik");
+            assert!(
+                matches!(
+                    outcome,
+                    SaveOutcome::Done(_)
+                        | SaveOutcome::Invalid {
+                            from: ParticipantStatus::Selesai
+                        }
+                ),
+                "{outcome:?}"
+            );
+        }
+        let right = run
+            .stored()
+            .await
+            .iter()
+            .any(|(question, _, value, _)| *question == PG && *value == id_text(611));
+        let expected = if right { 25.0 } else { 0.0 };
+        assert_eq!(submission.final_score, expected, "putaran {round}");
+        assert_eq!(
+            run.result().await,
+            ("selesai".into(), true, Some(expected)),
+            "putaran {round}"
+        );
+        run.event(ParticipantEvent::Reopen).await;
+    }
+}
+
+#[tokio::test]
+async fn gagal_memuat_data_penilaian_membatalkan_submit_dan_bisa_diulang() {
+    let run = Running::new().await;
+    run.save(vec![draft(PG, 1, id_text(611))]).await;
+    let before = run.submit_history().await;
+    run.db
+        .exec("REVOKE SELECT ON question_options FROM ezcbt_app")
+        .await;
+    let request = submit_key(1, 1);
+    let failed = run
+        .participants
+        .submit(A, run.participant, run.time(), run.started_at, &request)
+        .await;
+    assert!(failed.is_err(), "bukan nilai 0: {failed:?}");
+    assert_eq!(run.result().await, ("berlangsung".into(), false, None));
+    assert_eq!(run.submit_history().await, before);
+
+    run.db
+        .exec("GRANT SELECT ON question_options TO ezcbt_app")
+        .await;
+    assert!(
+        matches!(run.submit(1).await, SubmitOutcome::Submitted(s) if s.final_score == 25.0),
+        "kunci yang sama dapat dipakai lagi"
+    );
+}
+
+#[tokio::test]
+async fn submit_menurut_batas_waktu_tenant_dan_kiriman_kembar() {
+    let run = std::sync::Arc::new(Running::new().await);
+    let outcome = run
+        .participants
+        .submit(
+            B,
+            run.participant,
+            run.time(),
+            run.started_at,
+            &submit_key(1, 1),
+        )
+        .await
+        .expect("tenant B");
+    assert_eq!(outcome, SubmitOutcome::NotFound);
+
+    // Sampai 15 menit sesudah jendela ujian berakhir.
+    let limit = run.time().ends_at + Duration::minutes(15);
+    assert_eq!(
+        run.submit_at(limit + Duration::seconds(1), &submit_key(1, 1))
+            .await,
+        SubmitOutcome::TimeOver
+    );
+    assert_eq!(run.result().await, ("berlangsung".into(), false, None));
+    assert!(matches!(
+        run.submit_at(limit, &submit_key(1, 1)).await,
+        SubmitOutcome::Submitted(_)
+    ));
+
+    // Dua kiriman bersamaan: tepat satu yang mengumpulkan.
+    for (round, same_key) in [(10, true), (20, false)] {
+        run.event(ParticipantEvent::Reopen).await;
+        let before = run.submit_history().await;
+        let other = if same_key { round } else { round + 1 };
+        let (a, b) = tokio::join!(run.submit(round), run.submit(other));
+        let (first, second) = match a {
+            SubmitOutcome::Submitted(first) => (first, b),
+            _ => match b {
+                SubmitOutcome::Submitted(first) => (first, a),
+                other => panic!("tidak ada yang mengumpulkan: {a:?}, {other:?}"),
+            },
+        };
+        let expected = if same_key {
+            SubmitOutcome::Replayed(first)
+        } else {
+            SubmitOutcome::Invalid {
+                from: ParticipantStatus::Selesai,
+            }
+        };
+        assert_eq!(second, expected);
+        assert_eq!(run.submit_history().await, before + 1);
+    }
 }

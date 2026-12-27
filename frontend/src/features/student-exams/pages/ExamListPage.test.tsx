@@ -24,6 +24,7 @@ function exam(over: Partial<StudentExam>): StudentExam {
     starts_at: hours(-1),
     ends_at: hours(1),
     status: "terjadwal",
+    final_score: null,
     token: null,
     ...over,
   };

@@ -4587,6 +4587,62 @@
         ]
       }
     },
+    "/api/v1/student/exams/{id}/submit": {
+      "post": {
+        "tags": [
+          "student"
+        ],
+        "summary": "Mengumpulkan ujian dan menilainya dari jawaban yang sudah tersimpan. Jawaban yang belum terkirim\nharus dikirim lewat `…/answers/sync` lebih dulu.",
+        "operationId": "submit_exam",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan ujian yang sama dalam 24 jam mengembalikan hasil pertama tanpa mengubah apa pun.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ujian terkumpul.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitExamResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:submit`; `not_found` (`exam`) bila bukan peserta; `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`); `idempotency_conflict` bila kunci sudah dipakai untuk ujian lain; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan, termasuk sudah `selesai` dengan kunci lain; `time_over` di luar jendela sesi atau lebih dari 15 menit sesudahnya. Pada `internal_error` tidak ada yang berubah; ulangi dengan kunci yang sama.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/student/exams/{id}/violations": {
       "post": {
         "tags": [
@@ -8119,6 +8175,14 @@
           "exam_type_name": {
             "type": "string"
           },
+          "final_score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Nilai akhir 0–100 tanpa pembulatan bila `selesai` dan *Tampil Nilai* aktif; selain itu\n`null`. Uraian bernilai 0 sampai dikoreksi."
+          },
           "id": {
             "type": "string"
           },
@@ -8312,6 +8376,43 @@
               "null"
             ],
             "description": "Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis."
+          }
+        }
+      },
+      "SubmitExamResponse": {
+        "type": "object",
+        "description": "`POST /student/exams/{id}/submit` (Q-146).",
+        "required": [
+          "participant_id",
+          "status",
+          "finished_at",
+          "server_now"
+        ],
+        "properties": {
+          "final_score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Nilai akhir 0–100 tanpa pembulatan; `null` bila *Tampil Nilai* mati. Uraian bernilai 0 sampai\ndikoreksi."
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Saat ujian dikumpulkan."
+          },
+          "participant_id": {
+            "type": "string"
+          },
+          "server_now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu server saat respons dibuat."
+          },
+          "status": {
+            "type": "string",
+            "description": "Selalu `selesai`."
           }
         }
       },

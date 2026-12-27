@@ -32,7 +32,7 @@ impl StudentExamPortError {
 
 /// Satu ujian tempat siswa menjadi peserta (Q-131): akun aktif, kelasnya terdaftar di ujian,
 /// agamanya memenuhi filter, dan sesinya dijadwalkan; ujian belum dihapus.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StudentExam {
     pub id: ExamId,
     pub student: StudentId,
@@ -56,6 +56,11 @@ pub struct StudentExam {
     pub status: ParticipantStatus,
     /// Saat mulai pertama; `None` bila belum pernah mulai.
     pub started_at: Option<OffsetDateTime>,
+    /// *Tampil Nilai* (STU-12).
+    pub show_score: bool,
+    /// Nilai akhir; `None` bila belum `selesai` atau belum dinilai. Tidak boleh sampai ke siswa bila
+    /// `show_score` mati.
+    pub final_score: Option<f64>,
     pub hide_token: bool,
     pub token: ExamToken,
     /// Pembuat ujian (atribut Cedar `owner`).
