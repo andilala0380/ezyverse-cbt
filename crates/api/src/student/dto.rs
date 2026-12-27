@@ -12,12 +12,12 @@ use application::ports::student_exams::{
     AnswerDraft, AnswerResult, PaperPart, PaperPassage, PaperQuestion, SavedAnswer,
 };
 use application::student_exams::{
-    ExamState, IndicatorReceipt, ListedExam, ParticipantPaper, SavedVersion, Started,
+    ExamState, IndicatorReceipt, ListedExam, ParticipantPaper, SavedVersion, Started, Submitted,
     ViolationReceipt,
 };
 use domain::answer::{AnswerValue, MAX_SYNC_ANSWERS};
 use domain::anticheat::{IndicatorKind, ViolationKind};
-use domain::participant::PAPER_MEDIA_GRACE;
+use domain::participant::{PAPER_MEDIA_GRACE, ParticipantStatus};
 use domain::question_bank::{QuestionId, QuestionType, media_refs};
 use domain::tenant::TenantId;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -55,6 +55,9 @@ pub struct StudentExamResponse {
     pub status: String,
     /// 6 digit angka bila *Tampil Token* menyala (`hide_token` mati); selain itu `null`.
     pub token: Option<String>,
+    /// Nilai akhir 0–100 tanpa pembulatan bila `selesai` dan *Tampil Nilai* aktif; selain itu
+    /// `null`. Uraian bernilai 0 sampai dikoreksi.
+    pub final_score: Option<f64>,
 }
 
 impl From<ListedExam> for StudentExamResponse {
@@ -73,6 +76,7 @@ impl From<ListedExam> for StudentExamResponse {
             ends_at: timestamp(exam.ends_at),
             status: exam.status.as_str().to_owned(),
             token: listed.token.map(|token| token.as_str().to_owned()),
+            final_score: listed.final_score,
         }
     }
 }
@@ -697,6 +701,35 @@ impl SyncAnswersResponse {
                     SyncResultResponse::new(question, result.unwrap_or(AnswerResult::InvalidValue))
                 })
                 .collect(),
+        }
+    }
+}
+
+/// `POST /student/exams/{id}/submit` (Q-146).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SubmitExamResponse {
+    pub participant_id: String,
+    /// Selalu `selesai`.
+    pub status: String,
+    /// Saat ujian dikumpulkan.
+    #[schema(format = DateTime)]
+    pub finished_at: String,
+    /// Nilai akhir 0–100 tanpa pembulatan; `null` bila *Tampil Nilai* mati. Uraian bernilai 0 sampai
+    /// dikoreksi.
+    pub final_score: Option<f64>,
+    /// Waktu server saat respons dibuat.
+    #[schema(format = DateTime)]
+    pub server_now: String,
+}
+
+impl SubmitExamResponse {
+    pub fn new(submitted: Submitted, now: OffsetDateTime) -> Self {
+        Self {
+            participant_id: submitted.participant.to_string(),
+            status: ParticipantStatus::Selesai.as_str().to_owned(),
+            finished_at: timestamp(submitted.finished_at),
+            final_score: submitted.final_score,
+            server_now: timestamp(now),
         }
     }
 }

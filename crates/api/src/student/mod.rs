@@ -1,9 +1,9 @@
-//! F1-11.1, F1-11.2, F1-12.1, dan F1-14.1: `/api/v1/student/exams` (PRD STU-01, 04, 05, EXM-03, 04,
-//! 10, AC-02, AC-03, AC-04, AC-06, 9, SEC-001; BE §13.1, §13.3, §13.6, §14, §16; Q-131, Q-132, Q-134,
-//! dan Q-145 opsi a). Rute dideklarasikan dengan izin `exams:take`, dan `answers:save` untuk simpan
-//! jawaban (BE §9.9); use case memutuskan siapa peserta, batas
-//! percobaan token, jendela sesi, perpindahan status, siapa boleh membuka paper, serta strike dan
-//! rate limit laporan anti-cheat.
+//! F1-11.1, F1-11.2, F1-12.1, F1-12.2, dan F1-14.1: `/api/v1/student/exams` (PRD STU-01, 04, 05, 12,
+//! EXM-03, 04, 10, RES-01, 02, AC-02, AC-03, AC-04, AC-06, 9, SEC-001; BE §13.1, §13.3, §13.4, §13.6,
+//! §14, §16; Q-131, Q-132, Q-134, Q-145, dan Q-146 opsi a). Rute dideklarasikan dengan izin
+//! `exams:take`, `answers:save` untuk simpan jawaban, dan `exams:submit` untuk submit (BE §9.9); use
+//! case memutuskan siapa peserta, batas percobaan token, jendela sesi, perpindahan status, siapa boleh
+//! membuka paper dan melihat nilai, serta strike dan rate limit laporan anti-cheat.
 
 pub mod dto;
 
@@ -20,9 +20,10 @@ use application::ports::student_exams::{
 use application::student_exams::TakeExams;
 use axum::Json;
 use axum::extract::{FromRef, Path, State};
+use axum::http::HeaderMap;
 use domain::answer::ANSWER_BODY_LIMIT;
 use domain::anticheat::REPORT_BODY_LIMIT;
-use domain::authz::catalog::perm::{ANSWERS_SAVE, EXAMS_TAKE};
+use domain::authz::catalog::perm::{ANSWERS_SAVE, EXAMS_SUBMIT, EXAMS_TAKE};
 use domain::exam::ExamId;
 use domain::tenant::TenantId;
 use shared::metrics::{ANSWER_SAVE_DURATION_SECONDS, ANSWER_STALE_WRITES_TOTAL};
@@ -32,13 +33,15 @@ use uuid::Uuid;
 use self::dto::{
     ExamStateResponse, IndicatorRequest, IndicatorResponse, PaperResponse, SaveAnswerRequest,
     SaveAnswerResponse, StartExamRequest, StartExamResponse, StudentExamsResponse,
-    SyncAnswersRequest, SyncAnswersResponse, ViolationRequest, ViolationResponse,
+    SubmitExamResponse, SyncAnswersRequest, SyncAnswersResponse, ViolationRequest,
+    ViolationResponse,
 };
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
 use crate::error::ApiError;
 use crate::json::JsonBody;
 use crate::routing::{RouteTable, get, post, put};
+use crate::student_import::idempotency_key;
 
 /// Dependensi rute ujian siswa.
 pub struct StudentExamState<S, P, T, R, E, A> {
@@ -119,6 +122,11 @@ where
                 .perm(ANSWERS_SAVE)
                 .handler(sync_answers::<S, P, T, R, E, A>)
                 .body_limit(ANSWER_BODY_LIMIT),
+        )
+        .register(
+            post("/api/v1/student/exams/{id}/submit")
+                .perm(EXAMS_SUBMIT)
+                .handler(submit_exam::<S, P, T, R, E, A>),
         )
         .register(
             post("/api/v1/student/exams/{id}/violations")
@@ -379,6 +387,44 @@ where
         .count();
     record_save(who.tenant, started, stale);
     Ok(Json(SyncAnswersResponse::new(items, saved)))
+}
+
+/// Mengumpulkan ujian dan menilainya dari jawaban yang sudah tersimpan. Jawaban yang belum terkirim
+/// harus dikirim lewat `…/answers/sync` lebih dulu.
+#[utoipa::path(
+    post,
+    path = "/api/v1/student/exams/{id}/submit",
+    tag = "student",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("Idempotency-Key" = String, Header, description = "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan ujian yang sama dalam 24 jam mengembalikan hasil pertama tanpa mengubah apa pun."),
+    ),
+    responses(
+        (status = 200, description = "Ujian terkumpul.", body = SubmitExamResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:submit`; `not_found` (`exam`) bila bukan peserta; `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`); `idempotency_conflict` bila kunci sudah dipakai untuk ujian lain; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan, termasuk sudah `selesai` dengan kunci lain; `time_over` di luar jendela sesi atau lebih dari 15 menit sesudahnya. Pada `internal_error` tidak ada yang berubah; ulangi dengan kunci yang sama.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn submit_exam<S, P, T, R, E, A>(
+    State(state): State<StudentExamState<S, P, T, R, E, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<SubmitExamResponse>, ApiError>
+where
+    S: StudentExamStore,
+    P: ParticipantStore,
+    T: TokenAttempts,
+    R: ReportRateLimiter,
+    E: EventPublisher,
+    A: Authorizer,
+{
+    let now = OffsetDateTime::now_utc();
+    let who = principal.actor(client.ip);
+    let key = idempotency_key(&headers)?;
+    let submitted = state.exams.submit(&who, exam_id(&id), key, now).await?;
+    Ok(Json(SubmitExamResponse::new(submitted, now)))
 }
 
 /// Melaporkan pelanggaran (keluar layar penuh, tab tersembunyi, jendela kehilangan fokus).

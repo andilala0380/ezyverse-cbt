@@ -1091,6 +1091,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/exams/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mengumpulkan ujian dan menilainya dari jawaban yang sudah tersimpan. Jawaban yang belum terkirim
+         *     harus dikirim lewat `…/answers/sync` lebih dulu.
+         */
+        post: operations["submit_exam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/student/exams/{id}/violations": {
         parameters: {
             query?: never;
@@ -2576,6 +2596,12 @@ export interface components {
              */
             ends_at: string;
             exam_type_name: string;
+            /**
+             * Format: double
+             * @description Nilai akhir 0–100 tanpa pembulatan bila `selesai` dan *Tampil Nilai* aktif; selain itu
+             *     `null`. Uraian bernilai 0 sampai dikoreksi.
+             */
+            final_score?: number | null;
             id: string;
             /**
              * Format: int32
@@ -2652,6 +2678,28 @@ export interface components {
             items: components["schemas"]["StudentResponse"][];
             /** @description Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis. */
             next_cursor?: string | null;
+        };
+        /** @description `POST /student/exams/{id}/submit` (Q-146). */
+        SubmitExamResponse: {
+            /**
+             * Format: double
+             * @description Nilai akhir 0–100 tanpa pembulatan; `null` bila *Tampil Nilai* mati. Uraian bernilai 0 sampai
+             *     dikoreksi.
+             */
+            final_score?: number | null;
+            /**
+             * Format: date-time
+             * @description Saat ujian dikumpulkan.
+             */
+            finished_at: string;
+            participant_id: string;
+            /**
+             * Format: date-time
+             * @description Waktu server saat respons dibuat.
+             */
+            server_now: string;
+            /** @description Selalu `selesai`. */
+            status: string;
         };
         /**
          * @description Satu jawaban `POST /student/exams/{id}/answers/sync`; `version`, `value`, dan `doubtful` seperti
@@ -6064,6 +6112,41 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    submit_exam: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan ujian yang sama dalam 24 jam mengembalikan hasil pertama tanpa mengubah apa pun. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ujian terkumpul. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmitExamResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:submit`; `not_found` (`exam`) bila bukan peserta; `validation_failed` (`required`, `invalid` untuk `Idempotency-Key`); `idempotency_conflict` bila kunci sudah dipakai untuk ujian lain; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan, termasuk sudah `selesai` dengan kunci lain; `time_over` di luar jendela sesi atau lebih dari 15 menit sesudahnya. Pada `internal_error` tidak ada yang berubah; ulangi dengan kunci yang sama. */
             default: {
                 headers: {
                     [name: string]: unknown;

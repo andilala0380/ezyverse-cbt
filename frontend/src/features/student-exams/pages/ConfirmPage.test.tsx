@@ -29,6 +29,7 @@ const EXAM: StudentExam = {
   starts_at: hours(-1),
   ends_at: hours(1),
   status: "terjadwal",
+  final_score: null,
   token: "123456",
 };
 
