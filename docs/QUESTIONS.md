@@ -1511,3 +1511,20 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi `final_score` untuk siswa tetap `null` selama ada esai yang belum dikoreksi. Nilai tetap disimpan dan terlihat staf. Berbeda dari v1.6.
   - (c) Seperti (a), tetapi submit pada ujian yang sudah `selesai` dengan kunci lain dibalas 200 berisi hasil yang tersimpan, bukan 409. Berbeda dari v1.6.
 - Jawaban: (a) — pemilik produk, 2026-12-27.
+
+## Q-147 · OPEN · 2026-12-27
+- Tugas: F1-05.5; memengaruhi F1-13.2 (halaman pengerjaan), F1-13.4 (prefetch gambar), F1-15.3 (editor dan pratinjau soal), F1-06.2 (parser DOCX), F3-02 (koreksi esai), migrasi data v1.x
+- Dokumen: FE §2 (KaTeX dan "renderer Markdown internal (porting v1.x)"; paket di luar tabel memerlukan ADR), FE §3, §4 (`/exam` < 250 KB gzip), §11.4, §16 (`MarkdownRenderer`); BE §14 (konten menyimpan `media_id`, bukan URL mentah); Q-127 (a) (URL video eksternal tidak didukung); kriteria penerimaan "aturan render tidak berubah dari v1.x"; kode v1.6 `components/common/MarkdownRenderer.tsx` (commit `bddbeec`)
+- Pertanyaan: (1) Renderer v1.6 dibangun di atas `react-markdown`, `remark-math`, `rehype-katex`, dan `@tailwindcss/typography`, yang tidak ada di FE §2. Bolehkah dipakai? (2) v1.6 menampilkan gambar, audio, dan video dari URL mana pun, sedangkan BE §14 hanya mengenal `media_id`. Apa yang tampil untuk URL luar? (3) v1.6 mengenali audio dan video dari ekstensi URL, sedangkan `media:{id}` tidak berekstensi. Bagaimana jenisnya dikenali?
+- Dampak bila salah: rumus atau format soal lama tampil berbeda; halaman ujian melewati anggaran 250 KB dan lambat dibuka di HP siswa; perangkat siswa menghubungi server luar saat ujian, dan gambarnya hilang saat offline.
+- Fakta terukur (2026-12-27): `/exam` sekarang 219,7 KB gzip; keempat paket renderer dan KaTeX menambah sekitar 127 KB (KaTeX saja 82 KB). `remark-math` dan `rehype-katex` membawa KaTeX 0.16 yang terkena GHSA-238p-pmpm-9mq7 (*low*), sehingga `pnpm audit` di CI gagal; dengan override ke KaTeX 0.19.3 audit bersih, dan pada 9 contoh rumus teks serta MathML-nya sama persis dengan 0.16 (hanya nama kelas CSS yang berbeda).
+- Opsi yang terlihat:
+  - (a)
+    - **Paket**: `react-markdown` 10, `remark-math` 6, `rehype-katex` 7, dan `@tailwindcss/typography` (semuanya MIT, sama dengan v1.6), dicatat di ADR-0015. Override pnpm memaksa satu versi KaTeX (0.19).
+    - **Ukuran**: renderer dimuat sebagai chunk terpisah, sehingga JS awal `/exam` tetap di bawah 250 KB. Chunk dan font KaTeX ikut precache PWA agar rumus tampil saat offline.
+    - **Aturan render** sama dengan v1.6: Markdown dasar, rumus `$…$` dan `$$…$$`, tag `<img>`, `<audio>`, dan `<video>` diubah menjadi media, HTML lain tampil sebagai teks, dan tabel Markdown tidak didukung.
+    - **Media**: hanya `media:{id}` yang ada di peta `media` dari server yang dimuat. URL lain dan media yang tidak ditemukan menampilkan kotak "Media tidak tersedia", tanpa permintaan ke server luar. Tautan teks biasa tetap dapat dibuka di tab baru seperti v1.6.
+    - **Jenis media**: dari awalan teks alternatif seperti yang ditulis editor v1.6, yaitu `![Audio: judul](media:…)` dan `![Video: judul|lebar](media:…)`; selain itu gambar. Migrasi v1.x menambahkan awalan itu saat menulis ulang tautan berekstensi audio atau video, dan melaporkan soal yang memakai URL luar.
+  - (b) Sama dengan (a), tetapi gambar, audio, dan video dari `https://` tetap dimuat seperti v1.6. Soal lama ber-URL luar tetap tampil, tetapi perangkat siswa menghubungi server luar dan medianya tidak tersedia saat offline.
+  - (c) Sama dengan (a), tetapi tanpa paket baru selain KaTeX: parser Markdown ditulis sendiri. Ukurannya lebih kecil (perkiraan 85 KB), tetapi kesamaan dengan v1.6 tidak terjamin dan kodenya harus dirawat sendiri.
+- Jawaban: (diisi pemilik produk)
