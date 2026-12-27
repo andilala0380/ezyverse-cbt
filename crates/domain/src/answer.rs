@@ -81,7 +81,7 @@ impl AnswerParts {
 }
 
 /// `text` persis salah satu ID, dalam bentuk yang dikirim paper.
-fn contains(ids: &[QuestionPartId], text: &str) -> bool {
+pub(crate) fn contains(ids: &[QuestionPartId], text: &str) -> bool {
     ids.iter().any(|id| id.to_string() == text)
 }
 
