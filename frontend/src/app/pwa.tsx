@@ -1,11 +1,13 @@
 // Service Worker dengan `registerType: 'prompt'` (FE §12). Halaman staf menampilkan toast
 // *Versi baru tersedia — Muat ulang*. Halaman ujian tidak menampilkan apa pun: pembaruan diterapkan
-// saat aplikasi dimuat ulang (penundaan sampai tidak ada ujian aktif di Dexie menyusul di F1).
+// saat siswa berada di daftar ujian dan tidak ada ujian yang dikerjakan di perangkat ini.
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { useRegisterSW } from "virtual:pwa-register/react";
 
+import { hasLocalExam } from "@/shared/lib/offline";
+import { useSession } from "@/shared/lib/session";
 import { toast } from "@/shared/ui/toast";
 
 export function PwaUpdatePrompt() {
@@ -15,7 +17,9 @@ export function PwaUpdatePrompt() {
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW();
-  const inExam = pathname === "/exam" || pathname.startsWith("/exam/");
+  const inList = pathname === "/exam";
+  const inExam = inList || pathname.startsWith("/exam/");
+  const signedIn = useSession((s) => s.user !== null);
 
   useEffect(() => {
     if (!needRefresh || inExam) return;
@@ -29,6 +33,17 @@ export function PwaUpdatePrompt() {
     });
     return () => toast.close(id);
   }, [needRefresh, inExam, t, updateServiceWorker]);
+
+  useEffect(() => {
+    if (!needRefresh || !inList || !signedIn) return;
+    let open = true;
+    void hasLocalExam().then((active) => {
+      if (open && !active) void updateServiceWorker(true);
+    });
+    return () => {
+      open = false;
+    };
+  }, [needRefresh, inList, signedIn, updateServiceWorker]);
 
   return null;
 }
