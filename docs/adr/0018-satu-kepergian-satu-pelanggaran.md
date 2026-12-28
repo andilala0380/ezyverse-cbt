@@ -43,4 +43,4 @@ FE §11.5 mencatat pelanggaran untuk `fullscreenchange`, `visibilitychange`, dan
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-28.
