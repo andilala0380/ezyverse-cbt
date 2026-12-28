@@ -1,0 +1,310 @@
+{
+  "templat resmi v1.6": [
+    {
+      "type": "multiple_choice",
+      "content": "Rumus luas segitiga adalah...",
+      "explanation": "Setengah dikali alas dikali tinggi (L = 1/2 x a x t).",
+      "options": [
+        ["a x t", false],
+        ["1/2 x a x t", true],
+        ["2 x (a + t)", false],
+        ["a + t", false]
+      ]
+    },
+    {
+      "type": "complex_multiple_choice",
+      "content": "Manakah yang merupakan unsur murni?",
+      "options": [
+        ["Emas [Au]", true],
+        ["Air [H2O]", false],
+        ["Oksigen [O2]", true],
+        ["Udara bebas", false]
+      ]
+    },
+    {
+      "type": "true_false",
+      "content": "Teks Proklamasi dibacakan pada tanggal 17 Agustus 1945.",
+      "explanation": "Hari Jumat, 17 Agustus 1945.",
+      "options": [
+        ["Benar", true],
+        ["Salah", false]
+      ]
+    },
+    {
+      "type": "matching",
+      "content": "Pasangkan nama pahlawan dengan daerah asalnya!",
+      "pairs": [
+        ["Pangeran Diponegoro", "Yogyakarta"],
+        ["Cut Nyak Dien", "Aceh"],
+        ["Pattimura", "Maluku"]
+      ]
+    },
+    {
+      "type": "essay",
+      "content": "Jelaskan dampak pemanasan global!",
+      "explanation": "Pencairan gletser dan pemuaian termal air laut."
+    },
+    {
+      "type": "multiple_true_false",
+      "content": "Tentukan setiap pernyataan Benar atau Salah.",
+      "statements": [
+        ["Matahari merupakan pusat tata surya", true],
+        ["Bulan adalah planet terdekat dari Bumi", false],
+        ["Jupiter adalah planet terbesar", true]
+      ]
+    }
+  ],
+  "soal bernomor": [
+    {
+      "type": "multiple_choice",
+      "content": "Ibu kota Indonesia adalah",
+      "options": [
+        ["Jakarta", true],
+        ["Bandung", false],
+        ["Surabaya", false]
+      ]
+    },
+    {
+      "type": "complex_multiple_choice",
+      "content": "Bilangan prima adalah",
+      "options": [
+        ["2", true],
+        ["4", false],
+        ["5", true]
+      ]
+    },
+    {
+      "type": "true_false",
+      "content": "Bumi itu bulat.",
+      "options": [
+        ["Benar", true],
+        ["Salah", false]
+      ]
+    },
+    {
+      "type": "essay",
+      "content": "Jelaskan daur air.",
+      "explanation": "Penguapan lalu hujan."
+    }
+  ],
+  "bentuk nomor lain": [
+    {
+      "type": "multiple_choice",
+      "content": "Berapa dua tambah dua?",
+      "options": [
+        ["3", false],
+        ["4", true]
+      ]
+    },
+    {
+      "type": "multiple_choice",
+      "content": "Berapa tiga kali tiga?",
+      "options": [
+        ["9", true],
+        ["6", false]
+      ]
+    }
+  ],
+  "penanda SOAL lain": [
+    {
+      "type": "multiple_choice",
+      "content": "Warna langit cerah?",
+      "options": [
+        ["Biru", true],
+        ["Hijau", false]
+      ]
+    },
+    {
+      "type": "multiple_choice",
+      "content": "Warna daun?",
+      "options": [
+        ["Biru", false],
+        ["Hijau", true]
+      ]
+    },
+    {
+      "type": "multiple_choice",
+      "content": "Warna salju?",
+      "options": [
+        ["Putih", true],
+        ["Hitam", false]
+      ]
+    }
+  ],
+  "opsi sebaris dan kunci menempel": [
+    {
+      "type": "multiple_choice",
+      "content": "Ibu kota Jepang?",
+      "options": [
+        ["Tokyo", true],
+        ["Osaka", false],
+        ["Kyoto", false],
+        ["Nara", false]
+      ]
+    },
+    {
+      "type": "multiple_choice",
+      "content": "Luas lapangan 20 m kali 20 m adalah",
+      "options": [
+        ["200 m²", false],
+        ["400 m²", true]
+      ]
+    }
+  ],
+  "ringkasan kunci dengan soal lain di tengah": [
+    {
+      "type": "multiple_choice",
+      "content": "Satu tambah satu?",
+      "options": [
+        ["2", false],
+        ["3", false]
+      ]
+    },
+    {
+      "type": "multiple_choice",
+      "content": "Satu kali satu?",
+      "options": [
+        ["2", false],
+        ["1", true]
+      ]
+    }
+  ],
+  "gambar di bawah soal dan ganti baris": [
+    {
+      "type": "multiple_choice",
+      "content": "Perhatikan peta berikut.\n\n![Peta](gambar)\n\nKota manakah\n\nyang ditunjuk?",
+      "options": [
+        ["Medan", false],
+        ["Padang", true]
+      ]
+    }
+  ],
+  "tebal dan miring": [
+    {
+      "type": "multiple_choice",
+      "content": "Kata **tebal** berarti",
+      "options": [
+        ["kuat", true],
+        ["lemah", false]
+      ]
+    }
+  ],
+  "opsi dari daftar Word": [
+    {
+      "type": "multiple_choice",
+      "content": "Ibu kota Prancis?",
+      "options": [
+        ["Paris", true],
+        ["London", false],
+        ["Roma", false]
+      ]
+    }
+  ],
+  "opsi ditata di dalam tabel": [
+    {
+      "type": "multiple_choice",
+      "content": "Hewan yang bertelur?",
+      "options": [
+        ["Ayam", true],
+        ["Kucing", false],
+        ["Sapi", false],
+        ["Kambing", false]
+      ]
+    }
+  ],
+  "keterangan di baris penanda": [
+    {
+      "type": "essay",
+      "content": "Sebutkan tiga warna primer.",
+      "explanation": "Merah, kuning, biru."
+    },
+    {
+      "type": "multiple_choice",
+      "content": "Dua kali tiga?",
+      "options": [
+        ["5", false],
+        ["6", true]
+      ]
+    }
+  ],
+  "B/S Majemuk dengan kunci berurutan": [
+    {
+      "type": "multiple_true_false",
+      "content": "Nilai setiap pernyataan.",
+      "statements": [
+        ["Air mengalir ke atas", false],
+        ["Api panas", true]
+      ]
+    }
+  ],
+  "menjodohkan tanpa judul pasangan": [
+    {
+      "type": "matching",
+      "content": "Pasangkan.",
+      "pairs": [
+        ["Satu", "One"],
+        ["Dua", "Two"]
+      ]
+    }
+  ],
+  "tabel dengan kolom opsi terpisah": [
+    {
+      "type": "multiple_choice",
+      "content": "Dua tambah dua?",
+      "explanation": "Hitung jari",
+      "options": [
+        ["3", false],
+        ["4", true],
+        ["5", false]
+      ]
+    },
+    {
+      "type": "complex_multiple_choice",
+      "content": "Bilangan genap?",
+      "options": [
+        ["2", true],
+        ["3", false],
+        ["4", true]
+      ]
+    },
+    {
+      "type": "true_false",
+      "content": "Api itu dingin.",
+      "options": [
+        ["Benar", false],
+        ["Salah", true]
+      ]
+    },
+    {
+      "type": "essay",
+      "content": "Jelaskan gravitasi.",
+      "explanation": "Gaya tarik"
+    }
+  ],
+  "tabel dengan satu kolom opsi": [
+    {
+      "type": "multiple_choice",
+      "content": "Ibu kota Bali?",
+      "options": [
+        ["Denpasar", true],
+        ["Kuta", false]
+      ]
+    },
+    {
+      "type": "matching",
+      "content": "Pasangkan.",
+      "pairs": [
+        ["Satu", "One"],
+        ["Dua", "Two"]
+      ]
+    },
+    {
+      "type": "multiple_true_false",
+      "content": "Nilai pernyataan.",
+      "statements": [
+        ["Api panas", true],
+        ["Es panas", false]
+      ]
+    }
+  ]
+}
