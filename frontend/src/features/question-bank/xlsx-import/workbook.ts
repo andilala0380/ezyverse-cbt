@@ -3,9 +3,9 @@
 // string, angka, hasil rumus teks); format sel, gambar, dan rumus diabaikan.
 import JSZip from "jszip";
 
+import { DOC_REL_NS, PKG_REL_NS, xmlPart } from "../ooxml";
+
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const DOC_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
 
 /** `not_xlsx`: bukan ZIP atau bukan workbook; `no_sheet`: workbook tanpa lembar. */
 export type WorkbookErrorCode = "not_xlsx" | "no_sheet";
@@ -28,18 +28,7 @@ export interface SheetRow {
 
 export type WorkbookInput = ArrayBuffer | Uint8Array | Blob;
 
-function xml(text: string): Document {
-  const doc = new DOMParser().parseFromString(text, "application/xml");
-  if (doc.getElementsByTagName("parsererror").length > 0) {
-    throw new WorkbookError("not_xlsx");
-  }
-  return doc;
-}
-
-async function part(zip: JSZip, path: string): Promise<Document | null> {
-  const file = zip.file(path);
-  return file ? xml(await file.async("string")) : null;
-}
+const part = (zip: JSZip, path: string) => xmlPart(zip, path, () => new WorkbookError("not_xlsx"));
 
 function children(parent: Element, name: string): Element[] {
   return Array.from(parent.children).filter(

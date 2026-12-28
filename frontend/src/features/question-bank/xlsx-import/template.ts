@@ -2,6 +2,7 @@
 // Dibuat di browser dengan JSZip (sel inline string), jadi tidak ada berkas biner di repositori.
 import JSZip from "jszip";
 
+import { escapeXml, XML_HEAD } from "../ooxml";
 import { COLUMNS } from "./parse";
 
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -50,14 +51,6 @@ export const TEMPLATE_EXAMPLES: Example[] = [
   },
 ];
 
-function escape(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /** Huruf kolom Excel untuk indeks mulai 0 (cukup sampai Z, template berisi 15 kolom). */
 function columnName(index: number): string {
   return String.fromCharCode(65 + index);
@@ -68,13 +61,11 @@ function rowXml(row: number, values: string[]): string {
     .map((value, index) =>
       value === ""
         ? ""
-        : `<c r="${columnName(index)}${row}" t="inlineStr"><is><t xml:space="preserve">${escape(value)}</t></is></c>`,
+        : `<c r="${columnName(index)}${row}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`,
     )
     .join("");
   return `<row r="${row}">${cells}</row>`;
 }
-
-const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
 function sheetXml(): string {
   const rows = [
