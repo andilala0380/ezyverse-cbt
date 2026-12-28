@@ -4,7 +4,7 @@ import { ApiError } from "@/shared/lib/api-client";
 import type { LocalReport } from "@/shared/lib/offline";
 
 import { RETRY_MS } from "./answer-saver";
-import { ReportQueue } from "./report-queue";
+import { type ReportApi, ReportQueue } from "./report-queue";
 
 const AT = new Date("2026-12-28T01:00:00Z");
 const calls: string[] = [];
@@ -22,7 +22,7 @@ const violation = vi.fn(async (report: LocalReport) => {
   calls.push(report.type);
   return receipt(calls.length);
 });
-const indicator = vi.fn(async (_: LocalReport) => ({ recorded: true, count: 1 }));
+const indicator = vi.fn<ReportApi["indicator"]>(async () => ({ recorded: true, count: 1 }));
 
 /** Penyimpanan perangkat di memori. */
 function device(reports: LocalReport[] = []) {

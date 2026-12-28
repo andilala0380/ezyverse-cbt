@@ -7,14 +7,14 @@ import { findSpoofedApis } from "./spoofing";
 const added = (before: string[]) => findSpoofedApis().filter((name) => !before.includes(name));
 
 afterEach(() => {
-  Reflect.deleteProperty(window, "addEventListener");
+  Reflect.deleteProperty(document, "addEventListener");
 });
 
 describe("API fokus yang diganti ekstensi (AC-04)", () => {
   it("diganti di objeknya langsung", () => {
     const before = findSpoofedApis();
-    Object.defineProperty(window, "addEventListener", { configurable: true, value: () => null });
-    expect(added(before)).toEqual(["window.addEventListener"]);
+    Object.defineProperty(document, "addEventListener", { configurable: true, value: () => null });
+    expect(added(before)).toEqual(["document.addEventListener"]);
   });
 
   it("tidak meninggalkan iframe di halaman", () => {

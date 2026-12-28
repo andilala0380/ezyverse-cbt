@@ -10,8 +10,6 @@ export function findSpoofedApis(): string[] {
   const found = new Set<string>();
   let frame: HTMLIFrameElement | null = null;
   try {
-    // Dipanggil lewat `call` di bawah.
-    // eslint-disable-next-line @typescript-eslint/unbound-method
     let toSource = Function.prototype.toString;
     try {
       frame = document.createElement("iframe");
