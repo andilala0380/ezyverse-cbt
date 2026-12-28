@@ -77,17 +77,24 @@ function RowErrors({ errors, fieldHeader }: { errors: JobError[]; fieldHeader: s
 
 const COUNTS = ["created", "updated", "failed"] as const;
 
+type CountKind = (typeof COUNTS)[number];
+
 /** Progres job, lalu jumlah hasil dan baris yang ditolak. */
 export function JobStatus({
   job,
   fieldHeader,
-  counts = COUNTS,
+  counts,
+  failedText,
 }: {
   job: Job;
   fieldHeader: string;
-  counts?: readonly (typeof COUNTS)[number][];
+  /** Jumlah yang ditampilkan beserta namanya; bawaannya dibuat, diperbarui, dan gagal. */
+  counts?: Partial<Record<CountKind, string>>;
+  /** Pengganti pesan umum saat job gagal. */
+  failedText?: string;
 }) {
   const { t } = useTranslation();
+  const shown = COUNTS.filter((kind) => !counts || counts[kind] !== undefined);
   const running = job.status === "queued" || job.status === "running";
   return (
     <>
@@ -95,7 +102,12 @@ export function JobStatus({
         role="status"
         className={job.status === "failed" ? "text-sm text-destructive" : "text-sm text-foreground"}
       >
-        {t(`common.import.status.${job.status}`, { processed: job.processed, total: job.total })}
+        {job.status === "failed" && failedText
+          ? failedText
+          : t(`common.import.status.${job.status}`, {
+              processed: job.processed,
+              total: job.total,
+            })}
       </p>
       {running ? (
         <progress
@@ -106,9 +118,11 @@ export function JobStatus({
         />
       ) : (
         <dl className="grid grid-cols-3 gap-3 text-sm">
-          {counts.map((kind) => (
+          {shown.map((kind) => (
             <div key={kind} className="rounded-md border border-border px-3 py-2">
-              <dt className="text-muted-foreground">{t(`common.import.counts.${kind}`)}</dt>
+              <dt className="text-muted-foreground">
+                {counts?.[kind] ?? t(`common.import.counts.${kind}`)}
+              </dt>
               <dd className="text-lg font-semibold text-foreground">{job[kind]}</dd>
             </div>
           ))}
