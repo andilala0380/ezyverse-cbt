@@ -93,19 +93,26 @@ function useColumns({
         header: () => <span className="sr-only">{t("question_bank.actions.column")}</span>,
         cell: ({ row: { original: question } }) => {
           const name = t("question_bank.question.name", { number: question.number });
+          const open = t(canEdit ? "question_bank.actions.edit" : "question_bank.actions.view");
+          const openLabel = `${open} ${name}`;
+          const deleteLabel = `${t("question_bank.actions.delete")} ${name}`;
           return (
             <span className="flex justify-end gap-1">
               <Link
                 to={questionPath(packageId, question.id) + search}
+                aria-label={openLabel}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
-                {t(canEdit ? "question_bank.actions.edit" : "question_bank.actions.view")}
-                <span className="sr-only">{name}</span>
+                {open}
               </Link>
               {canRemove ? (
-                <Button variant="destructive" size="sm" onClick={() => onDelete(question)}>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  aria-label={deleteLabel}
+                  onClick={() => onDelete(question)}
+                >
                   {t("question_bank.actions.delete")}
-                  <span className="sr-only">{name}</span>
                 </Button>
               ) : null}
             </span>

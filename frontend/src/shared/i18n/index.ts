@@ -80,6 +80,7 @@ void i18n
       "errors",
       "exams",
       "master",
+      "question_bank",
       "staff",
       "student_exams",
       "students",

@@ -159,6 +159,8 @@ export function PassagesDialog({
     else action();
   };
   const open = (passage: Passage) => setMode({ view: canEdit ? "edit" : "read", passage });
+  const openText = t(canEdit ? "question_bank.actions.edit" : "question_bank.actions.view");
+  const deleteText = t("question_bank.actions.delete");
   const create = () => setMode({ view: "edit" });
   const saved = (passage: Passage) => {
     toast.add({
@@ -246,18 +248,22 @@ export function PassagesDialog({
                       </span>
                     </div>
                     <div className="flex gap-1">
-                      <Button variant="outline" size="sm" onClick={() => open(passage)}>
-                        {t(canEdit ? "question_bank.actions.edit" : "question_bank.actions.view")}
-                        <span className="sr-only">{passage.title}</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`${openText} ${passage.title}`}
+                        onClick={() => open(passage)}
+                      >
+                        {openText}
                       </Button>
                       {canRemove ? (
                         <Button
                           variant="destructive"
                           size="sm"
+                          aria-label={`${deleteText} ${passage.title}`}
                           onClick={() => setDeleting(passage)}
                         >
-                          {t("question_bank.actions.delete")}
-                          <span className="sr-only">{passage.title}</span>
+                          {deleteText}
                         </Button>
                       ) : null}
                     </div>

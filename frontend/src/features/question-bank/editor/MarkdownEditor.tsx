@@ -104,14 +104,17 @@ export function MarkdownEditor({
   }, [value]);
 
   const emit = (next: Selected, keepCursor = true) => {
-    if (keepCursor) pending.current = { start: next.start, end: next.end };
+    if (keepCursor && next.text !== latest.current) {
+      pending.current = { start: next.start, end: next.end };
+    }
     latest.current = next.text;
     onChange(next.text);
   };
+  /** `pending` didahulukan: beberapa berkas disisipkan berturut-turut sebelum layar diperbarui. */
   const selected = (): Selected => ({
     text: latest.current,
-    start: area.current?.selectionStart ?? latest.current.length,
-    end: area.current?.selectionEnd ?? latest.current.length,
+    start: pending.current?.start ?? area.current?.selectionStart ?? latest.current.length,
+    end: pending.current?.end ?? area.current?.selectionEnd ?? latest.current.length,
   });
   const apply = (edit: (current: Selected) => Selected) => {
     emit(edit(selected()));
