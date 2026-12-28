@@ -1597,7 +1597,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi pintasan terlarang tetap dihitung strike seperti v1.6. Butuh jenis pelanggaran baru di server, migrasi, dan ADR.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
 
-## Q-153 · OPEN · 2026-12-28
+## Q-153 · ANSWERED · 2026-12-28
 - Tugas: F1-13.4
 - Dokumen: PRD STU-07 ("Prefetch gambar **dan media** soal ke Cache API saat ujian dimulai") berbeda dengan FE §11.4 ("Audio/video **tidak** di-prefetch penuh"); PRD STU-08, STU-09, QB-06 (media sampai 100 MB); FE §11.6; Q-150 a (penghapusan data di perangkat)
 - Pertanyaan: (1) Apakah audio dan video ikut diunduh saat ujian dimulai, seperti bunyi PRD, atau hanya gambar, seperti FE §11.4? (2) Wacana ditampilkan di atas kartu soal. Apakah wacana ikut membesar? (3) FE §11.6 menahan zoom browser "di dalam kartu soal saja". Apakah `Ctrl` + `+`/`-`/`0` juga berlaku saat fokus siswa ada di luar kartu, misalnya setelah menekan *Berikutnya*? (4) v1.6 membatasi pemutaran audio soal 3 kali, dihitung di browser saja, dan hitungannya kembali nol setelah halaman dimuat ulang. Batas ini tidak ada di PRD. Apakah dipertahankan?
@@ -1612,4 +1612,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Batas putar audio** tidak dibawa. Batas yang dapat dilewati dengan memuat ulang halaman tidak menegakkan apa pun; bila dibutuhkan, dibuat sebagai fitur tersendiri dengan hitungan di server.
   - (b) Seperti (a), tetapi audio juga diunduh saat ujian dimulai agar soal listening tetap berjalan saat koneksi putus. Video tetap tidak diunduh. Unduhan awal bertambah sebesar seluruh audio di paket soal, dan perlu ADR karena berbeda dari FE §11.4.
   - (c) Seperti (a), tetapi batas putar audio 3 kali seperti v1.6 dipertahankan di browser, dengan kelemahan yang sama.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-28.
