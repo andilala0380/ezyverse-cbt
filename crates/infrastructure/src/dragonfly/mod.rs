@@ -249,7 +249,8 @@ async fn count_failure(
     Ok(())
 }
 
-/// Kunci pencabutan sesi `t:{tid}:revoked:{sid}` (BE §8.3).
+/// Kunci pencabutan sesi `t:{tid}:revoked:{sid}` (BE §8.3) dan kelonggaran simpan jawaban
+/// `t:{tid}:last_answers:{sid}` (ADR-0016).
 #[derive(Clone)]
 pub struct DragonflyRevocations {
     client: Client,
@@ -262,6 +263,10 @@ impl DragonflyRevocations {
 
     fn key(tenant: TenantId, session: SessionId) -> String {
         format!("t:{tenant}:revoked:{session}")
+    }
+
+    fn answers_key(tenant: TenantId, session: SessionId) -> String {
+        format!("t:{tenant}:last_answers:{session}")
     }
 }
 
@@ -294,6 +299,38 @@ impl RevocationCache for DragonflyRevocations {
             Err(error) => {
                 tracing::warn!(%error, "kunci pencabutan sesi gagal dibaca; pemeriksaan lewat database");
                 None
+            }
+        }
+    }
+
+    async fn allow_answers(&self, tenant: TenantId, session: SessionId, window: Duration) {
+        let result: Result<(), DragonflyError> = self
+            .client
+            .with_options(&fail_fast())
+            .set(
+                Self::answers_key(tenant, session),
+                1,
+                Some(Expiration::EX(seconds(window))),
+                None,
+                false,
+            )
+            .await;
+        if let Err(error) = result {
+            tracing::warn!(%error, "kelonggaran simpan jawaban gagal ditulis; jawaban terakhir perangkat lama ditolak");
+        }
+    }
+
+    async fn answers_allowed(&self, tenant: TenantId, session: SessionId) -> bool {
+        let found: Result<i64, DragonflyError> = self
+            .client
+            .with_options(&fail_fast())
+            .exists(Self::answers_key(tenant, session))
+            .await;
+        match found {
+            Ok(count) => count > 0,
+            Err(error) => {
+                tracing::warn!(%error, "kelonggaran simpan jawaban gagal dibaca");
+                false
             }
         }
     }

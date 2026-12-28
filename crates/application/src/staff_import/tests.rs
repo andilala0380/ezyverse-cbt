@@ -307,6 +307,12 @@ impl RevocationCache for &Fake {
     async fn is_marked(&self, _: TenantId, _: SessionId) -> Option<bool> {
         unreachable!()
     }
+
+    async fn allow_answers(&self, _: TenantId, _: SessionId, _: Duration) {}
+
+    async fn answers_allowed(&self, _: TenantId, _: SessionId) -> bool {
+        unreachable!()
+    }
 }
 
 impl EventPublisher for &Fake {

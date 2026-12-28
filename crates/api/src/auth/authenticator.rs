@@ -29,6 +29,9 @@ type Pending<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a
 /// Pemeriksa sesi aktif tanpa parameter tipe, agar `Authenticator` bertipe konkret.
 pub(crate) trait ActiveSessions: Send + Sync {
     fn ensure_active(&self, tenant: TenantId, session: SessionId) -> Pending<'_>;
+
+    /// Sesi aktif, atau baru digantikan dan masih boleh menyimpan jawaban (ADR-0016).
+    fn ensure_can_save_answers(&self, tenant: TenantId, session: SessionId) -> Pending<'_>;
 }
 
 impl<S, R, G> ActiveSessions for Sessions<S, R, G>
@@ -39,6 +42,10 @@ where
 {
     fn ensure_active(&self, tenant: TenantId, session: SessionId) -> Pending<'_> {
         Box::pin(Sessions::ensure_active(self, tenant, session))
+    }
+
+    fn ensure_can_save_answers(&self, tenant: TenantId, session: SessionId) -> Pending<'_> {
+        Box::pin(Sessions::ensure_can_save_answers(self, tenant, session))
     }
 }
 
@@ -76,6 +83,29 @@ impl Authenticator {
 
     /// Access token sah, tenant token sama dengan host, dan sesi belum dicabut.
     pub(crate) async fn principal(&self, parts: &Parts) -> Result<Principal, ApiError> {
+        let principal = self.token_owner(parts)?;
+        // Sesi impersonasi tidak punya baris `sessions`; berakhirnya dijaga `exp` token.
+        if principal.impersonation.is_none() {
+            self.sessions
+                .ensure_active(principal.tenant, principal.session)
+                .await?;
+        }
+        Ok(principal)
+    }
+
+    /// Untuk rute simpan jawaban: sesi yang baru digantikan masih diterima (Q-151, ADR-0016).
+    pub(crate) async fn answer_principal(&self, parts: &Parts) -> Result<Principal, ApiError> {
+        let principal = self.token_owner(parts)?;
+        if principal.impersonation.is_none() {
+            self.sessions
+                .ensure_can_save_answers(principal.tenant, principal.session)
+                .await?;
+        }
+        Ok(principal)
+    }
+
+    /// Pemilik token yang sah untuk tenant host ini; sesinya belum diperiksa.
+    fn token_owner(&self, parts: &Parts) -> Result<Principal, ApiError> {
         let ctx = parts
             .extensions
             .get::<RequestContext>()
@@ -95,10 +125,6 @@ impl Authenticator {
             })?;
         if claims.tenant != Some(tenant) {
             return Err(unauthorized(UnauthorizedCode::TenantMismatch));
-        }
-        // Sesi impersonasi tidak punya baris `sessions`; berakhirnya dijaga `exp` token.
-        if claims.impersonation.is_none() {
-            self.sessions.ensure_active(tenant, claims.session).await?;
         }
         Ok(Principal {
             tenant,

@@ -17,6 +17,9 @@
 //! ulang mengembalikan hasil pertama, serta nilai hanya terlihat bila *Tampil Nilai* aktif.
 //!
 //! F1-13.2 (Q-149 opsi a): paper memuat nama siswa dan URL fotonya, `null` tanpa foto.
+//!
+//! F1-13.3 (Q-151 opsi a): perangkat yang sesinya digantikan masih dapat menyimpan jawaban, dan hanya
+//! itu.
 
 use application::ports::rbac::RbacStore as _;
 use axum::body::Body;
@@ -1175,4 +1178,67 @@ async fn submit_menilai_semua_tipe_dan_nilai_mengikuti_tampil_nilai() {
     let reply = submit(env, &luar, exam_id, Some(&Uuid::now_v7().to_string())).await;
     assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
     assert_eq!(reply.body["details"]["entity"], "exam");
+}
+
+/// Q-151: perangkat yang digantikan masih dapat menyimpan jawaban terakhirnya, dan hanya itu.
+#[tokio::test]
+async fn perangkat_yang_digantikan_hanya_dapat_menyimpan_jawaban_terakhir() {
+    let users = prepared().await;
+    let env = &users.env;
+    let master = bing_psat(&users).await;
+    let kelas = class(env, &users.admin, "X-1").await;
+    let sesi = slot(env, &users.admin, "Sesi 1").await;
+    let created = exam(
+        &users,
+        &master,
+        "PSAT pindah perangkat",
+        (at(-time::Duration::hours(1)), at(time::Duration::hours(2))),
+        (&kelas, &sesi),
+        false,
+        &essays(),
+    )
+    .await;
+    let exam_id = id(&created);
+    let token = created["token"].as_str().expect("token").to_owned();
+    let lama = student(env, "siswa-pindah", &kelas, &sesi).await;
+    let reply = start(env, &lama, &exam_id, &token).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let paper_path = format!("{STUDENT_EXAMS}/{exam_id}/paper");
+    let paper = call(env, Method::GET, &paper_path, &lama, None).await.body;
+    let (satu, dua) = (id(&paper["questions"][0]), id(&paper["questions"][1]));
+
+    // Login baru mencabut sesi lama; perangkat baru sudah menjawab soal 1 dengan versi 3.
+    let baru = login(env, &lama.user, "siswa-pindah").await;
+    let body = json!({ "version": 3, "value": "dari perangkat baru" });
+    let reply = put_answer(env, &baru, &exam_id, &satu, body).await;
+    assert_eq!(reply.body, json!({ "applied": true, "version": 3 }));
+
+    // Kiriman terakhir perangkat lama: soal 2 tersimpan, soal 1 tidak menimpa yang lebih baru.
+    let terakhir = json!([
+        { "question_id": satu, "version": 2, "value": "dari perangkat lama" },
+        { "question_id": dua, "version": 1, "value": "dari perangkat lama" },
+    ]);
+    let reply = sync_answers(env, &lama, &exam_id, terakhir.clone()).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let state_path = format!("{STUDENT_EXAMS}/{exam_id}/state");
+    let reply = call(env, Method::GET, &state_path, &baru, None).await;
+    let values: Vec<_> = reply.body["answers"]
+        .as_array()
+        .expect("jawaban")
+        .iter()
+        .map(|answer| answer["value"].clone())
+        .collect();
+    assert_eq!(
+        values,
+        [json!("dari perangkat baru"), json!("dari perangkat lama")]
+    );
+
+    // Selain menyimpan jawaban langsung ditolak, dan setelah 5 detik simpan jawaban juga.
+    let reply = call(env, Method::GET, &paper_path, &lama, None).await;
+    assert_code(&reply, StatusCode::UNAUTHORIZED, "session_revoked");
+    let reply = submit(env, &lama, &exam_id, Some(&Uuid::now_v7().to_string())).await;
+    assert_code(&reply, StatusCode::UNAUTHORIZED, "session_revoked");
+    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    let reply = sync_answers(env, &lama, &exam_id, terakhir).await;
+    assert_code(&reply, StatusCode::UNAUTHORIZED, "session_revoked");
 }
