@@ -38,9 +38,7 @@ export function ViolationDialog({ warning, onBack }: { warning: Warning; onBack:
         </p>
         <p className="text-muted-foreground">{t("student_exams.violation.consequence")}</p>
         <DialogFooter>
-          <Button variant="destructive" onClick={onBack}>
-            {t("student_exams.violation.back")}
-          </Button>
+          <Button onClick={onBack}>{t("student_exams.violation.back")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

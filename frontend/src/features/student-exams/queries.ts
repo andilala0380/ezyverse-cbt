@@ -2,7 +2,7 @@
 // sekali tepat saat jendela ujian berikutnya dibuka atau ditutup; berkala hanya selama ada ujian yang
 // diblokir.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ApiError } from "@/shared/lib/api-client";
 import { openLocalExam, tidyLocalExams } from "@/shared/lib/offline";
@@ -29,6 +29,15 @@ export const studentExamKeys = {
   state: (id: string) => ["student-exams", "state", id] as const,
   local: (participant: string) => ["student-exams", "local", participant] as const,
 };
+
+/** Menandai daftar usang saat status berubah di halaman pengerjaan; daftar dianggap segar 30 detik. */
+export function useRefreshExamList(): () => void {
+  const client = useQueryClient();
+  return useCallback(
+    () => void client.invalidateQueries({ queryKey: studentExamKeys.list }),
+    [client],
+  );
+}
 
 /** Batas setTimeout browser (~24,8 hari); jendela lebih jauh ditangani fokus berikutnya. */
 const MAX_TIMEOUT = 2_147_483_647;

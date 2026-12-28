@@ -1,5 +1,5 @@
 // Deteksi anti-cheat selama halaman pengerjaan terbuka (PRD AC-01, AC-04; FE §11.5; Q-152 a).
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   blockShortcuts,
@@ -32,6 +32,7 @@ export function useAntiCheat(reports: ReportQueue, active: boolean): AntiCheat {
   const { strikes, stopped } = useSyncExternalStore(reports.subscribe, reports.getView);
   const [last, setLast] = useState<{ id: string; type: ViolationType } | null>(null);
   const [spoofed, setSpoofed] = useState(false);
+  const spoofedSeen = useRef(new Set<string>());
 
   useEffect(() => {
     reports.start();
@@ -47,7 +48,7 @@ export function useAntiCheat(reports: ReportQueue, active: boolean): AntiCheat {
       watchFocusIndicators((type, at) => {
         reports.add("indicator", type, at);
         if (type === "focus_api_spoofed") setSpoofed(true);
-      }),
+      }, spoofedSeen.current),
     ];
     const stop = () => stops.splice(0).forEach((end) => end());
     // Saat sesi berakhir, aplikasi sendiri yang keluar dari layar penuh (FE §8).

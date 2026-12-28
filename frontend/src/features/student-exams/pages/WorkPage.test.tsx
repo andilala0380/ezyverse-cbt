@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Route, Routes } from "react-router";
+import { Link, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/shared/lib/api-client";
@@ -17,7 +17,14 @@ import {
   mockWindow,
   returnToTab,
 } from "../../../test/window-focus";
-import type { AnswerDraft, ExamState, Paper, PaperQuestion } from "../api";
+import {
+  type AnswerDraft,
+  type ExamState,
+  listStudentExams,
+  type Paper,
+  type PaperQuestion,
+} from "../api";
+import { useStudentExams } from "../queries";
 
 import WorkPage from "./WorkPage";
 
@@ -645,6 +652,34 @@ describe("anti-cheat (AC-01, 02, 04, 05; FE §11.5; Q-152 a)", () => {
     leaveTab();
     await advance(1_000);
     expect(screen.getByTestId("list")).toBeTruthy();
+  });
+
+  it("mencapai batas: daftar yang baru saja dimuat diambil lagi", async () => {
+    mockWindow();
+    const list = (status: string) =>
+      ({ items: [{ id: "e1", status }], server_now: paper().server_now }) as never;
+    vi.mocked(listStudentExams).mockResolvedValueOnce(list("berlangsung"));
+    vi.mocked(listStudentExams).mockResolvedValue(list("diblokir"));
+    mocks.reportViolation.mockResolvedValue(strikes(5, "diblokir"));
+    function List() {
+      return <Link to="/exam/e1/kerjakan">{useStudentExams().data?.items[0]?.status}</Link>;
+    }
+    const { client } = renderWithProviders(
+      <Routes>
+        <Route path="/exam" element={<List />} />
+        <Route path="/exam/:id/kerjakan" element={<WorkPage title={SCHOOL} timeZone={ZONE} />} />
+      </Routes>,
+      { route: "/exam" },
+    );
+    // Sama dengan `providers.tsx`.
+    client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } });
+    await settle();
+    fireEvent.click(screen.getByRole("link", { name: "berlangsung" }));
+    await settle();
+    leaveTab();
+    await advance(1_000);
+    await settle();
+    expect(screen.getByRole("link", { name: "diblokir" })).toBeTruthy();
   });
 
   it("offline: peringatan tanpa hitungan, dan laporan dikirim saat koneksi pulih", async () => {

@@ -36,7 +36,7 @@ import {
   saveAnswer,
   syncAnswers,
 } from "../api";
-import { useExamState, useLocalExam, usePaper } from "../queries";
+import { useExamState, useLocalExam, usePaper, useRefreshExamList } from "../queries";
 import { AnswerSaver, type SaverView, SignedOut, stoppedBy } from "../work/answer-saver";
 import { AnswerInput } from "../work/AnswerInput";
 import { ResumeGate, SpoofedNotice, ViolationDialog } from "../work/AntiCheatViews";
@@ -111,6 +111,8 @@ export default function WorkPage({ title, timeZone }: { title: string; timeZone?
 function Leave({ id, status }: { id: string; status: string | null }) {
   const { t } = useTranslation();
   const finished = status === "selesai";
+  const refreshList = useRefreshExamList();
+  useEffect(refreshList, [refreshList]);
   useEffect(() => {
     if (finished) return;
     toast.add({

@@ -12,15 +12,16 @@ export const RENDER_GAP_MS = 5_000;
 export const FOCUS_POLL_MS = 1_000;
 
 /**
- * `onIndicator` dipanggil sekali per temuan API palsu setiap kali halaman dimuat, sekali per kehilangan
- * fokus tanpa `blur`, dan setiap kali halaman berhenti dirender. Hasilnya fungsi untuk berhenti.
+ * `onIndicator` dipanggil sekali per temuan API palsu, sekali per kehilangan fokus tanpa `blur`, dan
+ * setiap kali halaman berhenti dirender. `seen` menyimpan temuan yang sudah dilaporkan, supaya deteksi
+ * yang dimulai ulang tidak melaporkannya lagi. Hasilnya fungsi untuk berhenti.
  */
 export function watchFocusIndicators(
   onIndicator: (type: IndicatorType, occurredAt: Date) => void,
+  seen: Set<string>,
 ): () => void {
   const report = (type: IndicatorType) => onIndicator(type, new Date());
 
-  const seen = new Set<string>();
   const checkSpoofing = () => {
     const found = findSpoofedApis().filter((name) => !seen.has(name));
     if (found.length === 0) return;

@@ -10,8 +10,9 @@ vi.mock("./spoofing", () => ({ findSpoofedApis }));
 const found: string[] = [];
 let stop: () => void;
 let frames: FrameRequestCallback[] = [];
+let seen: Set<string>;
 const watch = () => {
-  stop = watchFocusIndicators((type) => found.push(type));
+  stop = watchFocusIndicators((type) => found.push(type), seen);
 };
 const frame = (now: number) => frames.splice(0).forEach((run) => run(now));
 
@@ -19,6 +20,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mockWindow();
   found.length = 0;
+  seen = new Set();
   frames = [];
   vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => frames.push(run));
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
@@ -41,6 +43,14 @@ describe("indikasi fokus (AC-04; Q-134 a)", () => {
     findSpoofedApis.mockReturnValue(["document.hidden", "document.hasFocus"]);
     vi.advanceTimersByTime(SPOOF_CHECK_MS);
     expect(found).toHaveLength(2);
+  });
+
+  it("deteksi yang dimulai ulang tidak melaporkan temuan yang sama lagi", () => {
+    findSpoofedApis.mockReturnValue(["document.hidden"]);
+    watch();
+    stop();
+    watch();
+    expect(found).toEqual(["focus_api_spoofed"]);
   });
 
   it("fokus hilang tanpa blur dilaporkan sekali sampai fokus kembali", () => {
