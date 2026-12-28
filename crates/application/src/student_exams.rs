@@ -34,6 +34,7 @@ use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::authz::catalog::perm;
 use domain::exam::{DRAFT_STATUS, ExamId, ExamToken};
 use domain::exam_time::ExamTime;
+use domain::media::MediaAssetId;
 use domain::participant::{ParticipantId, ParticipantStatus};
 use serde_json::{Value, json};
 use shared::error::{
@@ -152,6 +153,9 @@ pub struct ParticipantPaper {
     pub started_at: OffsetDateTime,
     /// URL media paper berlaku sampai `deadline` + [`domain::participant::PAPER_MEDIA_GRACE`] (BE §14).
     pub deadline: OffsetDateTime,
+    /// Nama dan foto siswa di halaman ujian (STU-03; Q-149).
+    pub student_name: String,
+    pub student_photo: Option<MediaAssetId>,
     pub paper: Paper,
 }
 
@@ -393,6 +397,8 @@ where
             participant,
             started_at,
             deadline,
+            student_name: exam.student_name,
+            student_photo: exam.student_photo,
             paper,
         })
     }
@@ -670,6 +676,7 @@ mod tests {
     const STARTS: i64 = 8 * 3600;
     const ENDS: i64 = 10 * 3600;
     const NOW: i64 = 8 * 3600 + 1800;
+    const PHOTO: MediaAssetId = MediaAssetId::from_uuid(Uuid::from_u128(9));
 
     fn who() -> Principal {
         Principal {
@@ -685,6 +692,8 @@ mod tests {
         StudentExam {
             id: EXAM,
             student: STUDENT,
+            student_name: "Siswa Sintetis".to_owned(),
+            student_photo: Some(PHOTO),
             title: "PAS Matematika".to_owned(),
             subject_id: SubjectId::from_uuid(Uuid::from_u128(8)),
             subject_name: "Matematika".to_owned(),
@@ -1621,6 +1630,8 @@ mod tests {
         assert_eq!(paper.started_at, at(STARTS + 1200));
         assert_eq!(paper.deadline, at(STARTS + 90 * 60));
         assert_eq!(paper.title, "PAS Matematika");
+        assert_eq!(paper.student_name, "Siswa Sintetis");
+        assert_eq!(paper.student_photo, Some(PHOTO));
 
         for exam in [
             exam(false),

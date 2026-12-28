@@ -15,6 +15,8 @@
 //!
 //! F1-12.2 (Q-146 opsi a): submit menilai keenam tipe soal, `Idempotency-Key` wajib dan kiriman
 //! ulang mengembalikan hasil pertama, serta nilai hanya terlihat bila *Tampil Nilai* aktif.
+//!
+//! F1-13.2 (Q-149 opsi a): paper memuat nama siswa dan URL fotonya, `null` tanpa foto.
 
 use application::ports::rbac::RbacStore as _;
 use axum::body::Body;
@@ -31,7 +33,7 @@ use uuid::Uuid;
 use crate::authz::{Login, PASSWORD, login};
 use crate::exams::{class, slot, window};
 use crate::question_packages::{PACKAGES, Users, bing_psat, call, create, id, prepared, tenant};
-use crate::support::{A, Env, HOST_A, Reply};
+use crate::support::{A, Env, HOST_A, Reply, media_url, put_media};
 
 const STUDENT_EXAMS: &str = "/api/v1/student/exams";
 
@@ -499,6 +501,29 @@ async fn paper_dan_state_tanpa_kunci_jawaban() {
     assert_eq!(
         exp,
         (deadline + time::Duration::minutes(60)).unix_timestamp()
+    );
+
+    // Nama dan foto siswa (Q-149): tanpa foto `null`, dengan foto URL berlaku seperti media paper.
+    assert_eq!(
+        paper["student"],
+        json!({"name": "Siswa Sintetis", "photo_url": null})
+    );
+    let photo = put_media(env, "photos", b"foto sintetis").await;
+    sqlx::query(
+        "UPDATE students SET photo_asset_id = $2::uuid
+          WHERE tenant_id = $1::uuid
+            AND user_id = (SELECT id FROM users
+                            WHERE tenant_id = $1::uuid AND username = 'siswa-paper')",
+    )
+    .bind(A)
+    .bind(&photo)
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("foto siswa");
+    let reply = call(env, Method::GET, &paper_path, &siswa, None).await;
+    assert_eq!(
+        reply.body["student"]["photo_url"],
+        json!(media_url(A, &photo, deadline + time::Duration::minutes(60)))
     );
 
     // Selesai: paper ditolak, state tetap terbaca.

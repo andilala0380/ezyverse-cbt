@@ -4456,7 +4456,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot.",
+            "description": "Nama dan foto siswa, soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6603,6 +6603,7 @@
           "started_at",
           "deadline",
           "server_now",
+          "student",
           "questions",
           "passages",
           "media"
@@ -6651,6 +6652,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "student": {
+            "$ref": "#/components/schemas/PaperStudentResponse"
+          },
           "title": {
             "type": "string"
           }
@@ -6673,6 +6677,25 @@
             "description": "Posisi di `right`, mulai 0; jawaban merujuk indeks ini.",
             "example": 0,
             "minimum": 0
+          }
+        }
+      },
+      "PaperStudentResponse": {
+        "type": "object",
+        "description": "Siswa pemilik paper (STU-03; Q-149).",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL foto bertanda tangan, berlaku sampai `deadline` + 60 menit; `null` bila siswa belum\npunya foto."
           }
         }
       },

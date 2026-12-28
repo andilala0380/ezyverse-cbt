@@ -225,7 +225,7 @@ fn exam_id(id: &str) -> ExamId {
     security(("bearer" = [])),
     params(("id" = String, Path, description = "ID ujian.")),
     responses(
-        (status = 200, description = "Soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot.", body = PaperResponse),
+        (status = 200, description = "Nama dan foto siswa, soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot.", body = PaperResponse),
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `invalid_transition` (`details.status`) bila peserta belum mulai, dikeluarkan, diblokir, atau sudah selesai.", body = crate::openapi::ErrorEnvelope),
     )
 )]

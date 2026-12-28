@@ -1999,6 +1999,7 @@ export interface components {
             server_now: string;
             /** Format: date-time */
             started_at: string;
+            student: components["schemas"]["PaperStudentResponse"];
             title: string;
         };
         /** @description Isi sisi kanan menjodohkan dalam urutan acak peserta. */
@@ -2010,6 +2011,15 @@ export interface components {
              * @example 0
              */
             index: number;
+        };
+        /** @description Siswa pemilik paper (STU-03; Q-149). */
+        PaperStudentResponse: {
+            name: string;
+            /**
+             * @description URL foto bertanda tangan, berlaku sampai `deadline` + 60 menit; `null` bila siswa belum
+             *     punya foto.
+             */
+            photo_url?: string | null;
         };
         /** @description Satu wacana. */
         PassageResponse: {
@@ -6034,7 +6044,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot. */
+            /** @description Nama dan foto siswa, soal, wacana, dan URL media bertanda tangan (berlaku sampai tenggat + 60 menit). Tanpa `is_correct`, `is_true`, pasangan menjodohkan, pembahasan, dan bobot. */
             200: {
                 headers: {
                     [name: string]: unknown;

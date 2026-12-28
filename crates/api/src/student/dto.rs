@@ -303,6 +303,15 @@ impl From<PaperPassage> for PaperPassageResponse {
     }
 }
 
+/// Siswa pemilik paper (STU-03; Q-149).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaperStudentResponse {
+    pub name: String,
+    /// URL foto bertanda tangan, berlaku sampai `deadline` + 60 menit; `null` bila siswa belum
+    /// punya foto.
+    pub photo_url: Option<String>,
+}
+
 /// `GET /student/exams/{id}/paper`.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PaperResponse {
@@ -317,6 +326,7 @@ pub struct PaperResponse {
     /// Waktu server saat respons dibuat (FE §11.2).
     #[schema(format = DateTime)]
     pub server_now: String,
+    pub student: PaperStudentResponse,
     /// Urutan peserta, sama di perangkat mana pun (STU-04).
     pub questions: Vec<PaperQuestionResponse>,
     pub passages: Vec<PaperPassageResponse>,
@@ -356,6 +366,12 @@ impl PaperResponse {
             started_at: timestamp(paper.started_at),
             deadline: timestamp(paper.deadline),
             server_now: timestamp(now),
+            student: PaperStudentResponse {
+                name: paper.student_name,
+                photo_url: paper
+                    .student_photo
+                    .map(|photo| urls.sign(tenant, photo, expires_at).url),
+            },
             questions: paper
                 .paper
                 .questions
