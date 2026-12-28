@@ -58,3 +58,16 @@ export function mediaTagsToMarkdown(content: string): string {
       return `\n\n![${width ? `${alt}|${width}` : alt}](${src})\n\n`;
     });
 }
+
+/** ID gambar di konten, tanpa audio dan video, menurut urutan kemunculannya. */
+export function imageIds(contents: Iterable<string>): string[] {
+  const ids = new Set<string>();
+  for (const content of contents) {
+    for (const [, alt, id] of mediaTagsToMarkdown(content).matchAll(
+      /!\[([^\]]*)\]\(\s*<?media:([^\s)>]+)/g,
+    )) {
+      if (id && parseMediaLabel(alt).kind === "image") ids.add(id.toLowerCase());
+    }
+  }
+  return [...ids];
+}
