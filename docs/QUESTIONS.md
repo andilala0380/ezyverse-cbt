@@ -1660,7 +1660,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi memakai `mammoth` seperti v1.6. Pembacaan struktur Word paling dekat dengan v1.6, tetapi butuh ADR dependensi baru, menambah sekitar 137 KB gzip pada chunk import, dan pangkat, indeks, serta rumus Equation tetap perlu penanganan sendiri.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
 
-## Q-156 · OPEN · 2026-12-28
+## Q-156 · ANSWERED · 2026-12-28
 - Tugas: F1-07.1; mengubah aturan baca import DOCX (F1-06.2), memengaruhi QB-14
 - Dokumen: PRD QB-10 (export dalam format template import, round-trip, audio/video "sebagai tautan"); FE §18 (library `docx`, dimuat saat tombol diklik); BE §14 (URL media bertanda tangan berlaku 60 menit, tidak ada URL publik); Q-126 a (bobot per soal), Q-127 a (wacana milik paket), Q-155 a (aturan baca import); PRD 3.3 (`exports:create` sensitif dan diaudit; di katalog izin bercakupan ujian); kode v1.6 `frontend/src/utils/docxQuestionExporter.ts` (commit `bddbeec`)
 - Pertanyaan: (1) Tautan audio/video menunjuk ke mana, bila URL medianya mati setelah 60 menit? (2) Format v1.6 tidak memuat bobot, dan wacana dilebur ke isi soal. Apa yang terjadi pada keduanya? (3) Sebagian isi soal terbaca salah saat diimpor lagi (lihat fakta). Bolehkah aturan import ditambah agar round-trip benar? (4) Izin apa yang dibutuhkan untuk export?
@@ -1686,4 +1686,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Tetap hilang saat diimpor lagi:** lebar gambar (QB-14) serta tebal dan miring di opsi (Q-155).
   - (b) Persis v1.6. Aturan import tidak berubah, tetapi bobot hilang dan kesalahan baca di atas tetap terjadi.
   - (c) Seperti (a), dan wacana dibuat lagi sebagai wacana saat diimpor. Import harus membuat wacana lewat `POST /admin/passages` sebelum mengirim soal, sehingga wacana bisa tersisa bila import dibatalkan atau gagal, dan duplikat wacana perlu aturan sendiri.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-28.
