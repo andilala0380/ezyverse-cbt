@@ -146,6 +146,14 @@
   "pwa": {
     "update_available": "Versi baru tersedia."
   },
+  "question_type": {
+    "complex_multiple_choice": "Pilihan Ganda Kompleks",
+    "essay": "Uraian",
+    "matching": "Menjodohkan",
+    "multiple_choice": "Pilihan Ganda",
+    "multiple_true_false": "Benar/Salah Majemuk",
+    "true_false": "Benar/Salah"
+  },
   "select": {
     "clear": "Kosongkan pilihan",
     "options": "Daftar pilihan",

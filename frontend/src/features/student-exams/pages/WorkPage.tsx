@@ -369,7 +369,7 @@ function Workspace({
           </span>
           {question ? (
             <Badge variant="outline">
-              {t(`student_exams.work.type.${question.type}`, { defaultValue: question.type })}
+              {t(`common.question_type.${question.type}`, { defaultValue: question.type })}
             </Badge>
           ) : null}
           <SaveStatus

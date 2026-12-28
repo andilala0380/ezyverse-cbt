@@ -75,7 +75,18 @@ function RowErrors({ errors, fieldHeader }: { errors: JobError[]; fieldHeader: s
   );
 }
 
-function JobStatus({ job, fieldHeader }: { job: Job; fieldHeader: string }) {
+const COUNTS = ["created", "updated", "failed"] as const;
+
+/** Progres job, lalu jumlah hasil dan baris yang ditolak. */
+export function JobStatus({
+  job,
+  fieldHeader,
+  counts = COUNTS,
+}: {
+  job: Job;
+  fieldHeader: string;
+  counts?: readonly (typeof COUNTS)[number][];
+}) {
   const { t } = useTranslation();
   const running = job.status === "queued" || job.status === "running";
   return (
@@ -95,7 +106,7 @@ function JobStatus({ job, fieldHeader }: { job: Job; fieldHeader: string }) {
         />
       ) : (
         <dl className="grid grid-cols-3 gap-3 text-sm">
-          {(["created", "updated", "failed"] as const).map((kind) => (
+          {counts.map((kind) => (
             <div key={kind} className="rounded-md border border-border px-3 py-2">
               <dt className="text-muted-foreground">{t(`common.import.counts.${kind}`)}</dt>
               <dd className="text-lg font-semibold text-foreground">{job[kind]}</dd>

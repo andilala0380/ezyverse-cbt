@@ -125,14 +125,6 @@
     "time_left": "Sisa waktu",
     "time_low": "Sisa waktu kurang dari 5 menit.",
     "true": "Benar",
-    "type": {
-      "complex_multiple_choice": "Pilihan Ganda Kompleks",
-      "essay": "Uraian",
-      "matching": "Menjodohkan",
-      "multiple_choice": "Pilihan Ganda",
-      "multiple_true_false": "Benar/Salah Majemuk",
-      "true_false": "Benar/Salah"
-    },
     "unsaved": {
       "kept": "Jawaban aman di perangkat ini dan dikirim otomatis saat koneksi kembali.",
       "not_kept": "Jangan tutup halaman ini. Jawaban dikirim otomatis saat koneksi kembali.",

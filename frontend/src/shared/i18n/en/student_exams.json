@@ -127,14 +127,6 @@
     "time_left": "Time left",
     "time_low": "Less than 5 minutes left.",
     "true": "True",
-    "type": {
-      "complex_multiple_choice": "Complex Multiple Choice",
-      "essay": "Essay",
-      "matching": "Matching",
-      "multiple_choice": "Multiple Choice",
-      "multiple_true_false": "Multiple True/False",
-      "true_false": "True/False"
-    },
     "unsaved": {
       "kept": "Your answers are safe on this device and are sent automatically once the connection is back.",
       "not_kept": "Do not close this page. Your answers are sent automatically once the connection is back.",

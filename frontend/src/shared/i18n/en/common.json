@@ -146,6 +146,14 @@
   "pwa": {
     "update_available": "A new version is available."
   },
+  "question_type": {
+    "complex_multiple_choice": "Complex Multiple Choice",
+    "essay": "Essay",
+    "matching": "Matching",
+    "multiple_choice": "Multiple Choice",
+    "multiple_true_false": "Multiple True/False",
+    "true_false": "True/False"
+  },
   "select": {
     "clear": "Clear selection",
     "options": "Options",
