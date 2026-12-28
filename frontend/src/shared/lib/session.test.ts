@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { sessionIdOf, useSession } from "./session";
+import { claimOf, useSession } from "./session";
 
 const SID = "0193a000-0000-7000-8000-00000000c001";
 
@@ -16,14 +16,14 @@ afterEach(() => useSession.getState().clear());
 describe("session", () => {
   it("membaca klaim sid dari payload base64url", () => {
     // Karakter `~` menghasilkan `-`/`_` di base64url.
-    expect(sessionIdOf(jwt({ sid: SID, sub: "u1", x: "~~~?" }))).toBe(SID);
+    expect(claimOf(jwt({ sid: SID, sub: "u1", x: "~~~?" }), "sid")).toBe(SID);
   });
 
   it("token rusak atau tanpa sid → null", () => {
-    expect(sessionIdOf("bukan-jwt")).toBeNull();
-    expect(sessionIdOf("a.%%%.c")).toBeNull();
-    expect(sessionIdOf(jwt({ sub: "u1" }))).toBeNull();
-    expect(sessionIdOf(jwt({ sid: 7 }))).toBeNull();
+    expect(claimOf("bukan-jwt", "sid")).toBeNull();
+    expect(claimOf("a.%%%.c", "sid")).toBeNull();
+    expect(claimOf(jwt({ sub: "u1" }), "sid")).toBeNull();
+    expect(claimOf(jwt({ sid: 7 }), "sid")).toBeNull();
   });
 
   it("setTokens mengisi sessionId; end lalu clear mengosongkan semua", () => {
