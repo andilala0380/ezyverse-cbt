@@ -1580,7 +1580,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Pencabutan sesi ditunda 3 detik setelah `force_logout`. Lebih sederhana, tetapi semua akses sesi lama masih terbuka selama itu.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
 
-## Q-152 · OPEN · 2026-12-28
+## Q-152 · ANSWERED · 2026-12-28
 - Tugas: F1-14.2; memengaruhi F2-03 (buka blokir)
 - Dokumen: PRD AC-01, AC-02, AC-04, AC-05; FE §11.5, §11.7; Q-133 a (daftar ujian tanpa polling berkala); Q-134 a (jenis pelanggaran dan indikasi)
 - Pertanyaan: Kapan perangkat siswa mencatat satu pelanggaran? Dokumen menyebut sinyalnya, tetapi tidak menjawab: (1) satu kali pindah tab memicu `blur` dan `visibilitychange` sekaligus, dihitung satu atau dua; (2) apa yang tampil bila browser menolak layar penuh, misalnya setelah halaman dimuat ulang atau di iPhone; (3) pintasan keyboard dan klik kanan, yang di v1.6 ditahan dan sebagian dihitung strike, tetapi tidak ada di daftar jenis Q-134; (4) bagaimana siswa di daftar ujian tahu blokirnya sudah dibuka, karena event `participant_status` hanya dikirim ke staf.
@@ -1595,4 +1595,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Ekstensi pemalsu fokus**: pemberitahuan yang dapat ditutup, seperti v1.6, dan satu indikasi per temuan setiap kali halaman dimuat.
   - (b) Seperti (a), tetapi setiap sinyal dihitung sendiri, persis FE §11.5. Satu kali pindah tab menjadi dua pelanggaran.
   - (c) Seperti (a), tetapi pintasan terlarang tetap dihitung strike seperti v1.6. Butuh jenis pelanggaran baru di server, migrasi, dan ADR.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-28.
