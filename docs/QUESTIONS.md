@@ -1613,3 +1613,21 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi audio juga diunduh saat ujian dimulai agar soal listening tetap berjalan saat koneksi putus. Video tetap tidak diunduh. Unduhan awal bertambah sebesar seluruh audio di paket soal, dan perlu ADR karena berbeda dari FE §11.4.
   - (c) Seperti (a), tetapi batas putar audio 3 kali seperti v1.6 dipertahankan di browser, dengan kelemahan yang sama.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-154 · OPEN · 2026-12-28
+- Tugas: F1-15.3
+- Dokumen: PRD QB-04 (toolbar format, tempel gambar, "pratinjau mengambang", LaTeX), QB-05, QB-11, QB-12, QB-15 (berbagi paket, P1); PRD 3.3 dan katalog izin (Guru tidak punya `users:view`); Q-125 a (`PUT /admin/question-packages/{id}/shares` menerima `user_id`), Q-135 a (paket terkunci), Q-136 a dan Q-137 a (UI import Excel ada di F1-15.3); F1-05.5 ("Aturan render tidak berubah dari v1.x")
+- Pertanyaan: (1) Berbagi paket butuh daftar guru penerima, tetapi satu-satunya daftar staf (`GET /admin/system-users`) digerbang `users:view`, yang tidak dimiliki Guru. Apakah UI berbagi masuk tugas ini, dan lewat endpoint apa Guru memilih penerima? (2) Apakah toolbar memuat garis bawah? (3) "Pratinjau mengambang" itu dialog yang menutup editor, seperti v1.6, atau panel yang tetap terlihat saat mengetik? (4) Apa yang tampil di paket yang terkunci atau yang hanya dibagikan kepada pengguna?
+- Fakta v1.6: tombol garis bawah menyisipkan `<u>…</u>`, tetapi renderer tidak menafsirkan HTML, sehingga siswa melihat tulisan `<u>` apa adanya. Pratinjau soal adalah dialog. Lebar gambar dipilih setelah unggah: 200, 400, 600 piksel, penuh, atau 50–1200 piksel. Setelah soal baru disimpan, form dikosongkan, sedangkan tipe dan wacana tetap terpilih.
+- Dampak bila salah: endpoint daftar guru yang dikarang membuka data staf kepada peran yang tidak berhak; siswa melihat tag mentah di soal; guru baru tahu paketnya terkunci setelah selesai mengetik soal.
+- Opsi yang terlihat:
+  - (a)
+    - **Lingkup**: daftar paket (cari, buat, ubah nama, salin, hapus), daftar soal dengan filter, badge, dan banner, editor enam tipe soal, wacana, dan import Excel beserta dialog duplikat. Import DOCX (F1-06.2), export (F1-07.1), dan draft offline (QB-16) tetap di tugasnya sendiri.
+    - **Berbagi**: UI-nya ditunda ke tugas tersendiri yang juga menambah endpoint daftar penerima untuk Guru. Paket yang sudah dibagikan tetap tampil di daftar penerimanya.
+    - **Toolbar**: tebal, miring, subjudul, kutipan, daftar poin, daftar nomor, rumus LaTeX, gambar, audio, dan video, seperti v1.6 tanpa garis bawah.
+    - **Gambar**: tempel (`Ctrl+V`), seret, atau pilih berkas; langsung terunggah dan tersisip, lalu lebarnya dapat diubah dengan pilihan v1.6.
+    - **Pratinjau**: panel mengambang yang tidak menghalangi editor dan ikut berubah saat mengetik; dapat ditutup. Di layar sempit menjadi dialog.
+    - **Terkunci atau hanya dibagikan**: soal dan wacana hanya dapat dilihat; tombol ubah tidak tampil. Paket terkunci menampilkan alasan dan tombol *Salin Paket*.
+  - (b) Seperti (a), ditambah UI berbagi sekarang: endpoint baru berisi ID dan nama guru aktif tenant untuk pemegang `questions:update`. Butuh ADR karena menambah kontrak API di luar PRD 9.
+  - (c) Seperti (a), ditambah garis bawah yang benar-benar tampil: renderer menerima `<u>` saja. Butuh ADR karena mengubah aturan render v1.x.
+- Jawaban:
