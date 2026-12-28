@@ -1,26 +1,29 @@
 // Kunci query dan hook ujian siswa (FE §7.2; Q-133 a). Daftar dimuat ulang saat jendela fokus dan
 // sekali tepat saat jendela ujian berikutnya dibuka atau ditutup; tanpa polling berkala.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { ApiError } from "@/shared/lib/api-client";
+import { openLocalExam, tidyLocalExams } from "@/shared/lib/offline";
 import { serverNow, serverOffset, syncClock } from "@/shared/lib/server-clock";
 
 import {
   getExamState,
   getPaper,
   listStudentExams,
+  type Paper,
   startExam,
   type StudentExams,
   submitExam,
 } from "./api";
-import { nextBoundary } from "./tabs";
+import { isMissed, nextBoundary } from "./tabs";
 
 export const studentExamKeys = {
   all: ["student-exams"] as const,
   list: ["student-exams", "list"] as const,
   paper: (id: string) => ["student-exams", "paper", id] as const,
   state: (id: string) => ["student-exams", "state", id] as const,
+  local: (participant: string) => ["student-exams", "local", participant] as const,
 };
 
 /** Batas setTimeout browser (~24,8 hari); jendela lebih jauh ditangani fokus berikutnya. */
@@ -47,6 +50,32 @@ export function useStudentExams() {
   return query;
 }
 
+/**
+ * Menghapus data ujian yang sudah berakhir dari perangkat ini setelah daftar dimuat (Q-150). Hasilnya
+ * ID ujian yang submit-nya masih menunggu dan masih dapat dikirim.
+ */
+export function useTidyLocalExams(list: ReturnType<typeof useStudentExams>): string | null {
+  const [queued, setQueued] = useState<string | null>(null);
+  const { data } = list;
+  useEffect(() => {
+    if (!data) return;
+    let open = true;
+    const find = (id: string) => data.items.find((exam) => exam.id === id);
+    const isOver = (id: string) => {
+      const exam = find(id);
+      return !exam || exam.status === "selesai" || isMissed(exam, serverNow(data.offset));
+    };
+    void tidyLocalExams(isOver).then((waiting) => {
+      if (!open) return;
+      setQueued(waiting.find((id) => find(id)?.status === "berlangsung") ?? null);
+    });
+    return () => {
+      open = false;
+    };
+  }, [data]);
+  return queued;
+}
+
 export function useStartExam(id: string) {
   const client = useQueryClient();
   return useMutation({
@@ -63,6 +92,18 @@ export function usePaper(id: string) {
     staleTime: Infinity,
     gcTime: 0,
     retry: retryTransient,
+  });
+}
+
+/** Data peserta ini di perangkat (FE §11.3); `null` bila perangkat tidak dapat menyimpan. */
+export function useLocalExam(paper: Paper | undefined) {
+  return useQuery({
+    queryKey: studentExamKeys.local(paper?.participant_id ?? ""),
+    queryFn: () => (paper ? openLocalExam(paper.participant_id, paper.exam_id) : null),
+    enabled: paper !== undefined,
+    staleTime: Infinity,
+    gcTime: 0,
+    networkMode: "always",
   });
 }
 

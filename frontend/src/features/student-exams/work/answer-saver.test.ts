@@ -4,7 +4,7 @@ import { ApiError } from "@/shared/lib/api-client";
 
 import type { AnswerDraft, SyncResult } from "../api";
 
-import { AnswerSaver, batches, RETRY_MS, SYNC_MAX } from "./answer-saver";
+import { AnswerSaver, batches, OVERDUE_MS, RETRY_MS, SignedOut, SYNC_MAX } from "./answer-saver";
 
 type Reply = { applied: boolean; version: number };
 
@@ -37,6 +37,86 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
+
+describe("jawaban di perangkat (STU-06; FE §11.3; Q-150 a)", () => {
+  /** Penyimpanan perangkat yang mencatat urutan tulis dan kirim. */
+  function device() {
+    const log: string[] = [];
+    const local = {
+      save: vi.fn(async (row: { question: string; version: number; synced: boolean }) => {
+        await Promise.resolve();
+        log.push(`tulis ${row.question} v${row.version}${row.synced ? " tersimpan" : ""}`);
+      }),
+    };
+    const save = vi.fn(async (draft: AnswerDraft) => {
+      log.push(`kirim ${draft.question_id} v${draft.version}`);
+      return { applied: true, version: draft.version };
+    });
+    return { log, local, save };
+  }
+
+  it("ditulis ke perangkat sebelum dikirim, lalu ditandai tersimpan", async () => {
+    const { log, local, save } = device();
+    const saver = new AnswerSaver({ save, sync: vi.fn() }, local);
+    saver.set("q1", { value: "a" });
+    await settle();
+    expect(log).toEqual(["tulis q1 v1", "kirim q1 v1", "tulis q1 v1 tersimpan"]);
+    expect(saver.getView().kept).toBe(true);
+  });
+
+  it("uraian yang belum dikirim sudah tertulis di perangkat", async () => {
+    const { log, local, save } = device();
+    const saver = new AnswerSaver({ save, sync: vi.fn() }, local);
+    saver.set("q1", { value: "k" }, 1_000);
+    await settle();
+    expect(log).toEqual(["tulis q1 v1"]);
+  });
+
+  it("dibuka lagi: hanya versi di atas server yang dipulihkan dan langsung dikirim", async () => {
+    const sync = vi.fn(async (drafts: AnswerDraft[]) => accept(drafts));
+    const saver = new AnswerSaver({ save: vi.fn(), sync });
+    saver.merge([
+      { question_id: "q1", version: 7, value: "perangkat baru", doubtful: false },
+      { question_id: "q2", version: 5, value: "server", doubtful: false },
+    ]);
+    saver.restore([
+      { question: "q1", value: "lama", doubtful: false, version: 6 },
+      { question: "q2", value: "sama", doubtful: false, version: 5 },
+      { question: "q3", value: "tertunda", doubtful: true, version: 2 },
+    ]);
+    expect(saver.answer("q1").value).toBe("perangkat baru");
+    expect(saver.answer("q2").value).toBe("server");
+    expect(saver.getView()).toMatchObject({ pending: 1, overdue: true });
+    saver.start();
+    await settle();
+    expect(sync.mock.calls).toEqual([
+      [[{ question_id: "q3", value: "tertunda", doubtful: true, version: 2 }]],
+    ]);
+    expect(saver.getView()).toMatchObject({ pending: 0, overdue: false });
+    saver.stop();
+  });
+
+  it("pita baru perlu setelah tertunda 10 detik", async () => {
+    const save = vi.fn().mockRejectedValue(new TypeError("offline"));
+    const saver = new AnswerSaver({ save, sync: vi.fn() });
+    saver.set("q1", { value: "a" });
+    await vi.advanceTimersByTimeAsync(OVERDUE_MS - 1);
+    saver.set("q1", { value: "b" });
+    expect(saver.getView().overdue).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(saver.getView().overdue).toBe(true);
+  });
+
+  it("penyimpanan perangkat gagal: jawaban tetap dikirim", async () => {
+    const { save } = device();
+    const local = { save: vi.fn().mockRejectedValue(new Error("penuh")) };
+    const saver = new AnswerSaver({ save, sync: vi.fn() }, local);
+    saver.set("q1", { value: "a" });
+    await settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(saver.getView()).toMatchObject({ pending: 0, kept: false });
+  });
+});
 
 describe("antrean simpan jawaban (STU-05; Q-149 a)", () => {
   it("serial per soal: perubahan selama kiriman menunggu, lalu hanya versi terakhir dikirim", async () => {
@@ -184,7 +264,8 @@ describe("antrean simpan jawaban (STU-05; Q-149 a)", () => {
         { reason: "not_running", status: "diblokir" },
       ],
       [fail(404, "not_found", { entity: "exam" }), { reason: "not_running", status: null }],
-      [fail(401, "token_invalid"), { reason: "not_running", status: null }],
+      [fail(401, "session_revoked"), { reason: "signed_out" }],
+      [new SignedOut(), { reason: "signed_out" }],
     ] as const) {
       const save = vi.fn().mockRejectedValue(error);
       const saver = new AnswerSaver({ save, sync: vi.fn() });

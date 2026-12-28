@@ -1,4 +1,5 @@
-// Dialog *Selesai* (syarat sama dengan v1.6, Q-149 a) dan dialog waktu habis yang mengumpulkan sendiri.
+// Dialog *Selesai* (syarat sama dengan v1.6, Q-149 a) dan dialog pengumpulan otomatis: waktu habis, atau
+// submit yang menunggu koneksi (Q-150 a).
 import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -40,7 +41,6 @@ export function FinishDialog({
     setError(null);
     const result = await finish();
     setPending(false);
-    if (result.kind === "unsent") setError(t("student_exams.finish.unsent"));
     if (result.kind === "failed") setError(result.message);
     if (result.kind === "closed") setError(t("student_exams.finish.closed"));
   }
@@ -72,11 +72,14 @@ export function FinishDialog({
   );
 }
 
-/** Waktu habis: tidak dapat ditutup, dan mencoba lagi tiap 10 detik sampai server menjawab. */
-export function TimeUpDialog({
+/** Tidak dapat ditutup: mencoba lagi tiap 10 detik dan saat koneksi pulih, sampai server menjawab. */
+export function AutoFinishDialog({
+  timeUp,
   finish,
   onLeave,
 }: {
+  /** Waktu habis; selain itu siswa sudah menekan *Selesai* dan submit menunggu koneksi. */
+  timeUp: boolean;
   finish: () => Promise<FinishResult>;
   onLeave: () => void;
 }) {
@@ -88,27 +91,40 @@ export function TimeUpDialog({
     let open = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = async () => {
+      clearTimeout(timer);
       const next = await attempt();
       if (!open) return;
       setResult(next);
-      if (next.kind === "unsent" || next.kind === "failed") timer = setTimeout(run, RETRY_MS);
+      clearTimeout(timer);
+      if (next.kind === "waiting" || next.kind === "failed") timer = setTimeout(run, RETRY_MS);
     };
+    const online = () => void run();
     void run();
+    window.addEventListener("online", online);
     return () => {
       open = false;
       clearTimeout(timer);
+      window.removeEventListener("online", online);
     };
   }, []);
 
   const closed = result?.kind === "closed";
-  const retrying = result?.kind === "unsent" || result?.kind === "failed";
+  const retrying = result?.kind === "waiting" || result?.kind === "failed";
   return (
     <Dialog open>
       <DialogContent role="alertdialog" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{t("student_exams.finish.time_up")}</DialogTitle>
+          <DialogTitle>
+            {t(timeUp ? "student_exams.finish.time_up" : "student_exams.finish.queued")}
+          </DialogTitle>
           <DialogDescription>
-            {t(closed ? "student_exams.finish.closed" : "student_exams.finish.time_up_sending")}
+            {closed
+              ? t("student_exams.finish.closed")
+              : t(
+                  timeUp
+                    ? "student_exams.finish.time_up_sending"
+                    : "student_exams.finish.queued_sending",
+                )}
           </DialogDescription>
         </DialogHeader>
         {retrying ? (

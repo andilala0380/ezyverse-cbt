@@ -35,12 +35,13 @@
     "doubtful": "{total, plural, one {# question is still marked doubtful.} other {# questions are still marked doubtful.}}",
     "empty": "{total, plural, one {# question is unanswered.} other {# questions are unanswered.}}",
     "incomplete": "The exam cannot be submitted yet. Use the question numbers to complete these first.",
+    "queued": "Waiting for connection",
+    "queued_sending": "The exam is submitted automatically once the connection is back. Your answers are locked. Do not close this page.",
     "retrying": "Connection problem. Submission is retried automatically every 10 seconds.",
     "sending": "Submitting…",
     "time_up": "Time is up",
     "time_up_sending": "Your answers are being sent and the exam is being submitted. Do not close this page.",
-    "title": "Submit the exam?",
-    "unsent": "Some answers are not saved on the server yet. Check your connection, then try again."
+    "title": "Submit the exam?"
   },
   "list": {
     "retry": "Try again",
@@ -93,7 +94,6 @@
     "previous": "Previous",
     "question": "Question {number}",
     "save": {
-      "failing": "{total, plural, one {# answer is not saved yet. It is resent automatically.} other {# answers are not saved yet. They are resent automatically.}}",
       "rejected": "The server rejected this answer. Enter it again.",
       "saved": "All answers saved",
       "saving": "Saving…"
@@ -113,6 +113,13 @@
       "multiple_choice": "Multiple Choice",
       "multiple_true_false": "Multiple True/False",
       "true_false": "True/False"
+    },
+    "unsaved": {
+      "kept": "Your answers are safe on this device and are sent automatically once the connection is back.",
+      "not_kept": "Do not close this page. Your answers are sent automatically once the connection is back.",
+      "send": "Send now",
+      "sending": "Sending…",
+      "title": "{total, plural, one {# answer is not saved on the server.} other {# answers are not saved on the server.}}"
     }
   }
 }

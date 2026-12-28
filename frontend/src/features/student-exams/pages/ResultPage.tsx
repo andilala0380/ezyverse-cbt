@@ -8,13 +8,15 @@ import { cn } from "@/shared/lib/cn";
 import { Button, buttonVariants } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
 
-import { useStudentExams } from "../queries";
+import { useStudentExams, useTidyLocalExams } from "../queries";
 import { formatScore } from "../score";
 
 export default function ResultPage() {
   const { t, i18n } = useTranslation();
   const { id = "" } = useParams();
   const exams = useStudentExams();
+  // Halaman pengerjaan yang dimuat ulang tepat setelah submit diterima belum sempat menghapusnya.
+  useTidyLocalExams(exams);
 
   if (exams.isPending) return <Skeleton aria-busy className="h-64 w-full" />;
   if (exams.isError) {

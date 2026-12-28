@@ -1,7 +1,8 @@
 // Dashboard siswa `/exam` (PRD STU-01; Q-133 a): tab Akan Datang/Tersedia (bawaan), Berlangsung,
 // Selesai, Semua, masing-masing dengan jumlah; waktu memakai jam server (FE §11.2).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
 
 import { errorMessage } from "@/shared/lib/api-client";
 import { serverNow } from "@/shared/lib/server-clock";
@@ -10,13 +11,24 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 
 import { ExamCard } from "../components/ExamCard";
-import { useStudentExams } from "../queries";
+import { useStudentExams, useTidyLocalExams } from "../queries";
 import { inTab, TABS, type Tab } from "../tabs";
+
+/** Ujian yang sudah dibuka sendiri untuk menyelesaikan submit; sekali per pemuatan aplikasi. */
+const resumed = new Set<string>();
 
 export default function ExamListPage({ timeZone }: { timeZone?: string }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>("available");
   const query = useStudentExams();
+  const navigate = useNavigate();
+  // Submit yang tertunda sebelum halaman dimuat ulang diselesaikan di halaman pengerjaan (Q-150 a).
+  const queued = useTidyLocalExams(query);
+  useEffect(() => {
+    if (queued === null || resumed.has(queued)) return;
+    resumed.add(queued);
+    void navigate(`/exam/${queued}/kerjakan`, { replace: true });
+  }, [queued, navigate]);
 
   if (query.isPending) {
     return (

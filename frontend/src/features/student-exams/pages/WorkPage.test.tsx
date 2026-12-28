@@ -1,10 +1,16 @@
+import "fake-indexeddb/auto";
+
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/shared/lib/api-client";
+import { openLocalExam } from "@/shared/lib/offline";
+import { useSession } from "@/shared/lib/session";
+import { finishSessionTasks } from "@/shared/lib/session-ending";
 
 import { renderWithProviders } from "../../../test/render";
+import { signIn } from "../../../test/session";
 import type { AnswerDraft, ExamState, Paper, PaperQuestion } from "../api";
 
 import WorkPage from "./WorkPage";
@@ -105,6 +111,15 @@ function open() {
     { route: "/exam/e1/kerjakan" },
   );
 }
+
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+/** Paper, state, lalu data di perangkat dimuat berurutan. */
+const settle = async () => {
+  await vi.dynamicImportSettled();
+  for (let i = 0; i < 5; i++) await advance(1);
+};
+const accept = async (_: string, drafts: AnswerDraft[]) =>
+  drafts.map((d) => ({ question_id: d.question_id, applied: true, version: d.version }));
 
 const saved = () => mocks.saveAnswer.mock.calls.map(([, draft]) => draft as AnswerDraft);
 const press = (key: string, target: Element = document.body) => fireEvent.keyDown(target, { key });
@@ -225,11 +240,24 @@ describe("halaman pengerjaan (STU-03; Q-149 a)", () => {
     expect(screen.getByRole("button", { name: "Soal 1, ragu-ragu" })).toBeTruthy();
   });
 
-  it("kiriman gagal: jumlah yang belum tersimpan tampil", async () => {
+  it("kiriman gagal lebih dari 10 detik: pita dengan Kirim sekarang", async () => {
+    vi.useFakeTimers();
     mocks.saveAnswer.mockRejectedValue(new TypeError("offline"));
+    mocks.syncAnswers.mockRejectedValue(new TypeError("offline"));
     open();
-    fireEvent.click(await screen.findByRole("radio", { name: /Satu/ }));
-    expect((await screen.findByRole("alert")).textContent).toContain("1 jawaban belum tersimpan");
+    await settle();
+    fireEvent.click(screen.getByRole("radio", { name: /Satu/ }));
+    await advance(9_000);
+    expect(screen.queryByText(/jawaban belum tersimpan/)).toBeNull();
+    await advance(1_100);
+    expect(screen.getByText("1 jawaban belum tersimpan di server.")).toBeTruthy();
+    // Tanpa sesi, perangkat tidak dapat menyimpan: halaman tidak boleh ditutup.
+    expect(screen.getByText(/Jangan tutup halaman ini/)).toBeTruthy();
+    mocks.syncAnswers.mockImplementation(accept);
+    fireEvent.click(screen.getByRole("button", { name: "Kirim sekarang" }));
+    await advance(0);
+    expect(screen.queryByText(/jawaban belum tersimpan/)).toBeNull();
+    expect(screen.getByText("Semua jawaban tersimpan")).toBeTruthy();
   });
 });
 
@@ -265,31 +293,39 @@ describe("selesai (Q-149 a)", () => {
     mocks.submitExam.mockRejectedValueOnce(fail(500, "internal_error"));
     open();
     await confirmFinish();
-    const dialog = screen.getByRole("alertdialog");
-    await within(dialog).findByRole("alert");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Ya, Kumpulkan" }));
+    await screen.findByRole("alertdialog", { name: "Menunggu koneksi" });
+    act(() => void window.dispatchEvent(new Event("online")));
     expect(await screen.findByTestId("result")).toBeTruthy();
     const keys = mocks.submitExam.mock.calls.map(([, key]) => key);
     expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(1);
   });
 
-  it("jawaban belum terkirim: tidak submit", async () => {
+  it("server menolak submit: pesan tampil dan jawaban dapat diubah lagi", async () => {
+    mocks.getExamState.mockResolvedValue(state({ answers: FULL }));
+    mocks.submitExam.mockRejectedValue(fail(403, "forbidden"));
+    open();
+    await confirmFinish();
+    const dialog = screen.getByRole("alertdialog", { name: "Kumpulkan ujian?" });
+    await within(dialog).findByRole("alert");
+    expect(mocks.submitExam).toHaveBeenCalledTimes(1);
+  });
+
+  it("jawaban belum terkirim: tidak submit, jawaban terkunci selama menunggu", async () => {
     mocks.getExamState.mockResolvedValue(state({ answers: FULL }));
     mocks.saveAnswer.mockRejectedValue(new TypeError("offline"));
     mocks.syncAnswers.mockRejectedValue(new TypeError("offline"));
     open();
     fireEvent.click(await screen.findByRole("radio", { name: /Dua/ }));
     await confirmFinish();
-    const dialog = screen.getByRole("alertdialog");
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("belum tersimpan");
+    await screen.findByRole("alertdialog", { name: "Menunggu koneksi" });
+    press("ArrowLeft");
+    expect(position()).toBe("Soal 5 dari 5");
     expect(mocks.submitExam).not.toHaveBeenCalled();
   });
 });
 
 describe("waktu dan status dari server (FE §11.2; PRD 6.6)", () => {
-  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-
   it("jam perangkat maju 1 jam: sisa waktu tetap mengikuti server", async () => {
     vi.useFakeTimers();
     // Jam perangkat salah sejak awal: server 1 jam di belakang perangkat.
@@ -298,7 +334,7 @@ describe("waktu dan status dari server (FE §11.2; PRD 6.6)", () => {
     const reply = () => state({ deadline, server_now: new Date(server()).toISOString() });
     mocks.getExamState.mockImplementation(async () => reply());
     open();
-    await advance(0);
+    await settle();
     expect(screen.getByRole("timer").textContent).toBe("30:00");
     await advance(10_000);
     expect(screen.getByRole("timer").textContent).toBe("29:50");
@@ -319,11 +355,9 @@ describe("waktu dan status dari server (FE §11.2; PRD 6.6)", () => {
     mocks.getExamState.mockImplementation(async () =>
       state({ deadline, server_now: new Date().toISOString() }),
     );
-    mocks.syncAnswers.mockImplementation(async (_: string, drafts: AnswerDraft[]) =>
-      drafts.map((d) => ({ question_id: d.question_id, applied: true, version: d.version })),
-    );
+    mocks.syncAnswers.mockImplementation(accept);
     open();
-    await advance(0);
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Soal 5, belum dijawab" }));
     await advance(2_500);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Belum selesai" } });
@@ -344,7 +378,7 @@ describe("waktu dan status dari server (FE §11.2; PRD 6.6)", () => {
       }),
     );
     open();
-    await advance(0);
+    await settle();
     minutes = 11;
     await advance(MINUTE);
     await advance(500);
@@ -403,5 +437,140 @@ describe("waktu dan status dari server (FE §11.2; PRD 6.6)", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Satu/ }));
     expect(await screen.findByTestId(target)).toBeTruthy();
     expect(mocks.submitExam).not.toHaveBeenCalled();
+  });
+});
+
+describe("offline (STU-06; PRD 6.6, 10.5; Q-150 a, Q-151 a)", () => {
+  const offline = () => {
+    mocks.saveAnswer.mockRejectedValue(new TypeError("offline"));
+    mocks.syncAnswers.mockRejectedValue(new TypeError("offline"));
+    mocks.submitExam.mockRejectedValue(new TypeError("offline"));
+  };
+  const synced = () => mocks.syncAnswers.mock.calls.at(-1)?.[1] as AnswerDraft[];
+
+  beforeEach(() => signIn("siswa-a"));
+  afterEach(async () => {
+    signIn("siswa-a");
+    await (await openLocalExam("p", "e1"))?.clear();
+    act(() => useSession.getState().clear());
+  });
+
+  it("halaman dimuat ulang saat offline: jawaban kembali dan terkirim", async () => {
+    offline();
+    const first = open();
+    fireEvent.click(await screen.findByRole("radio", { name: /Satu/ }));
+    await waitFor(async () =>
+      expect((await openLocalExam("p", "e1"))?.pending).toMatchObject([{ value: "a1" }]),
+    );
+    first.unmount();
+
+    open();
+    const option = await screen.findByRole<HTMLInputElement>("radio", { name: /Satu/ });
+    expect(option.checked).toBe(true);
+    expect(await screen.findByText("1 jawaban belum tersimpan di server.")).toBeTruthy();
+    expect(screen.getByText(/Jawaban aman di perangkat ini/)).toBeTruthy();
+    mocks.syncAnswers.mockImplementation(accept);
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(synced()).toMatchObject([{ question_id: "q1", value: "a1" }]));
+    await screen.findByText("Semua jawaban tersimpan");
+    await waitFor(async () => expect((await openLocalExam("p", "e1"))?.pending).toEqual([]));
+  });
+
+  it("offline 5 menit lalu pulih: 10 jawaban tersimpan dalam 15 detik, yang lama tidak menimpa", async () => {
+    // `setImmediate` tetap asli: dipakai fake-indexeddb.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
+    });
+    const pass = async (ms: number) => {
+      await advance(ms);
+      for (let i = 0; i < 50; i++) await act(() => new Promise((done) => setImmediate(done)));
+    };
+    const list = Array.from({ length: 10 }, (_, i) =>
+      question(i + 1, { options: [part(`a${i + 1}`, "Satu"), part(`b${i + 1}`, "Dua")] }),
+    );
+    mocks.getPaper.mockImplementation(async () => paper({ questions: list }));
+    /** Isi di server; versi yang tidak lebih tinggi ditolak seperti `stale_write`. */
+    const server = new Map([["q10", { version: 7, value: "dari perangkat lain" as unknown }]]);
+    offline();
+    open();
+    await vi.dynamicImportSettled();
+    for (let i = 0; i < 5; i++) await pass(1);
+    for (let number = 1; number <= 10; number++) {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Soal ${number},`) }));
+      fireEvent.click(screen.getByRole("radio", { name: /Satu/ }));
+      fireEvent.click(screen.getByRole("radio", { name: /Dua/ }));
+    }
+    await pass(5 * MINUTE);
+    expect(screen.getByText("10 jawaban belum tersimpan di server.")).toBeTruthy();
+
+    mocks.syncAnswers.mockImplementation(async (_: string, drafts: AnswerDraft[]) =>
+      drafts.map((draft) => {
+        const held = server.get(draft.question_id);
+        const applied = draft.version > (held?.version ?? 0);
+        if (applied) server.set(draft.question_id, { version: draft.version, value: draft.value });
+        const version = applied ? draft.version : (held?.version ?? 0);
+        return { question_id: draft.question_id, applied, version };
+      }),
+    );
+    act(() => void window.dispatchEvent(new Event("online")));
+    await pass(0);
+    await pass(15_000);
+    expect(screen.getByText("Semua jawaban tersimpan")).toBeTruthy();
+    expect([...server].filter(([, item]) => String(item.value).startsWith("b"))).toHaveLength(9);
+    expect(server.get("q10")).toEqual({ version: 7, value: "dari perangkat lain" });
+  });
+
+  it("Selesai saat offline: dikirim setelah halaman dimuat ulang, dengan kunci yang sama", async () => {
+    mocks.getExamState.mockResolvedValue(state({ answers: FULL }));
+    offline();
+    const first = open();
+    fireEvent.click(await screen.findByRole("button", { name: "Soal 5, dijawab" }));
+    fireEvent.click(screen.getByRole("button", { name: "Selesai" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ya, Kumpulkan" }));
+    await screen.findByRole("alertdialog", { name: "Menunggu koneksi" });
+    const key = mocks.submitExam.mock.calls[0]?.[1];
+    first.unmount();
+
+    open();
+    await screen.findByText(/dicoba lagi otomatis/);
+    mocks.submitExam.mockResolvedValue({ status: "selesai", final_score: null });
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(await screen.findByTestId("result")).toBeTruthy();
+    expect(mocks.submitExam.mock.calls.at(-1)?.[1]).toBe(key);
+    // Data di perangkat dihapus begitu server menerima.
+    const local = await openLocalExam("p", "e1");
+    expect(local).toMatchObject({ pending: [], submitKey: null });
+  });
+
+  it("dikeluarkan pengawas: jawaban yang tertunda dikirim lebih dulu", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Soal 5, belum dijawab" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Belum sempat terkirim" } });
+    mocks.syncAnswers.mockImplementation(accept);
+    await act(finishSessionTasks);
+    expect(synced()).toMatchObject([{ value: "Belum sempat terkirim" }]);
+  });
+
+  it("siswa lain masuk di komputer yang sama: jawaban tidak terkirim atas namanya", async () => {
+    offline();
+    const { unmount } = open();
+    fireEvent.click(await screen.findByRole("radio", { name: /Satu/ }));
+    await waitFor(() => expect(mocks.saveAnswer).toHaveBeenCalled());
+    unmount();
+    mocks.syncAnswers.mockClear();
+    act(() => signIn("siswa-b"));
+    act(() => void window.dispatchEvent(new Event("online")));
+    await act(async () => undefined);
+    expect(mocks.syncAnswers).not.toHaveBeenCalled();
+    act(() => signIn("siswa-a"));
+    expect((await openLocalExam("p", "e1"))?.pending).toMatchObject([{ value: "a1" }]);
+  });
+
+  it("sesi dicabut saat offline: dialog sesi berakhir, jawaban tetap di perangkat", async () => {
+    mocks.saveAnswer.mockRejectedValue(fail(401, "session_revoked"));
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: /Satu/ }));
+    await waitFor(() => expect(useSession.getState().ended).toBe("force_logout"));
+    expect((await openLocalExam("p", "e1"))?.pending).toMatchObject([{ value: "a1" }]);
   });
 });
