@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { exitFullscreen, holdWakeLock, releaseWakeLock } from "./screen";
+import { mockWindow } from "../../test/window-focus";
+
+import {
+  enterFullscreen,
+  exitFullscreen,
+  holdWakeLock,
+  releaseWakeLock,
+  wantsFullscreen,
+} from "./screen";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -19,6 +27,28 @@ describe("screen", () => {
     await releaseWakeLock();
     await releaseWakeLock();
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("wake lock yang dilepas browser saat halaman tersembunyi diminta lagi", async () => {
+    const sentinel = { released: false, release: vi.fn(() => Promise.resolve()) };
+    const request = vi.fn(() => Promise.resolve(sentinel));
+    vi.stubGlobal("navigator", { wakeLock: { request } });
+    await holdWakeLock();
+    sentinel.released = true;
+    await holdWakeLock();
+    expect(request).toHaveBeenCalledTimes(2);
+    await releaseWakeLock();
+  });
+
+  it("layar penuh tidak diminta di iPhone dan Safe Exam Browser (FE §11.7)", async () => {
+    mockWindow({ fullscreen: false });
+    expect(wantsFullscreen()).toBe(false);
+    expect(await enterFullscreen()).toBe(false);
+    mockWindow({ fullscreen: true });
+    expect(await enterFullscreen()).toBe(true);
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 Chrome/120 SEB/3.7.0" });
+    expect(wantsFullscreen()).toBe(false);
+    vi.restoreAllMocks();
   });
 
   it("browser tanpa wake lock tidak galat", async () => {
