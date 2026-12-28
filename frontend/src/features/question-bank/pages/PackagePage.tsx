@@ -123,7 +123,7 @@ function useColumns({
   }, [packageId, search, passages, canEdit, canRemove, onDelete, t]);
 }
 
-function PackageView({ pkg }: { pkg: QuestionPackage }) {
+function PackageView({ pkg, timeZone }: { pkg: QuestionPackage; timeZone?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const access = usePackageAccess()(pkg);
@@ -200,7 +200,7 @@ function PackageView({ pkg }: { pkg: QuestionPackage }) {
               </Button>
             </>
           ) : null}
-          <PackageMenu pkg={pkg} onDeleted={() => void navigate(BANK_PATH)} />
+          <PackageMenu pkg={pkg} timeZone={timeZone} onDeleted={() => void navigate(BANK_PATH)} />
         </div>
       </div>
 
@@ -303,11 +303,11 @@ function PackageView({ pkg }: { pkg: QuestionPackage }) {
   );
 }
 
-export default function PackagePage() {
+export default function PackagePage({ timeZone }: { timeZone?: string }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const pkg = usePackage(id);
-  if (pkg.data) return <PackageView key={id} pkg={pkg.data} />;
+  if (pkg.data) return <PackageView key={id} pkg={pkg.data} timeZone={timeZone} />;
   if (pkg.isPending) {
     return (
       <p role="status" className="text-sm text-muted-foreground">

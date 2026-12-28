@@ -98,7 +98,7 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
             path="question-packages"
             element={
               <Suspense fallback={<Loading />}>
-                <PackagesPage />
+                <PackagesPage timeZone={timeZone} />
               </Suspense>
             }
           />
@@ -106,7 +106,7 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
             path="question-packages/:id"
             element={
               <Suspense fallback={<Loading />}>
-                <PackagePage />
+                <PackagePage timeZone={timeZone} />
               </Suspense>
             }
           />

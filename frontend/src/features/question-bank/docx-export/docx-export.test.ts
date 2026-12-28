@@ -57,7 +57,7 @@ const toWord = (
       questions,
       passages,
       linkOf: ({ id }) => `https://sekolah.example/soal/${id}`,
-      exportedAt: new Date(0),
+      exportedAt: "Sen, 28 Des 2026 08.00",
     },
     { signal: new AbortController().signal, onProgress: () => {}, loadImage: load },
   );

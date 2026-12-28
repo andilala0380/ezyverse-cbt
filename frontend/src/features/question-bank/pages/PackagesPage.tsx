@@ -20,7 +20,11 @@ import { usePackageOptions, usePackages } from "../queries";
 
 const NO_ITEMS: CodedItem[] = [];
 
-function useColumns(subjects: readonly CodedItem[], examTypes: readonly CodedItem[]) {
+function useColumns(
+  subjects: readonly CodedItem[],
+  examTypes: readonly CodedItem[],
+  timeZone: string | undefined,
+) {
   const { t } = useTranslation();
   return useMemo(() => {
     const subjectName = new Map(subjects.map((item) => [item.id, item.name]));
@@ -64,13 +68,13 @@ function useColumns(subjects: readonly CodedItem[], examTypes: readonly CodedIte
       col.display({
         id: "actions",
         header: () => <span className="sr-only">{t("question_bank.actions.column")}</span>,
-        cell: ({ row }) => <PackageMenu pkg={row.original} />,
+        cell: ({ row }) => <PackageMenu pkg={row.original} timeZone={timeZone} />,
       }),
     ]);
-  }, [subjects, examTypes, t]);
+  }, [subjects, examTypes, timeZone, t]);
 }
 
-export default function PackagesPage() {
+export default function PackagesPage({ timeZone }: { timeZone?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const canCreate = useCan("questions:create");
@@ -79,7 +83,7 @@ export default function PackagesPage() {
   const q = useDebounced(search.trim());
   const packages = usePackages({ q, pageSize: pager.pageSize, cursor: pager.cursor });
   const { subjects, examTypes } = usePackageOptions();
-  const columns = useColumns(subjects.data ?? NO_ITEMS, examTypes.data ?? NO_ITEMS);
+  const columns = useColumns(subjects.data ?? NO_ITEMS, examTypes.data ?? NO_ITEMS, timeZone);
   const [creating, setCreating] = useState(false);
 
   return (

@@ -36,7 +36,8 @@ export interface ExportSource {
   images: Images;
   /** Alamat halaman soal di aplikasi, tujuan tautan audio dan video. */
   linkOf: (question: Question) => string;
-  exportedAt: Date;
+  /** Waktu export yang sudah diformat dalam zona tenant. */
+  exportedAt: string;
 }
 
 /** Tulisan *Tipe Soal*; bagian dari format berkas, jadi tidak diterjemahkan. */
@@ -99,7 +100,8 @@ function questionBlock(
     options.flatMap(({ is_correct }, at) => (is_correct ? [letter(at)] : [])).join(", ") || "-";
 
   const type = field("Tipe Soal", TYPE_LABELS[kind]);
-  const weight = question.weight === 1 ? [] : [field("Bobot", String(question.weight))];
+  const weight =
+    question.weight === 1 ? [] : [field("Bobot", String(question.weight).replace(".", ","))];
   const out: Paragraph[] = [
     new Paragraph({
       spacing: { before: 240, after: 80 },
@@ -211,10 +213,7 @@ function headerBlock({ info, questions, exportedAt }: ExportSource): Paragraph[]
     ...line("Ujian", info.examType),
     ...line("Kelas", String(info.grade)),
     ...line("Jumlah Soal", String(questions.length)),
-    ...line(
-      "Diekspor",
-      exportedAt.toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short" }),
-    ),
+    ...line("Diekspor", exportedAt),
     // "Petunjuk" membuat import mengenali bagian ini sebagai pembuka, bukan soal yang tidak terbaca.
     new Paragraph({
       spacing: { before: 120, after: 120 },
