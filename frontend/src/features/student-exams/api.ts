@@ -1,5 +1,5 @@
 // API ujian siswa (PRD STU-01..05, 12; Q-131, Q-133, Q-145, Q-146, Q-149): daftar, mulai dengan token,
-// paper, state, simpan jawaban, dan submit.
+// paper, state, simpan jawaban, submit, dan laporan anti-cheat (Q-134).
 import { api } from "@/shared/lib/api-client";
 import type { components } from "@/shared/types/api";
 
@@ -60,6 +60,27 @@ export async function syncAnswers(id: string, answers: AnswerDraft[]): Promise<S
     body: { answers },
   });
   return need(data).results;
+}
+
+type Report = { client_event_id: string; type: string; occurred_at: string };
+export type ViolationReceipt = components["schemas"]["ViolationResponse"];
+export type IndicatorReceipt = components["schemas"]["IndicatorResponse"];
+
+/** Kiriman ulang dengan `client_event_id` yang sama tidak menambah strike (Q-134). */
+export async function reportViolation(id: string, body: Report): Promise<ViolationReceipt> {
+  const { data } = await api.POST("/api/v1/student/exams/{id}/violations", {
+    params: { path: { id } },
+    body,
+  });
+  return need(data);
+}
+
+export async function reportIndicator(id: string, body: Report): Promise<IndicatorReceipt> {
+  const { data } = await api.POST("/api/v1/student/exams/{id}/indicators", {
+    params: { path: { id } },
+    body,
+  });
+  return need(data);
 }
 
 /** `key` sama untuk setiap kiriman ulang submit yang sama (Q-146). */

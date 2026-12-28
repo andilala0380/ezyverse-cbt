@@ -6,7 +6,7 @@ import { claimOf, useSession } from "@/shared/lib/session";
 import type { LocalExam } from "./exam-db";
 import { inTime } from "./in-time";
 
-export type { LocalAnswer, LocalExam } from "./exam-db";
+export type { LocalAnswer, LocalExam, LocalReport } from "./exam-db";
 
 /** `ezcbt-exam-<tenantId>-<userId>`, atau `null` tanpa sesi siswa. */
 function databaseName(): string | null {
@@ -40,6 +40,8 @@ export const openLocalExam = (participant: string, exam: string): Promise<LocalE
       save: (answer) => inTime(local.save(answer)),
       queueSubmit: (key) => inTime(local.queueSubmit(key)),
       cancelSubmit: () => inTime(local.cancelSubmit()),
+      queueReport: (report) => inTime(local.queueReport(report)),
+      dropReport: (id) => inTime(local.dropReport(id)),
       clear: () => inTime(local.clear()),
     };
   });
