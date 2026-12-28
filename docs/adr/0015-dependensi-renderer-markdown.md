@@ -43,4 +43,4 @@ Opsi (a) dari Q-147:
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-28.
