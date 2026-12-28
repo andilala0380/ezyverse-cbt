@@ -1579,3 +1579,20 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Server tidak berubah. Jawaban tertinggal di perangkat lama dan baru terkirim bila siswa masuk lagi di sana.
   - (c) Pencabutan sesi ditunda 3 detik setelah `force_logout`. Lebih sederhana, tetapi semua akses sesi lama masih terbuka selama itu.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-152 · OPEN · 2026-12-28
+- Tugas: F1-14.2; memengaruhi F2-03 (buka blokir)
+- Dokumen: PRD AC-01, AC-02, AC-04, AC-05; FE §11.5, §11.7; Q-133 a (daftar ujian tanpa polling berkala); Q-134 a (jenis pelanggaran dan indikasi)
+- Pertanyaan: Kapan perangkat siswa mencatat satu pelanggaran? Dokumen menyebut sinyalnya, tetapi tidak menjawab: (1) satu kali pindah tab memicu `blur` dan `visibilitychange` sekaligus, dihitung satu atau dua; (2) apa yang tampil bila browser menolak layar penuh, misalnya setelah halaman dimuat ulang atau di iPhone; (3) pintasan keyboard dan klik kanan, yang di v1.6 ditahan dan sebagian dihitung strike, tetapi tidak ada di daftar jenis Q-134; (4) bagaimana siswa di daftar ujian tahu blokirnya sudah dibuka, karena event `participant_status` hanya dikirim ke staf.
+- Fakta v1.6: pindah tab hanya dihitung dari `blur`, jadi satu strike. `visibilitychange` sengaja tidak dipakai agar layar yang padam sendiri tidak dihitung. Ctrl+C/V/X/P/S, F12, dan PrintScreen dihitung strike; klik kanan hanya ditahan.
+- Dampak bila salah: dengan batas bawaan 5, siswa terblokir setelah 3 kali pindah tab, bukan 5; siswa iPhone tidak dapat mengerjakan ujian; atau siswa menunggu di daftar ujian padahal blokirnya sudah dibuka.
+- Opsi yang terlihat:
+  - (a)
+    - **Hitungan**: satu kepergian = satu pelanggaran. Sinyal yang datang dalam 1 detik digabung dengan jenis paling spesifik: `tab_hidden`, lalu `fullscreen_exit`, lalu `window_blur`. Pelanggaran berikutnya baru dihitung setelah siswa kembali ke halaman ujian.
+    - **Layar penuh**: diminta saat siswa menekan *Mulai Ujian*. Setelah halaman dimuat ulang, soal tertutup sampai siswa menekan *Lanjutkan Ujian*; ini bukan pelanggaran. Browser tanpa layar penuh (iPhone) dan Safe Exam Browser tidak dimintai layar penuh, tetapi pindah tab dan jendela tetap dideteksi.
+    - **Pintasan dan klik kanan**: salin, tempel, potong, cetak, simpan, alat pengembang, dan klik kanan ditahan tanpa strike.
+    - **Diblokir**: jawaban yang tertunda dikirim sebelum laporan pelanggaran, lalu siswa keluar ke daftar ujian. Selama ada ujian diblokir, daftar itu dimuat ulang tiap 15 detik.
+    - **Ekstensi pemalsu fokus**: pemberitahuan yang dapat ditutup, seperti v1.6, dan satu indikasi per temuan setiap kali halaman dimuat.
+  - (b) Seperti (a), tetapi setiap sinyal dihitung sendiri, persis FE §11.5. Satu kali pindah tab menjadi dua pelanggaran.
+  - (c) Seperti (a), tetapi pintasan terlarang tetap dihitung strike seperti v1.6. Butuh jenis pelanggaran baru di server, migrasi, dan ADR.
+- Jawaban: (diisi pemilik produk)
