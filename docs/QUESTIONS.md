@@ -1632,7 +1632,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), ditambah garis bawah yang benar-benar tampil: renderer menerima `<u>` saja. Butuh ADR karena mengubah aturan render v1.x.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
 
-## Q-155 · OPEN · 2026-12-28
+## Q-155 · ANSWERED · 2026-12-28
 - Tugas: F1-06.2; memengaruhi F1-07.1 (export DOCX round-trip), QB-14 (tindak lanjut parser)
 - Dokumen: kriteria F1-06.2 ("Aturan pengenalan format tidak berubah dari v1.x"); PRD QB-07 (soal tanpa kunci ditolak saat import dengan nomor soal), QB-08 (soal bernomor, tabel di dalam soal, B/S Majemuk); FE §2 dan §18 (JSZip + `DOMParser`; gambar diunggah lewat `POST /admin/media`); Q-004 a, Q-126 a, Q-136 a, Q-147 a (tabel Markdown tidak dirender), Q-154 a (UI import DOCX ada di tugas ini); kode v1.6 `frontend/src/utils/docxQuestionParser.ts` (commit `bddbeec`)
 - Pertanyaan: (1) Parser v1.6 membuang atau membalik sebagian isi dokumen tanpa peringatan (lihat fakta). Apakah "tidak berubah" berarti cacat ini ikut dibawa? (2) v1.6 memakai pustaka `mammoth`, bukan JSZip + `DOMParser` seperti di FE §18. Mana yang dipakai? (3) Apa yang terjadi pada bagian yang tidak dikenali sebagai soal, yang di v1.6 dilewati tanpa pemberitahuan?
@@ -1658,4 +1658,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **UI:** dialog import F1-15.3 menerima `.docx` dan `.xlsx`. Templat Word dibuat di browser dengan enam contoh yang sama seperti v1.6.
   - (b) Porting persis, termasuk cacat di atas; hanya gambar yang dialihkan ke `POST /admin/media`. Berkas lama terbaca sama seperti di v1.6, tetapi kunci terbalik dan isi yang hilang tetap terjadi, dan kunci yang ditebak melanggar QB-07.
   - (c) Seperti (a), tetapi memakai `mammoth` seperti v1.6. Pembacaan struktur Word paling dekat dengan v1.6, tetapi butuh ADR dependensi baru, menambah sekitar 137 KB gzip pada chunk import, dan pangkat, indeks, serta rumus Equation tetap perlu penanganan sendiri.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-28.
