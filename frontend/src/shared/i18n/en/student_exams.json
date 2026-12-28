@@ -142,5 +142,12 @@
       "sending": "Sending…",
       "title": "{total, plural, one {# answer is not saved on the server.} other {# answers are not saved on the server.}}"
     }
+  },
+  "zoom": {
+    "current": "Question size {scale}%",
+    "label": "Question display size",
+    "larger": "Make questions larger",
+    "normal": "Normal question size",
+    "smaller": "Make questions smaller"
   }
 }

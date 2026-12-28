@@ -1,6 +1,13 @@
 // Halaman pengerjaan `/exam/:id/kerjakan` (PRD STU-03, 05, 06, 14; FE §11.1–§11.3; Q-149 a, Q-150 a).
 // Shell-nya sendiri, di luar `ExamLayout`: baris ujian, timer, soal, panel nomor, dan navigasi.
-import { useEffect, useEffectEvent, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate, useParams } from "react-router";
 
@@ -13,6 +20,7 @@ import { useSession } from "@/shared/lib/session";
 import { onSessionEnding } from "@/shared/lib/session-ending";
 import { useTheme } from "@/shared/lib/theme";
 import { useIsMobile } from "@/shared/lib/use-mobile";
+import { useQuestionZoom } from "@/shared/lib/zoom";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
@@ -47,8 +55,10 @@ import { NumberPanel } from "../work/NumberPanel";
 import { ReportQueue } from "../work/report-queue";
 import { StudentBadge } from "../work/StudentBadge";
 import { useAntiCheat } from "../work/use-anticheat";
+import { useExamMedia } from "../work/use-exam-media";
 import { type FinishResult, useFinish } from "../work/use-finish";
 import { type AnswerValue, isAnswered, pickByLetter } from "../work/value";
+import { ZoomButtons } from "../work/ZoomButtons";
 
 /** Uraian dikirim 1 detik setelah berhenti mengetik (Q-149). */
 const TYPING_MS = 1_000;
@@ -214,6 +224,9 @@ function Workspace({
     () => !wantsFullscreen() || document.fullscreenElement !== null,
   );
   const attempt = useFinish(id, saver, reports, local);
+  const media = useExamMedia(paper);
+  const [zoom, attachZoom] = useQuestionZoom(useSession((session) => session.user?.id) ?? "");
+  const content = useRef<HTMLDivElement>(null);
 
   const { questions } = paper;
   const question = questions[index];
@@ -269,6 +282,10 @@ function Workspace({
   function go(next: number) {
     if (next < 0 || next >= questions.length || next === index) return;
     if (question) saver.sendNow(question.id);
+    // Wacana yang sama tetap terpasang di soal berikutnya, jadi pemutarnya dihentikan di sini (STU-09).
+    for (const player of content.current?.querySelectorAll("audio, video") ?? []) {
+      (player as HTMLMediaElement).pause();
+    }
     setIndex(next);
     window.scrollTo({ top: 0 });
   }
@@ -360,7 +377,8 @@ function Workspace({
             overdue={view.overdue}
             rejected={answer?.rejected ?? false}
           />
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <ZoomButtons zoom={zoom} />
             <Countdown clock={state.clock} deadline={deadline} onExpire={() => void expire()} />
             <Button
               variant="outline"
@@ -380,33 +398,40 @@ function Workspace({
       </header>
 
       <div className="mx-auto flex w-full max-w-7xl flex-1 items-start gap-4 p-4">
-        <main className="flex min-w-0 flex-1 flex-col gap-4">
-          {passage ? (
-            <Passage key={passage.id} title={passage.title}>
-              <MarkdownRenderer media={paper.media}>{passage.content}</MarkdownRenderer>
-            </Passage>
-          ) : null}
-          {question ? (
-            <article
-              key={question.id}
-              aria-labelledby={heading}
-              className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4"
-            >
-              <h2 id={heading} className="sr-only">
-                {t("student_exams.work.question", { number: question.number })}
-              </h2>
-              <MarkdownRenderer media={paper.media}>{question.content}</MarkdownRenderer>
-              <AnswerInput
-                question={question}
-                value={value}
-                media={paper.media}
-                labelledBy={heading}
-                onChange={change}
-              />
-            </article>
-          ) : (
-            <p>{t("student_exams.work.no_questions")}</p>
-          )}
+        <main ref={content} className="min-w-0 flex-1">
+          <div
+            ref={attachZoom}
+            data-testid="question-zoom"
+            className="flex touch-pan-x touch-pan-y flex-col gap-4"
+            style={{ zoom: zoom.scale / 100 }}
+          >
+            {passage ? (
+              <Passage key={passage.id} title={passage.title}>
+                <MarkdownRenderer media={media}>{passage.content}</MarkdownRenderer>
+              </Passage>
+            ) : null}
+            {question ? (
+              <article
+                key={question.id}
+                aria-labelledby={heading}
+                className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4"
+              >
+                <h2 id={heading} className="sr-only">
+                  {t("student_exams.work.question", { number: question.number })}
+                </h2>
+                <MarkdownRenderer media={media}>{question.content}</MarkdownRenderer>
+                <AnswerInput
+                  question={question}
+                  value={value}
+                  media={media}
+                  labelledBy={heading}
+                  onChange={change}
+                />
+              </article>
+            ) : (
+              <p>{t("student_exams.work.no_questions")}</p>
+            )}
+          </div>
         </main>
         {wide && asideOpen ? (
           <aside

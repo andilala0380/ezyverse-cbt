@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError } from "@/shared/lib/api-client";
-import { openLocalExam, tidyLocalExams } from "@/shared/lib/offline";
+import { dropExamImages, openLocalExam, tidyLocalExams } from "@/shared/lib/offline";
 import { serverNow, serverOffset, syncClock } from "@/shared/lib/server-clock";
 
 import {
@@ -80,6 +80,9 @@ export function useTidyLocalExams(list: ReturnType<typeof useStudentExams>): str
       const exam = find(id);
       return !exam || exam.status === "selesai" || isMissed(exam, serverNow(data.offset));
     };
+    // Status selain ini berarti gambarnya tidak dibutuhkan lagi, juga milik siswa lain di komputer ini.
+    const working = data.items.some(({ status }) => ["berlangsung", "diblokir"].includes(status));
+    if (!working) void dropExamImages();
     void tidyLocalExams(isOver).then((waiting) => {
       if (!open) return;
       setQueued(waiting.find((id) => find(id)?.status === "berlangsung") ?? null);
