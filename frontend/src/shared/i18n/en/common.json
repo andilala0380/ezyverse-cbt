@@ -109,6 +109,17 @@
     "submit": "Import",
     "uploading": "Uploading…"
   },
+  "media": {
+    "audio": "Audio",
+    "format_failed": "Formatting failed to load. Reload the page to see formulas and images.",
+    "image": "Image",
+    "unavailable": {
+      "audio": "Audio not available",
+      "image": "Image not available",
+      "video": "Video not available"
+    },
+    "video": "Video"
+  },
   "nav": {
     "access_control": "Access Control",
     "dashboard": "Dashboard",

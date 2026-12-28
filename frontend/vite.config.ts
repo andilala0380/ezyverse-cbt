@@ -7,7 +7,7 @@ import type { Plugin } from "vite";
 import { VitePWA, type VitePWAOptions } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
-import { chunkClosure, forbiddenModules, ROUTE_ENTRIES } from "./scripts/bundle-graph.mjs";
+import { forbiddenModules, precacheFiles, ROUTE_ENTRIES } from "./scripts/bundle-graph.mjs";
 
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
   version: string;
@@ -16,8 +16,8 @@ const src = (path: string) => fileURLToPath(new URL(`./src/${path}`, import.meta
 const distManifest = fileURLToPath(new URL("./dist/.vite/manifest.json", import.meta.url));
 
 /**
- * Precache hanya shell aplikasi serta chunk `/exam` dan `/login` (FE §12); chunk lain di-cache saat
- * dipakai (runtime). Daftar diambil dari manifest Vite yang sudah ditulis saat Workbox berjalan.
+ * Precache hanya shell aplikasi, chunk `/exam` dan `/login`, serta renderer soal (FE §12); chunk lain
+ * di-cache saat dipakai (runtime). Daftar diambil dari manifest Vite yang sudah ditulis saat Workbox berjalan.
  */
 type ManifestTransform = NonNullable<
   NonNullable<VitePWAOptions["workbox"]>["manifestTransforms"]
@@ -25,12 +25,7 @@ type ManifestTransform = NonNullable<
 
 const precacheShellExamLogin: ManifestTransform = (entries) => {
   const manifest = JSON.parse(readFileSync(distManifest, "utf8"));
-  const { js, css } = chunkClosure(manifest, [
-    ROUTE_ENTRIES.shell,
-    ROUTE_ENTRIES.exam,
-    ROUTE_ENTRIES.login,
-  ]);
-  const keep = new Set([...js, ...css]);
+  const keep = precacheFiles(manifest);
   const filtered = entries.filter(
     (entry) => !entry.url.startsWith("assets/") || keep.has(entry.url),
   );
@@ -38,8 +33,8 @@ const precacheShellExamLogin: ManifestTransform = (entries) => {
 };
 
 /**
- * TailAdmin, ApexCharts, docx, JSZip, dan TanStack Table tidak boleh masuk chunk yang dimuat
- * `/exam` atau `/login` (FE §4). Area dipecah lewat `React.lazy`; plugin ini menggagalkan build
+ * TailAdmin, ApexCharts, docx, JSZip, TanStack Table, dan renderer soal (KaTeX) tidak boleh masuk
+ * chunk yang langsung dimuat `/exam` atau `/login` (FE §4). Area dipecah lewat `React.lazy`; plugin ini menggagalkan build
  * bila pemecahan itu bocor. (`manualChunks` sudah usang di Vite 8, dan grup `codeSplitting`
  * menarik dependensinya, termasuk React, ke chunk grup.)
  */
@@ -95,7 +90,7 @@ export default defineConfig({
         icons: [{ src: "/favicon.svg", sizes: "any", type: "image/svg+xml" }],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html}"],
+        globPatterns: ["**/*.{js,css,html}", "assets/KaTeX_*.woff2"],
         manifestTransforms: [precacheShellExamLogin],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/ws/],

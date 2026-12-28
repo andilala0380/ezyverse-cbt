@@ -1,0 +1,78 @@
+[
+  {
+    "markdown": "Ibu kota **Indonesia** adalah *Jakarta*, bukan ***Bandung***.",
+    "html": "<p>Ibu kota <strong>Indonesia</strong> adalah <em>Jakarta</em>, bukan <em><strong>Bandung</strong></em>.</p>"
+  },
+  {
+    "markdown": "# Judul\n\nParagraf satu.\n\nParagraf dua dengan\nbaris lanjut  \ndan baris baru.",
+    "html": "<h1>Judul</h1>\n<p>Paragraf satu.</p>\n<p>Paragraf dua dengan\nbaris lanjut<br>\ndan baris baru.</p>"
+  },
+  {
+    "markdown": "1. Satu\n2. Dua\n   - Anak\n   - Anak lain\n\n- Titik",
+    "html": "<ol>\n<li>Satu</li>\n<li>Dua\n<ul>\n<li>Anak</li>\n<li>Anak lain</li>\n</ul>\n</li>\n</ol>\n<ul>\n<li>Titik</li>\n</ul>"
+  },
+  {
+    "markdown": "> Kutipan\n\n`kode` dan\n\n```\nblok kode\n```\n\n---",
+    "html": "<blockquote>\n<p>Kutipan</p>\n</blockquote>\n<p><code>kode</code> dan</p>\n<pre><code>blok kode\n</code></pre>\n<hr>"
+  },
+  {
+    "markdown": "Rumus $x^2 + y^2 = z^2$ di dalam baris.",
+    "html": "<p>Rumus <span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup><mo>=</mo><msup><mi>z</mi><mn>2</mn></msup></mrow><annotation encoding=\"application/x-tex\">x^2 + y^2 = z^2</annotation></semantics></math></span></span> di dalam baris.</p>"
+  },
+  {
+    "markdown": "$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$",
+    "html": "<span class=\"katex-display\"><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><semantics><mrow><msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><mi>x</mi><mtext> </mtext><mi>d</mi><mi>x</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow><annotation encoding=\"application/x-tex\">\\int_0^1 x\\,dx = \\frac{1}{2}</annotation></semantics></math></span></span></span>"
+  },
+  {
+    "markdown": "Sebaris $$\\frac{a}{b}$$ ganda.",
+    "html": "<p>Sebaris <span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow><annotation encoding=\"application/x-tex\">\\frac{a}{b}</annotation></semantics></math></span></span> ganda.</p>"
+  },
+  {
+    "markdown": "Harga $5 dan $6 per kg.",
+    "html": "<p>Harga <span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mn>5</mn><mi>d</mi><mi>a</mi><mi>n</mi></mrow><annotation encoding=\"application/x-tex\">5 dan </annotation></semantics></math></span></span>6 per kg.</p>"
+  },
+  {
+    "markdown": "Harga \\$5 saja.",
+    "html": "<p>Harga $5 saja.</p>"
+  },
+  {
+    "markdown": "$\\sqrt[3]{8} \\times 5\\ \\text{cm}^2 \\leq 90^\\circ$",
+    "html": "<p><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mroot><mn>8</mn><mn>3</mn></mroot><mo>×</mo><mn>5</mn><mtext>&nbsp;</mtext><msup><mtext>cm</mtext><mn>2</mn></msup><mo>≤</mo><msup><mn>90</mn><mo>∘</mo></msup></mrow><annotation encoding=\"application/x-tex\">\\sqrt[3]{8} \\times 5\\ \\text{cm}^2 \\leq 90^\\circ</annotation></semantics></math></span></span></p>"
+  },
+  {
+    "markdown": "$$\n\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}\n$$",
+    "html": "<span class=\"katex-display\"><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><semantics><mrow><mo fence=\"true\">(</mo><mtable rowspacing=\"0.16em\" columnalign=\"center center\" columnspacing=\"1em\"><mtr><mtd><mstyle scriptlevel=\"0\" displaystyle=\"false\"><mn>1</mn></mstyle></mtd><mtd><mstyle scriptlevel=\"0\" displaystyle=\"false\"><mn>2</mn></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel=\"0\" displaystyle=\"false\"><mn>3</mn></mstyle></mtd><mtd><mstyle scriptlevel=\"0\" displaystyle=\"false\"><mn>4</mn></mstyle></mtd></mtr></mtable><mo fence=\"true\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\begin{pmatrix}1 &amp; 2 \\\\ 3 &amp; 4\\end{pmatrix}</annotation></semantics></math></span></span></span>"
+  },
+  {
+    "markdown": "$$\n\\begin{cases}x + y = 1 \\\\ x - y = 3\\end{cases}\n$$",
+    "html": "<span class=\"katex-display\"><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><semantics><mrow><mo fence=\"true\">{</mo><mtable rowspacing=\"0.36em\" columnalign=\"left left\" columnspacing=\"1em\"><mtr><mtd><mstyle scriptlevel=\"0\" displaystyle=\"false\"><mrow><mi>x</mi><mo>+</mo><mi>y</mi><mo>=</mo><mn>1</mn></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel=\"0\" displaystyle=\"false\"><mrow><mi>x</mi><mo>−</mo><mi>y</mi><mo>=</mo><mn>3</mn></mrow></mstyle></mtd></mtr></mtable></mrow><annotation encoding=\"application/x-tex\">\\begin{cases}x + y = 1 \\\\ x - y = 3\\end{cases}</annotation></semantics></math></span></span></span>"
+  },
+  {
+    "markdown": "$\\perintahsalah{x}$",
+    "html": "<p><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mstyle mathcolor=\"#cc0000\"><mtext>\\perintahsalah</mtext></mstyle><mi>x</mi></mrow><annotation encoding=\"application/x-tex\">\\perintahsalah{x}</annotation></semantics></math></span></span></p>"
+  },
+  {
+    "markdown": "$\\href{javascript:alert(1)}{x}$ dan $\\includegraphics{https://contoh.invalid/a.png}$",
+    "html": "<p><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mstyle mathcolor=\"#cc0000\"><mtext>\\href</mtext></mstyle></mrow><annotation encoding=\"application/x-tex\">\\href{javascript:alert(1)}{x}</annotation></semantics></math></span></span> dan <span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mstyle mathcolor=\"#cc0000\"><mtext>\\includegraphics</mtext></mstyle></mrow><annotation encoding=\"application/x-tex\">\\includegraphics{https://contoh.invalid/a.png}</annotation></semantics></math></span></span></p>"
+  },
+  {
+    "markdown": "| a | b |\n|---|---|\n| 1 | 2 |",
+    "html": "<p>| a | b |\n|---|---|\n| 1 | 2 |</p>"
+  },
+  {
+    "markdown": "<b>tebal</b> <script>alert(1)</script> H<sub>2</sub>O",
+    "html": "<p>&lt;b&gt;tebal&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt; H&lt;sub&gt;2&lt;/sub&gt;O</p>"
+  },
+  {
+    "markdown": "2 < 3 & 5 > 4 &nbsp; &copy;",
+    "html": "<p>2 &lt; 3 &amp; 5 &gt; 4 &nbsp; ©</p>"
+  },
+  {
+    "markdown": "~~coret~~ https://contoh.invalid - [ ] tugas",
+    "html": "<p>~~coret~~ https://contoh.invalid - [ ] tugas</p>"
+  },
+  {
+    "markdown": "$x_1$ **dan** $x_2$\n\n- $\\alpha$\n- $\\beta$",
+    "html": "<p><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msub><mi>x</mi><mn>1</mn></msub></mrow><annotation encoding=\"application/x-tex\">x_1</annotation></semantics></math></span></span> <strong>dan</strong> <span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msub><mi>x</mi><mn>2</mn></msub></mrow><annotation encoding=\"application/x-tex\">x_2</annotation></semantics></math></span></span></p>\n<ul>\n<li><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>α</mi></mrow><annotation encoding=\"application/x-tex\">\\alpha</annotation></semantics></math></span></span></li>\n<li><span class=\"katex\"><span class=\"katex-mathml\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>β</mi></mrow><annotation encoding=\"application/x-tex\">\\beta</annotation></semantics></math></span></span></li>\n</ul>"
+  }
+]

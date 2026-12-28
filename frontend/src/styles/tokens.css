@@ -6,6 +6,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./tailadmin.css";
+@plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -173,5 +174,26 @@
 
   body {
     @apply bg-background font-sans text-foreground;
+  }
+}
+
+/*
+  Konten soal dan wacana (`MarkdownRenderer`), dipakai bersama kelas `prose`. Warna mengikuti teks wadahnya, sehingga tetap terbaca
+  di mode gelap dan di opsi terpilih. Rumus panjang digulir di dalam kotaknya, bukan melebarkan halaman.
+*/
+@utility prose-content {
+  --tw-prose-body: currentColor;
+  --tw-prose-headings: currentColor;
+  --tw-prose-lead: currentColor;
+  --tw-prose-links: currentColor;
+  --tw-prose-bold: currentColor;
+  --tw-prose-counters: currentColor;
+  --tw-prose-bullets: currentColor;
+  --tw-prose-quotes: currentColor;
+  --tw-prose-code: currentColor;
+  overflow-wrap: anywhere;
+
+  & .katex-display {
+    overflow: auto hidden;
   }
 }
