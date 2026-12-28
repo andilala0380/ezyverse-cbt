@@ -44,4 +44,4 @@ FE §11.4 menetapkan gambar diunduh ke Cache API, tetapi tidak menyebut cara men
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-28.
