@@ -398,7 +398,8 @@ function Workspace({
       </header>
 
       <div className="mx-auto flex w-full max-w-7xl flex-1 items-start gap-4 p-4">
-        <main ref={content} className="min-w-0 flex-1">
+        {/* Kata yang terlalu lebar pada ukuran besar digulir di sini; tajuk dan tombol tetap di tempat. */}
+        <main ref={content} className="min-w-0 flex-1 overflow-x-auto">
           <div
             ref={attachZoom}
             data-testid="question-zoom"
