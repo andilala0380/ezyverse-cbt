@@ -84,7 +84,7 @@
   "violation": {
     "back": "Kembali",
     "consequence": "Bila jumlahnya mencapai batas, ujian diblokir dan hanya pengawas yang dapat membukanya.",
-    "count": "Pelanggaran ke-{count} dari maksimal {limit}.",
+    "count": "Pelanggaran ke-{strike} dari maksimal {limit}.",
     "recorded": "Pelanggaran ini dicatat untuk pengawas.",
     "title": "Peringatan pelanggaran",
     "type": {

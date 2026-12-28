@@ -86,7 +86,7 @@
   "violation": {
     "back": "Return",
     "consequence": "When the limit is reached, the exam is blocked and only the proctor can unblock it.",
-    "count": "Violation {count} of at most {limit}.",
+    "count": "Violation {strike} of at most {limit}.",
     "recorded": "This violation is recorded for the proctor.",
     "title": "Violation warning",
     "type": {

@@ -33,7 +33,7 @@ export function ViolationDialog({ warning, onBack }: { warning: Warning; onBack:
         </DialogHeader>
         <p role="status" className="font-semibold">
           {strikes
-            ? t("student_exams.violation.count", { count: strikes.count, limit: strikes.limit })
+            ? t("student_exams.violation.count", { strike: strikes.count, limit: strikes.limit })
             : t("student_exams.violation.recorded")}
         </p>
         <p className="text-muted-foreground">{t("student_exams.violation.consequence")}</p>
