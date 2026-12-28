@@ -20,6 +20,9 @@ const AccessControlPage = lazy(() => import("@/features/access-control/pages/Acc
 const MasterDataPage = lazy(() => import("@/features/master/pages/MasterDataPage"));
 const StudentsPage = lazy(() => import("@/features/students/pages/StudentsPage"));
 const StaffPage = lazy(() => import("@/features/staff/pages/StaffPage"));
+const PackagesPage = lazy(() => import("@/features/question-bank/pages/PackagesPage"));
+const PackagePage = lazy(() => import("@/features/question-bank/pages/PackagePage"));
+const QuestionPage = lazy(() => import("@/features/question-bank/pages/QuestionPage"));
 const ExamsPage = lazy(() => import("@/features/exams/pages/ExamsPage"));
 const ExamFormPage = lazy(() => import("@/features/exams/pages/ExamFormPage"));
 
@@ -36,8 +39,21 @@ const STAFF_PERM = "users:view";
 const EXAMS_PERM = "exams:view";
 const EXAMS_CREATE_PERM = "exams:create";
 
+/** Bank soal (PRD 6.4, Q-154): lihat dengan `questions:view`; tindakan lain diatur di halaman. */
+const QUESTIONS_PERM = "questions:view";
+const QUESTION_PATHS = [
+  "question-packages/:id/questions/new",
+  "question-packages/:id/questions/:questionId",
+];
+
 const NAV: NavItem[] = [
   { path: "/admin", labelKey: "common.nav.dashboard", icon: <LayoutGridIcon aria-hidden="true" /> },
+  {
+    path: "/admin/question-packages",
+    labelKey: "common.nav.question_bank",
+    icon: <FileTextIcon aria-hidden="true" />,
+    perm: QUESTIONS_PERM,
+  },
   {
     path: "/admin/exams",
     labelKey: "common.nav.exams",
@@ -77,6 +93,35 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
     <Routes>
       <Route element={<AppLayout title={title || t("common.app.name")} items={NAV} />}>
         <Route index element={<UnderConstruction titleKey="common.pages.admin_home" />} />
+        <Route element={<RequirePermission perm={QUESTIONS_PERM} />}>
+          <Route
+            path="question-packages"
+            element={
+              <Suspense fallback={<Loading />}>
+                <PackagesPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="question-packages/:id"
+            element={
+              <Suspense fallback={<Loading />}>
+                <PackagePage />
+              </Suspense>
+            }
+          />
+          {QUESTION_PATHS.map((path) => (
+            <Route
+              key={path}
+              path={path}
+              element={
+                <Suspense fallback={<Loading />}>
+                  <QuestionPage />
+                </Suspense>
+              }
+            />
+          ))}
+        </Route>
         <Route element={<RequirePermission perm={EXAMS_PERM} />}>
           <Route
             path="exams"

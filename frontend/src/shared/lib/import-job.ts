@@ -32,12 +32,9 @@ export function multipart({ file, key }: Upload) {
 export const hasEnded = (job: Job | undefined) =>
   job?.status === "succeeded" || job?.status === "failed";
 
-/** `send` mengembalikan `job_id`; query `refresh` dimuat ulang setelah job berakhir. */
-export function useImportJob(send: (upload: Upload) => Promise<string>, refresh: QueryKey) {
+/** Memantau job sampai berakhir, lalu query `refresh` dimuat ulang. */
+export function useJob(jobId: string | null, refresh: QueryKey) {
   const client = useQueryClient();
-  const [picked, setPicked] = useState<Upload | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const upload = useMutation({ mutationFn: send, onSuccess: setJobId });
   const job = useQuery({
     queryKey: ["jobs", jobId],
     queryFn: async () => {
@@ -56,6 +53,15 @@ export function useImportJob(send: (upload: Upload) => Promise<string>, refresh:
   useEffect(() => {
     if (ended) void client.invalidateQueries({ queryKey: JSON.parse(refreshKey) as QueryKey });
   }, [ended, jobId, client, refreshKey]);
+  return { job: job.data, jobError: job.error, ended };
+}
+
+/** `send` mengembalikan `job_id`; query `refresh` dimuat ulang setelah job berakhir. */
+export function useImportJob(send: (upload: Upload) => Promise<string>, refresh: QueryKey) {
+  const [picked, setPicked] = useState<Upload | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const upload = useMutation({ mutationFn: send, onSuccess: setJobId });
+  const { job, jobError, ended } = useJob(jobId, refresh);
 
   const { reset } = upload;
   return {
@@ -72,8 +78,8 @@ export function useImportJob(send: (upload: Upload) => Promise<string>, refresh:
     uploadError: upload.error,
     started: jobId !== null,
     ended,
-    job: job.data,
-    jobError: job.error,
+    job,
+    jobError,
     /** Kembali ke pemilihan berkas. */
     restart: () => {
       reset();

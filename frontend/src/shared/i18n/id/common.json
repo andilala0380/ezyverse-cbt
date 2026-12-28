@@ -74,9 +74,13 @@
     "codes": {
       "constraint_violation": "Melanggar aturan pembatasan peran.",
       "duplicate_in_file": "Muncul lebih dari sekali di berkas.",
+      "duplicate_options": "Ada pilihan jawaban yang kembar.",
+      "duplicates": "Soal ini sudah ada di paket.",
       "forbidden": "Anda tidak berwenang mengubah akun ini.",
       "invalid": "Isian tidak valid atau tidak ada di data master.",
+      "missing_answer_key": "Belum ada kunci jawaban.",
       "not_found": "Tidak ada siswa dengan username atau NISN ini.",
+      "package_locked": "Paket sudah dikerjakan siswa.",
       "required": "Wajib diisi.",
       "role_change_not_allowed": "Peran akun yang sudah ada hanya diubah lewat Kontrol Akses.",
       "role_conflict": "Username sudah dipakai akun jenis lain.",
@@ -87,6 +91,8 @@
     "columns": "Kolom berkas",
     "constraints": {
       "cardinality_max_active": "Jumlah pemegang peran ini sudah mencapai batas.",
+      "exact": "Sama persis dengan soal lain.",
+      "similar": "Mirip dengan soal lain.",
       "ssd_student_staff": "Akun siswa ini juga memegang peran staf."
     },
     "counts": {
@@ -128,6 +134,7 @@
     "exams": "Ujian",
     "master": "Data Master",
     "menu": "Menu",
+    "question_bank": "Bank Soal",
     "staff": "Guru & Staf",
     "students": "Siswa",
     "tenants": "Tenant"
@@ -145,6 +152,14 @@
   },
   "pwa": {
     "update_available": "Versi baru tersedia."
+  },
+  "question_type": {
+    "complex_multiple_choice": "Pilihan Ganda Kompleks",
+    "essay": "Uraian",
+    "matching": "Menjodohkan",
+    "multiple_choice": "Pilihan Ganda",
+    "multiple_true_false": "Benar/Salah Majemuk",
+    "true_false": "Benar/Salah"
   },
   "select": {
     "clear": "Kosongkan pilihan",
@@ -181,7 +196,11 @@
   "validation": {
     "compression_ratio": "Berkas ditolak karena rasio kompresinya terlalu tinggi.",
     "duplicate": "Tidak boleh ganda.",
+    "duplicate_options": "Ada isian yang kembar. Setiap isian harus berbeda.",
+    "image_width": "Isi bilangan bulat 50 sampai 1200, atau kosongkan.",
     "invalid": "Isian tidak valid.",
+    "missing_key": "Tandai kunci jawabannya.",
+    "no_questions": "Berkas ini tidak berisi soal.",
     "not_found": "Tidak ditemukan atau sudah dihapus.",
     "prerequisite_scope": "Tidak dipakai ujian ini.",
     "required": "Wajib diisi.",

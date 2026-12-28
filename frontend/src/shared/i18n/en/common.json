@@ -74,9 +74,13 @@
     "codes": {
       "constraint_violation": "Violates the role restrictions.",
       "duplicate_in_file": "Appears more than once in the file.",
+      "duplicate_options": "Some answer options are identical.",
+      "duplicates": "This question already exists in the package.",
       "forbidden": "You are not allowed to change this account.",
       "invalid": "Invalid value or not found in master data.",
+      "missing_answer_key": "There is no answer key.",
       "not_found": "No student has this username or NISN.",
+      "package_locked": "Students have already worked on this package.",
       "required": "Required.",
       "role_change_not_allowed": "The role of an existing account can only be changed in Access Control.",
       "role_conflict": "The username belongs to another kind of account.",
@@ -87,6 +91,8 @@
     "columns": "File columns",
     "constraints": {
       "cardinality_max_active": "This role already has the maximum number of holders.",
+      "exact": "Exact match of another question.",
+      "similar": "Similar to another question.",
       "ssd_student_staff": "This student account also holds a staff role."
     },
     "counts": {
@@ -128,6 +134,7 @@
     "exams": "Exams",
     "master": "Master Data",
     "menu": "Menu",
+    "question_bank": "Question Bank",
     "staff": "Teachers & Staff",
     "students": "Students",
     "tenants": "Tenants"
@@ -145,6 +152,14 @@
   },
   "pwa": {
     "update_available": "A new version is available."
+  },
+  "question_type": {
+    "complex_multiple_choice": "Complex Multiple Choice",
+    "essay": "Essay",
+    "matching": "Matching",
+    "multiple_choice": "Multiple Choice",
+    "multiple_true_false": "Multiple True/False",
+    "true_false": "True/False"
   },
   "select": {
     "clear": "Clear selection",
@@ -181,7 +196,11 @@
   "validation": {
     "compression_ratio": "The file was rejected because its compression ratio is too high.",
     "duplicate": "Must not be repeated.",
+    "duplicate_options": "Some entries are identical. Each entry must be different.",
+    "image_width": "Enter a whole number from 50 to 1200, or leave it empty.",
     "invalid": "This value is not valid.",
+    "missing_key": "Mark the answer key.",
+    "no_questions": "This file contains no questions.",
     "not_found": "Not found or already deleted.",
     "prerequisite_scope": "Not used by this exam.",
     "required": "This field is required.",

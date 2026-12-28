@@ -11,6 +11,7 @@ import enCommon from "./en/common.json";
 import enErrors from "./en/errors.json";
 import enExams from "./en/exams.json";
 import enMaster from "./en/master.json";
+import enQuestionBank from "./en/question_bank.json";
 import enStaff from "./en/staff.json";
 import enStudentExams from "./en/student_exams.json";
 import enStudents from "./en/students.json";
@@ -21,6 +22,7 @@ import idCommon from "./id/common.json";
 import idErrors from "./id/errors.json";
 import idExams from "./id/exams.json";
 import idMaster from "./id/master.json";
+import idQuestionBank from "./id/question_bank.json";
 import idStaff from "./id/staff.json";
 import idStudentExams from "./id/student_exams.json";
 import idStudents from "./id/students.json";
@@ -48,6 +50,7 @@ void i18n
         errors: idErrors,
         exams: idExams,
         master: idMaster,
+        question_bank: idQuestionBank,
         staff: idStaff,
         student_exams: idStudentExams,
         students: idStudents,
@@ -60,6 +63,7 @@ void i18n
         errors: enErrors,
         exams: enExams,
         master: enMaster,
+        question_bank: enQuestionBank,
         staff: enStaff,
         student_exams: enStudentExams,
         students: enStudents,
@@ -76,6 +80,7 @@ void i18n
       "errors",
       "exams",
       "master",
+      "question_bank",
       "staff",
       "student_exams",
       "students",

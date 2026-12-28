@@ -16,6 +16,16 @@ describe("pola form (FE §17)", () => {
     expect(good).toEqual({ values: { name: "SMA", slug: "a" }, errors: {} });
   });
 
+  it("resolver zod: galat di dalam daftar mengikuti jalur field-nya", async () => {
+    const rows = z.object({ rows: z.array(z.object({ name: z.string().min(1, "required") })) });
+    const { errors } = await zodResolver(rows)({ rows: [{ name: "a" }, { name: "" }] }, undefined, {
+      fields: {},
+      shouldUseNativeValidation: false,
+    });
+    expect(errors.rows?.[0]).toBeUndefined();
+    expect(errors.rows?.[1]?.name?.message).toBe("required");
+  });
+
   it("galat 422 details.fields dipetakan ke field yang dikenal saja", () => {
     const setError = vi.fn();
     const error = new ApiError(422, {

@@ -5,20 +5,32 @@ import type { ZodType } from "zod";
 
 import { ApiError } from "@/shared/lib/api-client";
 
+type Issue = { type: string; message: string };
+
+/** Menaruh galat di jalurnya (`options`, 1, `content`) seperti bentuk `errors` react-hook-form. */
+function putError(errors: object, path: readonly PropertyKey[], issue: Issue): void {
+  let node = errors as Record<PropertyKey, unknown>;
+  path.slice(0, -1).forEach((key, index) => {
+    node[key] ??= typeof path[index + 1] === "number" ? [] : {};
+    node = node[key] as Record<PropertyKey, unknown>;
+  });
+  const last = path.at(-1);
+  if (last !== undefined) node[last] ??= issue;
+}
+
 /**
- * Resolver untuk form datar (satu tingkat field). Pesan galat zod berisi kode validasi
- * (`required`, `invalid`, …) yang ditampilkan lewat `common.validation.<kode>`.
+ * Resolver zod. Pesan galat zod berisi kode validasi (`required`, `invalid`, …) yang ditampilkan
+ * lewat `common.validation.<kode>`.
  */
 export function zodResolver<T extends FieldValues>(schema: ZodType<T>): Resolver<T> {
   return async (values) => {
     const result = await schema.safeParseAsync(values);
     if (result.success) return { values: result.data, errors: {} };
-    const errors: Record<string, { type: string; message: string }> = {};
+    const errors: FieldErrors<T> = {};
     for (const issue of result.error.issues) {
-      const field = issue.path.join(".");
-      errors[field] ??= { type: issue.code, message: issue.message };
+      putError(errors, issue.path, { type: issue.code, message: issue.message });
     }
-    return { values: {}, errors: errors as FieldErrors<T> };
+    return { values: {}, errors };
   };
 }
 
