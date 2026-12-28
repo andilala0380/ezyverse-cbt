@@ -1,6 +1,7 @@
 -- Data ujian sintetis untuk E2E alur 2 (FE §19, F1-13.3) di tenant sekolah-a: `e2e-siswa` menjadi siswa
 -- kelas XII-E2E, dan `e2e-admin` memiliki paket berisi 10 soal pilihan ganda. Ujiannya dibuat setiap
--- jalan oleh `frontend/e2e/exam-offline.spec.ts`. Dijalankan setelah `users.sql`; aman dijalankan ulang.
+-- jalan oleh `frontend/e2e/exam-*.spec.ts` dan `anticheat.spec.ts`. Dijalankan setelah `users.sql`; aman
+-- dijalankan ulang.
 -- `card_password_enc` berisi nol: password Kartu Login akun ini tidak dapat dibaca.
 
 INSERT INTO classes (tenant_id, id, class_code, grade_level)
@@ -30,6 +31,11 @@ INSERT INTO question_packages (tenant_id, id, code, name, subject_id, grade_leve
 VALUES ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e056', 'E2E-XII-E2E-001',
         'Paket E2E', '0193a000-0000-7000-8000-000000e2e053', 12, '0193a000-0000-7000-8000-000000e2e054',
         '0193a000-0000-7000-8000-000000e2e013')
+ON CONFLICT DO NOTHING;
+
+-- Kode di atas memakai nomor 1, jadi paket berikutnya yang dibuat lewat API mulai dari 2.
+INSERT INTO question_package_counters (tenant_id, prefix, last_number)
+VALUES ('0193a000-0000-7000-8000-00000000a001', 'E2E-XII-E2E', 1)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO questions (tenant_id, id, package_id, type, content, sort_order, created_by)
