@@ -88,6 +88,12 @@ export default tseslint.config(
   },
   { files: ["**/*.tsx"], ...jsxA11y.flatConfigs.recommended },
   {
+    // Q-148 (a): sistem belum punya berkas takarir untuk audio dan video soal; guru menulis transkrip
+    // di wacana. Hanya untuk pemutar ini; pemutar lain tetap wajib bertakarir.
+    files: ["src/shared/lib/markdown/media-view.tsx"],
+    rules: { "jsx-a11y/media-has-caption": "off" },
+  },
+  {
     files: ["src/features/**/*.{ts,tsx}", "src/areas/**/*.{ts,tsx}"],
     plugins: { i18next },
     rules: {
