@@ -28,9 +28,29 @@
     "finished": "No finished exams yet.",
     "ongoing": "No exams in progress."
   },
+  "finish": {
+    "closed": "The submission period has ended. Contact the proctor.",
+    "confirm": "Yes, submit",
+    "description": "Submitted answers can no longer be changed.",
+    "doubtful": "{total, plural, one {# question is still marked doubtful.} other {# questions are still marked doubtful.}}",
+    "empty": "{total, plural, one {# question is unanswered.} other {# questions are unanswered.}}",
+    "incomplete": "The exam cannot be submitted yet. Use the question numbers to complete these first.",
+    "retrying": "Connection problem. Submission is retried automatically every 10 seconds.",
+    "sending": "Submitting…",
+    "time_up": "Time is up",
+    "time_up_sending": "Your answers are being sent and the exam is being submitted. Do not close this page.",
+    "title": "Submit the exam?",
+    "unsent": "Some answers are not saved on the server yet. Check your connection, then try again."
+  },
   "list": {
     "retry": "Try again",
     "title": "Exams"
+  },
+  "result": {
+    "hidden": "The score is not shown. Ask your teacher.",
+    "may_change": "The score may change after essay questions are graded.",
+    "score": "Score",
+    "submitted": "The exam has been submitted."
   },
   "rules": {
     "autosave": "Answers are saved automatically.",
@@ -54,6 +74,45 @@
     "ongoing": "In progress"
   },
   "work": {
-    "title": "Taking the exam"
+    "blocked": "The exam is blocked. Contact the proctor to unblock it.",
+    "clock": "Time {time}",
+    "doubtful": "Doubtful",
+    "essay_placeholder": "Write your answer here",
+    "false": "False",
+    "finish": "Finish",
+    "matching_choices": "Matching choices",
+    "matching_empty": "Choose a match",
+    "next": "Next",
+    "no_questions": "This exam has no questions. Contact the proctor.",
+    "not_running": "The exam is not in progress for you. Open it again from the exam list.",
+    "panel": "Question numbers",
+    "panel_item": "Question {number}, {status}",
+    "panel_toggle": "Show or hide question numbers",
+    "photo": "Photo of {name}",
+    "position": "Question {number} of {total}",
+    "previous": "Previous",
+    "question": "Question {number}",
+    "save": {
+      "failing": "{total, plural, one {# answer is not saved yet. It is resent automatically.} other {# answers are not saved yet. They are resent automatically.}}",
+      "rejected": "The server rejected this answer. Enter it again.",
+      "saved": "All answers saved",
+      "saving": "Saving…"
+    },
+    "status": {
+      "answered": "answered",
+      "doubtful": "doubtful",
+      "empty": "unanswered"
+    },
+    "time_left": "Time left",
+    "time_low": "Less than 5 minutes left.",
+    "true": "True",
+    "type": {
+      "complex_multiple_choice": "Complex Multiple Choice",
+      "essay": "Essay",
+      "matching": "Matching",
+      "multiple_choice": "Multiple Choice",
+      "multiple_true_false": "Multiple True/False",
+      "true_false": "True/False"
+    }
   }
 }

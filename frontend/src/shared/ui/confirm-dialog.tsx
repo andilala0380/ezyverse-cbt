@@ -20,6 +20,7 @@ export function ConfirmDialog({
   confirmLabel,
   destructive = false,
   pending = false,
+  blocked = false,
   error,
   onConfirm,
   onCancel,
@@ -31,6 +32,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   destructive?: boolean;
   pending?: boolean;
+  /** Syarat belum terpenuhi: hanya bisa dibatalkan. Alasannya ditulis di `children`. */
+  blocked?: boolean;
   /** Pesan galat dari server. */
   error?: string | null;
   onConfirm: () => void;
@@ -58,7 +61,7 @@ export function ConfirmDialog({
           <Button
             variant={destructive ? "destructive" : "default"}
             onClick={onConfirm}
-            disabled={pending}
+            disabled={pending || blocked}
           >
             {confirmLabel}
           </Button>

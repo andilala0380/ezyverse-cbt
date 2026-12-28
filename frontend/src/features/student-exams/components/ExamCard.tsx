@@ -1,5 +1,5 @@
 // Kartu ujian siswa (PRD STU-01; Q-133 a): ringkasan, jendela dalam zona waktu tenant, lencana status,
-// token monospace bila server mengirimnya, dan satu tombol sesuai status dan jendela.
+// nilai (STU-12) dan token monospace bila server mengirimnya, dan satu tombol sesuai status dan jendela.
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
@@ -9,6 +9,7 @@ import { Badge } from "@/shared/ui/badge";
 import { Button, buttonVariants } from "@/shared/ui/button";
 
 import type { StudentExam } from "../api";
+import { formatScore } from "../score";
 import { actionOf, isMissed } from "../tabs";
 
 const STATUS_VARIANT = {
@@ -64,6 +65,12 @@ export function ExamCard({
         <dd>{t("student_exams.card.minutes", { total: exam.duration_minutes })}</dd>
         <dt className="text-muted-foreground">{t("student_exams.card.questions")}</dt>
         <dd>{t("student_exams.card.question_count", { total: exam.question_count })}</dd>
+        {typeof exam.final_score === "number" ? (
+          <>
+            <dt className="text-muted-foreground">{t("student_exams.result.score")}</dt>
+            <dd className="font-semibold">{formatScore(exam.final_score, i18n.language)}</dd>
+          </>
+        ) : null}
         {exam.token ? (
           <>
             <dt className="text-muted-foreground">{t("student_exams.card.token")}</dt>

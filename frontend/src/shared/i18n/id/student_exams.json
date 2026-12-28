@@ -26,9 +26,29 @@
     "finished": "Belum ada ujian yang selesai.",
     "ongoing": "Tidak ada ujian yang sedang berlangsung."
   },
+  "finish": {
+    "closed": "Batas waktu pengumpulan sudah lewat. Hubungi pengawas.",
+    "confirm": "Ya, Kumpulkan",
+    "description": "Jawaban yang sudah dikumpulkan tidak dapat diubah lagi.",
+    "doubtful": "{total, plural, other {# soal masih ditandai ragu-ragu.}}",
+    "empty": "{total, plural, other {# soal belum dijawab.}}",
+    "incomplete": "Ujian belum dapat dikumpulkan. Lengkapi dulu soal berikut lewat panel nomor soal.",
+    "retrying": "Koneksi bermasalah. Pengumpulan dicoba lagi otomatis setiap 10 detik.",
+    "sending": "Mengumpulkan…",
+    "time_up": "Waktu habis",
+    "time_up_sending": "Jawaban Anda sedang dikirim dan ujian dikumpulkan. Jangan tutup halaman ini.",
+    "title": "Kumpulkan ujian?",
+    "unsent": "Sebagian jawaban belum tersimpan di server. Periksa koneksi, lalu coba lagi."
+  },
   "list": {
     "retry": "Coba lagi",
     "title": "Daftar ujian"
+  },
+  "result": {
+    "hidden": "Nilai tidak ditampilkan. Tanyakan kepada guru.",
+    "may_change": "Nilai dapat berubah setelah soal uraian dikoreksi.",
+    "score": "Nilai",
+    "submitted": "Ujian sudah dikumpulkan."
   },
   "rules": {
     "autosave": "Jawaban tersimpan otomatis.",
@@ -52,6 +72,45 @@
     "ongoing": "Berlangsung"
   },
   "work": {
-    "title": "Pengerjaan ujian"
+    "blocked": "Ujian diblokir. Hubungi pengawas untuk membukanya.",
+    "clock": "Jam {time}",
+    "doubtful": "Ragu-ragu",
+    "essay_placeholder": "Tulis jawaban di sini",
+    "false": "Salah",
+    "finish": "Selesai",
+    "matching_choices": "Pilihan pasangan",
+    "matching_empty": "Pilih pasangan",
+    "next": "Berikutnya",
+    "no_questions": "Ujian ini tidak punya soal. Hubungi pengawas.",
+    "not_running": "Ujian tidak sedang berlangsung untuk Anda. Buka lagi dari daftar ujian.",
+    "panel": "Nomor soal",
+    "panel_item": "Soal {number}, {status}",
+    "panel_toggle": "Tampilkan atau sembunyikan nomor soal",
+    "photo": "Foto {name}",
+    "position": "Soal {number} dari {total}",
+    "previous": "Sebelumnya",
+    "question": "Soal {number}",
+    "save": {
+      "failing": "{total, plural, other {# jawaban belum tersimpan. Dikirim ulang otomatis.}}",
+      "rejected": "Jawaban soal ini ditolak server. Isi ulang jawabannya.",
+      "saved": "Semua jawaban tersimpan",
+      "saving": "Menyimpan…"
+    },
+    "status": {
+      "answered": "dijawab",
+      "doubtful": "ragu-ragu",
+      "empty": "belum dijawab"
+    },
+    "time_left": "Sisa waktu",
+    "time_low": "Sisa waktu kurang dari 5 menit.",
+    "true": "Benar",
+    "type": {
+      "complex_multiple_choice": "Pilihan Ganda Kompleks",
+      "essay": "Uraian",
+      "matching": "Menjodohkan",
+      "multiple_choice": "Pilihan Ganda",
+      "multiple_true_false": "Benar/Salah Majemuk",
+      "true_false": "Benar/Salah"
+    }
   }
 }
