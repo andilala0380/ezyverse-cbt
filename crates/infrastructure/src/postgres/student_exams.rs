@@ -20,6 +20,7 @@ use domain::exam::{ExamId, ExamToken};
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::master::SubjectId;
+use domain::media::MediaAssetId;
 use domain::participant::{ParticipantId, ParticipantStatus};
 use domain::question_bank::{PassageId, QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
@@ -57,7 +58,8 @@ impl PgStudentExams {
     ) -> Result<Vec<StudentExam>, StudentExamPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let rows = sqlx::query!(
-            r#"SELECT e.id, s.id AS student_id, e.title, e.subject_id,
+            r#"SELECT e.id, s.id AS student_id, s.name AS student_name,
+                      s.photo_asset_id AS "student_photo?", e.title, e.subject_id,
                       sub.name AS subject_name, et.name AS exam_type_name, e.duration_minutes,
                       (SELECT count(*)
                          FROM exam_questions eq
@@ -101,6 +103,8 @@ impl PgStudentExams {
                 Ok(StudentExam {
                     id: ExamId::from_uuid(row.id),
                     student: StudentId::from_uuid(row.student_id),
+                    student_name: row.student_name,
+                    student_photo: row.student_photo.map(MediaAssetId::from_uuid),
                     title: row.title,
                     subject_id: SubjectId::from_uuid(row.subject_id),
                     subject_name: row.subject_name,

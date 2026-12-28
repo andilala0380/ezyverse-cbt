@@ -256,6 +256,8 @@ async fn peserta_menurut_kelas_agama_sesi_akun_aktif_dan_ujian_belum_dihapus() {
     let pas = &exams[1];
     assert_eq!(pas.id, ExamId::from_uuid(UJIAN_1));
     assert_eq!(pas.student, StudentId::from_uuid(student(1)));
+    assert_eq!(pas.student_name, "Siswa Sintetis 1");
+    assert_eq!(pas.student_photo, None);
     assert_eq!(
         (pas.subject_name.as_str(), pas.exam_type_name.as_str()),
         ("Matematika", "PAS")

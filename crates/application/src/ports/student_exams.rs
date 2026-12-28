@@ -11,6 +11,7 @@ use domain::exam::{ExamId, ExamToken};
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::master::SubjectId;
+use domain::media::MediaAssetId;
 use domain::participant::{ParticipantId, ParticipantStatus};
 use domain::question_bank::{PassageId, QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
@@ -36,6 +37,9 @@ impl StudentExamPortError {
 pub struct StudentExam {
     pub id: ExamId,
     pub student: StudentId,
+    pub student_name: String,
+    /// Foto siswa (MST-03); `None` bila belum ada.
+    pub student_photo: Option<MediaAssetId>,
     pub title: String,
     pub subject_id: SubjectId,
     pub subject_name: String,

@@ -3,14 +3,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { serverNow, serverOffset } from "@/shared/lib/server-clock";
+import { ApiError } from "@/shared/lib/api-client";
+import { serverNow, serverOffset, syncClock } from "@/shared/lib/server-clock";
 
-import { listStudentExams, startExam } from "./api";
+import {
+  getExamState,
+  getPaper,
+  listStudentExams,
+  startExam,
+  type StudentExams,
+  submitExam,
+} from "./api";
 import { nextBoundary } from "./tabs";
 
 export const studentExamKeys = {
   all: ["student-exams"] as const,
   list: ["student-exams", "list"] as const,
+  paper: (id: string) => ["student-exams", "paper", id] as const,
+  state: (id: string) => ["student-exams", "state", id] as const,
 };
 
 /** Batas setTimeout browser (~24,8 hari); jendela lebih jauh ditangani fokus berikutnya. */
@@ -42,5 +52,63 @@ export function useStartExam(id: string) {
   return useMutation({
     mutationFn: (token: string) => startExam(id, token),
     onSuccess: () => client.invalidateQueries({ queryKey: studentExamKeys.all }),
+  });
+}
+
+/** Paper dan state halaman pengerjaan; selalu diambil baru dan tidak disimpan setelah ditinggalkan. */
+export function usePaper(id: string) {
+  return useQuery({
+    queryKey: studentExamKeys.paper(id),
+    queryFn: () => getPaper(id),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: retryTransient,
+  });
+}
+
+/** Dimuat ulang saat jendela fokus dan koneksi pulih (Q-149), agar tenggat dan status terbaru. */
+export function useExamState(id: string) {
+  return useQuery({
+    queryKey: studentExamKeys.state(id),
+    queryFn: async () => {
+      const data = await getExamState(id);
+      return { ...data, clock: syncClock(data.server_now) };
+    },
+    staleTime: 0,
+    gcTime: 0,
+    // Saat offline permintaan gagal, bukan menggantung, sehingga waktu habis tetap diproses.
+    networkMode: "always",
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    retry: retryTransient,
+  });
+}
+
+/** Galat dengan arti tetap tidak diulang; gangguan jaringan dan server diulang dua kali. */
+function retryTransient(failures: number, error: Error): boolean {
+  return failures < 2 && !(error instanceof ApiError && error.status < 500);
+}
+
+export function useSubmitExam(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => submitExam(id, key),
+    networkMode: "always",
+    onSuccess: (done) => {
+      // Halaman hasil membaca daftar; isinya langsung diperbarui, lalu dimuat ulang.
+      client.setQueryData<StudentExams>(
+        studentExamKeys.list,
+        (list) =>
+          list && {
+            ...list,
+            items: list.items.map((exam) =>
+              exam.id === id
+                ? { ...exam, status: done.status, final_score: done.final_score ?? null }
+                : exam,
+            ),
+          },
+      );
+      void client.invalidateQueries({ queryKey: studentExamKeys.list });
+    },
   });
 }
