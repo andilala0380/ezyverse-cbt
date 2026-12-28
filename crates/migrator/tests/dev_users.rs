@@ -1,5 +1,6 @@
 //! F0-24: `dev-password-hash` hanya di development, dan `dev/e2e/users.sql` membuat akun E2E yang
-//! aman dijalankan ulang. PostgreSQL asli lewat testcontainers; password sintetis.
+//! aman dijalankan ulang. F1-13.3: begitu juga data ujian `dev/e2e/exam.sql`. PostgreSQL asli lewat
+//! testcontainers; password sintetis.
 
 use infrastructure::password::{PasswordHasher, Verification};
 use migrator::dev_users::{DevUsersError, dev_password_hash};
@@ -12,6 +13,7 @@ use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 
 const SEED_TENANTS: &str = include_str!("../../../dev/seed/001-tenants.sql");
 const E2E_USERS: &str = include_str!("../../../dev/e2e/users.sql");
+const E2E_EXAM: &str = include_str!("../../../dev/e2e/exam.sql");
 const PASSWORD: &str = "uji-password-dev";
 
 fn config() -> PasswordHashConfig {
@@ -127,6 +129,10 @@ async fn akun_e2e_dibuat_dan_aman_diulang() {
             .execute(&mut su)
             .await
             .expect("akun e2e");
+        sqlx::raw_sql(E2E_EXAM)
+            .execute(&mut su)
+            .await
+            .expect("data ujian e2e");
     }
 
     let users: Vec<(String, String, String)> =
@@ -165,4 +171,28 @@ async fn akun_e2e_dibuat_dan_aman_diulang() {
     .await
     .expect("baca DSD");
     assert_eq!(dsd, [(2, 1)]);
+
+    // Satu siswa berkelas untuk `e2e-siswa`, dan paket `e2e-admin` dengan 10 soal, masing-masing
+    // empat pilihan dan satu kunci.
+    let student: (String, String) = sqlx::query_as(
+        "SELECT u.username, c.class_code FROM students s
+             JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+             JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id",
+    )
+    .fetch_one(&mut su)
+    .await
+    .expect("baca siswa");
+    assert_eq!(student, ("e2e-siswa".to_owned(), "XII-E2E".to_owned()));
+    let questions: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT u.username, count(o.id), count(o.id) FILTER (WHERE o.is_correct)
+         FROM questions q
+             JOIN question_packages p ON p.tenant_id = q.tenant_id AND p.id = q.package_id
+             JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
+             JOIN question_options o ON o.tenant_id = q.tenant_id AND o.question_id = q.id
+         GROUP BY q.id, u.username",
+    )
+    .fetch_all(&mut su)
+    .await
+    .expect("baca soal");
+    assert_eq!(questions, vec![("e2e-admin".to_owned(), 4, 1); 10]);
 }
