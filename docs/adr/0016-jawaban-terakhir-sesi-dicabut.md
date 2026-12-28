@@ -32,4 +32,4 @@ Aturan lain tidak berubah: izin, kepemilikan peserta, batas waktu, dan versi jaw
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-28.

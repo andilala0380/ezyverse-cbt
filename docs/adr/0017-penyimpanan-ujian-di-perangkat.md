@@ -50,4 +50,4 @@ F1-14.2 menambah jenis pelanggaran dan indikasi ke `outbox`.
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-28.
