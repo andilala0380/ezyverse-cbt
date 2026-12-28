@@ -1539,7 +1539,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Dukung takarir sekarang: berkas `.vtt` dapat diunggah dan dikaitkan ke media. Ini mengubah PRD QB-06, tabel media, API upload, dan editor, sehingga F1-05.5, F1-13.2, dan F1-15.3 menunggu.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
 
-## Q-149 · OPEN · 2026-12-28
+## Q-149 · ANSWERED · 2026-12-28
 - Tugas: F1-13.2 (termasuk STU-12 atas keputusan pemilik produk, 2026-12-28); memengaruhi F1-13.3 (antrean offline), F1-13.4 (zoom), F1-14.2 (anti-cheat klien), F2 (Tambah Waktu)
 - Dokumen: PRD STU-03 (panel nomor soal, ragu-ragu dengan keyboard, timer, jam, foto siswa, label tipe soal), STU-05, STU-12, STU-14; FE §11.1 (konfirmasi selesai → halaman hasil), §11.2, §11.3; Q-132, Q-133, Q-145, Q-146; kode v1.6 `pages/student/ExamWorkspace.tsx` (commit `bddbeec`)
 - Pertanyaan: (1) Tidak ada respons untuk siswa yang memuat nama dan foto siswa. Dari mana halaman ujian mengambilnya? (2) PRD tidak menyebut syarat menekan *Selesai*. v1.6 menolak pengumpulan bila masih ada soal kosong atau ragu-ragu. Apakah tetap begitu? (3) Bagaimana jawaban disimpan sebelum antrean offline F1-13.3 ada? (4) Apa isi halaman hasil?
@@ -1554,4 +1554,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Hasil** di `/exam/{id}/hasil`: judul, keterangan sudah dikumpulkan, dan nilai dua desimal (misalnya 66,67) bila server mengirimnya; selain itu "Nilai tidak ditampilkan. Tanyakan kepada guru." Keterangan bahwa nilai dapat berubah setelah uraian dikoreksi selalu tampil bersama nilai. Kartu di tab *Selesai* juga menampilkan nilai.
   - (b) Seperti (a), tetapi siswa boleh mengumpulkan walaupun masih ada soal kosong atau ragu-ragu, setelah peringatan yang menyebut jumlahnya.
   - (c) Seperti (a), tetapi F1-13.2 menunggu dan digabung dengan F1-13.3, sehingga jawaban langsung disimpan di Dexie sejak awal. PR lebih besar.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-28.
