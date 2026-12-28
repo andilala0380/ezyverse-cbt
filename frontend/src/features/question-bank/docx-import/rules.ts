@@ -1,6 +1,13 @@
 // Pola pengenal format soal Word, diporting dari parser v1.6 (`docxQuestionParser.ts`; Q-155 opsi a).
 // Perubahan dari v1.6 disebut di komentar masing-masing pola.
-import type { Rich } from "./rich";
+import { Rich } from "./rich";
+
+/**
+ * Penanda tak terlihat (spasi tanpa lebar) yang ditulis export di depan isi yang mirip penanda soal,
+ * opsi, atau kunci, dan di depan `=` pemisah pasangan (Q-156 opsi a). Isi bertanda tidak dicocokkan
+ * dengan pola apa pun; berkas tanpa penanda dibaca seperti biasa.
+ */
+export const LITERAL = "\u200B";
 
 /** `[SOAL]`, `[SOAL 1]`, `=== SOAL`, `### SOAL`, `Soal 1`, `Butir Soal 1`. */
 export const EXPLICIT_HEADER =
@@ -25,6 +32,8 @@ const label = (words: string) => new RegExp(`^${BOLD}(?:${words})${BOLD}\\s*[:=]
 
 export const TYPE_FIELD = field(TYPE_WORDS);
 export const LEVEL_FIELD = field(LEVEL_WORDS);
+/** Ditulis export bila bobotnya bukan 1 (Q-156 opsi a); nilai lain dianggap isi soal. */
+export const WEIGHT_LINE = /^bobot\s*[:=]\s*(\d+(?:[.,]\d{1,2})?)$/i;
 export const KEY_FIELD = field(KEY_WORDS);
 export const NOTE_FIELD = field(NOTE_WORDS);
 export const STEM_FIELD = field("(?:pertanyaan|soal|stimulus)");
@@ -47,6 +56,8 @@ export const INLINE_KEY = new RegExp(
 export const OPTION = /^\s*(?:\*\*)?(?:[([]\s*)?([A-Ea-e])(?:\s*[)\]]|[.):]|\s*-)\s*(?:\*\*)?\s*/;
 /** Label F–J: v1.6 berhenti di E, sedangkan v2 menerima 10 opsi; dipakai hanya bila berurutan. */
 export const LATE_OPTION = /^\s*(?:\*\*)?(?:[([]\s*)?([F-Jf-j])(?:\s*[)\]]|[.):])\s*(?:\*\*)?\s*/;
+/** `A. ` milik export yang isinya bertanda; pernyataan ke-11 sampai ke-20 berlabel K sampai T. */
+export const LITERAL_OPTION = new RegExp(`^\\s*([A-T])\\.\\s${LITERAL}`);
 const STATEMENT = /^(?:\*\*)?(?:[([]\s*)?[A-Ja-j](?:\s*[)\]]|[.):])\s*(?:\*\*)?\s*/;
 
 export const letter = (index: number) => String.fromCharCode(65 + index);
@@ -93,10 +104,17 @@ export function keyLetters(key: string): string[] {
 export const KEY_ONLY =
   /^(?:benar|salah|true|false|[A-JSa-js](?:\s*(?:[,;/&\s]|dan)\s*[A-JSa-js])*)\.?$/i;
 
-/** Pernyataan B/S Majemuk tanpa label, beserta kunci di akhir barisnya (`Pernyataan = B`). */
-export function statementOf(line: Rich): { content: Rich; correct: boolean | null } {
+/**
+ * Pernyataan B/S Majemuk beserta kunci di akhir barisnya (`Pernyataan = B`). Labelnya dibuang di sini
+ * bila belum dikenali sebagai opsi (`labelled`).
+ */
+export function statementOf(
+  line: Rich,
+  labelled: boolean,
+): { content: Rich; correct: boolean | null } {
   const trimmed = line.trim();
-  const body = trimmed.after(STATEMENT.exec(trimmed.text)?.[0].length ?? 0);
+  const label = labelled ? null : STATEMENT.exec(trimmed.text);
+  const body = trimmed.after(label?.[0].length ?? 0);
   const equals = body.text.lastIndexOf("=");
   const correct = equals >= 0 ? truth(body.text.slice(equals + 1)) : null;
   return {
@@ -131,6 +149,41 @@ export function inlineOptions(
     return { label: name, content: content.without(found.index, content.text.length).trim() };
   });
   return { lead: line.slice(0, first.start).trim(), options, key };
+}
+
+/** Pola yang memberi arti khusus pada satu baris di dalam blok soal. */
+const MEANINGFUL = [
+  EXPLICIT_HEADER,
+  TYPE_FIELD,
+  LEVEL_FIELD,
+  KEY_FIELD,
+  NOTE_FIELD,
+  STEM_FIELD,
+  STEM_LABEL,
+  OPTIONS_LABEL,
+  PAIRS_LABEL,
+  OPTION,
+];
+/** Tabel yang memuat baris seperti ini bukan tabel data. */
+export const hasMeaning = (text: string) =>
+  NUMBERED_HEADER.test(text) || MEANINGFUL.some((pattern) => pattern.test(text));
+
+/** Baris isi yang tidak akan terbaca sebagai isi biasa, sehingga export memberinya penanda. */
+export const needsLiteral = (text: string) =>
+  text.startsWith(LITERAL) ||
+  [...MEANINGFUL, FOOTER, SUMMARY_LABEL, WEIGHT_LINE, LATE_OPTION].some((pattern) =>
+    pattern.test(text),
+  ) ||
+  inlineOptions(Rich.of(text)) !== null;
+/** Sama, untuk isi di belakang label opsi. */
+export const needsLiteralOption = (text: string) =>
+  needsLiteral(text) || INLINE_KEY.test(text) || inlineOptions(Rich.of(`A. ${text}`)) !== null;
+
+/** Posisi `=` pemisah pasangan: yang bertanda, atau yang pertama di luar rumus `$…$`. */
+export function pairSeparator(text: string): number {
+  const marked = text.indexOf(`${LITERAL}=`);
+  if (marked >= 0) return marked + 1;
+  return text.replace(/\$[^$]*\$/g, (math) => " ".repeat(math.length)).indexOf("=");
 }
 
 /**

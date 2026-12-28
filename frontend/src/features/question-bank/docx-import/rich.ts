@@ -18,7 +18,9 @@ export interface ImageRef {
 /** Isi yang tidak dapat diubah menjadi teks: rumus Equation Word dan simbol font khusus. */
 export type Unreadable = "equation" | "symbol";
 
-type Atom = { char: string; style: Style } | { image: ImageRef } | { unreadable: Unreadable };
+/** `gap` = spasi antara gambar dan teks di tepi baris; bukan bagian `text` agar pola tetap cocok. */
+type Atom =
+  { char: string; style: Style } | { image: ImageRef } | { unreadable: Unreadable } | { gap: true };
 
 /** Rujukan gambar sementara di isi soal, diganti ID media setelah diunggah. */
 const PLACEHOLDER = "docx-";
@@ -115,10 +117,18 @@ export class Rich {
     return this.without(0, length);
   }
 
-  /** Membuang spasi di kedua tepi teks; gambar di luar spasi itu dipertahankan. */
+  /** Membuang spasi di kedua tepi teks; gambar di luar spasi itu, beserta jaraknya, dipertahankan. */
   trim(): Rich {
-    const start = this.text.length - this.text.trimStart().length;
-    return this.without(this.text.trimEnd().length, this.text.length).without(0, start);
+    const first = this.indexOf(this.text.length - this.text.trimStart().length);
+    const last = this.indexOf(this.text.trimEnd().length - 1);
+    const isImage = (atom: Atom) => "image" in atom;
+    return new Rich(
+      this.atoms.flatMap((atom, at): Atom[] => {
+        if (!("char" in atom) || (at >= first && at <= last)) return [atom];
+        const outside = at < first ? this.atoms.slice(0, at) : this.atoms.slice(at + 1);
+        return outside.some(isImage) ? [{ gap: true }] : [];
+      }),
+    );
   }
 
   get images(): ImageRef[] {
@@ -158,6 +168,7 @@ export class Rich {
           )
           .join("");
       }
+      if ("gap" in first) return " ";
       if (!("char" in first)) return "";
       if (!first.style.vert) return plain(new Rich(atoms).text, after(atoms));
       const scripts = groups(atoms, (atom) => styleOf(atom).vert).map((group) => {
@@ -168,7 +179,7 @@ export class Rich {
       return math ? latex : `$${latex}$`;
     };
     const kind = (atom: Atom) =>
-      "image" in atom ? "image" : "char" in atom ? (atom.style.vert ? "vert" : "text") : "other";
+      "char" in atom ? (atom.style.vert ? "vert" : "text") : Object.keys(atom)[0];
     const leaves = (atoms: Atom[]) => groups(atoms, kind).map(leaf).join("");
     if (!emphasis) return leaves([...this.atoms]).trim();
     return groups(this.atoms, (atom) => Boolean(styleOf(atom).bold))
