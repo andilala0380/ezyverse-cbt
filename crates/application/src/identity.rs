@@ -49,8 +49,13 @@ fn required(fields: &[&str]) -> AppError {
     )
 }
 
+/// Lama perangkat yang dikeluarkan masih boleh menyimpan jawaban (Q-151, ADR-0016): 3 detik kiriman
+/// klien (PRD STU-06) ditambah waktu tempuh `force_logout` dan request.
+pub const LAST_ANSWERS_WINDOW: Duration = Duration::from_secs(5);
+
 /// Tindak lanjut sesi yang dicabut karena sesi lain (BE §8.3, §8.4; PRD AUTH-09): access token-nya
-/// langsung ditolak lewat cache pencabutan, dan perangkatnya menerima `force_logout`.
+/// langsung ditolak lewat cache pencabutan, kecuali untuk menyimpan jawaban selama
+/// [`LAST_ANSWERS_WINDOW`], dan perangkatnya menerima `force_logout`.
 #[derive(Clone)]
 pub struct RevocationNotice<R, P> {
     revocations: R,
@@ -71,6 +76,9 @@ impl<R: RevocationCache, P: EventPublisher> RevocationNotice<R, P> {
     /// Upaya terbaik; `sessions.revoked_at` tetap menjadi sumber kebenaran.
     pub async fn send(&self, tenant: TenantId, user: UserId, sessions: &[SessionId]) {
         for &session in sessions {
+            self.revocations
+                .allow_answers(tenant, session, LAST_ANSWERS_WINDOW)
+                .await;
             self.revocations
                 .mark(tenant, session, self.access_ttl)
                 .await;
@@ -483,6 +491,20 @@ impl<S: SessionStore, R: RevocationCache, G: SessionRegistry> Sessions<S, R, G> 
         }
         Ok(())
     }
+
+    /// Seperti [`Self::ensure_active`], tetapi sesi yang baru digantikan masih diterima
+    /// (Q-151, ADR-0016). Hanya untuk menyimpan jawaban.
+    pub async fn ensure_can_save_answers(
+        &self,
+        tenant: TenantId,
+        session: SessionId,
+    ) -> Result<(), AppError> {
+        let active = self.ensure_active(tenant, session).await;
+        if active.is_err() && self.revocations.answers_allowed(tenant, session).await {
+            return Ok(());
+        }
+        active
+    }
 }
 
 #[cfg(test)]
@@ -531,6 +553,7 @@ mod tests {
         registry: Arc<Mutex<Vec<String>>>,
         /// `None` = cache pencabutan tidak dapat dibaca.
         marked: Arc<Mutex<Option<Vec<SessionId>>>>,
+        answers: Arc<Mutex<Vec<SessionId>>>,
         published: Arc<Mutex<Vec<Event>>>,
         /// Sesi yang berhasil dibuat, apa adanya.
         created: Arc<Mutex<Vec<NewSession>>>,
@@ -553,6 +576,7 @@ mod tests {
                 claim: Arc::new(Mutex::new(Some(Claimed::Ok))),
                 registry: Arc::default(),
                 marked: Arc::new(Mutex::new(Some(Vec::new()))),
+                answers: Arc::default(),
                 published: Arc::default(),
                 created: Arc::default(),
                 login_failures: Arc::default(),
@@ -769,6 +793,15 @@ mod tests {
         async fn is_marked(&self, _: TenantId, id: SessionId) -> Option<bool> {
             lock(&self.marked).as_ref().map(|m| m.contains(&id))
         }
+
+        async fn allow_answers(&self, _: TenantId, id: SessionId, window: Duration) {
+            assert_eq!(window, LAST_ANSWERS_WINDOW);
+            lock(&self.answers).push(id);
+        }
+
+        async fn answers_allowed(&self, _: TenantId, id: SessionId) -> bool {
+            lock(&self.answers).contains(&id)
+        }
     }
 
     impl EventPublisher for Fake {
@@ -948,6 +981,15 @@ mod tests {
 
         assert_eq!(fake.active(), vec![SID2]);
         assert_eq!(*lock(&fake.marked), Some(vec![SID]));
+        // Sesi yang digantikan hanya masih boleh menyimpan jawaban (Q-151).
+        assert_eq!(
+            code(sessions(&fake).ensure_active(T, SID).await),
+            ErrorCode::SessionRevoked
+        );
+        sessions(&fake)
+            .ensure_can_save_answers(T, SID)
+            .await
+            .expect("jawaban terakhir");
         assert_eq!(
             *lock(&fake.published),
             vec![Event::ForceLogout {
@@ -1248,6 +1290,11 @@ mod tests {
             .expect("logout");
         assert_eq!(
             code(sessions.ensure_active(T, SID).await),
+            ErrorCode::SessionRevoked
+        );
+        // Logout biasa tidak mendapat kelonggaran simpan jawaban (Q-151).
+        assert_eq!(
+            code(sessions.ensure_can_save_answers(T, SID).await),
             ErrorCode::SessionRevoked
         );
         assert_eq!(fake.calls().last(), Some(&format!("release_if {SID}")));

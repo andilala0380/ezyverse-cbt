@@ -1,8 +1,13 @@
-import { screen } from "@testing-library/react";
+import "fake-indexeddb/auto";
+
+import { screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { hasLocalExam, openLocalExam } from "@/shared/lib/offline";
+
 import { renderWithProviders } from "../../../test/render";
+import { signIn } from "../../../test/session";
 import type { StudentExam } from "../api";
 
 import ExamListPage from "./ExamListPage";
@@ -63,6 +68,15 @@ describe("halaman hasil (STU-12; Q-149 a)", () => {
     expect(await screen.findByText("Nilai tidak ditampilkan. Tanyakan kepada guru.")).toBeTruthy();
     expect(screen.queryByText("Nilai")).toBeNull();
     expect(screen.queryByText(/dapat berubah/)).toBeNull();
+  });
+
+  it("sisa data ujian di perangkat dihapus (Q-150 a)", async () => {
+    signIn("siswa-a");
+    await openLocalExam("p1", "e1");
+    expect(await hasLocalExam()).toBe(true);
+    serve({ status: "selesai" });
+    open();
+    await waitFor(async () => expect(await hasLocalExam()).toBe(false));
   });
 
   it("belum dikumpulkan atau bukan peserta → daftar ujian", async () => {

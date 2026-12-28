@@ -38,9 +38,12 @@ export function chunkClosure(manifest, keys) {
 /** Renderer soal dimuat dinamis (FE §4) tetapi harus ada saat offline (Q-147, ADR-0015). */
 export const MARKDOWN_CHUNK = "src/shared/lib/markdown/markdown-content.tsx";
 
+/** Database ujian (Dexie) dimuat dinamis tetapi harus ada saat offline (FE §11.3, ADR-0017). */
+export const OFFLINE_CHUNK = "src/shared/lib/offline/exam-db.ts";
+
 /**
- * Berkas `assets/` untuk precache PWA (FE §12): shell, `/exam`, dan `/login`, serta renderer soal
- * beserta fon KaTeX bila sudah dipakai sebuah halaman.
+ * Berkas `assets/` untuk precache PWA (FE §12): shell, `/exam`, dan `/login`, serta database ujian dan
+ * renderer soal beserta fon KaTeX bila sudah dipakai sebuah halaman.
  * @param {Record<string, {file: string, imports?: string[], css?: string[], assets?: string[]}>} manifest
  * @returns {Set<string>}
  */
@@ -49,7 +52,7 @@ export function precacheFiles(manifest) {
     ROUTE_ENTRIES.shell,
     ROUTE_ENTRIES.exam,
     ROUTE_ENTRIES.login,
-    ...(MARKDOWN_CHUNK in manifest ? [MARKDOWN_CHUNK] : []),
+    ...[MARKDOWN_CHUNK, OFFLINE_CHUNK].filter((chunk) => chunk in manifest),
   ]);
   const fonts = (manifest[MARKDOWN_CHUNK]?.assets ?? []).filter((file) => file.endsWith(".woff2"));
   return new Set([...js, ...css, ...fonts]);
@@ -63,7 +66,7 @@ export const EXAM_FORBIDDEN = [
   /\/node_modules\/.*\/docx\//,
   /\/node_modules\/.*\/jszip\//,
   /\/node_modules\/.*\/@tanstack\/(react-)?table/,
-  /\/node_modules\/.*\/(katex|react-markdown)\//,
+  /\/node_modules\/.*\/(katex|react-markdown|dexie)\//,
 ];
 
 /** @param {string} id */

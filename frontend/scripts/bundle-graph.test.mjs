@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { chunkClosure, forbiddenModules, MARKDOWN_CHUNK, precacheFiles } from "./bundle-graph.mjs";
+import {
+  chunkClosure,
+  forbiddenModules,
+  MARKDOWN_CHUNK,
+  OFFLINE_CHUNK,
+  precacheFiles,
+} from "./bundle-graph.mjs";
 
 describe("chunkClosure", () => {
   it("mengikuti impor statis, bukan impor dinamis", () => {
@@ -33,6 +39,11 @@ describe("precacheFiles", () => {
 
   it("shell, /exam, dan /login; renderer belum dipakai halaman mana pun", () => {
     expect([...precacheFiles(manifest)].sort()).toEqual(base);
+  });
+
+  it("database ujian ikut disimpan", () => {
+    const files = precacheFiles({ ...manifest, [OFFLINE_CHUNK]: { file: "assets/exam-db.js" } });
+    expect([...files].sort()).toEqual(["assets/exam-db.js", ...base].sort());
   });
 
   it("renderer soal beserta CSS dan fon woff2-nya ikut disimpan", () => {

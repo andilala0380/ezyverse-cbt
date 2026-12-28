@@ -1,13 +1,14 @@
-// Antrean simpan jawaban halaman pengerjaan (PRD STU-05; FE §11.3; Q-149 a), tanpa React.
+// Antrean simpan jawaban halaman pengerjaan (PRD STU-05, 06; FE §11.3; Q-149 a, Q-150 a), tanpa React.
 //
 // - Setiap perubahan menaikkan versi: `max(versi server, versi lokal) + 1`.
 // - Serial per soal: jawaban baru menunggu kiriman soal itu selesai, lalu versi terakhir dikirim.
 // - Kiriman gagal diulang tiap 10 detik, saat koneksi pulih, dan saat jendela tampil lagi, lewat
 //   `sync`.
 // - `applied: false`: server sudah punya versi yang sama atau lebih baru, jadi dianggap tersimpan.
-// - Jawaban yang belum terkirim hanya ada di memori; antrean yang bertahan saat halaman dimuat ulang
-//   ditambahkan F1-13.3.
+// - Setiap perubahan disimpan di perangkat sebelum dikirim, sehingga bertahan saat halaman dimuat
+//   ulang. Bila penyimpanan perangkat gagal, jawaban tetap ada di memori (`kept: false`).
 import { ApiError } from "@/shared/lib/api-client";
+import type { LocalAnswer, LocalExam } from "@/shared/lib/offline";
 
 import type { AnswerDraft, ExamState, SyncResult } from "../api";
 
@@ -15,6 +16,8 @@ import type { AnswerValue } from "./value";
 
 export const RETRY_MS = 10_000;
 export const SYNC_MAX = 200;
+/** Jawaban yang tertunda selama ini memunculkan pita (FE §11.3). */
+export const OVERDUE_MS = 10_000;
 /** Batas body server 2 MB (Q-145); sisanya untuk pembungkus JSON. */
 const SYNC_BYTES = 1_500_000;
 
@@ -32,6 +35,8 @@ export type Answer = {
 /** Alasan antrean berhenti untuk seterusnya. */
 export type Stopped =
   | { reason: "time_over" }
+  /** Sesi berakhir atau pengguna lain masuk; jawaban tetap ada di perangkat ini. */
+  | { reason: "signed_out" }
   /** Peserta tidak lagi `berlangsung`; `status` dari server, `null` bila bukan peserta lagi. */
   | { reason: "not_running"; status: string | null };
 
@@ -41,6 +46,11 @@ export type SaverView = {
   pending: number;
   /** Kiriman terakhir gagal dan akan diulang. */
   failing: boolean;
+  /** Ada jawaban yang tertunda lebih dari 10 detik. */
+  overdue: boolean;
+  sending: boolean;
+  /** Jawaban tersimpan di perangkat ini. */
+  kept: boolean;
   stopped: Stopped | null;
 };
 
@@ -49,13 +59,17 @@ export type SaverApi = {
   sync: (drafts: AnswerDraft[]) => Promise<SyncResult[]>;
 };
 
+/** Pengguna yang masuk bukan lagi pemilik antrean ini. */
+export class SignedOut extends Error {}
+
 const BLANK: Answer = { value: null, doubtful: false, version: 0, saved: 0, rejected: false };
 
 /** Galat yang membuat pengerjaan tidak dapat dilanjutkan, atau `null` bila kiriman boleh diulang. */
 export function stoppedBy(error: unknown): Stopped | null {
+  if (error instanceof SignedOut) return { reason: "signed_out" };
   if (!(error instanceof ApiError)) return null;
   // Sesi sudah berakhir; `api-client` telah mencoba refresh.
-  if (error.status === 401) return { reason: "not_running", status: null };
+  if (error.status === 401) return { reason: "signed_out" };
   if (error.code === "time_over") return { reason: "time_over" };
   if (error.code === "invalid_transition") {
     const { status } = error.details;
@@ -74,17 +88,35 @@ function isRejection(error: unknown): boolean {
 }
 
 export class AnswerSaver {
-  private view: SaverView = { answers: new Map(), pending: 0, failing: false, stopped: null };
+  private view: SaverView = {
+    answers: new Map(),
+    pending: 0,
+    failing: false,
+    overdue: false,
+    sending: false,
+    kept: false,
+    stopped: null,
+  };
   private readonly listeners = new Set<() => void>();
   /** Versi tertinggi yang diketahui ada di server, per soal. */
   private readonly server = new Map<string, number>();
   /** Kiriman yang sedang berjalan, per soal. */
   private readonly sending = new Map<string, Promise<void>>();
   private readonly delayed = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Sejak kapan (`performance.now()`) sebuah soal punya isi yang belum terkirim. */
+  private readonly since = new Map<string, number>();
+  private overdueTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Penulisan terakhir ke perangkat; IndexedDB menulis berurutan. */
+  private written: Promise<void> | null = null;
   private retry: ReturnType<typeof setInterval> | null = null;
   private leaving = false;
 
-  constructor(private readonly api: SaverApi) {}
+  constructor(
+    private readonly api: SaverApi,
+    private readonly local: Pick<LocalExam, "save"> | null = null,
+  ) {
+    this.view = { ...this.view, kept: local !== null };
+  }
 
   readonly getView = (): SaverView => this.view;
 
@@ -104,6 +136,7 @@ export class AnswerSaver {
     this.retry = setInterval(this.flush, RETRY_MS);
     window.addEventListener("online", this.flush);
     document.addEventListener("visibilitychange", this.onVisible);
+    this.flush();
   }
 
   /** Halaman ditinggalkan: pengulang dilepas setelah semua sisa jawaban terkirim. */
@@ -136,6 +169,25 @@ export class AnswerSaver {
         saved: item.version,
         rejected: false,
       });
+    }
+    this.update({ answers });
+  }
+
+  /** Jawaban yang tersisa di perangkat ini. Dipanggil setelah `merge`: versi yang sama atau lebih tinggi
+   * di server menang (Q-150). */
+  restore(pending: LocalAnswer[]): void {
+    const answers = new Map(this.view.answers);
+    for (const { question, value, doubtful, version } of pending) {
+      const saved = this.server.get(question) ?? 0;
+      if (version <= saved) continue;
+      answers.set(question, {
+        value: value as AnswerValue,
+        doubtful,
+        version,
+        saved,
+        rejected: false,
+      });
+      this.since.set(question, -OVERDUE_MS);
     }
     this.update({ answers });
   }
@@ -220,6 +272,7 @@ export class AnswerSaver {
     if (!this.isPending(this.answer(question))) return;
     const draft = this.draft(question);
     this.track([question], async () => {
+      if (this.written) await this.written;
       try {
         this.settle(draft, await this.api.save(draft));
       } catch (error) {
@@ -233,6 +286,7 @@ export class AnswerSaver {
     this.track(
       batch.map((draft) => draft.question_id),
       async () => {
+        if (this.written) await this.written;
         const results = await this.api.sync(batch);
         batch.forEach((draft, index) => {
           const result = results[index];
@@ -246,19 +300,21 @@ export class AnswerSaver {
   private track(questions: string[], run: () => Promise<void>): void {
     const task = (async () => {
       let ok = true;
+      let change: Partial<SaverView> = { failing: false };
       try {
         await run();
-        this.update({ failing: false });
       } catch (error) {
         ok = false;
-        this.update({ failing: true, stopped: this.view.stopped ?? stoppedBy(error) });
+        change = { failing: true, stopped: this.view.stopped ?? stoppedBy(error) };
       }
       for (const question of questions) this.sending.delete(question);
+      this.update(change);
       // Perubahan yang dibuat selama kiriman berjalan; yang ditunda menunggu jedanya sendiri.
       if (ok)
         for (const question of questions) if (!this.delayed.has(question)) this.send(question);
     })();
     for (const question of questions) this.sending.set(question, task);
+    this.update({});
   }
 
   private settle(draft: AnswerDraft, reply: { applied: boolean; version: number }): void {
@@ -269,6 +325,7 @@ export class AnswerSaver {
       return;
     }
     // Ada perubahan baru selama kiriman: versinya harus melampaui versi server.
+    this.since.delete(draft.question_id);
     this.put(draft.question_id, {
       ...mine,
       saved: draft.version,
@@ -283,11 +340,33 @@ export class AnswerSaver {
 
   private put(question: string, answer: Answer): void {
     this.update({ answers: new Map(this.view.answers).set(question, answer) });
+    if (!this.local) return;
+    const { value, doubtful, version, saved } = answer;
+    this.written = this.local
+      .save({ question, value, doubtful, version, synced: saved >= version })
+      .catch(() => this.update({ kept: false }));
   }
 
   private update(change: Partial<SaverView>): void {
-    const view = { ...this.view, ...change };
-    view.pending = [...view.answers.values()].filter((answer) => this.isPending(answer)).length;
+    const view = { ...this.view, ...change, pending: 0, sending: this.sending.size > 0 };
+    const now = performance.now();
+    let oldest = Infinity;
+    for (const [question, answer] of view.answers) {
+      if (!this.isPending(answer)) {
+        this.since.delete(question);
+        continue;
+      }
+      view.pending += 1;
+      const since = this.since.get(question) ?? now;
+      this.since.set(question, since);
+      oldest = Math.min(oldest, since);
+    }
+    const left = oldest + OVERDUE_MS - now;
+    view.overdue = left <= 0;
+    clearTimeout(this.overdueTimer);
+    if (left > 0 && left < Infinity) {
+      this.overdueTimer = setTimeout(() => this.update({}), left);
+    }
     this.view = view;
     for (const listener of this.listeners) listener();
     this.detachIfDone();

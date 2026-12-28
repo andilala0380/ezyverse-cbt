@@ -8,6 +8,7 @@ import { i18n } from "@/shared/i18n";
 import { ApiError } from "@/shared/lib/api-client";
 import type { ServerEvent } from "@/shared/lib/realtime";
 import { useSession } from "@/shared/lib/session";
+import { onSessionEnding } from "@/shared/lib/session-ending";
 
 import { RequirePermission } from "./RequirePermission";
 import { SessionScope } from "./SessionScope";
@@ -137,6 +138,24 @@ describe("SessionScope (FE §8, §9)", () => {
     expect(router.state.location.pathname).toBe("/login");
     await waitFor(() => expect(useSession.getState().accessToken).toBeNull());
     expect(client.getQueryCache().getAll()).toHaveLength(0);
+  });
+
+  it("jawaban yang tertunda dikirim sebelum dialog; event berulang diabaikan", async () => {
+    get.mockResolvedValue(me(["students:view"]));
+    renderScope();
+    await screen.findByText("daftar siswa");
+    let sent: () => void = () => undefined;
+    const task = vi.fn(() => new Promise<void>((resolve) => (sent = resolve)));
+    const release = onSessionEnding(task);
+    emit({ type: "kick", data: {} });
+    emit({ type: "force_logout", data: { session_id: SID } });
+    expect(screen.getByText("daftar siswa")).toBeDefined();
+    sent();
+    expect((await screen.findByRole("alertdialog")).textContent).toContain(
+      i18n.t("auth.ended.kick"),
+    );
+    expect(task).toHaveBeenCalledTimes(1);
+    release();
   });
 
   it("force_logout sesi lain diabaikan", async () => {

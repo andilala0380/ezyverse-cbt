@@ -1555,3 +1555,27 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi siswa boleh mengumpulkan walaupun masih ada soal kosong atau ragu-ragu, setelah peringatan yang menyebut jumlahnya.
   - (c) Seperti (a), tetapi F1-13.2 menunggu dan digabung dengan F1-13.3, sehingga jawaban langsung disimpan di Dexie sejak awal. PR lebih besar.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-150 · ANSWERED · 2026-12-28
+- Tugas: F1-13.3
+- Dokumen: PRD STU-06, 10.5; FE §8 (access token hanya di memori), §11.3 (tabel Dexie, "Database dihapus setelah submit dikonfirmasi server"); Q-149 a
+- Pertanyaan: Dokumen menetapkan antrean di Dexie, tetapi tidak menjawab: (1) apa yang terjadi bila halaman dimuat ulang saat offline; (2) apa yang dilihat siswa setelah menekan *Selesai* saat offline; (3) kapan jawaban dihapus dari komputer yang dipakai bersama; (4) jawaban mana yang dipakai bila perangkat lama masih menyimpan jawaban setelah siswa pindah perangkat.
+- Dampak bila salah: jawaban hilang setelah halaman dimuat ulang; siswa mengira ujian sudah terkumpul padahal belum; jawaban terbaca pengguna lain; jawaban baru tertimpa jawaban lama.
+- Opsi yang terlihat:
+  - (a)
+    - **Muat ulang saat offline**: jawaban tetap tersimpan di perangkat dan terkirim setelah siswa masuk dan membuka ujian lagi saat online. Soal tidak dapat dibuka saat offline, karena sesi login hanya ada di memori.
+    - **Selesai saat offline**: pengumpulan disimpan di perangkat, jawaban terkunci selama menunggu, dan pengumpulan dikirim otomatis begitu online, juga setelah halaman dimuat ulang.
+    - **Komputer bersama**: data terpisah per siswa, dan dihapus setelah ujian dikumpulkan atau tidak lagi berlangsung.
+    - **Pindah perangkat**: jawaban dengan versi lebih tinggi di server yang dipakai.
+- Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-151 · ANSWERED · 2026-12-28
+- Tugas: F1-13.3; memengaruhi F0-11 (pencabutan sesi), F2 (Keluarkan)
+- Dokumen: PRD STU-06 ("perangkat yang dikeluarkan mengirim dulu (maks. 3 detik)"); FE §8; BE §8.3 ("Extractor `Principal` memeriksa kunci itu"); Q-091 a
+- Pertanyaan: Server mencabut sesi lebih dulu, baru mengirim `force_logout`. Kiriman jawaban terakhir dari perangkat itu selalu ditolak 401 `session_revoked`. v1.6 tidak memeriksa pencabutan di setiap request, sehingga kiriman itu diterima. Bagaimana jawaban terakhir tetap tersimpan?
+- Dampak bila salah: siswa yang pindah perangkat kehilangan jawaban yang belum terkirim; atau sesi yang sudah dicabut masih dapat dipakai untuk hal lain.
+- Opsi yang terlihat:
+  - (a) Server masih menerima simpan jawaban, dan hanya itu, selama 5 detik sesudah sesi dicabut dengan `force_logout`. Akses lain langsung ditolak. Aturan versi mencegah jawaban lama menimpa yang baru. Dicatat sebagai ADR karena mengubah BE §8.3.
+  - (b) Server tidak berubah. Jawaban tertinggal di perangkat lama dan baru terkirim bila siswa masuk lagi di sana.
+  - (c) Pencabutan sesi ditunda 3 detik setelah `force_logout`. Lebih sederhana, tetapi semua akses sesi lama masih terbuka selama itu.
+- Jawaban: (a) — pemilik produk, 2026-12-28.

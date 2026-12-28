@@ -34,18 +34,19 @@ type SessionState = {
 };
 
 /**
- * Klaim `sid` dari payload JWT. Tanda tangan tidak diperiksa: nilai ini hanya dipakai untuk
- * mengenali event milik sesi sendiri, bukan untuk keputusan keamanan.
+ * Klaim teks dari payload JWT. Tanda tangan tidak diperiksa: nilai ini hanya dipakai untuk mengenali
+ * event milik sesi sendiri (`sid`) dan menamai database ujian (`tid`), bukan untuk keputusan
+ * keamanan.
  */
-export function sessionIdOf(token: string): string | null {
+export function claimOf(token: string, name: "sid" | "tid"): string | null {
   const payload = token.split(".")[1];
   if (!payload) return null;
   try {
     const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
     const claims: unknown = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
     if (typeof claims !== "object" || claims === null) return null;
-    const sid = (claims as Record<string, unknown>).sid;
-    return typeof sid === "string" ? sid : null;
+    const value = (claims as Record<string, unknown>)[name];
+    return typeof value === "string" ? value : null;
   } catch {
     return null;
   }
@@ -62,7 +63,7 @@ export const useSession = create<SessionState>()((set) => ({
     set({
       accessToken: tokens.access_token,
       user: tokens.user,
-      sessionId: sessionIdOf(tokens.access_token),
+      sessionId: claimOf(tokens.access_token, "sid"),
       ended: null,
       impersonating: false,
     }),
@@ -70,7 +71,7 @@ export const useSession = create<SessionState>()((set) => ({
     set({
       accessToken,
       user: null,
-      sessionId: sessionIdOf(accessToken),
+      sessionId: claimOf(accessToken, "sid"),
       permissions: null,
       ended: null,
       impersonating: true,

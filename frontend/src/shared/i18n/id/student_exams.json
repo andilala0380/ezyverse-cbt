@@ -33,12 +33,13 @@
     "doubtful": "{total, plural, other {# soal masih ditandai ragu-ragu.}}",
     "empty": "{total, plural, other {# soal belum dijawab.}}",
     "incomplete": "Ujian belum dapat dikumpulkan. Lengkapi dulu soal berikut lewat panel nomor soal.",
+    "queued": "Menunggu koneksi",
+    "queued_sending": "Ujian dikumpulkan otomatis begitu koneksi kembali. Jawaban Anda sudah dikunci. Jangan tutup halaman ini.",
     "retrying": "Koneksi bermasalah. Pengumpulan dicoba lagi otomatis setiap 10 detik.",
     "sending": "Mengumpulkan…",
     "time_up": "Waktu habis",
     "time_up_sending": "Jawaban Anda sedang dikirim dan ujian dikumpulkan. Jangan tutup halaman ini.",
-    "title": "Kumpulkan ujian?",
-    "unsent": "Sebagian jawaban belum tersimpan di server. Periksa koneksi, lalu coba lagi."
+    "title": "Kumpulkan ujian?"
   },
   "list": {
     "retry": "Coba lagi",
@@ -91,7 +92,6 @@
     "previous": "Sebelumnya",
     "question": "Soal {number}",
     "save": {
-      "failing": "{total, plural, other {# jawaban belum tersimpan. Dikirim ulang otomatis.}}",
       "rejected": "Jawaban soal ini ditolak server. Isi ulang jawabannya.",
       "saved": "Semua jawaban tersimpan",
       "saving": "Menyimpan…"
@@ -111,6 +111,13 @@
       "multiple_choice": "Pilihan Ganda",
       "multiple_true_false": "Benar/Salah Majemuk",
       "true_false": "Benar/Salah"
+    },
+    "unsaved": {
+      "kept": "Jawaban aman di perangkat ini dan dikirim otomatis saat koneksi kembali.",
+      "not_kept": "Jangan tutup halaman ini. Jawaban dikirim otomatis saat koneksi kembali.",
+      "send": "Kirim sekarang",
+      "sending": "Mengirim…",
+      "title": "{total, plural, other {# jawaban belum tersimpan di server.}}"
     }
   }
 }

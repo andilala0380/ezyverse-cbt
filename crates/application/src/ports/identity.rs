@@ -301,4 +301,16 @@ pub trait RevocationCache: Send + Sync {
         tenant: TenantId,
         id: SessionId,
     ) -> impl Future<Output = Option<bool>> + Send;
+
+    /// Sesi yang digantikan masih boleh menyimpan jawaban selama `window` (Q-151, ADR-0016).
+    fn allow_answers(
+        &self,
+        tenant: TenantId,
+        id: SessionId,
+        window: Duration,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `false` juga bila cache tidak dapat dibaca: tanpa kelonggaran.
+    fn answers_allowed(&self, tenant: TenantId, id: SessionId)
+    -> impl Future<Output = bool> + Send;
 }

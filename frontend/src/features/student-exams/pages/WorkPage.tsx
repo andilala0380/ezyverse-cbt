@@ -1,12 +1,15 @@
-// Halaman pengerjaan `/exam/:id/kerjakan` (PRD STU-03, 05, 14; FE §11.1, §11.2; Q-149 a). Shell-nya
-// sendiri, di luar `ExamLayout`: baris ujian, timer, soal, panel nomor, dan navigasi.
+// Halaman pengerjaan `/exam/:id/kerjakan` (PRD STU-03, 05, 06, 14; FE §11.1–§11.3; Q-149 a, Q-150 a).
+// Shell-nya sendiri, di luar `ExamLayout`: baris ujian, timer, soal, panel nomor, dan navigasi.
 import { useEffect, useEffectEvent, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate, useParams } from "react-router";
 
 import { errorMessage } from "@/shared/lib/api-client";
 import { cn } from "@/shared/lib/cn";
+import type { LocalExam } from "@/shared/lib/offline";
 import { clockNow, type ServerClock, watchClockJump } from "@/shared/lib/server-clock";
+import { useSession } from "@/shared/lib/session";
+import { onSessionEnding } from "@/shared/lib/session-ending";
 import { useTheme } from "@/shared/lib/theme";
 import { useIsMobile } from "@/shared/lib/use-mobile";
 import { Badge } from "@/shared/ui/badge";
@@ -25,11 +28,11 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { toast } from "@/shared/ui/toast";
 
 import { type ExamState, type Paper, saveAnswer, syncAnswers } from "../api";
-import { useExamState, usePaper } from "../queries";
-import { AnswerSaver, type SaverView, stoppedBy } from "../work/answer-saver";
+import { useExamState, useLocalExam, usePaper } from "../queries";
+import { AnswerSaver, type SaverView, SignedOut, stoppedBy } from "../work/answer-saver";
 import { AnswerInput } from "../work/AnswerInput";
 import { Countdown, WallClock } from "../work/clock-view";
-import { FinishDialog, TimeUpDialog } from "../work/FinishDialogs";
+import { AutoFinishDialog, FinishDialog } from "../work/FinishDialogs";
 import { shortcutOf } from "../work/keyboard";
 import { NumberPanel } from "../work/NumberPanel";
 import { StudentBadge } from "../work/StudentBadge";
@@ -44,15 +47,17 @@ export default function WorkPage({ title, timeZone }: { title: string; timeZone?
   const { id = "" } = useParams();
   const paper = usePaper(id);
   const state = useExamState(id);
+  const local = useLocalExam(paper.data);
 
   const stopped = stoppedBy(paper.error) ?? stoppedBy(state.error);
+  if (stopped?.reason === "signed_out") return <SignedOutNotice />;
   if (stopped) {
     return <Leave id={id} status={stopped.reason === "not_running" ? stopped.status : null} />;
   }
   if (state.data && state.data.status !== "berlangsung") {
     return <Leave id={id} status={state.data.status} />;
   }
-  if (paper.data && state.data) {
+  if (paper.data && state.data && local.data !== undefined) {
     return (
       <Workspace
         key={paper.data.participant_id}
@@ -61,6 +66,7 @@ export default function WorkPage({ title, timeZone }: { title: string; timeZone?
         timeZone={timeZone}
         paper={paper.data}
         state={state.data}
+        local={local.data}
         reload={async () => (await state.refetch()).data}
       />
     );
@@ -107,6 +113,16 @@ function Leave({ id, status }: { id: string; status: string | null }) {
   return <Navigate to={finished ? `/exam/${id}/hasil` : "/exam"} replace />;
 }
 
+/** Sesi sudah berakhir, misalnya karena perangkat lain masuk selagi perangkat ini offline. */
+function SignedOutNotice() {
+  useEffect(() => {
+    // Sesi yang sudah dikosongkan ditangani `RequireAuth`; sisanya memakai dialog sesi berakhir.
+    const { accessToken, ended, end } = useSession.getState();
+    if (accessToken !== null && ended === null) end("force_logout");
+  }, []);
+  return null;
+}
+
 type LoadedState = ExamState & { clock: ServerClock };
 
 function Workspace({
@@ -115,6 +131,7 @@ function Workspace({
   timeZone,
   paper,
   state,
+  local,
   reload,
 }: {
   id: string;
@@ -122,17 +139,30 @@ function Workspace({
   timeZone?: string;
   paper: Paper;
   state: LoadedState;
+  local: LocalExam | null;
   reload: () => Promise<LoadedState | undefined>;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const wide = !useIsMobile();
   const [saver] = useState(() => {
-    const created = new AnswerSaver({
-      save: (draft) => saveAnswer(id, draft),
-      sync: (drafts) => syncAnswers(id, drafts),
-    });
+    // Pengulang tetap berjalan setelah halaman ditinggalkan: jawaban tidak boleh terkirim atas nama
+    // siswa lain yang masuk di komputer yang sama.
+    const owner = useSession.getState().user?.id;
+    const own = async <T,>(send: () => Promise<T>): Promise<T> => {
+      if (useSession.getState().user?.id !== owner) throw new SignedOut();
+      return send();
+    };
+    const created = new AnswerSaver(
+      {
+        save: (draft) => own(() => saveAnswer(id, draft)),
+        sync: (drafts) => own(() => syncAnswers(id, drafts)),
+      },
+      local,
+    );
+    const known = new Set(paper.questions.map((item) => item.id));
     created.merge(state.answers);
+    created.restore((local?.pending ?? []).filter((item) => known.has(item.question)));
     return created;
   });
   const view = useSyncExternalStore(saver.subscribe, saver.getView);
@@ -142,8 +172,10 @@ function Workspace({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [expired, setExpired] = useState(false);
+  /** Siswa sudah menekan *Selesai*; jawaban terkunci sampai submit diterima server. */
+  const [queued, setQueued] = useState(local !== null && local.submitKey !== null);
   const [left, setLeft] = useState<{ status: string | null } | null>(null);
-  const attempt = useFinish(id, saver);
+  const attempt = useFinish(id, saver, local);
 
   const { questions } = paper;
   const question = questions[index];
@@ -160,6 +192,7 @@ function Workspace({
     return () => saver.stop();
   }, [saver]);
   useEffect(() => saver.merge(state.answers), [saver, state.answers]);
+  useEffect(() => onSessionEnding(() => saver.drain()), [saver]);
 
   const resync = useEffectEvent(() => void reload());
   useEffect(() => watchClockJump(() => resync()), []);
@@ -182,7 +215,13 @@ function Workspace({
   async function finish(): Promise<FinishResult> {
     const result = await attempt();
     if (result.kind === "done") void navigate(`/exam/${id}/hasil`, { replace: true });
-    if (result.kind === "stopped") setLeft({ status: result.stopped.status });
+    if (result.kind === "stopped" && result.stopped.reason === "not_running") {
+      setLeft({ status: result.stopped.status });
+    }
+    setQueued(result.kind === "waiting" || result.kind === "closed");
+    if (queued && result.kind === "failed") {
+      toast.add({ id: "exam-submit", title: result.message, type: "error" });
+    }
     return result;
   }
 
@@ -200,7 +239,7 @@ function Workspace({
     saver.set(question.id, { value: next }, question.type === "essay" ? TYPING_MS : 0);
   }
 
-  const modal = confirming || timeUp || (sheetOpen && !wide);
+  const modal = confirming || timeUp || queued || (sheetOpen && !wide);
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const shortcut = modal ? null : shortcutOf(event);
     if (!shortcut || !question) return;
@@ -220,6 +259,7 @@ function Workspace({
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
+  if (view.stopped?.reason === "signed_out") return <SignedOutNotice />;
   const stopped = left ?? (view.stopped?.reason === "not_running" ? view.stopped : null);
   if (stopped) return <Leave id={id} status={stopped.status} />;
 
@@ -263,7 +303,11 @@ function Workspace({
               {t(`student_exams.work.type.${question.type}`, { defaultValue: question.type })}
             </Badge>
           ) : null}
-          <SaveStatus view={view} rejected={answer?.rejected ?? false} />
+          <SaveStatus
+            pending={view.pending}
+            overdue={view.overdue}
+            rejected={answer?.rejected ?? false}
+          />
           <div className="ml-auto flex items-center gap-2">
             <Countdown clock={state.clock} deadline={deadline} onExpire={() => void expire()} />
             <Button
@@ -277,6 +321,9 @@ function Workspace({
             </Button>
           </div>
         </div>
+        {view.overdue && view.pending > 0 ? (
+          <UnsavedBanner view={view} onSend={saver.flush} />
+        ) : null}
       </header>
 
       <div className="mx-auto flex w-full max-w-7xl flex-1 items-start gap-4 p-4">
@@ -367,13 +414,15 @@ function Workspace({
         </Sheet>
       ) : null}
       <FinishDialog
-        open={confirming && !timeUp}
+        open={confirming && !timeUp && !queued}
         empty={empty}
         doubtful={doubtful}
         finish={finish}
         onClose={() => setConfirming(false)}
       />
-      {timeUp ? <TimeUpDialog finish={finish} onLeave={toList} /> : null}
+      {timeUp || queued ? (
+        <AutoFinishDialog timeUp={timeUp} finish={finish} onLeave={toList} />
+      ) : null}
     </div>
   );
 }
@@ -393,7 +442,31 @@ function Passage({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function SaveStatus({ view, rejected }: { view: SaverView; rejected: boolean }) {
+/** *"N jawaban belum tersimpan"* dan *Kirim sekarang* (STU-06). */
+function UnsavedBanner({ view, onSend }: { view: SaverView; onSend: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-warning bg-warning/15 px-4 py-2">
+      <p role="status" className="text-sm">
+        <strong>{t("student_exams.work.unsaved.title", { total: view.pending })}</strong>{" "}
+        {t(view.kept ? "student_exams.work.unsaved.kept" : "student_exams.work.unsaved.not_kept")}
+      </p>
+      <Button variant="outline" disabled={view.sending} onClick={onSend}>
+        {t(view.sending ? "student_exams.work.unsaved.sending" : "student_exams.work.unsaved.send")}
+      </Button>
+    </div>
+  );
+}
+
+function SaveStatus({
+  pending,
+  overdue,
+  rejected,
+}: {
+  pending: number;
+  overdue: boolean;
+  rejected: boolean;
+}) {
   const { t } = useTranslation();
   if (rejected) {
     return (
@@ -402,16 +475,11 @@ function SaveStatus({ view, rejected }: { view: SaverView; rejected: boolean }) 
       </span>
     );
   }
-  if (view.failing && view.pending > 0) {
-    return (
-      <span role="alert" className="text-xs font-medium text-destructive">
-        {t("student_exams.work.save.failing", { total: view.pending })}
-      </span>
-    );
-  }
+  // Pita sudah menyebut jumlahnya.
+  if (overdue) return null;
   return (
     <span className="text-xs text-muted-foreground">
-      {t(view.pending > 0 ? "student_exams.work.save.saving" : "student_exams.work.save.saved")}
+      {t(pending > 0 ? "student_exams.work.save.saving" : "student_exams.work.save.saved")}
     </span>
   );
 }

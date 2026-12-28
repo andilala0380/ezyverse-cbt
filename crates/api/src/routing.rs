@@ -10,7 +10,7 @@
 //!   platform yang mencakup peran rute (Q-100). Penolakan dicatat di `platform_audit_logs`.
 //!
 //! Rute `.authenticated()` di host konsol mengautentikasi pengguna platform bila [`Gate`] punya
-//! [`PlatformConsole`]; handler yang hanya menerima [`Principal`] tenant tetap menjawab 404.
+//! [`PlatformConsole`]; handler yang hanya menerima [`Principal`](crate::auth::authenticator::Principal) tenant tetap menjawab 404.
 //!
 //! `cargo xtask check-routes` memastikan tidak ada `Router::route` di luar modul ini.
 
@@ -26,10 +26,11 @@ use axum::http::request::Parts;
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, MethodRouter, on};
+use domain::authz::catalog::perm;
 use domain::platform::PlatformRole;
 use shared::error::{AppError, DenyReason};
 
-use crate::auth::authenticator::{Authenticator, Principal};
+use crate::auth::authenticator::Authenticator;
 use crate::auth::client::Client;
 use crate::error::ApiError;
 use crate::platform::PlatformConsole;
@@ -311,16 +312,16 @@ fn console_for(parts: &Parts, gate: &Gate) -> Option<PlatformConsole> {
     gate.platform.clone().filter(|_| platform_host)
 }
 
-/// Mengautentikasi request dan menyimpan [`Principal`] di extension untuk extractor handler.
-async fn authenticate(parts: &mut Parts) -> Result<(Gate, Principal), ApiError> {
-    let gate = gate(parts)?;
-    let principal = gate.authenticator.principal(parts).await?;
-    parts.extensions.insert(principal);
-    Ok((gate, principal))
-}
-
+/// Mengautentikasi request dan menyimpan [`Principal`](crate::auth::authenticator::Principal) di extension untuk extractor handler.
+/// Rute `answers:save` masih menerima sesi yang baru digantikan (Q-151, ADR-0016).
 async fn permit(parts: &mut Parts, action: Action) -> Result<(), ApiError> {
-    let (gate, principal) = authenticate(parts).await?;
+    let gate = gate(parts)?;
+    let principal = if action == perm::ANSWERS_SAVE {
+        gate.authenticator.answer_principal(parts).await?
+    } else {
+        gate.authenticator.principal(parts).await?
+    };
+    parts.extensions.insert(principal);
     let Ok(Client(client)) = Client::from_request_parts(parts, &()).await;
     gate.guard
         .permit(&principal.actor(client.ip), action)
@@ -335,7 +336,9 @@ async fn authenticate_session(parts: &mut Parts) -> Result<(), ApiError> {
         parts.extensions.insert(who);
         return Ok(());
     }
-    authenticate(parts).await.map(|_| ())
+    let principal = gate(parts)?.authenticator.principal(parts).await?;
+    parts.extensions.insert(principal);
+    Ok(())
 }
 
 async fn require_session(request: Request, next: Next) -> Response {
@@ -400,16 +403,16 @@ mod tests {
     use axum::extract::Extension;
     use axum::http::header::AUTHORIZATION;
     use axum::http::{Request as HttpRequest, StatusCode};
-    use domain::authz::catalog::{perm, permission};
+    use domain::authz::catalog::permission;
     use domain::identity::SessionId;
     use domain::tenant::{TenantId, TenantStatus, TenantTimezone};
     use serde_json::{Value, json};
-    use shared::error::DenyReason;
+    use shared::error::{DenyReason, UnauthorizedCode};
     use tower::ServiceExt as _;
     use uuid::Uuid;
 
     use super::*;
-    use crate::auth::authenticator::ActiveSessions;
+    use crate::auth::authenticator::{ActiveSessions, Principal};
     use crate::auth::jwt::tests::{SECRET, token, tokens};
     use crate::tenancy::RequestContext;
 
@@ -423,6 +426,36 @@ mod tests {
         fn ensure_active(&self, _: TenantId, _: SessionId) -> Pending<'_> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { Ok(()) })
+        }
+
+        fn ensure_can_save_answers(&self, tenant: TenantId, session: SessionId) -> Pending<'_> {
+            self.ensure_active(tenant, session)
+        }
+    }
+
+    /// Sesi yang baru digantikan: hanya simpan jawaban yang masih diterima.
+    struct Replaced;
+
+    impl ActiveSessions for Replaced {
+        fn ensure_active(&self, _: TenantId, _: SessionId) -> Pending<'_> {
+            Box::pin(async {
+                Err(AppError::Unauthorized {
+                    code: UnauthorizedCode::SessionRevoked,
+                })
+            })
+        }
+
+        fn ensure_can_save_answers(&self, _: TenantId, _: SessionId) -> Pending<'_> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// Setiap izin dimiliki.
+    struct Open;
+
+    impl RouteGuard for Open {
+        async fn permit_route(&self, _: &authz::Principal, _: Action) -> Result<(), AppError> {
+            Ok(())
         }
     }
 
@@ -464,17 +497,25 @@ mod tests {
     }
 
     fn app(sessions: &Sessions) -> Router {
-        let authenticator = Authenticator::with_sessions(Arc::new(tokens()), sessions.clone());
+        app_with(table(), sessions.clone(), Guard)
+    }
+
+    fn app_with(
+        table: RouteTable<Authenticator>,
+        sessions: impl ActiveSessions + 'static,
+        guard: impl RouteGuard + 'static,
+    ) -> Router {
+        let authenticator = Authenticator::with_sessions(Arc::new(tokens()), sessions);
         let ctx = RequestContext::Tenant(TenantCtx {
             tenant_id: TenantId::from_uuid(Uuid::parse_str(A).expect("uuid")),
             status: TenantStatus::Active,
             timezone: TenantTimezone::Wib,
             settings_version: 1,
         });
-        table()
+        table
             .with_state(authenticator.clone())
             .into_router()
-            .layer(Extension(Gate::new(authenticator, Guard)))
+            .layer(Extension(Gate::new(authenticator, guard)))
             .layer(Extension(ctx))
     }
 
@@ -547,6 +588,25 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["code"], "forbidden");
         assert_eq!(body["details"]["permission"], "users:manage");
+    }
+
+    /// Q-151: kelonggaran sesi yang digantikan hanya untuk `answers:save`.
+    #[tokio::test]
+    async fn sesi_yang_digantikan_hanya_dapat_menyimpan_jawaban() {
+        let table = || {
+            RouteTable::new()
+                .register(put("/jawaban").perm(perm::ANSWERS_SAVE).handler(who))
+                .register(post("/kumpul").perm(perm::EXAMS_SUBMIT).handler(ok))
+                .register(get("/paper").perm(perm::EXAMS_TAKE).handler(ok))
+                .register(get("/masuk").authenticated().handler(ok))
+        };
+        let (status, _) = call(app_with(table(), Replaced, Open), "PUT", "/jawaban", true).await;
+        assert_eq!(status, StatusCode::OK);
+        for (method, path) in [("POST", "/kumpul"), ("GET", "/paper"), ("GET", "/masuk")] {
+            let (status, body) = call(app_with(table(), Replaced, Open), method, path, true).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+            assert_eq!(body["code"], "session_revoked", "{method} {path}");
+        }
     }
 
     #[tokio::test]

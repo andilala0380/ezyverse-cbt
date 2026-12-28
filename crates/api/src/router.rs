@@ -110,6 +110,14 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + '_>> {
             Box::pin(async { Ok(()) })
         }
+
+        fn ensure_can_save_answers(
+            &self,
+            tenant: TenantId,
+            session: SessionId,
+        ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + '_>> {
+            self.ensure_active(tenant, session)
+        }
     }
 
     impl RouteGuard for Fake {

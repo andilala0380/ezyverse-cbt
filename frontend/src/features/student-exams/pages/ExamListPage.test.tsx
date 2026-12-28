@@ -1,7 +1,14 @@
-import { fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import "fake-indexeddb/auto";
+
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { hasLocalExam, openLocalExam } from "@/shared/lib/offline";
+import { useSession } from "@/shared/lib/session";
 
 import { renderWithProviders } from "../../../test/render";
+import { signIn } from "../../../test/session";
 import type { StudentExam } from "../api";
 
 import ExamListPage from "./ExamListPage";
@@ -88,5 +95,44 @@ describe("dashboard siswa (STU-01; Q-133 a)", () => {
     const missed = await screen.findByRole("article", { name: "Ujian Lewat" });
     expect(within(missed).getByText("Terlewat")).toBeTruthy();
     expect(within(missed).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("pengumpulan yang masih menunggu di perangkat (Q-150 a)", () => {
+  const open = () =>
+    renderWithProviders(
+      <Routes>
+        <Route path="/exam" element={<ExamListPage timeZone={ZONE} />} />
+        <Route path="/exam/:id/kerjakan" element={<p data-testid="work" />} />
+      </Routes>,
+      { route: "/exam" },
+    );
+
+  beforeEach(() => signIn("siswa-a"));
+  afterEach(async () => {
+    await (await openLocalExam("p1", "antre"))?.clear();
+    act(() => useSession.getState().clear());
+  });
+
+  it("ujian masih berlangsung → halaman pengerjaan dibuka sendiri, sekali saja", async () => {
+    await (await openLocalExam("p1", "antre"))?.queueSubmit("kunci");
+    serve([exam({ id: "antre", status: "berlangsung" })]);
+    const first = open();
+    expect(await screen.findByTestId("work")).toBeTruthy();
+    first.unmount();
+
+    // Siswa kembali ke daftar: tidak dilempar lagi ke halaman pengerjaan.
+    open();
+    expect(await screen.findByRole("tab", { name: "Berlangsung (1)" })).toBeTruthy();
+    await act(async () => void (await hasLocalExam()));
+    expect(screen.queryByTestId("work")).toBeNull();
+  });
+
+  it("ujian sudah dikumpulkan dari perangkat lain → data di sini dihapus", async () => {
+    await (await openLocalExam("p1", "antre"))?.queueSubmit("kunci");
+    serve([exam({ id: "antre", status: "selesai" })]);
+    open();
+    await waitFor(async () => expect(await hasLocalExam()).toBe(false));
+    expect(screen.queryByTestId("work")).toBeNull();
   });
 });
