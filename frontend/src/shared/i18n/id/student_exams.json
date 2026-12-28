@@ -140,5 +140,12 @@
       "sending": "Mengirim…",
       "title": "{total, plural, other {# jawaban belum tersimpan di server.}}"
     }
+  },
+  "zoom": {
+    "current": "Ukuran soal {scale}%",
+    "label": "Ukuran tampilan soal",
+    "larger": "Perbesar soal",
+    "normal": "Ukuran soal normal",
+    "smaller": "Perkecil soal"
   }
 }

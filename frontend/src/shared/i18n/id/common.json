@@ -111,8 +111,10 @@
   },
   "media": {
     "audio": "Audio",
+    "check_connection": "Periksa koneksi internet, lalu coba lagi.",
     "format_failed": "Format soal gagal dimuat. Muat ulang halaman untuk melihat rumus dan gambar.",
     "image": "Gambar",
+    "retry": "Coba lagi",
     "unavailable": {
       "audio": "Audio tidak tersedia",
       "image": "Gambar tidak tersedia",

@@ -1,7 +1,9 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
+import { I18nextProvider } from "react-i18next";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { i18n } from "@/shared/i18n";
 import fixtures from "@/shared/lib/markdown/fixtures/v16-render.json";
 import { renderWithProviders } from "../../test/render";
 
@@ -15,6 +17,10 @@ const media = {
   [SUARA]: "/api/v1/media/suara?exp=1&sig=b",
   [FILM]: "/api/v1/media/film?exp=1&sig=c",
 };
+
+const I18n = ({ children }: { children: ReactNode }) => (
+  <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
+);
 
 /** Merender dan menunggu chunk renderer selesai dimuat. */
 async function show(markdown: string) {
@@ -90,6 +96,35 @@ describe("MarkdownRenderer (FE §16, PRD QB-04, QB-05)", () => {
     expect(screen.getByText("Gambar tidak tersedia")).toBeTruthy();
     expect(screen.getByText("Peta")).toBeTruthy();
     expect(root.innerHTML).not.toContain("sig=");
+  });
+
+  it("pemutar gagal: dicoba lagi lewat tombol atau saat koneksi pulih", async () => {
+    const { root } = await show(`![Audio: Dialog](media:${SUARA})`);
+    const fail = () => {
+      const player = root.querySelector("audio");
+      if (!player) throw new Error("tanpa pemutar");
+      fireEvent.error(player);
+      expect(root.querySelector("audio")).toBeNull();
+    };
+    fail();
+    fireEvent.click(screen.getByRole("button", { name: "Coba lagi" }));
+    fail();
+    fireEvent(window, new Event("online"));
+    expect(root.querySelector("audio")?.getAttribute("src")).toBe(media[SUARA]);
+  });
+
+  it("salinan di perangkat: mengganti gambar yang gagal, bukan yang sudah tampil", async () => {
+    const view = (url: string) => (
+      <MarkdownRenderer media={{ [GAMBAR]: url }}>{`![Peta](media:${GAMBAR})`}</MarkdownRenderer>
+    );
+    const { rerender } = render(view("/server"), { wrapper: I18n });
+    const image = await screen.findByRole("img", { name: "Peta" });
+    fireEvent.error(image);
+    expect(screen.queryByRole("img")).toBeNull();
+    rerender(view("blob:1"));
+    fireEvent.load(screen.getByRole("img"));
+    rerender(view("blob:2"));
+    expect(screen.getByRole("img").getAttribute("src")).toBe("blob:1");
   });
 
   it("ganti media mengganti elemen pemutar dan menghapus status gagal (STU-09)", async () => {

@@ -111,8 +111,10 @@
   },
   "media": {
     "audio": "Audio",
+    "check_connection": "Check your internet connection, then try again.",
     "format_failed": "Formatting failed to load. Reload the page to see formulas and images.",
     "image": "Image",
+    "retry": "Try again",
     "unavailable": {
       "audio": "Audio not available",
       "image": "Image not available",

@@ -8,20 +8,45 @@ export const TOTAL = 10;
 
 export type Exam = { id: string; title: string; token: string };
 
-export async function createExam(request: APIRequestContext, title: string): Promise<Exam> {
+/** POST sebagai `e2e-admin`. */
+type Post = <T>(path: string, body: { data: object } | { multipart: object }) => Promise<T>;
+
+export async function asAdmin(request: APIRequestContext): Promise<Post> {
   const signedIn = await request.post("/api/v1/auth/login", {
     data: { username: ADMIN, password: devPassword() },
   });
   expect(signedIn.ok(), await signedIn.text()).toBe(true);
   const { access_token } = (await signedIn.json()) as { access_token: string };
+  return async (path, body) => {
+    const response = await request.post(`/api/v1/admin/${path}`, {
+      headers: { Authorization: `Bearer ${access_token}` },
+      ...(body as object),
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()) as never;
+  };
+}
+
+/** Paket kosong dengan mapel dan jenis ujian E2E. */
+export const createPackage = (post: Post, name: string): Promise<{ id: string }> =>
+  post("question-packages", {
+    data: { name, subject_id: id("053"), exam_type_id: id("054"), grade_level: 12 },
+  });
+
+/** Bawaannya memakai paket berisi 10 soal pilihan ganda. */
+export async function createExam(
+  request: APIRequestContext,
+  title: string,
+  packageId = id("056"),
+): Promise<Exam> {
+  const post = await asAdmin(request);
   const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
-  const created = await request.post("/api/v1/admin/exams", {
-    headers: { Authorization: `Bearer ${access_token}` },
+  return post<Exam>("exams", {
     data: {
       title,
       subject_id: id("053"),
       exam_type_id: id("054"),
-      package_id: id("056"),
+      package_id: packageId,
       duration_minutes: 60,
       kkm: 75,
       hide_token: false,
@@ -29,16 +54,14 @@ export async function createExam(request: APIRequestContext, title: string): Pro
       class_ids: [id("051")],
     },
   });
-  expect(created.ok(), await created.text()).toBe(true);
-  return (await created.json()) as Exam;
 }
 
-export async function startExam(page: Page, exam: Exam): Promise<void> {
+export async function startExam(page: Page, exam: Exam, total = TOTAL): Promise<void> {
   // Klien Vite memuat ulang halaman begitu tersambung lagi; build produksi tidak punya soket ini.
   await page.routeWebSocket(/\/\?token=/, () => undefined);
   await login(page, SISWA);
   await enterExam(page, exam, "Mulai");
-  await expect(page.getByText(`Soal 1 dari ${TOTAL}`)).toBeVisible();
+  await expect(page.getByText(`Soal 1 dari ${total}`)).toBeVisible();
   // Renderer soal dimuat terpisah; paragrafnya baru ada setelah renderer itu siap.
   await expect(page.locator('[data-slot="markdown"] p').first()).toBeVisible({ timeout: 15_000 });
 }

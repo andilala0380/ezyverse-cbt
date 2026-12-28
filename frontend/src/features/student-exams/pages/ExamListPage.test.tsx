@@ -116,6 +116,25 @@ describe("menunggu blokir dibuka (AC-05; Q-152 a)", () => {
   });
 });
 
+describe("gambar ujian di perangkat (Q-153 a)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["berlangsung", 0],
+    ["diblokir", 0],
+    ["selesai", 1],
+    ["terjadwal", 1],
+  ])("ujian %s: penghapusan %i kali", async (status, times) => {
+    const remove = vi.fn(async () => true);
+    vi.stubGlobal("caches", { keys: async () => ["ezcbt-media-p1"], delete: remove });
+    serve([exam({ title: "Ujian Media", status })]);
+    renderWithProviders(<ExamListPage timeZone={ZONE} />, { route: "/exam" });
+    await screen.findAllByRole("tab");
+    await act(async () => void (await hasLocalExam()));
+    expect(remove).toHaveBeenCalledTimes(times);
+  });
+});
+
 describe("pengumpulan yang masih menunggu di perangkat (Q-150 a)", () => {
   const open = () =>
     renderWithProviders(

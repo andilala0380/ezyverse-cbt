@@ -7,6 +7,7 @@ import type { LocalExam } from "./exam-db";
 import { inTime } from "./in-time";
 
 export type { LocalAnswer, LocalExam, LocalReport } from "./exam-db";
+export { dropExamImages, keepExamImages } from "./exam-images";
 
 /** `ezcbt-exam-<tenantId>-<userId>`, atau `null` tanpa sesi siswa. */
 function databaseName(): string | null {

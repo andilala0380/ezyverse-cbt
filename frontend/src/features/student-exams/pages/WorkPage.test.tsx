@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { Link, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,9 +41,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../api", () => ({ ...mocks, listStudentExams: vi.fn(), startExam: vi.fn() }));
 // Isi soal polos: chunk Markdown dan KaTeX diuji sendiri di `markdown-renderer.test.tsx`.
 vi.mock("@/shared/ui/markdown-renderer", () => ({
-  MarkdownRenderer: ({ children }: { children: string }) => <span>{children}</span>,
+  MarkdownRenderer: ({ children, media }: { children: string; media: Record<string, string> }) => (
+    <span data-urls={Object.values(media).join(" ")}>
+      {children}
+      {children.startsWith("![Audio") ? createElement(AUDIO) : null}
+    </span>
+  ),
 }));
 
+const AUDIO = "audio";
 const SCHOOL = "SMA Uji";
 const ZONE = "Asia/Jakarta";
 const MINUTE = 60_000;
@@ -166,6 +173,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -193,6 +201,73 @@ describe("halaman pengerjaan (STU-03; Q-149 a)", () => {
     expect(photo.getAttribute("src")).toBe("/foto");
     fireEvent.error(photo);
     expect(screen.getByRole("img", { name: "Ani" }).textContent).toBe("A");
+  });
+
+  it("A+ memperbesar soal dan wacana; tajuk dan panel nomor tetap (STU-08)", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Soal 2, belum dijawab" }));
+    const area = screen.getByTestId("question-zoom");
+    fireEvent.click(screen.getByRole("button", { name: /Perbesar soal/ }));
+    expect(area.style.getPropertyValue("zoom")).toBe("1.1");
+    expect(screen.getByText("Ukuran soal 110%")).toBeTruthy();
+    for (const inside of ["Isi soal 2", "Isi wacana"]) {
+      expect(area.contains(screen.getByText(inside))).toBe(true);
+    }
+    for (const outside of [position(), "PAS Matematika"]) {
+      expect(area.contains(screen.getByText(outside ?? ""))).toBe(false);
+    }
+    expect(area.contains(screen.getByRole("button", { name: "Soal 3, belum dijawab" }))).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Ukuran soal normal/ }));
+    expect(area.style.getPropertyValue("zoom")).toBe("1");
+  });
+
+  it("pindah soal menghentikan audio wacana yang sama (STU-09)", async () => {
+    const paused: Element[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (this: Element) {
+      paused.push(this);
+    });
+    mocks.getPaper.mockResolvedValue(
+      paper({
+        questions: [question(1, { passage_id: "p1" }), question(2, { passage_id: "p1" })],
+        passages: [{ id: "p1", title: "Dialog", content: "![Audio: Dialog](media:m1)" }],
+      }),
+    );
+    const { container } = open();
+    await screen.findByText("Dialog");
+    const player = container.querySelector("audio");
+    fireEvent.click(screen.getByRole("button", { name: "Berikutnya" }));
+    expect(container.querySelector("audio")).toBe(player);
+    expect(paused).toEqual([player]);
+  });
+
+  it("gambar soal, opsi, dan wacana diunduh saat dibuka; audio tidak (STU-07)", async () => {
+    const request = vi.fn<typeof fetch>(async () => new Response("gambar"));
+    vi.stubGlobal("fetch", request);
+    URL.createObjectURL = () => "blob:gambar";
+    URL.revokeObjectURL = () => undefined;
+    const media = Object.fromEntries(
+      ["m1", "m2", "m3", "m4"].map((id) => [id, `/media/${id}?sig=x`]),
+    );
+    mocks.getPaper.mockResolvedValue(
+      paper({
+        media,
+        questions: [
+          question(1, { content: "![Audio: Dialog](media:m4)" }),
+          question(2, { options: [part("o", "![Peta](media:M2)")], passage_id: "p1" }),
+          question(3, { content: "![Peta](media:m3) ![Hilang](media:m9)" }),
+        ],
+        passages: [{ id: "p1", title: "Wacana", content: '<img src="media:m1">' }],
+      }),
+    );
+    const { container } = open();
+    await waitFor(() =>
+      expect(container.querySelector("[data-urls]")?.getAttribute("data-urls")).toBe(
+        "blob:gambar blob:gambar blob:gambar /media/m4?sig=x",
+      ),
+    );
+    expect(request.mock.calls.map(([url]) => url)).toEqual([media.m1, media.m2, media.m3]);
   });
 
   it("setiap tipe soal mengirim bentuk jawaban Q-145", async () => {
