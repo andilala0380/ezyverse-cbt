@@ -22,7 +22,7 @@ const PASSAGES: &str = "/api/v1/admin/passages";
 
 /// Media tenant A kategori `category` berjenis `kind` tanpa objek di storage (cukup barisnya untuk
 /// pemeriksaan rujukan dan statistik).
-async fn insert_media(env: &Env, category: &str, kind: &str) -> String {
+pub async fn insert_media(env: &Env, category: &str, kind: &str) -> String {
     let (content_type, ext) = match kind {
         "audio" => ("audio/mpeg", "mp3"),
         "video" => ("video/mp4", "mp4"),

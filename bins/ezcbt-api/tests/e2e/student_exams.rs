@@ -32,8 +32,9 @@ use uuid::Uuid;
 
 use crate::authz::{Login, PASSWORD, login};
 use crate::exams::{class, slot, window};
+use crate::passages::insert_media;
 use crate::question_packages::{PACKAGES, Users, bing_psat, call, create, id, prepared, tenant};
-use crate::support::{A, Env, HOST_A, Reply, media_url, put_media};
+use crate::support::{A, Env, HOST_A, Reply, media_url};
 
 const STUDENT_EXAMS: &str = "/api/v1/student/exams";
 
@@ -508,7 +509,7 @@ async fn paper_dan_state_tanpa_kunci_jawaban() {
         paper["student"],
         json!({"name": "Siswa Sintetis", "photo_url": null})
     );
-    let photo = put_media(env, "photos", b"foto sintetis").await;
+    let photo = insert_media(env, "photos", "image").await;
     sqlx::query(
         "UPDATE students SET photo_asset_id = $2::uuid
           WHERE tenant_id = $1::uuid
