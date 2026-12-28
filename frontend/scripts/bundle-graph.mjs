@@ -35,6 +35,26 @@ export function chunkClosure(manifest, keys) {
   return { js, css };
 }
 
+/** Renderer soal dimuat dinamis (FE §4) tetapi harus ada saat offline (Q-147, ADR-0015). */
+export const MARKDOWN_CHUNK = "src/shared/lib/markdown/markdown-content.tsx";
+
+/**
+ * Berkas `assets/` untuk precache PWA (FE §12): shell, `/exam`, dan `/login`, serta renderer soal
+ * beserta fon KaTeX bila sudah dipakai sebuah halaman.
+ * @param {Record<string, {file: string, imports?: string[], css?: string[], assets?: string[]}>} manifest
+ * @returns {Set<string>}
+ */
+export function precacheFiles(manifest) {
+  const { js, css } = chunkClosure(manifest, [
+    ROUTE_ENTRIES.shell,
+    ROUTE_ENTRIES.exam,
+    ROUTE_ENTRIES.login,
+    ...(MARKDOWN_CHUNK in manifest ? [MARKDOWN_CHUNK] : []),
+  ]);
+  const fonts = (manifest[MARKDOWN_CHUNK]?.assets ?? []).filter((file) => file.endsWith(".woff2"));
+  return new Set([...js, ...css, ...fonts]);
+}
+
 /** Modul yang tidak boleh dimuat `/exam` dan `/login` (FE §4). Id modul dinormalkan ke `/`. */
 export const EXAM_FORBIDDEN = [
   /\/src\/layouts\/tailadmin\//,
@@ -43,6 +63,7 @@ export const EXAM_FORBIDDEN = [
   /\/node_modules\/.*\/docx\//,
   /\/node_modules\/.*\/jszip\//,
   /\/node_modules\/.*\/@tanstack\/(react-)?table/,
+  /\/node_modules\/.*\/(katex|react-markdown)\//,
 ];
 
 /** @param {string} id */
