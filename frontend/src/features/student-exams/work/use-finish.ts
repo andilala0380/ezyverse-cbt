@@ -1,5 +1,5 @@
 // Mengumpulkan ujian (FE §11.2, §11.3; Q-146, Q-149 a, Q-150 a): permintaan submit dicatat di perangkat,
-// sisa jawaban dikirim, lalu submit. Kuncinya sama sampai server menjawab, juga setelah halaman dimuat
+// sisa jawaban dan laporan pelanggaran dikirim, lalu submit. Kuncinya sama sampai server menjawab, juga setelah halaman dimuat
 // ulang, sehingga kiriman ulang tidak pernah menilai dua kali.
 import { useRef, useState } from "react";
 
@@ -9,6 +9,7 @@ import type { LocalExam } from "@/shared/lib/offline";
 import { useSubmitExam } from "../queries";
 
 import { type AnswerSaver, type Stopped, stoppedBy } from "./answer-saver";
+import type { ReportQueue } from "./report-queue";
 
 export type FinishResult =
   | { kind: "done" }
@@ -25,6 +26,7 @@ const ignore = () => undefined;
 export function useFinish(
   id: string,
   saver: AnswerSaver,
+  reports: ReportQueue,
   local: LocalExam | null,
 ): () => Promise<FinishResult> {
   const submit = useSubmitExam(id);
@@ -38,6 +40,10 @@ export function useFinish(
     if (stopped && stopped.reason !== "time_over") return { kind: "stopped", stopped };
     // Jawaban sudah ditolak karena waktu habis: yang tersimpan tetap dikumpulkan.
     if (!sent && stopped === null) return { kind: "waiting" };
+    // Laporan yang gagal terkirim tidak menghalangi pengumpulan.
+    await reports.drain();
+    const halted = reports.getView().stopped;
+    if (halted) return { kind: "stopped", stopped: { reason: "not_running", ...halted } };
     try {
       await submit.mutateAsync(key);
       await local?.clear().catch(ignore);

@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, errorMessage } from "@/shared/lib/api-client";
 import { cn } from "@/shared/lib/cn";
 import { formatDateTime } from "@/shared/lib/datetime";
+import { enterFullscreen } from "@/shared/lib/screen";
 import { Button, buttonVariants } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { describedBy } from "@/shared/ui/form-field";
@@ -81,7 +82,9 @@ export default function ConfirmPage({ timeZone }: { timeZone?: string }) {
     event.preventDefault();
     if (!canSubmit) return;
     start.mutate(token, {
-      onSuccess: () => void navigate(`/exam/${id}/kerjakan`, { replace: true }),
+      // Bila browser menolak, halaman pengerjaan memintanya lagi lewat tombol.
+      onSuccess: () =>
+        void enterFullscreen().then(() => navigate(`/exam/${id}/kerjakan`, { replace: true })),
       onError: (failure) => {
         if (!(failure instanceof ApiError)) return;
         if (failure.code === "token_invalid") setToken("");

@@ -15,13 +15,19 @@ type AnswerRow = {
   status: "pending" | "synced";
   updatedAt: number;
 };
+/** Laporan anti-cheat yang menunggu dikirim; `id` = `client_event_id` (Q-134 a). */
+export type LocalReport = {
+  id: string;
+  kind: "violation" | "indicator";
+  type: string;
+  occurredAt: string;
+};
 type OutboxRow = {
   /** Juga menjadi `Idempotency-Key` submit. */
   clientEventId: string;
   participantId: string;
-  kind: "submit";
   createdAt: number;
-};
+} & ({ kind: "submit" } | Pick<LocalReport, "kind" | "type" | "occurredAt">);
 
 export type LocalAnswer = { question: string; value: unknown; doubtful: boolean; version: number };
 
@@ -34,6 +40,10 @@ export type LocalExam = {
   save: (answer: LocalAnswer & { synced: boolean }) => Promise<void>;
   queueSubmit: (key: string) => Promise<void>;
   cancelSubmit: () => Promise<void>;
+  /** Laporan yang belum diterima server saat halaman dibuka, menurut urutan kejadian. */
+  reports: LocalReport[];
+  queueReport: (report: LocalReport) => Promise<void>;
+  dropReport: (id: string) => Promise<void>;
   /** Menghapus data peserta ini, dan databasenya bila tidak ada ujian lain. */
   clear: () => Promise<void>;
 };
@@ -90,7 +100,8 @@ async function open(name: string, participantId: string, examId: string): Promis
   await db.open();
   await db.papers.put({ participantId, examId, fetchedAt: Date.now() });
   const rows = await db.answers.where("participantId").equals(participantId).toArray();
-  const submit = await db.outbox.where("participantId").equals(participantId).first();
+  const queued = await db.outbox.where("participantId").equals(participantId).sortBy("createdAt");
+  const submit = queued.find((row) => row.kind === "submit");
   return {
     pending: rows
       .filter((row) => row.status === "pending")
@@ -121,8 +132,28 @@ async function open(name: string, participantId: string, examId: string): Promis
       });
     },
     cancelSubmit: async () => {
-      await db.outbox.where("participantId").equals(participantId).delete();
+      await db.outbox
+        .where("participantId")
+        .equals(participantId)
+        .and((row) => row.kind === "submit")
+        .delete();
     },
+    reports: queued.flatMap((row) =>
+      row.kind === "submit"
+        ? []
+        : [
+            {
+              id: row.clientEventId,
+              kind: row.kind,
+              type: row.type,
+              occurredAt: row.occurredAt,
+            },
+          ],
+    ),
+    queueReport: async ({ id, ...report }) => {
+      await db.outbox.put({ clientEventId: id, participantId, createdAt: Date.now(), ...report });
+    },
+    dropReport: (id) => db.outbox.delete(id),
     clear: () => inTurn(() => db.forget([participantId])),
   };
 }
@@ -135,7 +166,10 @@ async function tidy(name: string, isOver: (examId: string) => boolean): Promise<
   if (!(await Dexie.exists(name))) return [];
   const db = connect(name);
   const papers = await db.papers.toArray();
-  const waiting = new Set((await db.outbox.toArray()).map((row) => row.participantId));
+  const outbox = await db.outbox.toArray();
+  const waiting = new Set(
+    outbox.filter((row) => row.kind === "submit").map((row) => row.participantId),
+  );
   const over = papers.filter((paper) => isOver(paper.examId));
   if (over.length > 0) await db.forget(over.map((paper) => paper.participantId));
   return papers

@@ -39,6 +39,23 @@ describe("database ujian di perangkat (FE §11.3; Q-150 a)", () => {
     expect((await open()).submitKey).toBeNull();
   });
 
+  it("laporan anti-cheat bertahan berurutan dan terpisah dari submit", async () => {
+    const report = (id: string) =>
+      ({ id, kind: "violation", type: "tab_hidden", occurredAt: "2026-12-28T01:00:00Z" }) as const;
+    const local = await open();
+    await local.queueReport(report("r2"));
+    await local.queueReport(report("r1"));
+    await local.queueReport({ ...report("r3"), kind: "indicator", type: "render_stalled" });
+    expect(await tidyLocalExams(() => false)).toEqual([]);
+    await local.queueSubmit("kunci");
+    await local.dropReport("r3");
+    const again = await open();
+    expect(again.reports.map(({ id }) => id).sort()).toEqual(["r1", "r2"]);
+    expect(again.submitKey).toBe("kunci");
+    await again.cancelSubmit();
+    expect((await open()).reports).toHaveLength(2);
+  });
+
   it("terpisah per siswa", async () => {
     await (await open()).save({ ...answer, synced: false });
     signIn("siswa-b");

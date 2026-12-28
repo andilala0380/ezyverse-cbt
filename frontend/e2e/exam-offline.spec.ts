@@ -2,80 +2,10 @@
 // jaringan pulih → semua tersimpan. Juga *Selesai* saat offline (Q-150 a) dan jawaban terakhir perangkat
 // yang sesinya digantikan (Q-151 a). Data siswa dan paket soal dari `dev/e2e/exam.sql`; setiap tes
 // membuat ujiannya sendiri lewat API sebagai `e2e-admin`.
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import {
-  ADMIN,
-  DEVICE_A,
-  deviceContext,
-  devPassword,
-  expectAccessible,
-  login,
-  SISWA,
-} from "./support";
-
-const id = (tail: string) => `0193a000-0000-7000-8000-000000e2e${tail}`;
-const TOTAL = 10;
-
-type Exam = { id: string; title: string; token: string };
-
-async function createExam(request: APIRequestContext, title: string): Promise<Exam> {
-  const signedIn = await request.post("/api/v1/auth/login", {
-    data: { username: ADMIN, password: devPassword() },
-  });
-  expect(signedIn.ok(), await signedIn.text()).toBe(true);
-  const { access_token } = (await signedIn.json()) as { access_token: string };
-  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
-  const created = await request.post("/api/v1/admin/exams", {
-    headers: { Authorization: `Bearer ${access_token}` },
-    data: {
-      title,
-      subject_id: id("053"),
-      exam_type_id: id("054"),
-      package_id: id("056"),
-      duration_minutes: 60,
-      kkm: 75,
-      hide_token: false,
-      session_windows: [{ session_slot_id: id("052"), starts_at: at(-5), ends_at: at(90) }],
-      class_ids: [id("051")],
-    },
-  });
-  expect(created.ok(), await created.text()).toBe(true);
-  return (await created.json()) as Exam;
-}
-
-async function startExam(page: Page, exam: Exam): Promise<void> {
-  // Klien Vite memuat ulang halaman begitu tersambung lagi; build produksi tidak punya soket ini.
-  await page.routeWebSocket(/\/\?token=/, () => undefined);
-  await login(page, SISWA);
-  await enterExam(page, exam, "Mulai");
-  await expect(page.getByText(`Soal 1 dari ${TOTAL}`)).toBeVisible();
-  // Renderer soal dimuat terpisah; paragrafnya baru ada setelah renderer itu siap.
-  await expect(page.locator('[data-slot="markdown"] p').first()).toBeVisible({ timeout: 15_000 });
-}
-
-/** Dari daftar ujian ke halaman pengerjaan; melanjutkan juga meminta token (STU-02). */
-async function enterExam(page: Page, exam: Exam, action: "Mulai" | "Lanjutkan"): Promise<void> {
-  await expect(page).toHaveURL(/\/exam$/);
-  if (action === "Lanjutkan") await page.getByRole("tab", { name: /^Berlangsung/ }).click();
-  await page.getByRole("article", { name: exam.title }).getByRole("link", { name: action }).click();
-  await page.getByLabel("Token ujian").fill(exam.token);
-  await page.getByRole("checkbox").click();
-  await page.getByRole("button", { name: /^(Mulai|Lanjutkan) Ujian$/ }).click();
-}
-
-/**
- * Memuat halaman dari awal. WebKit tidak menyimpan cookie `Secure` dari http://localhost, sehingga di
- * sana siswa masuk lagi, lalu kembali ke halaman yang sama.
- */
-async function reopen(page: Page, path: string, browser: string): Promise<void> {
-  await page.goto(path);
-  if (browser !== "webkit") return;
-  await expect(page).toHaveURL(/\/login/);
-  await page.getByLabel("Username").fill(SISWA);
-  await page.getByLabel("Password", { exact: true }).fill(devPassword());
-  await page.getByRole("button", { name: "Masuk" }).click();
-}
+import { createExam, enterExam, reopen, resumeExam, startExam, TOTAL } from "./exam-support";
+import { DEVICE_A, deviceContext, expectAccessible, login, SISWA } from "./support";
 
 /** Memilih opsi ke-`option` di setiap soal, mulai dari soal pertama. */
 async function answerAll(page: Page, option: number): Promise<void> {
@@ -122,6 +52,7 @@ test("putus jaringan, 10 soal dijawab, lalu semua tersimpan dan ujian terkumpul"
   await reopen(page, `/exam/${exam.id}/kerjakan`, info.project.name);
   const { answers } = (await (await state).json()) as { answers: { version: number }[] };
   expect(answers).toHaveLength(TOTAL);
+  await resumeExam(page);
 
   // Jawaban diubah lalu dikumpulkan saat offline; dikirim sendiri setelah koneksi pulih.
   await context.setOffline(true);

@@ -1,7 +1,8 @@
 // Kunci query dan hook ujian siswa (FE §7.2; Q-133 a). Daftar dimuat ulang saat jendela fokus dan
-// sekali tepat saat jendela ujian berikutnya dibuka atau ditutup; tanpa polling berkala.
+// sekali tepat saat jendela ujian berikutnya dibuka atau ditutup; berkala hanya selama ada ujian yang
+// diblokir.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ApiError } from "@/shared/lib/api-client";
 import { openLocalExam, tidyLocalExams } from "@/shared/lib/offline";
@@ -18,6 +19,9 @@ import {
 } from "./api";
 import { isMissed, nextBoundary } from "./tabs";
 
+/** Menunggu pengawas membuka blokir: server tidak mengirim event ke siswa (Q-152 a). */
+const BLOCKED_REFETCH_MS = 15_000;
+
 export const studentExamKeys = {
   all: ["student-exams"] as const,
   list: ["student-exams", "list"] as const,
@@ -25,6 +29,15 @@ export const studentExamKeys = {
   state: (id: string) => ["student-exams", "state", id] as const,
   local: (participant: string) => ["student-exams", "local", participant] as const,
 };
+
+/** Menandai daftar usang saat status berubah di halaman pengerjaan; daftar dianggap segar 30 detik. */
+export function useRefreshExamList(): () => void {
+  const client = useQueryClient();
+  return useCallback(
+    () => void client.invalidateQueries({ queryKey: studentExamKeys.list }),
+    [client],
+  );
+}
 
 /** Batas setTimeout browser (~24,8 hari); jendela lebih jauh ditangani fokus berikutnya. */
 const MAX_TIMEOUT = 2_147_483_647;
@@ -37,6 +50,8 @@ export function useStudentExams() {
       return { ...data, offset: serverOffset(data.server_now) };
     },
     refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) =>
+      state.data?.items.some((exam) => exam.status === "diblokir") ? BLOCKED_REFETCH_MS : false,
   });
   const { data, refetch } = query;
   useEffect(() => {

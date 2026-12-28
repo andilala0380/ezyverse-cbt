@@ -53,6 +53,10 @@
     "score": "Score",
     "submitted": "The exam has been submitted."
   },
+  "resume": {
+    "action": "Resume Exam",
+    "description": "The exam runs in full screen, and time keeps running. Your answers are saved."
+  },
   "rules": {
     "autosave": "Answers are saved automatically.",
     "blocked": "Reaching the school's violation limit blocks the exam, and only a proctor can unblock it.",
@@ -60,6 +64,11 @@
     "timer": "Time is kept by the server and keeps running even if the page is closed.",
     "title": "Exam rules",
     "violations": "Leaving full screen, switching tabs or windows, or minimizing the browser is recorded as a violation."
+  },
+  "spoofed": {
+    "close": "Close",
+    "description": "Disable extensions such as \"Always Active Window\", then reload the page. This is recorded for the proctor.",
+    "title": "A browser extension changes how the exam window is detected."
   },
   "status": {
     "berlangsung": "In progress",
@@ -73,6 +82,18 @@
     "available": "Upcoming/Available",
     "finished": "Finished",
     "ongoing": "In progress"
+  },
+  "violation": {
+    "back": "Return",
+    "consequence": "When the limit is reached, the exam is blocked and only the proctor can unblock it.",
+    "count": "Violation {strike} of at most {limit}.",
+    "recorded": "This violation is recorded for the proctor.",
+    "title": "Violation warning",
+    "type": {
+      "fullscreen_exit": "You left full screen.",
+      "tab_hidden": "You switched tabs or apps, or minimized the exam window.",
+      "window_blur": "You left the exam window."
+    }
   },
   "work": {
     "blocked": "The exam is blocked. Contact the proctor to unblock it.",

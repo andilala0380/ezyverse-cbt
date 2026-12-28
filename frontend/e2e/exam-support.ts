@@ -1,0 +1,77 @@
+// Bantuan E2E ujian siswa: ujian dibuat lewat API sebagai `e2e-admin` dari data `dev/e2e/exam.sql`.
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+
+import { ADMIN, devPassword, login, SISWA } from "./support";
+
+const id = (tail: string) => `0193a000-0000-7000-8000-000000e2e${tail}`;
+export const TOTAL = 10;
+
+export type Exam = { id: string; title: string; token: string };
+
+export async function createExam(request: APIRequestContext, title: string): Promise<Exam> {
+  const signedIn = await request.post("/api/v1/auth/login", {
+    data: { username: ADMIN, password: devPassword() },
+  });
+  expect(signedIn.ok(), await signedIn.text()).toBe(true);
+  const { access_token } = (await signedIn.json()) as { access_token: string };
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const created = await request.post("/api/v1/admin/exams", {
+    headers: { Authorization: `Bearer ${access_token}` },
+    data: {
+      title,
+      subject_id: id("053"),
+      exam_type_id: id("054"),
+      package_id: id("056"),
+      duration_minutes: 60,
+      kkm: 75,
+      hide_token: false,
+      session_windows: [{ session_slot_id: id("052"), starts_at: at(-5), ends_at: at(90) }],
+      class_ids: [id("051")],
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  return (await created.json()) as Exam;
+}
+
+export async function startExam(page: Page, exam: Exam): Promise<void> {
+  // Klien Vite memuat ulang halaman begitu tersambung lagi; build produksi tidak punya soket ini.
+  await page.routeWebSocket(/\/\?token=/, () => undefined);
+  await login(page, SISWA);
+  await enterExam(page, exam, "Mulai");
+  await expect(page.getByText(`Soal 1 dari ${TOTAL}`)).toBeVisible();
+  // Renderer soal dimuat terpisah; paragrafnya baru ada setelah renderer itu siap.
+  await expect(page.locator('[data-slot="markdown"] p').first()).toBeVisible({ timeout: 15_000 });
+}
+
+/** Dari daftar ujian ke halaman pengerjaan; melanjutkan juga meminta token (STU-02). */
+export async function enterExam(
+  page: Page,
+  exam: Exam,
+  action: "Mulai" | "Lanjutkan",
+): Promise<void> {
+  await expect(page).toHaveURL(/\/exam$/);
+  if (action === "Lanjutkan") await page.getByRole("tab", { name: /^Berlangsung/ }).click();
+  await page.getByRole("article", { name: exam.title }).getByRole("link", { name: action }).click();
+  await page.getByLabel("Token ujian").fill(exam.token);
+  await page.getByRole("checkbox").click();
+  await page.getByRole("button", { name: /^(Mulai|Lanjutkan) Ujian$/ }).click();
+}
+
+/** Setelah halaman dimuat ulang, soal tertutup sampai siswa masuk layar penuh lagi (Q-152 a). */
+export async function resumeExam(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Lanjutkan Ujian" }).click();
+  await expect(page.getByText(/^Soal \d+ dari/)).toBeVisible();
+}
+
+/**
+ * Memuat halaman dari awal. WebKit tidak menyimpan cookie `Secure` dari http://localhost, sehingga di
+ * sana siswa masuk lagi, lalu kembali ke halaman yang sama.
+ */
+export async function reopen(page: Page, path: string, browser: string): Promise<void> {
+  await page.goto(path);
+  if (browser !== "webkit") return;
+  await expect(page).toHaveURL(/\/login/);
+  await page.getByLabel("Username").fill(SISWA);
+  await page.getByLabel("Password", { exact: true }).fill(devPassword());
+  await page.getByRole("button", { name: "Masuk" }).click();
+}
