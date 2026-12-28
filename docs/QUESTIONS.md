@@ -1528,3 +1528,13 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Sama dengan (a), tetapi gambar, audio, dan video dari `https://` tetap dimuat seperti v1.6. Soal lama ber-URL luar tetap tampil, tetapi perangkat siswa menghubungi server luar dan medianya tidak tersedia saat offline.
   - (c) Sama dengan (a), tetapi tanpa paket baru selain KaTeX: parser Markdown ditulis sendiri. Ukurannya lebih kecil (perkiraan 85 KB), tetapi kesamaan dengan v1.6 tidak terjamin dan kodenya harus dirawat sendiri.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-148 · OPEN · 2026-12-28
+- Tugas: F1-05.5; memengaruhi F1-13.2 (halaman pengerjaan), F1-15.3 (editor soal dan wacana)
+- Dokumen: FE §15 (WCAG 2.2 AA), FE §20 dan AGENT.md §8 ("MUST NOT: menonaktifkan lint ... untuk meloloskan PR"); PRD QB-05, QB-06 (audio dan video soal; berkas takarir tidak disebut, dan jenis berkasnya tidak termasuk yang boleh diunggah)
+- Pertanyaan: Aturan lint `jsx-a11y/media-has-caption` mewajibkan takarir (subtitle) pada setiap `<audio>` dan `<video>`. Sistem belum punya cara mengunggah atau menyimpan takarir. Bolehkah aturan ini dikecualikan untuk pemutar soal?
+- Dampak bila salah: siswa tunarungu tidak dapat mengikuti soal audio atau video bila guru tidak menulis teksnya; tanpa keputusan, `pnpm lint` dan CI gagal sehingga F1-05.5 tidak dapat diserahkan.
+- Opsi yang terlihat:
+  - (a) Pengecualian hanya untuk satu aturan itu di satu berkas, `shared/lib/markdown/media-view.tsx`, dengan alasan tertulis di `eslint.config.js`. Aturan lain dan berkas lain tidak berubah. Guru dapat menulis transkrip di teks wacana, sama seperti v1.6. Takarir dicatat sebagai keterbatasan WCAG 1.2.2 dan dapat menjadi tugas tersendiri.
+  - (b) Dukung takarir sekarang: berkas `.vtt` dapat diunggah dan dikaitkan ke media. Ini mengubah PRD QB-06, tabel media, API upload, dan editor, sehingga F1-05.5, F1-13.2, dan F1-15.3 menunggu.
+- Jawaban: (diisi pemilik produk)
