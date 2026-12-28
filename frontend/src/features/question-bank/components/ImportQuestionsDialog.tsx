@@ -1,7 +1,8 @@
-// Import soal dari Excel (PRD QB-09, QB-13; Q-136, Q-137, Q-154 opsi a): berkas dibaca di browser,
-// galat per baris tampil sebelum ada yang dikirim, dan duplikat menunggu keputusan pengguna.
+// Import soal dari Word dan Excel (PRD QB-08, QB-09, QB-13; Q-136, Q-137, Q-154, Q-155 opsi a): berkas
+// dibaca di browser, masalahnya tampil sebelum ada yang dikirim, dan bagian Word yang tidak terbaca
+// serta duplikat menunggu keputusan pengguna.
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError, errorMessage } from "@/shared/lib/api-client";
@@ -20,10 +21,19 @@ import { describedBy, FormField } from "@/shared/ui/form-field";
 import { JobStatus } from "@/shared/ui/import-dialog";
 import { Input } from "@/shared/ui/input";
 
-import { type BulkBody, importQuestions } from "../api";
+import { type BulkBody, importQuestions, uploadMedia } from "../api";
+import {
+  createWordTemplate,
+  DOCX_MIME,
+  DocxError,
+  type DocxImport,
+  ImageUploadError,
+  parseQuestionDocument,
+  uploadImages,
+  withMedia,
+} from "../docx-import";
 import { bankKeys } from "../queries";
 import {
-  type BulkQuestionsRequest,
   createQuestionTemplate,
   parseQuestionWorkbook,
   WorkbookError,
@@ -31,8 +41,12 @@ import {
 } from "../xlsx-import";
 
 const FILE_ID = "question-file";
-const ACCEPT = ".xlsx";
-const TEMPLATE_NAME = "template-import-soal.xlsx";
+const ACCEPT = ".docx,.xlsx";
+/** Nama berkas Word mengikuti FE §18. */
+const TEMPLATES = {
+  word: { name: "Template_Import_Soal.docx", type: DOCX_MIME, create: createWordTemplate },
+  excel: { name: "template-import-soal.xlsx", type: XLSX_MIME, create: createQuestionTemplate },
+};
 
 interface Duplicate {
   number: number;
@@ -47,15 +61,19 @@ const listIn = <T,>(error: unknown, code: string, key: string): T[] =>
     ? (error.details[key] as T[])
     : [];
 
-async function downloadTemplate() {
-  const url = URL.createObjectURL(new Blob([await createQuestionTemplate()], { type: XLSX_MIME }));
+async function downloadTemplate(format: keyof typeof TEMPLATES) {
+  const { name, type, create } = TEMPLATES[format];
+  const url = URL.createObjectURL(new Blob([await create()], { type }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = TEMPLATE_NAME;
+  link.download = name;
   link.click();
   // Unduhan sudah mengambil isinya setelah giliran ini selesai.
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
+const downloadWord = () => void downloadTemplate("word");
+const downloadExcel = () => void downloadTemplate("excel");
 
 function Problems({ items }: { items: readonly string[] }) {
   const { t } = useTranslation();
@@ -87,8 +105,19 @@ export default function ImportQuestionsDialog({
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [rowProblems, setRowProblems] = useState<string[]>([]);
-  const [body, setBody] = useState<BulkQuestionsRequest | null>(null);
+  const [body, setBody] = useState<BulkBody | null>(null);
   const [reading, setReading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [partial, setPartial] = useState<DocxImport | null>(null);
+  const [uploaded, setUploaded] = useState<{ done: number; total: number } | null>(null);
+  /** Gambar yang sudah diunggah dari berkas terpilih; dipakai lagi bila import diulang. */
+  const mediaIds = useRef(new Map<string, string>());
+  const closing = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    closing.current = controller;
+    return () => controller.abort();
+  }, []);
   const [jobId, setJobId] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<Duplicate[]>([]);
   const send = useMutation({
@@ -122,39 +151,96 @@ export default function ImportQuestionsDialog({
   }
   const problems = rowProblems.length ? rowProblems : serverProblems;
 
-  const pick = (next: File | null) => {
-    setFile(next);
+  const clearErrors = () => {
     setFileError(null);
+    setUploadError(null);
     setRowProblems([]);
-    setBody(null);
     send.reset();
   };
-  const read = async () => {
-    if (!file) return setFileError("required");
+  const pick = (next: File | null) => {
+    clearErrors();
+    setFile(next);
+    setBody(null);
+    mediaIds.current = new Map();
+  };
+  const submit = (request: BulkBody) => {
+    setBody(request);
+    send.mutate(request);
+  };
+  const sendDocument = async ({ questions, images }: DocxImport) => {
+    const { signal } = closing.current;
+    const total = images.size;
+    if (total) {
+      await uploadImages(images, mediaIds.current, uploadMedia, {
+        signal,
+        onProgress: (done) => setUploaded({ done, total }),
+      });
+    }
+    // Dialog ditutup selama mengunggah = batal; soalnya tidak boleh tetap terkirim.
+    if (signal.aborted) return;
+    submit({ format: "docx", questions: withMedia(questions, mediaIds.current) });
+  };
+  const readDocument = async (source: File) => {
+    const parsed = await parseQuestionDocument(source);
+    if (parsed.problems.length) {
+      setRowProblems(
+        parsed.problems.map(({ number, snippet, code }) =>
+          t("question_bank.import.document_problem", {
+            number,
+            snippet,
+            reason: t(`question_bank.import.document_codes.${code}`),
+          }),
+        ),
+      );
+    } else if (!parsed.questions.length) setFileError("no_questions");
+    else if (parsed.skipped.length) setPartial(parsed);
+    else await sendDocument(parsed);
+  };
+  const readWorkbook = async (source: File) => {
+    const parsed = await parseQuestionWorkbook(source);
+    if (!parsed.ok) {
+      setRowProblems(
+        parsed.errors.map(({ row, field, code }) =>
+          t("question_bank.import.row_problem", {
+            row,
+            field,
+            reason: t(`question_bank.import.row_codes.${code}`),
+          }),
+        ),
+      );
+    } else if (!parsed.body.questions.length) setFileError("no_questions");
+    else submit(parsed.body);
+  };
+  const work = async (task: () => Promise<void>) => {
+    clearErrors();
     setReading(true);
     try {
-      const parsed = await parseQuestionWorkbook(file);
-      if (!parsed.ok) {
-        setRowProblems(
-          parsed.errors.map(({ row, field, code }) =>
-            t("question_bank.import.row_problem", {
-              row,
-              field,
-              reason: t(`question_bank.import.row_codes.${code}`),
-            }),
-          ),
-        );
-      } else if (!parsed.body.questions.length) {
-        setFileError("no_questions");
-      } else {
-        setBody(parsed.body);
-        send.mutate(parsed.body);
-      }
+      await task();
     } catch (error) {
-      setFileError(error instanceof WorkbookError ? "type_not_allowed" : "invalid");
+      if (error instanceof ImageUploadError) {
+        const [refusal] = fieldErrors(error.cause);
+        const reason = refusal
+          ? t(`common.validation.${refusal.code}`, { defaultValue: t("common.validation.invalid") })
+          : errorMessage(error.cause);
+        setUploadError(t("question_bank.import.image_failed", { number: error.number, reason }));
+      } else {
+        const unreadable = error instanceof WorkbookError || error instanceof DocxError;
+        setFileError(unreadable ? "type_not_allowed" : "invalid");
+      }
     } finally {
       setReading(false);
+      setUploaded(null);
     }
+  };
+  const read = () => {
+    if (!file) return setFileError("required");
+    const reader = /\.docx$/i.test(file.name) ? readDocument : readWorkbook;
+    void work(() => reader(file));
+  };
+  const importReadable = () => {
+    if (!partial) return;
+    setPartial(null);
+    void work(() => sendDocument(partial));
   };
   const decide = (mode: "skip" | "all") => {
     if (body) send.mutate({ ...body, duplicate_mode: mode });
@@ -177,7 +263,10 @@ export default function ImportQuestionsDialog({
             {t(
               duplicates.length
                 ? "question_bank.import.duplicates_description"
-                : "question_bank.import.description",
+                : partial
+                  ? "question_bank.import.partial_description"
+                  : "question_bank.import.description",
+              { total: partial?.questions.length ?? 0 },
             )}
           </DialogDescription>
         </DialogHeader>
@@ -241,22 +330,42 @@ export default function ImportQuestionsDialog({
               </Button>
             </DialogFooter>
           </>
+        ) : partial ? (
+          <>
+            <ul
+              aria-label={t("question_bank.import.unread")}
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+              className="flex max-h-72 list-disc flex-col gap-1 overflow-y-auto rounded-lg border border-border py-3 pr-3 pl-7 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {partial.skipped.map((snippet, index) => (
+                <li key={index}>{snippet}</li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <Button variant="outline" onClick={onClose}>
+                {t("common.actions.cancel")}
+              </Button>
+              <Button onClick={importReadable}>{t("question_bank.import.import_readable")}</Button>
+            </DialogFooter>
+          </>
         ) : (
           <form
             noValidate
             className="flex flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-              void read();
+              read();
             }}
           >
-            <Button
-              variant="outline"
-              className="self-start"
-              onClick={() => void downloadTemplate()}
-            >
-              {t("question_bank.import.template")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={downloadWord}>
+                {t("question_bank.import.template_word")}
+              </Button>
+              <Button variant="outline" onClick={downloadExcel}>
+                {t("question_bank.import.template")}
+              </Button>
+            </div>
             <FormField id={FILE_ID} label={t("common.import.file")} error={fileError ?? undefined}>
               <Input
                 id={FILE_ID}
@@ -269,10 +378,15 @@ export default function ImportQuestionsDialog({
                 onChange={(event) => pick(event.target.files?.[0] ?? null)}
               />
             </FormField>
+            {uploaded ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t("question_bank.import.uploading", uploaded)}
+              </p>
+            ) : null}
             {problems.length ? <Problems items={problems} /> : null}
-            {send.error && !problems.length ? (
+            {uploadError || (send.error && !problems.length) ? (
               <p role="alert" className="text-sm text-destructive">
-                {errorMessage(send.error)}
+                {uploadError ?? errorMessage(send.error)}
               </p>
             ) : null}
             <DialogFooter>

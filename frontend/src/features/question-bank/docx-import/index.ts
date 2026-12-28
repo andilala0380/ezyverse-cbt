@@ -9,6 +9,7 @@ import { parseTables } from "./table";
 
 export { DocxError } from "./document";
 export type { ProblemCode, QuestionRequest } from "./question";
+export { ImageUploadError, uploadImages } from "./upload";
 export { createWordTemplate, DOCX_MIME } from "./template";
 
 /** Masalah satu soal; `number` = nomor soal di antara yang terbaca, mulai 1. */
@@ -24,7 +25,13 @@ export interface DocxImport {
   /** Awal teks bagian yang tidak dikenali sebagai soal. */
   skipped: string[];
   /** Gambar yang dipakai soal, satu per berkas di dalam dokumen; kuncinya untuk `withMedia`. */
-  images: Map<string, File>;
+  images: Map<string, DocxImage>;
+}
+
+export interface DocxImage {
+  file: File;
+  /** Soal pertama yang memakai gambar ini. */
+  number: number;
 }
 
 /** Soal dengan gambar yang sudah merujuk ID media hasil unggah (`ids`: kunci `images` → ID). */
@@ -81,11 +88,15 @@ export async function parseQuestionDocument(
 ): Promise<DocxImport> {
   const document = await readDocument(data);
   const { questions, skipped } = parse(document);
-  const images = new Map<string, File>();
+  const images = new Map<string, DocxImage>();
   const unsupported = new Set<string>();
-  const paths = questions.flatMap((question) => question.images.map((image) => image.path));
-  for (const path of new Set(paths)) {
-    if (path === null) continue;
+  const used = new Map<string, number>();
+  questions.forEach((question, at) => {
+    for (const { path } of question.images) {
+      if (path !== null && !used.has(path)) used.set(path, at + 1);
+    }
+  });
+  for (const [path, number] of used) {
     const bytes = await document.image(path);
     const format = bytes && MAGIC.find(({ test }) => test(bytes));
     if (!format) {
@@ -93,7 +104,8 @@ export async function parseQuestionDocument(
       continue;
     }
     const name = (path.split("/").at(-1) ?? path).replace(/\.\w+$/, "");
-    images.set(path, new File([bytes], `${name}.${format.extension}`, { type: format.type }));
+    const file = new File([bytes], `${name}.${format.extension}`, { type: format.type });
+    images.set(path, { file, number });
   }
   return {
     questions: questions.map(({ question }) => question),

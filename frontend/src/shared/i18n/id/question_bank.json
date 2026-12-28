@@ -96,12 +96,25 @@
     "background": "Anda boleh menutup jendela ini; import tetap berjalan di server.",
     "checking": "Memeriksa…",
     "created": "Tersimpan",
-    "description": "Satu baris berisi satu soal. Unduh templatnya untuk melihat contoh setiap jenis soal.",
+    "description": "Pilih berkas Word (.docx) atau Excel (.xlsx). Unduh templatnya untuk melihat contoh setiap jenis soal.",
+    "document_codes": {
+      "empty_option": "Ada pilihan atau pernyataan yang kosong.",
+      "equation": "Rumus dari menu Equation Word tidak dapat dibaca. Tulis sebagai LaTeX, misalnya $x^2$, atau tempel sebagai gambar.",
+      "invalid_key": "Kunci tidak cocok dengan pilihan jawaban.",
+      "invalid_pair": "Tulis pasangan sebagai \"kiri = kanan\".",
+      "many_keys": "Pilihan ganda hanya boleh punya satu kunci. Tulis \"Tipe Soal: PG Kompleks\" bila kuncinya lebih dari satu.",
+      "missing_key": "Kunci jawaban belum ditulis.",
+      "symbol": "Ada simbol yang tidak dapat dibaca. Ganti dengan huruf biasa atau LaTeX.",
+      "unsupported_image": "Jenis gambar tidak didukung. Simpan sebagai PNG atau JPG, lalu tempel lagi."
+    },
+    "document_problem": "Soal {number} (“{snippet}”): {reason}",
     "duplicates": "Soal duplikat",
     "duplicates_description": "Beberapa soal di berkas sudah ada. Belum ada soal yang disimpan.",
     "failed": "Import gagal. Tidak ada soal yang disimpan.",
     "field": "Kolom",
+    "image_failed": "Gambar di soal {number} gagal diunggah: {reason} Belum ada soal yang dikirim. Pilih Import untuk melanjutkan.",
     "import_all": "Impor Semua",
+    "import_readable": "Impor yang Terbaca",
     "in_file": "soal {number} di berkas ini",
     "in_package": "soal {number} di paket",
     "match": {
@@ -110,7 +123,8 @@
     },
     "missing_key": "Tanpa kunci jawaban: soal {numbers}.",
     "not_saved": "Tidak disimpan",
-    "open": "Import Excel",
+    "open": "Import soal",
+    "partial_description": "{total} soal terbaca. Bagian di bawah ini tidak dikenali sebagai soal dan tidak akan diimpor. Belum ada soal yang disimpan.",
     "problems": "Perbaiki berkas ini, lalu pilih lagi",
     "question_problem": "Soal {number}, {field}: {reason}",
     "row_codes": {
@@ -124,8 +138,11 @@
     "row_problem": "Baris {row}, {field}: {reason}",
     "skip": "Lewati Duplikat",
     "template": "Unduh templat Excel",
-    "title": "Import soal dari Excel",
-    "twins": "Pilihan jawaban kembar: soal {numbers}."
+    "template_word": "Unduh templat Word",
+    "title": "Import soal",
+    "twins": "Pilihan jawaban kembar: soal {numbers}.",
+    "unread": "Bagian yang tidak terbaca",
+    "uploading": "Mengunggah gambar: {done} dari {total}"
   },
   "notice": {
     "copy_hint": "Salin paket ini untuk membuat versi yang dapat diubah.",

@@ -166,9 +166,11 @@ describe("isi soal tidak hilang (Q-155 opsi a)", () => {
       files,
     );
     expect(result.problems).toEqual([]);
-    expect([...result.images.values()].map(({ name, type }) => [name, type])).toEqual([
-      ["a.png", "image/png"],
-      ["b.png", "image/png"],
+    expect(
+      [...result.images.values()].map(({ file, number }) => [file.name, file.type, number]),
+    ).toEqual([
+      ["a.png", "image/png", 1],
+      ["b.png", "image/png", 1],
     ]);
     const ids = new Map([...result.images.keys()].map((path, at) => [path, `id-${at}`]));
     const [question] = withMedia(result.questions, ids);
