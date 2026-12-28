@@ -141,7 +141,7 @@ test("gambar soal yang belum dibuka tetap tampil saat offline; audio dicoba lagi
   await context.close();
 });
 
-test("ukuran soal: hanya soal yang membesar, dan pilihannya diingat", async ({
+test("ukuran soal: hanya soal yang membesar, tanpa zoom halaman", async ({
   browser,
   request,
 }, info) => {
