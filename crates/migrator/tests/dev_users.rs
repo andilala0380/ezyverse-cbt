@@ -172,8 +172,8 @@ async fn akun_e2e_dibuat_dan_aman_diulang() {
     .expect("baca DSD");
     assert_eq!(dsd, [(2, 1)]);
 
-    // Satu siswa berkelas untuk `e2e-siswa`, dan paket `e2e-admin` dengan 10 soal, masing-masing
-    // empat pilihan dan satu kunci.
+    // Satu siswa berkelas untuk `e2e-siswa`, dan dua paket milik `e2e-admin` yang setiap soalnya
+    // berisi empat pilihan: 10 soal berkunci, serta dua soal yang salah satunya tanpa kunci.
     let student: (String, String) = sqlx::query_as(
         "SELECT u.username, c.class_code FROM students s
              JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
@@ -183,16 +183,20 @@ async fn akun_e2e_dibuat_dan_aman_diulang() {
     .await
     .expect("baca siswa");
     assert_eq!(student, ("e2e-siswa".to_owned(), "XII-E2E".to_owned()));
-    let questions: Vec<(String, i64, i64)> = sqlx::query_as(
-        "SELECT u.username, count(o.id), count(o.id) FILTER (WHERE o.is_correct)
+    let questions: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT u.username, p.code, count(o.id), count(o.id) FILTER (WHERE o.is_correct)
          FROM questions q
              JOIN question_packages p ON p.tenant_id = q.tenant_id AND p.id = q.package_id
              JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id
              JOIN question_options o ON o.tenant_id = q.tenant_id AND o.question_id = q.id
-         GROUP BY q.id, u.username",
+         GROUP BY q.id, q.sort_order, u.username, p.code
+         ORDER BY p.code DESC, q.sort_order",
     )
     .fetch_all(&mut su)
     .await
     .expect("baca soal");
-    assert_eq!(questions, vec![("e2e-admin".to_owned(), 4, 1); 10]);
+    let owned = |code: &str, keys| ("e2e-admin".to_owned(), code.to_owned(), 4, keys);
+    let mut expected = vec![owned("E2E-XII-E2E-001", 1); 10];
+    expected.extend([owned("E2E-XI-E2E-001", 1), owned("E2E-XI-E2E-001", 0)]);
+    assert_eq!(questions, expected);
 }

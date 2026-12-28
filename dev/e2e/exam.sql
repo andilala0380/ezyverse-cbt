@@ -53,3 +53,31 @@ SELECT '0193a000-0000-7000-8000-00000000a001',
        k, 'Pilihan ' || chr(64 + k), k = 1
 FROM generate_series(1, 10) AS n, generate_series(1, 4) AS k
 ON CONFLICT DO NOTHING;
+
+-- Paket kedua dengan satu soal tanpa kunci, untuk badge dan banner *Tanpa Kunci* (PRD QB-11, F1-15.3).
+-- API tidak dapat membuatnya karena menyimpan soal selalu mewajibkan kunci.
+INSERT INTO question_packages (tenant_id, id, code, name, subject_id, grade_level, exam_type_id, owner_id)
+VALUES ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e057', 'E2E-XI-E2E-001',
+        'Paket E2E Tanpa Kunci', '0193a000-0000-7000-8000-000000e2e053', 11,
+        '0193a000-0000-7000-8000-000000e2e054', '0193a000-0000-7000-8000-000000e2e013')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO question_package_counters (tenant_id, prefix, last_number)
+VALUES ('0193a000-0000-7000-8000-00000000a001', 'E2E-XI-E2E', 1)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO questions (tenant_id, id, package_id, type, content, sort_order, created_by)
+SELECT '0193a000-0000-7000-8000-00000000a001',
+       ('0193a000-0000-7000-8000-0000e2e06' || lpad(n::text, 3, '0'))::uuid,
+       '0193a000-0000-7000-8000-000000e2e057', 'multiple_choice', 'Contoh ' || n, n - 100,
+       '0193a000-0000-7000-8000-000000e2e013'
+FROM generate_series(101, 102) AS n
+ON CONFLICT DO NOTHING;
+
+INSERT INTO question_options (tenant_id, id, question_id, sort_order, content, is_correct)
+SELECT '0193a000-0000-7000-8000-00000000a001',
+       ('0193a000-0000-7000-8000-0000e2e7' || k || lpad(n::text, 3, '0'))::uuid,
+       ('0193a000-0000-7000-8000-0000e2e06' || lpad(n::text, 3, '0'))::uuid,
+       k, 'Pilihan ' || chr(64 + k), n = 101 AND k = 1
+FROM generate_series(101, 102) AS n, generate_series(1, 4) AS k
+ON CONFLICT DO NOTHING;
