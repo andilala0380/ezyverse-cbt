@@ -11,6 +11,12 @@ import { finishSessionTasks } from "@/shared/lib/session-ending";
 
 import { renderWithProviders } from "../../../test/render";
 import { signIn } from "../../../test/session";
+import {
+  exitFullscreenByUser,
+  leaveTab,
+  mockWindow,
+  returnToTab,
+} from "../../../test/window-focus";
 import type { AnswerDraft, ExamState, Paper, PaperQuestion } from "../api";
 
 import WorkPage from "./WorkPage";
@@ -21,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   saveAnswer: vi.fn(),
   syncAnswers: vi.fn(),
   submitExam: vi.fn(),
+  reportViolation: vi.fn(),
+  reportIndicator: vi.fn(),
 }));
 vi.mock("../api", () => ({ ...mocks, listStudentExams: vi.fn(), startExam: vi.fn() }));
 // Isi soal polos: chunk Markdown dan KaTeX diuji sendiri di `markdown-renderer.test.tsx`.
@@ -572,5 +580,150 @@ describe("offline (STU-06; PRD 6.6, 10.5; Q-150 a, Q-151 a)", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Satu/ }));
     await waitFor(() => expect(useSession.getState().ended).toBe("force_logout"));
     expect((await openLocalExam("p", "e1"))?.pending).toMatchObject([{ value: "a1" }]);
+  });
+});
+
+describe("anti-cheat (AC-01, 02, 04, 05; FE §11.5; Q-152 a)", () => {
+  const strikes = (count: number, status = "berlangsung") => ({
+    recorded: true,
+    strikes: count,
+    strike_limit: 5,
+    status,
+  });
+  const reported = () => mocks.reportViolation.mock.calls.map(([, body]) => body.type);
+  const warning = () => screen.queryByRole("alertdialog", { name: "Peringatan pelanggaran" });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.reportViolation.mockResolvedValue(strikes(1));
+    mocks.reportIndicator.mockResolvedValue({ recorded: true, count: 1 });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("pindah tab: satu peringatan dengan hitungan server, ditutup lewat Kembali", async () => {
+    mockWindow();
+    open();
+    await settle();
+    leaveTab();
+    await advance(1_000);
+    expect(reported()).toEqual(["tab_hidden"]);
+    returnToTab();
+    expect(warning()?.textContent).toContain("Pelanggaran ke-1 dari maksimal 5.");
+    press("a");
+    expect(mocks.saveAnswer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Kembali" }));
+    await advance(500);
+    expect(warning()).toBeNull();
+  });
+
+  it("jawaban yang masih ditunda dikirim sebelum pelanggaran", async () => {
+    mockWindow();
+    const order: string[] = [];
+    mocks.syncAnswers.mockImplementation(async (id: string, drafts: AnswerDraft[]) => {
+      order.push("jawaban");
+      return accept(id, drafts);
+    });
+    mocks.reportViolation.mockImplementation(async () => {
+      order.push("pelanggaran");
+      return strikes(1);
+    });
+    open();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Soal 5, belum dijawab" }));
+    leaveTab();
+    await advance(900);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Uraian" } });
+    await advance(100);
+    expect(order).toEqual(["jawaban", "pelanggaran"]);
+  });
+
+  it("mencapai batas: keluar ke daftar ujian", async () => {
+    mockWindow();
+    mocks.reportViolation.mockResolvedValue(strikes(5, "diblokir"));
+    open();
+    await settle();
+    leaveTab();
+    await advance(1_000);
+    expect(screen.getByTestId("list")).toBeTruthy();
+  });
+
+  it("offline: peringatan tanpa hitungan, dan laporan dikirim saat koneksi pulih", async () => {
+    mockWindow();
+    mocks.reportViolation.mockRejectedValue(new TypeError("offline"));
+    open();
+    await settle();
+    leaveTab();
+    await advance(1_000);
+    expect(warning()?.textContent).toContain("Pelanggaran ini dicatat untuk pengawas.");
+    mocks.reportViolation.mockResolvedValue(strikes(2));
+    act(() => void window.dispatchEvent(new Event("online")));
+    await advance(10);
+    const ids = mocks.reportViolation.mock.calls.map(([, body]) => body.client_event_id);
+    expect(new Set(ids).size).toBe(1);
+    expect(warning()?.textContent).toContain("Pelanggaran ke-2 dari maksimal 5.");
+  });
+
+  it("dimuat ulang: soal tertutup sampai Lanjutkan Ujian, dan itu bukan pelanggaran", async () => {
+    mockWindow({ fullscreen: true });
+    open();
+    await settle();
+    expect(screen.queryByText("Isi soal 1")).toBeNull();
+    expect(screen.getByRole("timer")).toBeTruthy();
+    leaveTab();
+    await advance(1_000);
+    returnToTab();
+    fireEvent.click(screen.getByRole("button", { name: "Lanjutkan Ujian" }));
+    await advance(10);
+    expect(document.fullscreenElement).not.toBeNull();
+    expect(screen.getByText("Isi soal 1")).toBeTruthy();
+    expect(reported()).toEqual([]);
+
+    exitFullscreenByUser();
+    await advance(1_000);
+    expect(reported()).toEqual(["fullscreen_exit"]);
+    fireEvent.click(screen.getByRole("button", { name: "Kembali" }));
+    await advance(10);
+    expect(document.fullscreenElement).not.toBeNull();
+  });
+
+  it("waktu habis selagi soal tertutup: tetap dikumpulkan", async () => {
+    mockWindow({ fullscreen: true });
+    const deadline = new Date(Date.now() + 5_000).toISOString();
+    mocks.getPaper.mockImplementation(async () => paper({ deadline }));
+    mocks.getExamState.mockImplementation(async () => state({ deadline }));
+    open();
+    await settle();
+    expect(screen.getByRole("button", { name: "Lanjutkan Ujian" })).toBeTruthy();
+    await advance(7_000);
+    expect(mocks.submitExam).toHaveBeenCalledTimes(1);
+  });
+
+  it("sedang mengumpulkan: pindah tab tidak dihitung", async () => {
+    mockWindow();
+    mocks.getExamState.mockResolvedValue(state({ answers: FULL }));
+    mocks.submitExam.mockRejectedValue(new TypeError("offline"));
+    open();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Soal 5, dijawab" }));
+    fireEvent.click(screen.getByRole("button", { name: "Selesai" }));
+    await advance(10);
+    fireEvent.click(screen.getByRole("button", { name: "Ya, Kumpulkan" }));
+    await advance(10);
+    leaveTab();
+    await advance(2_000);
+    expect(reported()).toEqual([]);
+    expect(warning()).toBeNull();
+  });
+
+  it("sesi berakhir: keluar layar penuh oleh aplikasi tidak dihitung", async () => {
+    mockWindow();
+    open();
+    await settle();
+    await act(async () => {
+      exitFullscreenByUser();
+      await finishSessionTasks();
+    });
+    await advance(2_000);
+    expect(reported()).toEqual([]);
   });
 });

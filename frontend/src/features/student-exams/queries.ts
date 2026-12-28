@@ -1,5 +1,6 @@
 // Kunci query dan hook ujian siswa (FE §7.2; Q-133 a). Daftar dimuat ulang saat jendela fokus dan
-// sekali tepat saat jendela ujian berikutnya dibuka atau ditutup; tanpa polling berkala.
+// sekali tepat saat jendela ujian berikutnya dibuka atau ditutup; berkala hanya selama ada ujian yang
+// diblokir.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -17,6 +18,9 @@ import {
   submitExam,
 } from "./api";
 import { isMissed, nextBoundary } from "./tabs";
+
+/** Menunggu pengawas membuka blokir: server tidak mengirim event ke siswa (Q-152 a). */
+const BLOCKED_REFETCH_MS = 15_000;
 
 export const studentExamKeys = {
   all: ["student-exams"] as const,
@@ -37,6 +41,8 @@ export function useStudentExams() {
       return { ...data, offset: serverOffset(data.server_now) };
     },
     refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) =>
+      state.data?.items.some((exam) => exam.status === "diblokir") ? BLOCKED_REFETCH_MS : false,
   });
   const { data, refetch } = query;
   useEffect(() => {

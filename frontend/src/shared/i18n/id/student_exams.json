@@ -51,6 +51,10 @@
     "score": "Nilai",
     "submitted": "Ujian sudah dikumpulkan."
   },
+  "resume": {
+    "action": "Lanjutkan Ujian",
+    "description": "Ujian berjalan dalam layar penuh, dan waktu tetap berjalan. Jawaban Anda tersimpan."
+  },
   "rules": {
     "autosave": "Jawaban tersimpan otomatis.",
     "blocked": "Pelanggaran yang mencapai batas sekolah membuat ujian diblokir, dan hanya pengawas yang dapat membukanya kembali.",
@@ -58,6 +62,11 @@
     "timer": "Waktu dihitung oleh server dan tetap berjalan meskipun halaman ditutup.",
     "title": "Tata tertib ujian",
     "violations": "Keluar dari layar penuh, berpindah tab atau jendela, atau meminimalkan browser dicatat sebagai pelanggaran."
+  },
+  "spoofed": {
+    "close": "Tutup",
+    "description": "Nonaktifkan ekstensi seperti \"Always Active Window\", lalu muat ulang halaman. Kejadian ini dicatat untuk pengawas.",
+    "title": "Ekstensi browser mengubah deteksi jendela ujian."
   },
   "status": {
     "berlangsung": "Berlangsung",
@@ -71,6 +80,18 @@
     "available": "Akan Datang/Tersedia",
     "finished": "Selesai",
     "ongoing": "Berlangsung"
+  },
+  "violation": {
+    "back": "Kembali",
+    "consequence": "Bila jumlahnya mencapai batas, ujian diblokir dan hanya pengawas yang dapat membukanya.",
+    "count": "Pelanggaran ke-{count} dari maksimal {limit}.",
+    "recorded": "Pelanggaran ini dicatat untuk pengawas.",
+    "title": "Peringatan pelanggaran",
+    "type": {
+      "fullscreen_exit": "Anda keluar dari layar penuh.",
+      "tab_hidden": "Anda berpindah tab, berpindah aplikasi, atau meminimalkan jendela ujian.",
+      "window_blur": "Anda meninggalkan jendela ujian."
+    }
   },
   "work": {
     "blocked": "Ujian diblokir. Hubungi pengawas untuk membukanya.",

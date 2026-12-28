@@ -6,7 +6,8 @@ import { Navigate, useNavigate, useParams } from "react-router";
 
 import { errorMessage } from "@/shared/lib/api-client";
 import { cn } from "@/shared/lib/cn";
-import type { LocalExam } from "@/shared/lib/offline";
+import type { LocalExam, LocalReport } from "@/shared/lib/offline";
+import { enterFullscreen, wantsFullscreen } from "@/shared/lib/screen";
 import { clockNow, type ServerClock, watchClockJump } from "@/shared/lib/server-clock";
 import { useSession } from "@/shared/lib/session";
 import { onSessionEnding } from "@/shared/lib/session-ending";
@@ -27,15 +28,25 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/shared/ui/sheet"
 import { Skeleton } from "@/shared/ui/skeleton";
 import { toast } from "@/shared/ui/toast";
 
-import { type ExamState, type Paper, saveAnswer, syncAnswers } from "../api";
+import {
+  type ExamState,
+  type Paper,
+  reportIndicator,
+  reportViolation,
+  saveAnswer,
+  syncAnswers,
+} from "../api";
 import { useExamState, useLocalExam, usePaper } from "../queries";
 import { AnswerSaver, type SaverView, SignedOut, stoppedBy } from "../work/answer-saver";
 import { AnswerInput } from "../work/AnswerInput";
+import { ResumeGate, SpoofedNotice, ViolationDialog } from "../work/AntiCheatViews";
 import { Countdown, WallClock } from "../work/clock-view";
 import { AutoFinishDialog, FinishDialog } from "../work/FinishDialogs";
 import { shortcutOf } from "../work/keyboard";
 import { NumberPanel } from "../work/NumberPanel";
+import { ReportQueue } from "../work/report-queue";
 import { StudentBadge } from "../work/StudentBadge";
+import { useAntiCheat } from "../work/use-anticheat";
 import { type FinishResult, useFinish } from "../work/use-finish";
 import { type AnswerValue, isAnswered, pickByLetter } from "../work/value";
 
@@ -125,6 +136,46 @@ function SignedOutNotice() {
 
 type LoadedState = ExamState & { clock: ServerClock };
 
+/**
+ * Pengulang tetap berjalan setelah halaman ditinggalkan: jawaban dan laporan tidak boleh terkirim atas
+ * nama siswa lain yang masuk di komputer yang sama.
+ */
+function ownRequests() {
+  const owner = useSession.getState().user?.id;
+  return async <T,>(send: () => Promise<T>): Promise<T> => {
+    if (useSession.getState().user?.id !== owner) throw new SignedOut();
+    return send();
+  };
+}
+
+function createQueues(id: string, paper: Paper, state: LoadedState, local: LocalExam | null) {
+  const own = ownRequests();
+  const saver = new AnswerSaver(
+    {
+      save: (draft) => own(() => saveAnswer(id, draft)),
+      sync: (drafts) => own(() => syncAnswers(id, drafts)),
+    },
+    local,
+  );
+  const known = new Set(paper.questions.map((item) => item.id));
+  saver.merge(state.answers);
+  saver.restore((local?.pending ?? []).filter((item) => known.has(item.question)));
+  const body = (report: LocalReport) => ({
+    client_event_id: report.id,
+    type: report.type,
+    occurred_at: report.occurredAt,
+  });
+  const reports = new ReportQueue(
+    {
+      answersFirst: () => saver.drain(),
+      violation: (report) => own(() => reportViolation(id, body(report))),
+      indicator: (report) => own(() => reportIndicator(id, body(report))),
+    },
+    local,
+  );
+  return { saver, reports };
+}
+
 function Workspace({
   id,
   title,
@@ -145,26 +196,7 @@ function Workspace({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const wide = !useIsMobile();
-  const [saver] = useState(() => {
-    // Pengulang tetap berjalan setelah halaman ditinggalkan: jawaban tidak boleh terkirim atas nama
-    // siswa lain yang masuk di komputer yang sama.
-    const owner = useSession.getState().user?.id;
-    const own = async <T,>(send: () => Promise<T>): Promise<T> => {
-      if (useSession.getState().user?.id !== owner) throw new SignedOut();
-      return send();
-    };
-    const created = new AnswerSaver(
-      {
-        save: (draft) => own(() => saveAnswer(id, draft)),
-        sync: (drafts) => own(() => syncAnswers(id, drafts)),
-      },
-      local,
-    );
-    const known = new Set(paper.questions.map((item) => item.id));
-    created.merge(state.answers);
-    created.restore((local?.pending ?? []).filter((item) => known.has(item.question)));
-    return created;
-  });
+  const [{ saver, reports }] = useState(() => createQueues(id, paper, state, local));
   const view = useSyncExternalStore(saver.subscribe, saver.getView);
   const [index, setIndex] = useState(0);
   // Layar lebar: panel di samping, terbuka sejak awal. Layar sempit: lembar yang menutupi soal.
@@ -175,7 +207,11 @@ function Workspace({
   /** Siswa sudah menekan *Selesai*; jawaban terkunci sampai submit diterima server. */
   const [queued, setQueued] = useState(local !== null && local.submitKey !== null);
   const [left, setLeft] = useState<{ status: string | null } | null>(null);
-  const attempt = useFinish(id, saver, local);
+  /** Siswa masuk lewat klik, sehingga layar penuh sudah diminta (Q-152 a). */
+  const [entered, setEntered] = useState(
+    () => !wantsFullscreen() || document.fullscreenElement !== null,
+  );
+  const attempt = useFinish(id, saver, reports, local);
 
   const { questions } = paper;
   const question = questions[index];
@@ -186,6 +222,7 @@ function Workspace({
   const timeUp = expired || view.stopped?.reason === "time_over";
   const empty = questions.filter((q) => !isAnswered(view.answers.get(q.id)?.value ?? null)).length;
   const doubtful = questions.filter((q) => view.answers.get(q.id)?.doubtful).length;
+  const guard = useAntiCheat(reports, entered && !queued && !timeUp && !view.stopped && !left);
 
   useEffect(() => {
     saver.start();
@@ -239,7 +276,9 @@ function Workspace({
     saver.set(question.id, { value: next }, question.type === "essay" ? TYPING_MS : 0);
   }
 
-  const modal = confirming || timeUp || queued || (sheetOpen && !wide);
+  const gated = !entered && !queued && !timeUp;
+  const warned = guard.warning !== null;
+  const modal = confirming || timeUp || queued || gated || warned || (sheetOpen && !wide);
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const shortcut = modal ? null : shortcutOf(event);
     if (!shortcut || !question) return;
@@ -260,8 +299,19 @@ function Workspace({
   }, []);
 
   if (view.stopped?.reason === "signed_out") return <SignedOutNotice />;
-  const stopped = left ?? (view.stopped?.reason === "not_running" ? view.stopped : null);
+  const stopped =
+    left ?? guard.stopped ?? (view.stopped?.reason === "not_running" ? view.stopped : null);
   if (stopped) return <Leave id={id} status={stopped.status} />;
+  if (gated) {
+    return (
+      <ResumeGate
+        title={paper.title}
+        onResume={() => void enterFullscreen().then(() => setEntered(true))}
+      >
+        <Countdown clock={state.clock} deadline={deadline} onExpire={() => void expire()} />
+      </ResumeGate>
+    );
+  }
 
   const panel = (
     <NumberPanel
@@ -324,6 +374,7 @@ function Workspace({
         {view.overdue && view.pending > 0 ? (
           <UnsavedBanner view={view} onSend={saver.flush} />
         ) : null}
+        {guard.spoofed ? <SpoofedNotice onClose={guard.closeSpoofed} /> : null}
       </header>
 
       <div className="mx-auto flex w-full max-w-7xl flex-1 items-start gap-4 p-4">
@@ -404,7 +455,7 @@ function Workspace({
       </footer>
 
       {!wide ? (
-        <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+        <Sheet open={sheetOpen && !warned} onOpenChange={setSheetOpen}>
           <SheetContent side="right" className="overflow-y-auto">
             <SheetHeader>
               <SheetTitle>{t("student_exams.work.panel")}</SheetTitle>
@@ -414,7 +465,7 @@ function Workspace({
         </Sheet>
       ) : null}
       <FinishDialog
-        open={confirming && !timeUp && !queued}
+        open={confirming && !timeUp && !queued && !warned}
         empty={empty}
         doubtful={doubtful}
         finish={finish}
@@ -422,6 +473,12 @@ function Workspace({
       />
       {timeUp || queued ? (
         <AutoFinishDialog timeUp={timeUp} finish={finish} onLeave={toList} />
+      ) : null}
+      {guard.warning && !timeUp && !queued ? (
+        <ViolationDialog
+          warning={guard.warning}
+          onBack={() => void enterFullscreen().then(guard.dismiss)}
+        />
       ) : null}
     </div>
   );

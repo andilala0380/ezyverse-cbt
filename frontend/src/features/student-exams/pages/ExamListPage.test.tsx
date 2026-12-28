@@ -98,6 +98,24 @@ describe("dashboard siswa (STU-01; Q-133 a)", () => {
   });
 });
 
+describe("menunggu blokir dibuka (AC-05; Q-152 a)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("dimuat ulang tiap 15 detik hanya selama ada ujian yang diblokir", async () => {
+    vi.useFakeTimers();
+    serve([exam({ status: "diblokir" })]);
+    renderWithProviders(<ExamListPage timeZone={ZONE} />);
+    await act(() => vi.advanceTimersByTimeAsync(14_000));
+    expect(listStudentExams).toHaveBeenCalledTimes(1);
+    serve([exam({ status: "berlangsung" })]);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(listStudentExams).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("tab", { name: "Berlangsung (1)" })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(listStudentExams).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("pengumpulan yang masih menunggu di perangkat (Q-150 a)", () => {
   const open = () =>
     renderWithProviders(
