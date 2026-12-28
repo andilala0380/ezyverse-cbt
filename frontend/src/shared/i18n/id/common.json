@@ -109,6 +109,17 @@
     "submit": "Import",
     "uploading": "Mengunggah…"
   },
+  "media": {
+    "audio": "Audio",
+    "format_failed": "Format soal gagal dimuat. Muat ulang halaman untuk melihat rumus dan gambar.",
+    "image": "Gambar",
+    "unavailable": {
+      "audio": "Audio tidak tersedia",
+      "image": "Gambar tidak tersedia",
+      "video": "Video tidak tersedia"
+    },
+    "video": "Video"
+  },
   "nav": {
     "access_control": "Kontrol Akses",
     "dashboard": "Dasbor",
