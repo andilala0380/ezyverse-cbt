@@ -1512,7 +1512,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi submit pada ujian yang sudah `selesai` dengan kunci lain dibalas 200 berisi hasil yang tersimpan, bukan 409. Berbeda dari v1.6.
 - Jawaban: (a) — pemilik produk, 2026-12-27.
 
-## Q-147 · OPEN · 2026-12-27
+## Q-147 · ANSWERED · 2026-12-28
 - Tugas: F1-05.5; memengaruhi F1-13.2 (halaman pengerjaan), F1-13.4 (prefetch gambar), F1-15.3 (editor dan pratinjau soal), F1-06.2 (parser DOCX), F3-02 (koreksi esai), migrasi data v1.x
 - Dokumen: FE §2 (KaTeX dan "renderer Markdown internal (porting v1.x)"; paket di luar tabel memerlukan ADR), FE §3, §4 (`/exam` < 250 KB gzip), §11.4, §16 (`MarkdownRenderer`); BE §14 (konten menyimpan `media_id`, bukan URL mentah); Q-127 (a) (URL video eksternal tidak didukung); kriteria penerimaan "aturan render tidak berubah dari v1.x"; kode v1.6 `components/common/MarkdownRenderer.tsx` (commit `bddbeec`)
 - Pertanyaan: (1) Renderer v1.6 dibangun di atas `react-markdown`, `remark-math`, `rehype-katex`, dan `@tailwindcss/typography`, yang tidak ada di FE §2. Bolehkah dipakai? (2) v1.6 menampilkan gambar, audio, dan video dari URL mana pun, sedangkan BE §14 hanya mengenal `media_id`. Apa yang tampil untuk URL luar? (3) v1.6 mengenali audio dan video dari ekstensi URL, sedangkan `media:{id}` tidak berekstensi. Bagaimana jenisnya dikenali?
@@ -1527,4 +1527,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Jenis media**: dari awalan teks alternatif seperti yang ditulis editor v1.6, yaitu `![Audio: judul](media:…)` dan `![Video: judul|lebar](media:…)`; selain itu gambar. Migrasi v1.x menambahkan awalan itu saat menulis ulang tautan berekstensi audio atau video, dan melaporkan soal yang memakai URL luar.
   - (b) Sama dengan (a), tetapi gambar, audio, dan video dari `https://` tetap dimuat seperti v1.6. Soal lama ber-URL luar tetap tampil, tetapi perangkat siswa menghubungi server luar dan medianya tidak tersedia saat offline.
   - (c) Sama dengan (a), tetapi tanpa paket baru selain KaTeX: parser Markdown ditulis sendiri. Ukurannya lebih kecil (perkiraan 85 KB), tetapi kesamaan dengan v1.6 tidak terjamin dan kodenya harus dirawat sendiri.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-28.
