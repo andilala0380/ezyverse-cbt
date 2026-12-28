@@ -1,9 +1,10 @@
-// E2E bank soal (F1-15.3; PRD QB-01, 04, 05, 09, 11, 12, 13; FE §19) terhadap server asli. Import
+// E2E bank soal (F1-15.3, F1-06.2; PRD QB-01, 04, 05, 08, 09, 11, 12, 13; FE §19) terhadap server asli. Import
 // membutuhkan ezcbt-worker; paket "Paket E2E Tanpa Kunci" berasal dari `dev/e2e/exam.sql`.
 import { readFile } from "node:fs/promises";
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { docx, image, p } from "../src/features/question-bank/docx-import/fixtures/docx";
 import { asAdmin, createExam, createPackage, startExam } from "./exam-support";
 import { png } from "./files";
 import { ADMIN, DEVICE_A, deviceContext, expectAccessible, login } from "./support";
@@ -185,8 +186,8 @@ test("templat Excel diimpor, dan duplikatnya dapat dilewati", async ({
   const name = unique("Import", browserName);
   await createPackage(await asAdmin(request), name);
   await openPackage(page, name);
-  const dialog = page.getByRole("dialog", { name: "Import soal dari Excel" });
-  await page.getByRole("button", { name: "Import Excel" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import soal" });
+  await page.getByRole("button", { name: "Import soal" }).click();
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Unduh templat Excel" }).click();
   const template = await (await download).path();
@@ -205,7 +206,7 @@ test("templat Excel diimpor, dan duplikatnya dapat dilewati", async ({
   const rows = page.getByRole("table").getByRole("row");
   await expect(rows).toHaveCount(7);
 
-  await page.getByRole("button", { name: "Import Excel" }).click();
+  await page.getByRole("button", { name: "Import soal" }).click();
   await upload();
   await expect(dialog.getByText(/^Soal 1: Sama persis dengan soal 1 di paket$/)).toBeVisible();
   await expectAccessible(page);
@@ -213,6 +214,74 @@ test("templat Excel diimpor, dan duplikatnya dapat dilewati", async ({
   await expect(dialog.getByText("Tersimpan")).toBeVisible({ timeout: 20_000 });
   await dialog.getByRole("button", { name: "Tutup" }).first().click();
   await expect(rows).toHaveCount(7);
+});
+
+test("soal Word bergambar diimpor setelah bagian yang tidak terbaca disetujui", async ({
+  page,
+  request,
+  browserName,
+}) => {
+  const name = unique("Word", browserName);
+  await createPackage(await asAdmin(request), name);
+  await openPackage(page, name);
+  const dialog = page.getByRole("dialog", { name: "Import soal" });
+  const lines = ["A. Utara", "B. Timur", "Kunci: B", "2. Soal dengan satu pilihan", "A. Sendiri"];
+  const buffer = Buffer.from(
+    await docx([p("1. Perhatikan peta. ", image("r1", "Peta")), ...lines.map((line) => p(line))], {
+      r1: { name: "peta.png", bytes: png() },
+    }),
+  );
+  const upload = async () => {
+    await page.getByRole("button", { name: "Import soal" }).click();
+    await dialog.getByLabel("Berkas").setInputFiles({
+      name: "soal.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      buffer,
+    });
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(dialog.getByText("2. Soal dengan satu pilihan A. Sendiri")).toBeVisible();
+  };
+  await upload();
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Impor yang Terbaca" }).click();
+  await expect(dialog.getByText("Tersimpan")).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Tutup" }).first().click();
+  const rows = page.getByRole("table").getByRole("row");
+  await expect(rows).toHaveCount(2);
+
+  // Diimpor lagi: ID gambarnya baru dan diabaikan server saat membandingkan, jadi *Mirip* (QB-13).
+  await upload();
+  await dialog.getByRole("button", { name: "Impor yang Terbaca" }).click();
+  await expect(dialog.getByText(/^Soal 1: Mirip dengan soal 1 di paket$/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Lewati Duplikat" }).click();
+  await expect(dialog.getByText("Tersimpan")).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Tutup" }).first().click();
+  await expect(rows).toHaveCount(2);
+
+  await page.getByRole("link", { name: "Ubah soal 1" }).click();
+  await page.getByRole("button", { name: "Pratinjau" }).click();
+  const preview = page.getByRole("complementary", { name: "Pratinjau" });
+  await expect(preview.getByRole("img", { name: "Peta" })).toBeVisible();
+});
+
+test("templat Word yang diunduh dapat diimpor", async ({ page, request, browserName }) => {
+  const name = unique("Templat Word", browserName);
+  await createPackage(await asAdmin(request), name);
+  await openPackage(page, name);
+  const dialog = page.getByRole("dialog", { name: "Import soal" });
+  await page.getByRole("button", { name: "Import soal" }).click();
+  await expectAccessible(page);
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Unduh templat Word" }).click();
+  await dialog.getByLabel("Berkas").setInputFiles({
+    name: "soal.docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: await readFile(await (await download).path()),
+  });
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(dialog.getByText("Tersimpan")).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Tutup" }).first().click();
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(7);
 });
 
 test("mengelola wacana dan memakainya di soal", async ({ page, request, browserName }) => {

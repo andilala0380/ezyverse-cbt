@@ -96,12 +96,25 @@
     "background": "You can close this window; the import keeps running on the server.",
     "checking": "Checking…",
     "created": "Saved",
-    "description": "Each row holds one question. Download the template to see an example of every question type.",
+    "description": "Choose a Word (.docx) or Excel (.xlsx) file. Download the template to see an example of every question type.",
+    "document_codes": {
+      "empty_option": "An option or statement is empty.",
+      "equation": "Word equations cannot be read. Write them as LaTeX, for example $x^2$, or paste them as an image.",
+      "invalid_key": "The key does not match the answer options.",
+      "invalid_pair": "Write pairs as \"left = right\".",
+      "many_keys": "Multiple choice allows only one key. Write \"Tipe Soal: PG Kompleks\" if there is more than one.",
+      "missing_key": "The answer key is missing.",
+      "symbol": "A symbol cannot be read. Replace it with plain text or LaTeX.",
+      "unsupported_image": "This image type is not supported. Save it as PNG or JPG, then paste it again."
+    },
+    "document_problem": "Question {number} (“{snippet}”): {reason}",
     "duplicates": "Duplicate questions",
     "duplicates_description": "Some questions in the file already exist. Nothing has been saved yet.",
     "failed": "The import failed. No questions were saved.",
     "field": "Column",
+    "image_failed": "The image in question {number} could not be uploaded: {reason} No questions were sent. Choose Import to continue.",
     "import_all": "Import All",
+    "import_readable": "Import What Was Read",
     "in_file": "question {number} in this file",
     "in_package": "question {number} in the package",
     "match": {
@@ -110,7 +123,8 @@
     },
     "missing_key": "No answer key: question {numbers}.",
     "not_saved": "Not saved",
-    "open": "Import Excel",
+    "open": "Import questions",
+    "partial_description": "{total} questions were read. The parts below were not recognised as questions and will not be imported. Nothing has been saved yet.",
     "problems": "Fix this file, then choose it again",
     "question_problem": "Question {number}, {field}: {reason}",
     "row_codes": {
@@ -124,8 +138,11 @@
     "row_problem": "Row {row}, {field}: {reason}",
     "skip": "Skip Duplicates",
     "template": "Download the Excel template",
-    "title": "Import questions from Excel",
-    "twins": "Identical answer options: question {numbers}."
+    "template_word": "Download the Word template",
+    "title": "Import questions",
+    "twins": "Identical answer options: question {numbers}.",
+    "unread": "Parts that were not read",
+    "uploading": "Uploading images: {done} of {total}"
   },
   "notice": {
     "copy_hint": "Copy this package to make a version you can edit.",

@@ -1631,3 +1631,31 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), ditambah UI berbagi sekarang: endpoint baru berisi ID dan nama guru aktif tenant untuk pemegang `questions:update`. Butuh ADR karena menambah kontrak API di luar PRD 9.
   - (c) Seperti (a), ditambah garis bawah yang benar-benar tampil: renderer menerima `<u>` saja. Butuh ADR karena mengubah aturan render v1.x.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-155 · ANSWERED · 2026-12-28
+- Tugas: F1-06.2; memengaruhi F1-07.1 (export DOCX round-trip), QB-14 (tindak lanjut parser)
+- Dokumen: kriteria F1-06.2 ("Aturan pengenalan format tidak berubah dari v1.x"); PRD QB-07 (soal tanpa kunci ditolak saat import dengan nomor soal), QB-08 (soal bernomor, tabel di dalam soal, B/S Majemuk); FE §2 dan §18 (JSZip + `DOMParser`; gambar diunggah lewat `POST /admin/media`); Q-004 a, Q-126 a, Q-136 a, Q-147 a (tabel Markdown tidak dirender), Q-154 a (UI import DOCX ada di tugas ini); kode v1.6 `frontend/src/utils/docxQuestionParser.ts` (commit `bddbeec`)
+- Pertanyaan: (1) Parser v1.6 membuang atau membalik sebagian isi dokumen tanpa peringatan (lihat fakta). Apakah "tidak berubah" berarti cacat ini ikut dibawa? (2) v1.6 memakai pustaka `mammoth`, bukan JSZip + `DOMParser` seperti di FE §18. Mana yang dipakai? (3) Apa yang terjadi pada bagian yang tidak dikenali sebagai soal, yang di v1.6 dilewati tanpa pemberitahuan?
+- Fakta v1.6, dari menjalankan parsernya pada dokumen sintetis:
+  - **Kunci salah:** Benar/Salah dengan opsi `A. Benar`, `B. Salah`, dan `Kunci: B` tersimpan dengan kunci *Benar*. Benar/Salah tanpa kunci menjadi *Salah*. B/S Majemuk tanpa kunci menjadi *Benar* semua.
+  - **Isi hilang:** gambar di baris opsi dan di baris nomor soal dibuang; opsi yang hanya berisi gambar menjadi teks "Pilihan A". Pangkat dan indeks hilang ("10²" menjadi "102"). Rumus dari menu Equation Word hilang.
+  - **Teks berubah:** kata "soal", "pertanyaan", dan "stimulus" dihapus dari baris nomor soal ("Soal dua" menjadi "dua"). Judul ringkasan "KUNCI JAWABAN" menjadi opsi tambahan di soal terakhir.
+  - **Tabel di dalam soal:** setiap sel menjadi paragraf sendiri, sehingga susunan barisnya hilang.
+  - **Penomoran otomatis Word:** soal yang nomornya dibuat Word, bukan diketik, tidak terbaca sama sekali (0 soal).
+  - **Dilewati diam-diam:** soal pilihan ganda dengan satu opsi, dan uraian bernomor tanpa pembahasan.
+- Dampak bila salah: siswa dinilai dengan kunci yang terbalik; guru tidak tahu ada soal, gambar, atau pangkat yang hilang; atau sebaliknya, berkas yang selama ini terbaca di v1.x tidak lagi terbaca.
+- Opsi yang terlihat:
+  - (a) Aturan pengenalan diporting apa adanya, tetapi tidak ada kunci yang ditebak dan tidak ada isi yang hilang diam-diam.
+    - **Tidak berubah:** penanda `[SOAL]` dan nomor soal, pola opsi, kata kunci "Kunci", "Pembahasan", dan "Tipe Soal", deteksi tipe otomatis, kunci menempel, ringkasan kunci, tabel multi-kolom, serta urutan mencoba format blok lalu tabel.
+    - **Kunci:** Benar/Salah dan B/S Majemuk tanpa kunci dilaporkan dengan nomor soalnya. Bila opsi `A. Benar` dan `B. Salah` ditulis, huruf kunci menunjuk opsi itu. Tanpa opsi, `B` tetap berarti Benar dan `S` berarti Salah.
+    - **Isi dipertahankan:** gambar di opsi dan di baris nomor ikut masuk; pangkat dan indeks ditulis sebagai rumus LaTeX; kata di dalam kalimat soal tidak dihapus; judul ringkasan kunci tidak menjadi opsi; label opsi F–J dikenali (batas v2 10 opsi).
+    - **Tabel di dalam soal:** satu baris tabel menjadi satu baris teks dengan pemisah `|`, karena renderer tidak mendukung tabel. Opsi yang ditata di dalam tabel tetap dikenali seperti v1.6.
+    - **Penomoran otomatis Word:** nomor buatan Word dibaca sebagai nomor soal hanya bila aturan v1.6 tidak menemukan satu soal pun, sehingga berkas yang sudah terbaca tidak berubah hasilnya.
+    - **Dilaporkan sebelum ada yang dikirim:** rumus Equation Word dan gambar yang jenisnya ditolak server (misalnya EMF/WMF) harus diperbaiki dulu. Bagian yang tidak dikenali sebagai soal ditampilkan, lalu pengguna memilih *Impor yang Terbaca* atau *Batal*.
+    - **Gambar** diunggah setelah berkas lolos pemeriksaan di browser dan sebelum soal dikirim. Lebar gambar tidak dibawa (QB-14).
+    - **Tingkat Kesulitan** dibaca lalu diabaikan, karena v2 tidak punya kolomnya.
+    - **Pustaka:** JSZip + `DOMParser` sesuai FE §18, tanpa dependensi baru.
+    - **UI:** dialog import F1-15.3 menerima `.docx` dan `.xlsx`. Templat Word dibuat di browser dengan enam contoh yang sama seperti v1.6.
+  - (b) Porting persis, termasuk cacat di atas; hanya gambar yang dialihkan ke `POST /admin/media`. Berkas lama terbaca sama seperti di v1.6, tetapi kunci terbalik dan isi yang hilang tetap terjadi, dan kunci yang ditebak melanggar QB-07.
+  - (c) Seperti (a), tetapi memakai `mammoth` seperti v1.6. Pembacaan struktur Word paling dekat dengan v1.6, tetapi butuh ADR dependensi baru, menambah sekitar 137 KB gzip pada chunk import, dan pangkat, indeks, serta rumus Equation tetap perlu penanganan sendiri.
+- Jawaban: (a) — pemilik produk, 2026-12-28.
