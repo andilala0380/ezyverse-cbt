@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT participant_id, count(*) AS \"indicators!\"\n             FROM exam_focus_indicators\n            WHERE tenant_id = $1 AND participant_id = ANY($2) AND created_at >= $3\n            GROUP BY participant_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "participant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_focus_indicators",
+            "name": "participant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "indicators!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "83175785da228fb946fd5fc5484d217343b10e9a6d8f57e78d74a39629fcbc56"
+}

@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use application::ports::identity::{ClaimMode, Claimed, PortError, SessionRegistry};
+use application::ports::monitoring::PresenceReader;
 use domain::identity::{PRESENCE_TTL, SessionId, UserId};
 use domain::tenant::TenantId;
 use fred::clients::Client;
@@ -89,6 +90,29 @@ impl DragonflySessionRegistry {
             Self::session_key(tenant, user),
             Self::presence_key(tenant, user),
         ]
+    }
+}
+
+/// Kunci per `MGET`: ribuan perintah satu per satu melewati batas waktu perintah (Q-035).
+const PRESENCE_CHUNK: usize = 1000;
+
+impl PresenceReader for DragonflySessionRegistry {
+    async fn online(&self, tenant: TenantId, users: &[UserId]) -> Result<Vec<bool>, PortError> {
+        let mut online = Vec::with_capacity(users.len());
+        for users in users.chunks(PRESENCE_CHUNK) {
+            let keys: Vec<_> = users
+                .iter()
+                .map(|user| Self::presence_key(tenant, *user))
+                .collect();
+            let devices: Vec<Option<String>> = self
+                .client
+                .with_options(&fail_fast())
+                .mget(keys)
+                .await
+                .map_err(port)?;
+            online.extend(devices.iter().map(Option::is_some));
+        }
+        Ok(online)
     }
 }
 

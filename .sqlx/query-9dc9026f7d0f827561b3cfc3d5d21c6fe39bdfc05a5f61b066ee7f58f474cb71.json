@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.participant_id, count(*) AS \"strikes!\"\n             FROM exam_violations v\n             JOIN exam_participants p ON p.tenant_id = v.tenant_id AND p.id = v.participant_id\n            WHERE v.tenant_id = $1 AND v.participant_id = ANY($2) AND v.created_at >= $3\n              AND (p.strike_reset_at IS NULL OR v.created_at >= p.strike_reset_at)\n            GROUP BY v.participant_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "participant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_violations",
+            "name": "participant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "strikes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "9dc9026f7d0f827561b3cfc3d5d21c6fe39bdfc05a5f61b066ee7f58f474cb71"
+}

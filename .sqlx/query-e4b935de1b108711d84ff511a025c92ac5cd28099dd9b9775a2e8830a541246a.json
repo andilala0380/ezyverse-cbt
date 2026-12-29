@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT participant_id, count(*) AS \"questions!\"\n             FROM participant_question_orders\n            WHERE tenant_id = $1 AND participant_id = ANY($2)\n            GROUP BY participant_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "participant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "participant_question_orders",
+            "name": "participant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "questions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "e4b935de1b108711d84ff511a025c92ac5cd28099dd9b9775a2e8830a541246a"
+}

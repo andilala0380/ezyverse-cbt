@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT participant_id,\n                  count(*) FILTER (WHERE value NOT IN ('null', '\"\"', '[]', '{}')) AS \"answered!\",\n                  count(*) FILTER (WHERE doubtful) AS \"doubtful!\"\n             FROM answers\n            WHERE tenant_id = $1 AND participant_id = ANY($2) AND created_at >= $3\n            GROUP BY participant_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "participant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "answers",
+            "name": "participant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "answered!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "doubtful!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "793981f6ac044a522dbac7b9486b3a37cebacf157e2adc995a272ece5e75169e"
+}
