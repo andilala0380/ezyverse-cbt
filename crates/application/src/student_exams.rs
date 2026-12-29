@@ -97,7 +97,7 @@ pub struct Started {
 }
 
 /// Aturan waktu ujian bagi siswa ini. Tambahan waktu belum ada (F2-03).
-fn exam_time(exam: &StudentExam) -> ExamTime {
+pub(crate) fn exam_time(exam: &StudentExam) -> ExamTime {
     ExamTime {
         starts_at: exam.starts_at,
         ends_at: exam.ends_at,
@@ -469,6 +469,12 @@ where
             StartOutcome::Invalid { .. } => return Err(conflict(ConflictCode::InvalidTransition)),
             StartOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
         };
+        // Juga saat melanjutkan: soketnya mungkin belum mengikuti kanal ujian ini.
+        let joined = Event::ExamJoined {
+            user: who.user,
+            exam: id,
+        };
+        self.events.publish(tenant, &joined).await;
         Ok(Started {
             participant,
             status: ParticipantStatus::Berlangsung,
@@ -1294,17 +1300,23 @@ mod tests {
         assert_eq!(*fake.started.lock().unwrap(), vec![SISWA]);
         assert_eq!(
             *fake.published.lock().unwrap(),
-            vec![Event::ParticipantStatus {
-                exam: EXAM,
-                participant: PARTICIPANT,
-                student: STUDENT,
-                status: ParticipantStatus::Berlangsung,
-            }]
+            vec![
+                Event::ParticipantStatus {
+                    exam: EXAM,
+                    participant: PARTICIPANT,
+                    student: STUDENT,
+                    status: ParticipantStatus::Berlangsung,
+                },
+                Event::ExamJoined {
+                    user: SISWA,
+                    exam: EXAM,
+                },
+            ]
         );
     }
 
     #[tokio::test]
-    async fn melanjutkan_tanpa_siaran_dan_diblokir_atau_selesai_409() {
+    async fn melanjutkan_tanpa_siaran_ke_staf_dan_diblokir_atau_selesai_409() {
         let earlier = at(STARTS + 300);
         let mut fake = fake(vec![exam(false)]);
         fake.outcome = Some(StartOutcome::Resumed {
@@ -1312,7 +1324,14 @@ mod tests {
         });
         let started = start_at(&fake, TOKEN, NOW).await.expect("lanjut");
         assert_eq!(started.started_at, earlier);
-        assert!(fake.published.lock().unwrap().is_empty());
+        // Hanya antar node, untuk soket yang belum mengikuti kanal ujian ini.
+        assert_eq!(
+            std::mem::take(&mut *fake.published.lock().unwrap()),
+            vec![Event::ExamJoined {
+                user: SISWA,
+                exam: EXAM,
+            }]
+        );
 
         fake.outcome = Some(StartOutcome::Invalid {
             from: ParticipantStatus::Selesai,

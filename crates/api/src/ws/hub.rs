@@ -1,25 +1,30 @@
-//! Hub per node (BE §11.2): penerima lokal per kanal (refcount), langganan Dragonfly, dan antrean
-//! keluar per koneksi.
+//! Hub per node (BE §11.2): penerima lokal per kanal (refcount), langganan Dragonfly, antrean keluar
+//! per koneksi, dan kanal ujian (Q-159, ADR-0023).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use application::ports::authz::SessionRoleStore;
+use application::exam_channels::ExamChannels;
+use application::ports::authz::{Authorizer, SessionRoleStore};
+use application::ports::exams::ExamStore;
 use application::ports::identity::{
     PortError, RevocationCache, SessionDevices, SessionRegistry, SessionStore,
 };
 use application::ports::realtime::{
     BusMessage, BusReceiver, PLATFORM_BROADCAST, TopicBus, WsTickets, tenant_channel,
 };
+use application::ports::student_exams::StudentExamStore;
 use application::realtime::{ConnCtx, Realtime, is_staff};
 use axum::extract::ws::Utf8Bytes;
+use domain::exam::ExamId;
 use domain::identity::{PRESENCE_TTL, SessionId, UserId};
 use domain::tenant::TenantId;
-use shared::error::AppError;
+use shared::error::{AppError, ErrorCode};
 use time::OffsetDateTime;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{Notify, mpsc, watch};
@@ -44,7 +49,12 @@ type PendingPort<'a> = Pin<Box<dyn Future<Output = Result<(), PortError>> + Send
 /// Use case gateway tanpa parameter tipe, agar [`Hub`] bertipe konkret.
 pub(crate) trait Access: Send + Sync {
     fn issue(&self, tenant: TenantId, user: UserId, session: SessionId) -> Pending<'_, String>;
-    fn open<'a>(&'a self, tenant: TenantId, ticket: &'a str) -> Pending<'a, ConnCtx>;
+    fn open<'a>(
+        &'a self,
+        tenant: TenantId,
+        ticket: &'a str,
+        client_ip: IpAddr,
+    ) -> Pending<'a, ConnCtx>;
     fn recheck<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, Vec<String>>;
     fn heartbeat<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, ()>;
 }
@@ -62,8 +72,13 @@ where
         Box::pin(Realtime::issue(self, tenant, user, session))
     }
 
-    fn open<'a>(&'a self, tenant: TenantId, ticket: &'a str) -> Pending<'a, ConnCtx> {
-        Box::pin(Realtime::open(self, tenant, ticket))
+    fn open<'a>(
+        &'a self,
+        tenant: TenantId,
+        ticket: &'a str,
+        client_ip: IpAddr,
+    ) -> Pending<'a, ConnCtx> {
+        Box::pin(Realtime::open(self, tenant, ticket, client_ip))
     }
 
     fn recheck<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, Vec<String>> {
@@ -72,6 +87,27 @@ where
 
     fn heartbeat<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, ()> {
         Box::pin(Realtime::heartbeat(self, ctx))
+    }
+}
+
+/// [`ExamChannels`] tanpa parameter tipe.
+pub(crate) trait ExamAccess: Send + Sync {
+    fn monitor<'a>(&'a self, ctx: &'a ConnCtx, exam: ExamId) -> Pending<'a, ()>;
+    fn joined<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, Vec<ExamId>>;
+}
+
+impl<E, X, A> ExamAccess for ExamChannels<E, X, A>
+where
+    E: ExamStore,
+    X: StudentExamStore,
+    A: Authorizer,
+{
+    fn monitor<'a>(&'a self, ctx: &'a ConnCtx, exam: ExamId) -> Pending<'a, ()> {
+        Box::pin(ExamChannels::monitor(self, ctx, exam))
+    }
+
+    fn joined<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, Vec<ExamId>> {
+        Box::pin(ExamChannels::joined(self, ctx, OffsetDateTime::now_utc()))
     }
 }
 
@@ -119,6 +155,16 @@ pub(crate) enum Outbound {
 
 pub(crate) type ConnId = u64;
 
+/// Hasil [`Hub::watch`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Watch {
+    /// Event ujian itu sampai ke koneksi ini mulai sekarang.
+    Active,
+    Denied,
+    /// Koneksi ditutup, sehingga tidak perlu dibalas.
+    Closing,
+}
+
 /// Koneksi yang terdaftar di hub.
 pub(crate) struct Registration {
     pub id: ConnId,
@@ -133,6 +179,8 @@ struct Conn {
     tx: mpsc::Sender<Outbound>,
     kill: watch::Sender<Option<u16>>,
     channels: BTreeSet<String>,
+    /// Ujian yang `exam:{eid}:staff`-nya diikuti lewat frame `subscribe`.
+    watching: BTreeSet<ExamId>,
     /// Evaluasi ulang terbaru; hasil evaluasi yang lebih lama diabaikan.
     recheck: u64,
 }
@@ -171,6 +219,7 @@ struct State {
 
 struct Inner {
     access: Arc<dyn Access>,
+    exams: Arc<dyn ExamAccess>,
     bus: Arc<dyn Bus>,
     config: HubConfig,
     /// Menyerialkan perubahan keanggotaan kanal beserta `SUBSCRIBE`/`UNSUBSCRIBE`-nya (ADR-0007
@@ -194,6 +243,14 @@ fn kind(staff: bool) -> &'static str {
 
 fn connections_gauge(tenant: TenantId, staff: bool) -> metrics::Gauge {
     metrics::gauge!("ws_connections", "tenant" => tenant.to_string(), "kind" => kind(staff))
+}
+
+fn exam_staff(exam: ExamId) -> String {
+    format!("exam:{exam}:staff")
+}
+
+fn exam_students(exam: ExamId) -> String {
+    format!("exam:{exam}:students")
 }
 
 fn staff_channels(tenant: TenantId) -> [String; 2] {
@@ -223,8 +280,9 @@ fn internal_tenant(channel: &str) -> Option<&str> {
 
 impl Hub {
     /// `bus`: subscriber Dragonfly node ini; pesannya dibaca [`Hub::run`].
-    pub fn new<T, S, R, G, Z, D, B>(
+    pub fn new<T, S, R, G, Z, D, E, X, A, B>(
         realtime: Realtime<T, S, R, G, Z, D>,
+        exams: ExamChannels<E, X, A>,
         bus: B,
         config: HubConfig,
     ) -> Self
@@ -235,15 +293,24 @@ impl Hub {
         G: SessionRegistry + Clone + 'static,
         Z: SessionRoleStore + 'static,
         D: SessionDevices + 'static,
+        E: ExamStore + 'static,
+        X: StudentExamStore + 'static,
+        A: Authorizer + 'static,
         B: TopicBus + 'static,
     {
-        Self::with(Arc::new(realtime), Arc::new(bus), config)
+        Self::with(Arc::new(realtime), Arc::new(exams), Arc::new(bus), config)
     }
 
-    pub(crate) fn with(access: Arc<dyn Access>, bus: Arc<dyn Bus>, config: HubConfig) -> Self {
+    pub(crate) fn with(
+        access: Arc<dyn Access>,
+        exams: Arc<dyn ExamAccess>,
+        bus: Arc<dyn Bus>,
+        config: HubConfig,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 access,
+                exams,
                 bus,
                 config,
                 transitions: tokio::sync::Mutex::new(()),
@@ -279,6 +346,17 @@ impl Hub {
 
     /// Mendaftarkan koneksi dan melanggani kanal otomatisnya. `None` bila node sedang berhenti.
     pub(crate) async fn register(&self, ctx: ConnCtx) -> Option<Registration> {
+        let registration = self.admit(ctx.clone()).await?;
+        // Dibaca setelah kanal internal aktif: ujian yang dimulai bersamaan ada di daftar ini atau
+        // datang lewat `exam_joined`.
+        match self.inner.exams.joined(&ctx).await {
+            Ok(exams) => self.join_exams(registration.id, ctx.tenant, exams).await,
+            Err(err) => tracing::warn!(error = %err, "ujian yang diikuti siswa gagal dibaca"),
+        }
+        Some(registration)
+    }
+
+    async fn admit(&self, ctx: ConnCtx) -> Option<Registration> {
         let _transition = self.inner.transitions.lock().await;
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, outbound) = mpsc::channel(self.inner.config.outbound_queue.max(1));
@@ -299,6 +377,7 @@ impl Hub {
                     tx,
                     kill: kill_tx,
                     channels: BTreeSet::new(),
+                    watching: BTreeSet::new(),
                     recheck: 0,
                 },
             );
@@ -322,13 +401,102 @@ impl Hub {
         self.inner.left.notify_waiters();
     }
 
-    /// Dipanggil dengan `transitions` terkunci.
-    async fn join(&self, id: ConnId, channels: impl IntoIterator<Item = String>) {
+    /// Siswa mengikuti `exam:{eid}:students` ujian yang sudah dimulainya (BE §11.3).
+    async fn join_exams(&self, id: ConnId, tenant: TenantId, exams: Vec<ExamId>) {
+        if exams.is_empty() {
+            return;
+        }
+        let _transition = self.inner.transitions.lock().await;
+        let channels = exams
+            .into_iter()
+            .map(|exam| tenant_channel(tenant, &exam_students(exam)));
+        self.join(id, channels).await;
+    }
+
+    /// Frame `subscribe` ke `exam:{eid}:staff`: `exams:monitor` diperiksa, lalu kanalnya
+    /// dilanggani.
+    pub(crate) async fn watch(&self, id: ConnId, exam: ExamId) -> Watch {
+        loop {
+            let Some((ctx, generation)) = self
+                .state()
+                .conns
+                .get(&id)
+                .map(|conn| (conn.ctx.clone(), conn.recheck))
+            else {
+                return Watch::Closing;
+            };
+            let allowed = self.may_monitor(&ctx, exam).await;
+            let _transition = self.inner.transitions.lock().await;
+            {
+                let mut state = self.state();
+                let Some(conn) = state.conns.get_mut(&id) else {
+                    return Watch::Closing;
+                };
+                // Otorisasi berubah selama pemeriksaan: hasilnya mungkin sudah usang.
+                if conn.recheck != generation {
+                    continue;
+                }
+                if allowed {
+                    conn.watching.insert(exam);
+                } else {
+                    conn.watching.remove(&exam);
+                }
+            }
+            let channel = tenant_channel(ctx.tenant, &exam_staff(exam));
+            if !allowed {
+                self.leave(id, [channel]).await;
+                return Watch::Denied;
+            }
+            if self.join(id, [channel.clone()]).await {
+                return Watch::Active;
+            }
+            // Dragonfly tidak tersedia: tanpa langganan, layar pengawas akan tampak hidup padahal
+            // diam. Klien menyambung ulang, dan beralih ke polling bila terus gagal.
+            self.leave(id, [channel]).await;
+            if let Some(conn) = self.state().conns.get_mut(&id) {
+                conn.watching.remove(&exam);
+                conn.push(Outbound::Close(close::NORMAL));
+            }
+            return Watch::Closing;
+        }
+    }
+
+    /// Frame `unsubscribe` dari `exam:{eid}:staff`.
+    pub(crate) async fn unwatch(&self, id: ConnId, exam: ExamId) {
+        let _transition = self.inner.transitions.lock().await;
+        let tenant = {
+            let mut state = self.state();
+            let Some(conn) = state.conns.get_mut(&id) else {
+                return;
+            };
+            conn.watching.remove(&exam);
+            conn.ctx.tenant
+        };
+        self.leave(id, [tenant_channel(tenant, &exam_staff(exam))])
+            .await;
+    }
+
+    /// Galat evaluasi dianggap penolakan (BE §9.8).
+    async fn may_monitor(&self, ctx: &ConnCtx, exam: ExamId) -> bool {
+        match self.inner.exams.monitor(ctx, exam).await {
+            Ok(()) => true,
+            Err(err) => {
+                if !matches!(err, AppError::Forbidden { .. }) {
+                    tracing::warn!(error = %err, "pemeriksaan langganan ujian gagal");
+                }
+                false
+            }
+        }
+    }
+
+    /// Dipanggil dengan `transitions` terkunci. `false` bila ada `SUBSCRIBE` yang gagal.
+    async fn join(&self, id: ConnId, channels: impl IntoIterator<Item = String>) -> bool {
+        let mut active = true;
         for channel in channels {
             let first = {
                 let mut state = self.state();
                 let Some(conn) = state.conns.get_mut(&id) else {
-                    return;
+                    return false;
                 };
                 if !conn.channels.insert(channel.clone()) {
                     continue;
@@ -341,8 +509,10 @@ impl Hub {
             // koneksinya pulih.
             if first && let Err(err) = self.inner.bus.subscribe(&channel).await {
                 tracing::warn!(error = %err, "SUBSCRIBE kanal gagal");
+                active = false;
             }
         }
+        active
     }
 
     /// Dipanggil dengan `transitions` terkunci.
@@ -376,6 +546,12 @@ impl Hub {
             if kind == "authz_changed" {
                 let ids = self.mark_recheck(|conn| conn.ctx.tenant.to_string() == tenant);
                 self.spawn_recheck(ids);
+            }
+            if let Some((user, exam)) = (kind == "exam_joined")
+                .then(|| head.as_ref().and_then(Head::exam_joined))
+                .flatten()
+            {
+                self.spawn_exam_joined(&format!("t:{tenant}:user:{user}"), exam);
             }
             return;
         }
@@ -416,6 +592,26 @@ impl Hub {
         self.spawn_recheck(recheck);
     }
 
+    /// `exam_joined`: koneksi pengguna `user_channel` di node ini mengikuti kanal siswa `exam`.
+    fn spawn_exam_joined(&self, user_channel: &str, exam: ExamId) {
+        let conns: Vec<(ConnId, TenantId)> = {
+            let state = self.state();
+            let Some(members) = state.channels.get(user_channel) else {
+                return;
+            };
+            members
+                .iter()
+                .filter_map(|id| Some((*id, state.conns.get(id)?.ctx.tenant)))
+                .collect()
+        };
+        let hub = self.clone();
+        tokio::spawn(async move {
+            for (id, tenant) in conns {
+                hub.join_exams(id, tenant, vec![exam]).await;
+            }
+        });
+    }
+
     fn mark_recheck(&self, select: impl Fn(&Conn) -> bool) -> Vec<(ConnId, u64)> {
         let mut state = self.state();
         state
@@ -441,13 +637,27 @@ impl Hub {
         });
     }
 
-    /// Evaluasi ulang setelah `authz_changed` (Q-086, Q-089): sesi dicabut → tutup 1000; status
-    /// staf berubah → kanal staf dilanggani atau dilepas.
+    /// Evaluasi ulang setelah `authz_changed` (Q-086, Q-089, Q-159): sesi dicabut → tutup 1000;
+    /// status staf berubah → kanal staf dilanggani atau dilepas; ujian yang tidak lagi boleh
+    /// diawasi → `error` `forbidden`, lalu kanalnya dilepas.
     async fn recheck(&self, id: ConnId, generation: u64) {
-        let Some(ctx) = self.state().conns.get(&id).map(|conn| conn.ctx.clone()) else {
+        let Some((ctx, watching)) = self
+            .state()
+            .conns
+            .get(&id)
+            .map(|conn| (conn.ctx.clone(), conn.watching.clone()))
+        else {
             return;
         };
         let result = self.inner.access.recheck(&ctx).await;
+        let mut denied = Vec::new();
+        if result.is_ok() {
+            for exam in watching {
+                if !self.may_monitor(&ctx, exam).await {
+                    denied.push(exam);
+                }
+            }
+        }
         let _transition = self.inner.transitions.lock().await;
         let change = {
             let mut state = self.state();
@@ -468,19 +678,34 @@ impl Hub {
                 Ok(roles) => {
                     let staff = is_staff(&roles);
                     conn.ctx.active_roles = roles;
-                    if staff == conn.staff {
-                        return;
+                    let now = OffsetDateTime::now_utc();
+                    for exam in &denied {
+                        conn.watching.remove(exam);
+                        let topic = exam_staff(*exam);
+                        let error = frame::error(Some(&topic), ErrorCode::Forbidden, now);
+                        conn.push(Outbound::Text(error.into()));
                     }
-                    connections_gauge(conn.ctx.tenant, conn.staff).decrement(1.0);
-                    connections_gauge(conn.ctx.tenant, staff).increment(1.0);
-                    conn.staff = staff;
-                    (staff, staff_channels(conn.ctx.tenant))
+                    if staff == conn.staff {
+                        None
+                    } else {
+                        connections_gauge(conn.ctx.tenant, conn.staff).decrement(1.0);
+                        connections_gauge(conn.ctx.tenant, staff).increment(1.0);
+                        conn.staff = staff;
+                        Some(staff)
+                    }
                 }
             }
         };
+        let denied = denied
+            .into_iter()
+            .map(|exam| tenant_channel(ctx.tenant, &exam_staff(exam)));
+        self.leave(id, denied).await;
         match change {
-            (true, channels) => self.join(id, channels).await,
-            (false, channels) => self.leave(id, channels).await,
+            Some(true) => {
+                self.join(id, staff_channels(ctx.tenant)).await;
+            }
+            Some(false) => self.leave(id, staff_channels(ctx.tenant)).await,
+            None => {}
         }
     }
 
@@ -536,10 +761,14 @@ mod tests {
     #[derive(Default)]
     struct FakeBus {
         calls: StdMutex<Vec<(bool, String)>>,
+        down: StdMutex<bool>,
     }
 
     impl TopicBus for FakeBus {
         async fn subscribe(&self, channel: &str) -> Result<(), PortError> {
+            if *self.down.lock().unwrap() {
+                return Err(PortError::new(std::io::Error::other("Dragonfly mati")));
+            }
             self.calls.lock().unwrap().push((true, channel.to_owned()));
             Ok(())
         }
@@ -562,7 +791,12 @@ mod tests {
             unreachable!()
         }
 
-        fn open<'a>(&'a self, _: TenantId, _: &'a str) -> Pending<'a, ConnCtx> {
+        fn open<'a>(
+            &'a self,
+            _: TenantId,
+            _: &'a str,
+            _: std::net::IpAddr,
+        ) -> Pending<'a, ConnCtx> {
             unreachable!()
         }
 
@@ -582,10 +816,70 @@ mod tests {
         }
     }
 
-    fn hub(queue: usize) -> (Hub, Arc<FakeBus>, Arc<FakeAccess>) {
+    /// `monitored`: ujian yang boleh diawasi. `gate` menahan jawaban `monitor` sampai izinnya
+    /// tersedia. `joined`: ujian yang sudah dimulai siswa saat menyambung.
+    struct FakeExams {
+        monitored: StdMutex<BTreeSet<ExamId>>,
+        joined: StdMutex<Vec<ExamId>>,
+        gate: tokio::sync::Semaphore,
+    }
+
+    impl ExamAccess for FakeExams {
+        fn monitor<'a>(&'a self, _: &'a ConnCtx, exam: ExamId) -> Pending<'a, ()> {
+            let allowed = self.monitored.lock().unwrap().contains(&exam);
+            Box::pin(async move {
+                self.gate.acquire().await.unwrap().forget();
+                if allowed {
+                    Ok(())
+                } else {
+                    Err(AppError::Forbidden {
+                        reason: shared::error::DenyReason::Forbidden,
+                        details: Value::Null,
+                    })
+                }
+            })
+        }
+
+        fn joined<'a>(&'a self, _: &'a ConnCtx) -> Pending<'a, Vec<ExamId>> {
+            let exams = self.joined.lock().unwrap().clone();
+            Box::pin(async move { Ok(exams) })
+        }
+    }
+
+    struct Rig {
+        hub: Hub,
+        bus: Arc<FakeBus>,
+        access: Arc<FakeAccess>,
+        exams: Arc<FakeExams>,
+    }
+
+    fn rig(permits: usize) -> Rig {
         let bus = Arc::new(FakeBus::default());
         let access = Arc::new(FakeAccess::default());
-        let hub = Hub::with(access.clone(), bus.clone(), HubConfig::new(queue));
+        let exams = Arc::new(FakeExams {
+            monitored: StdMutex::default(),
+            joined: StdMutex::default(),
+            gate: tokio::sync::Semaphore::new(permits),
+        });
+        let hub = Hub::with(
+            access.clone(),
+            exams.clone(),
+            bus.clone(),
+            HubConfig::new(8),
+        );
+        Rig {
+            hub,
+            bus,
+            access,
+            exams,
+        }
+    }
+
+    fn hub(queue: usize) -> (Hub, Arc<FakeBus>, Arc<FakeAccess>) {
+        let Rig {
+            bus, access, exams, ..
+        } = rig(0);
+        let hub = Hub::with(access.clone(), exams, bus.clone(), HubConfig::new(queue));
         (hub, bus, access)
     }
 
@@ -596,6 +890,7 @@ mod tests {
             session: SessionId::from_uuid(Uuid::now_v7()),
             device: None,
             active_roles: roles.iter().map(|r| (*r).to_owned()).collect(),
+            client_ip: std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
         }
     }
 
@@ -779,6 +1074,138 @@ mod tests {
         ));
         settle().await;
         assert_eq!(drained(&mut staff), [Outbound::Close(close::NORMAL)]);
+    }
+
+    fn exam() -> ExamId {
+        ExamId::from_uuid(Uuid::now_v7())
+    }
+
+    fn staff_topic(t: TenantId, exam: ExamId) -> String {
+        tenant_channel(t, &format!("exam:{exam}:staff"))
+    }
+
+    fn students_topic(t: TenantId, exam: ExamId) -> String {
+        tenant_channel(t, &format!("exam:{exam}:students"))
+    }
+
+    #[tokio::test]
+    async fn langganan_ujian_hanya_bagi_yang_berhak_dan_dilepas_saat_unsubscribe() {
+        let rig = rig(100);
+        let (t, watched, other) = (tenant(), exam(), exam());
+        rig.exams.monitored.lock().unwrap().insert(watched);
+        let mut a = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        let b = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        assert_eq!(rig.hub.watch(a.id, watched).await, Watch::Active);
+        assert_eq!(rig.hub.watch(b.id, watched).await, Watch::Active);
+        assert_eq!(rig.hub.watch(a.id, watched).await, Watch::Active, "ulang");
+        assert_eq!(rig.hub.watch(a.id, other).await, Watch::Denied);
+        assert!(!subscribed(&rig.bus).contains(&staff_topic(t, other)));
+
+        let payload = event(t, "violation", "exam", json!({}));
+        rig.hub
+            .dispatch(message(staff_topic(t, watched), payload.clone()));
+        assert_eq!(drained(&mut a), [Outbound::Text(payload.clone().into())]);
+
+        rig.hub.unwatch(a.id, watched).await;
+        assert!(subscribed(&rig.bus).contains(&staff_topic(t, watched)));
+        rig.hub.dispatch(message(staff_topic(t, watched), payload));
+        assert!(drained(&mut a).is_empty());
+        rig.hub.unregister(b.id).await;
+        assert!(!subscribed(&rig.bus).contains(&staff_topic(t, watched)));
+    }
+
+    #[tokio::test]
+    async fn izin_dicabut_melepas_hanya_ujian_itu_dan_memberi_tahu() {
+        let rig = rig(100);
+        let (t, lost, kept) = (tenant(), exam(), exam());
+        rig.exams.monitored.lock().unwrap().extend([lost, kept]);
+        *rig.access.roles.lock().unwrap() = vec!["pengawas".to_owned()];
+        let mut staff = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        for id in [lost, kept] {
+            assert_eq!(rig.hub.watch(staff.id, id).await, Watch::Active);
+        }
+        rig.exams.monitored.lock().unwrap().remove(&lost);
+        rig.hub.dispatch(message(
+            tenant_channel(t, "internal"),
+            event(t, "authz_changed", "internal", json!({})),
+        ));
+        settle().await;
+        let set = subscribed(&rig.bus);
+        assert!(!set.contains(&staff_topic(t, lost)) && set.contains(&staff_topic(t, kept)));
+        let out = drained(&mut staff);
+        let [Outbound::Text(text)] = out.as_slice() else {
+            panic!("{out:?}");
+        };
+        let error: Value = serde_json::from_str(text.as_str()).unwrap();
+        assert_eq!(error["type"], "error");
+        assert_eq!(error["topic"], format!("exam:{lost}:staff"));
+        assert_eq!(error["data"], json!({ "code": "forbidden" }));
+    }
+
+    #[tokio::test]
+    async fn izin_berubah_saat_berlangganan_diperiksa_ulang() {
+        let rig = rig(0);
+        let (t, id) = (tenant(), exam());
+        rig.exams.monitored.lock().unwrap().insert(id);
+        let staff = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        let watching = tokio::spawn({
+            let hub = rig.hub.clone();
+            let conn = staff.id;
+            async move { hub.watch(conn, id).await }
+        });
+        settle().await;
+        // Pemeriksaan pertama sudah membaca "boleh", tetapi belum selesai saat izinnya dicabut.
+        rig.exams.monitored.lock().unwrap().clear();
+        rig.hub.dispatch(message(
+            tenant_channel(t, "internal"),
+            event(t, "authz_changed", "internal", json!({})),
+        ));
+        rig.exams.gate.add_permits(10);
+        assert_eq!(watching.await.unwrap(), Watch::Denied);
+        assert!(!subscribed(&rig.bus).contains(&staff_topic(t, id)));
+    }
+
+    #[tokio::test]
+    async fn langganan_yang_gagal_menutup_koneksi() {
+        let rig = rig(100);
+        let (t, id) = (tenant(), exam());
+        rig.exams.monitored.lock().unwrap().insert(id);
+        let mut staff = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        *rig.bus.down.lock().unwrap() = true;
+        assert_eq!(rig.hub.watch(staff.id, id).await, Watch::Closing);
+        assert_eq!(drained(&mut staff), [Outbound::Close(close::NORMAL)]);
+    }
+
+    #[tokio::test]
+    async fn siswa_mengikuti_ujian_yang_dimulai_di_node_lain_dan_saat_menyambung() {
+        let rig = rig(0);
+        let (t, before, now) = (tenant(), exam(), exam());
+        let student = ctx(t, &["siswa"]);
+        let mut other = rig.hub.register(ctx(t, &["siswa"])).await.unwrap();
+        rig.exams.joined.lock().unwrap().push(before);
+        let mut mine = rig.hub.register(student.clone()).await.unwrap();
+        assert!(subscribed(&rig.bus).contains(&students_topic(t, before)));
+
+        let joined = json!({ "user_id": student.user.to_string(), "exam_id": now.to_string() });
+        rig.hub.dispatch(message(
+            tenant_channel(t, "internal"),
+            event(t, "exam_joined", "internal", joined),
+        ));
+        settle().await;
+        let payload = event(t, "time_extension", "exam", json!({}));
+        rig.hub
+            .dispatch(message(students_topic(t, now), payload.clone()));
+        assert_eq!(
+            drained(&mut mine),
+            [Outbound::Text(payload.into())],
+            "exam_joined sendiri tidak diteruskan"
+        );
+        assert!(drained(&mut other).is_empty());
+        rig.hub.unregister(mine.id).await;
+        let set = subscribed(&rig.bus);
+        assert!(
+            !set.contains(&students_topic(t, before)) && !set.contains(&students_topic(t, now))
+        );
     }
 
     #[tokio::test]

@@ -19,6 +19,8 @@ Fase 0 dan spike dirinci per tugas. Fase 1–4 ditulis per epic; setiap epic dip
 | F3 Hasil dan administrasi | Penilaian, esai + AI, analitik, cetak, Remedial/Susulan, pengaturan | 5 minggu | **G3:** paritas v1.6 100% di staging |
 | F4 Migrasi dan pilot | ETL v1.6, pendaftaran mandiri, kuota, infrastruktur produksi, pentest, pilot | 5 minggu | **GA:** pilot tanpa insiden data, pentest tanpa temuan kritis |
 
+**Pengecualian G1** (pemilik produk, 2026-12-29): server uji beban belum ada (Q-005), sehingga Fase 2 boleh dimulai sebelum G1 lulus. S-03 dan F1-16.1 tetap wajib selesai sebelum rilis ke sekolah.
+
 ---
 
 ## 1. Pertanyaan terbuka awal
@@ -174,7 +176,7 @@ Dipecah di F0-26 dari epic di atas. ID `F1-xx.y` merujuk epicnya; epic dianggap 
 
 | ID | Epic | Bergantung | Rujukan PRD | Catatan |
 | --- | --- | --- | --- | --- |
-| F2-01 | Implementasi katalog event, penggabungan progres, sweep presence | G1 | PRD 7.3, 7.4; BE §11.5, §11.7 | |
+| F2-01 | Implementasi katalog event, penggabungan progres, sweep presence | G1 (dikecualikan, §0) | PRD 7.3, 7.4; BE §11.5, §11.7 | |
 | F2-02 | Live Monitoring: kartu status, filter, tampilan kartu/tabel, detail jawaban urutan siswa | F2-01 | PRC-01, 02 | |
 | F2-03 | Aksi pengawas tunggal: peringatkan, tambah waktu, buka blokir, buka kembali + waktu, paksa kumpul, keluarkan | F2-02 | PRC-03..08, 12; STU-10, 11 | E2E alur 3 |
 | F2-04 | Aksi massal: buka semua blokir, paksa kumpul massal, tambah waktu semua | F2-03 | PRC-05, 07 | E2E alur 4 |
@@ -192,7 +194,7 @@ Dipecah dari epic di atas; aturan ID, DoD, dan penyelesaian epic sama dengan §4
 
 | ID | Tugas | Bergantung | Rujukan | Kriteria selesai | Status | Pelaksana |
 | --- | --- | --- | --- | --- | --- | --- |
-| F2-01.1 | Langganan kanal ujian: frame `subscribe` ke `exam:{id}:staff` diperiksa `Authorizer` (`exams:monitor`), dan peserta otomatis mengikuti `exam:{id}:students` | G1 | BE §11.3, §9.8; Q-084 | Staf tanpa izin, ujian tenant lain, dan siswa yang bukan peserta ditolak; izin yang dicabut menghentikan langganan tanpa login ulang | WAITING | – |
+| F2-01.1 | Langganan kanal ujian: frame `subscribe` ke `exam:{id}:staff` diperiksa `Authorizer` (`exams:monitor`), dan peserta otomatis mengikuti `exam:{id}:students` | G1 (dikecualikan, §0) | BE §11.3, §9.8; Q-084 | Staf tanpa izin, ujian tenant lain, dan siswa yang bukan peserta ditolak; izin yang dicabut menghentikan langganan tanpa login ulang | REVIEW | agen-claude-code |
 | F2-01.2 | Event `participant_progress` dari simpan jawaban dan sync, serta `progress_batch` per koneksi staf | F2-01.1 | PRD 7.3, 7.4; BE §11.5 | Paling banyak 1 event per peserta per 2 detik dan 1 batch per koneksi per detik (tes dengan jam tiruan); simpan jawaban tetap berhasil saat Dragonfly mati | WAITING | – |
 | F2-01.3 | Job `presence_status_sweep`: status turunan *Sudah Masuk* dari presence, dikirim sebagai `participant_status` hanya saat berubah | F2-01.1 | PRD 7.4; BE §11.7, §12 | Tiap 10 detik per ujian aktif; tiga worker tidak mengirim event ganda; heartbeat tidak memicu event | WAITING | – |
 | F2-01.4 | Klien staf: langganan per halaman, snapshot saat `seq` melompat atau setelah tersambung lagi, dan polling 10 detik dengan indikator *Realtime terputus* | F2-01.1 | FE §10.2, §10.3, §10.4 | Terputus lebih dari 30 detik beralih ke polling, lalu kembali ke realtime saat pulih (tes dengan soket tiruan) | WAITING | – |

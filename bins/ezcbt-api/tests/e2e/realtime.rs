@@ -72,7 +72,7 @@ async fn ticket(env: &Env, access: &str) -> String {
     ticket
 }
 
-async fn open(env: &Env, node: usize, access: &str) -> WsClient {
+pub(crate) async fn open(env: &Env, node: usize, access: &str) -> WsClient {
     let ticket = ticket(env, access).await;
     connect(env.addrs[node], HOST_A, &format!("/ws?ticket={ticket}"))
         .await
@@ -88,7 +88,7 @@ async fn subscribers(env: &Env, channel: &str) -> i64 {
         .expect("jumlah")
 }
 
-async fn wait_subscribers(env: &Env, channel: &str, expected: i64) {
+pub(crate) async fn wait_subscribers(env: &Env, channel: &str, expected: i64) {
     for _ in 0..100 {
         if subscribers(env, channel).await == expected {
             return;
@@ -101,7 +101,7 @@ async fn wait_subscribers(env: &Env, channel: &str, expected: i64) {
     );
 }
 
-fn error_frame(frame: &Frame, topic: Value, code: &str) {
+pub(crate) fn error_frame(frame: &Frame, topic: Value, code: &str) {
     let body = frame.json();
     assert_eq!(body["type"], "error", "{body}");
     assert_eq!(body["topic"], topic, "{body}");

@@ -1,6 +1,8 @@
-//! Frame klien dan balasan server (Q-044, Q-084, Q-088, Q-090).
+//! Frame klien dan balasan server (Q-044, Q-088, Q-090, Q-159).
 
 use application::ports::realtime::timestamp;
+use domain::exam::ExamId;
+use domain::identity::UserId;
 use domain::tenant::TenantId;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -50,8 +52,10 @@ pub(crate) fn parse(text: &str) -> Inbound {
 /// Topik dari frame klien, relatif terhadap tenant koneksi (BE §11.3).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Topic {
-    /// Topik katalog: kanal otomatis (`user:{uid}`, `staff`, `platform:broadcast`), kanal internal,
-    /// atau kanal ujian. Di F0-19 tidak satu pun dapat dilanggani lewat frame (Q-084).
+    /// `exam:{eid}:staff`, satu-satunya topik yang dapat dilanggani lewat frame.
+    ExamStaff(ExamId),
+    /// Topik katalog lain: kanal otomatis (`user:{uid}`, `staff`, `platform:broadcast`,
+    /// `exam:{eid}:students`) atau kanal internal.
     Known,
     /// Menyebut kanal Dragonfly langsung (`t:{tid}:…`), termasuk kanal tenant lain.
     Foreign,
@@ -64,10 +68,18 @@ pub(crate) fn classify(topic: &str) -> Topic {
     }
     let id = |raw: &str| Uuid::parse_str(raw).is_ok();
     let parts: Vec<&str> = topic.split(':').collect();
+    if let ["exam", exam, "staff"] = parts.as_slice() {
+        // Hanya bentuk baku, agar `topic` balasan sama dengan `topic` event-nya.
+        return Uuid::parse_str(exam)
+            .map(ExamId::from_uuid)
+            .ok()
+            .filter(|id| id.to_string() == *exam)
+            .map_or(Topic::Unknown, Topic::ExamStaff);
+    }
     let known = match parts.as_slice() {
         ["staff"] | ["internal"] | ["platform", "broadcast"] => true,
         ["user", user] => id(user),
-        ["exam", exam, "staff" | "students"] => id(exam),
+        ["exam", exam, "students"] => id(exam),
         _ => false,
     };
     if known { Topic::Known } else { Topic::Unknown }
@@ -80,6 +92,17 @@ pub(crate) fn error(topic: Option<&str>, code: ErrorCode, at: OffsetDateTime) ->
         "topic": topic,
         "at": timestamp(at),
         "data": { "code": code.as_str() },
+    })
+    .to_string()
+}
+
+/// Langganan `topic` sudah aktif di node ini (Q-159, ADR-0023); klien mengambil snapshot sesudahnya.
+pub(crate) fn subscribed(topic: &str, at: OffsetDateTime) -> String {
+    json!({
+        "type": "subscribed",
+        "topic": topic,
+        "at": timestamp(at),
+        "data": {},
     })
     .to_string()
 }
@@ -122,7 +145,19 @@ impl Head {
 
     /// `data.session_id` event `force_logout`.
     pub(crate) fn session_id(&self) -> Option<Uuid> {
-        Uuid::parse_str(self.data.get("session_id")?.as_str()?).ok()
+        self.uuid("session_id")
+    }
+
+    /// Isi event `exam_joined`: pengguna dan ujian yang dimulainya.
+    pub(crate) fn exam_joined(&self) -> Option<(UserId, ExamId)> {
+        Some((
+            UserId::from_uuid(self.uuid("user_id")?),
+            ExamId::from_uuid(self.uuid("exam_id")?),
+        ))
+    }
+
+    fn uuid(&self, key: &str) -> Option<Uuid> {
+        Uuid::parse_str(self.data.get(key)?.as_str()?).ok()
     }
 }
 
@@ -166,11 +201,17 @@ mod tests {
             "internal".to_owned(),
             "platform:broadcast".to_owned(),
             format!("user:{ID}"),
-            format!("exam:{ID}:staff"),
             format!("exam:{ID}:students"),
         ] {
             assert_eq!(classify(&known), Topic::Known, "{known}");
         }
+        let exam = ExamId::from_uuid(Uuid::parse_str(ID).unwrap());
+        assert_eq!(
+            classify(&format!("exam:{ID}:staff")),
+            Topic::ExamStaff(exam)
+        );
+        let upper = format!("exam:{}:staff", exam.as_uuid().simple());
+        assert_eq!(classify(&upper), Topic::Unknown, "bukan bentuk baku");
         assert_eq!(classify(&format!("t:{ID}:staff")), Topic::Foreign);
         for unknown in ["", "exam:1:staff", "user:", "staffs", "exam:x", "platform"] {
             assert_eq!(classify(unknown), Topic::Unknown, "{unknown}");

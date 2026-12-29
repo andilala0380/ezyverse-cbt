@@ -12,7 +12,8 @@ use utoipa::ToSchema;
 
 use super::conn;
 use super::hub::Hub;
-use crate::auth::authenticator::{Authenticator, Principal};
+use crate::auth::authenticator::{Authenticator, Principal, known_ip};
+use crate::auth::client::Client;
 use crate::auth::routes::tenant_of;
 use crate::error::ApiError;
 use crate::routing::{RouteTable, get, post};
@@ -102,7 +103,13 @@ impl FromRequestParts<WsState> for Connection {
         let ticket = Query::<TicketQuery>::try_from_uri(&parts.uri)
             .map(|Query(query)| query.ticket)
             .unwrap_or_default();
-        Ok(Self(state.hub.access().open(tenant, &ticket).await?))
+        let Ok(Client(client)) = Client::from_request_parts(parts, state).await;
+        let ctx = state
+            .hub
+            .access()
+            .open(tenant, &ticket, known_ip(client.ip))
+            .await?;
+        Ok(Self(ctx))
     }
 }
 
