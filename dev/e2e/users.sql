@@ -9,6 +9,7 @@
 -- - e2e-admin: peran akun admin_sekolah (access:manage, access:review), untuk Kontrol Akses (F0-25).
 --   Penugasan peran sistemnya dibuat seed-system-roles dari users.role.
 -- - e2e-guru: peran guru saja (tanpa users:view), untuk berbagi paket ke e2e-staf (F1-15.6).
+-- - e2e-pengawas: peran pengawas, untuk detail jawaban tanpa kunci (F2-02.4).
 
 INSERT INTO users (tenant_id, id, username, password_hash, role)
 VALUES
@@ -16,7 +17,8 @@ VALUES
     ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e012', 'e2e-staf', :'hash', 'guru'),
     ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e013', 'e2e-admin', :'hash', 'admin_sekolah'),
     ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e014', 'e2e-guru', :'hash', 'guru'),
-    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e015', 'e2e-siswa-b', :'hash', 'siswa')
+    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e015', 'e2e-siswa-b', :'hash', 'siswa'),
+    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e016', 'e2e-pengawas', :'hash', 'pengawas')
 ON CONFLICT (tenant_id, username) DO UPDATE SET password_hash = EXCLUDED.password_hash, status = 'active';
 
 INSERT INTO roles (tenant_id, id, key, name)

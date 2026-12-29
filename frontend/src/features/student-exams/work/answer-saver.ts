@@ -7,12 +7,11 @@
 // - `applied: false`: server sudah punya versi yang sama atau lebih baru, jadi dianggap tersimpan.
 // - Setiap perubahan disimpan di perangkat sebelum dikirim, sehingga bertahan saat halaman dimuat
 //   ulang. Bila penyimpanan perangkat gagal, jawaban tetap ada di memori (`kept: false`).
+import type { AnswerValue } from "@/shared/lib/answer-value";
 import { ApiError } from "@/shared/lib/api-client";
 import type { LocalAnswer, LocalExam } from "@/shared/lib/offline";
 
 import type { AnswerDraft, ExamState, SyncResult } from "../api";
-
-import type { AnswerValue } from "./value";
 
 export const RETRY_MS = 10_000;
 export const SYNC_MAX = 200;

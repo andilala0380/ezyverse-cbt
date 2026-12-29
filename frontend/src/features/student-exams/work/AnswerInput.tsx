@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { type AnswerValue, choicesOf, entriesOf, letter, textOf } from "@/shared/lib/answer-value";
 import { cn } from "@/shared/lib/cn";
 import type { MediaUrls } from "@/shared/lib/markdown/media";
 import { MarkdownRenderer } from "@/shared/ui/markdown-renderer";
@@ -10,16 +11,7 @@ import { Textarea } from "@/shared/ui/textarea";
 
 import type { PaperQuestion } from "../api";
 
-import {
-  type AnswerValue,
-  choicesOf,
-  entriesOf,
-  ESSAY_MAX,
-  letter,
-  setEntry,
-  textOf,
-  toggleChoice,
-} from "./value";
+import { ESSAY_MAX, setEntry, toggleChoice } from "./value";
 
 type InputProps = {
   question: PaperQuestion;

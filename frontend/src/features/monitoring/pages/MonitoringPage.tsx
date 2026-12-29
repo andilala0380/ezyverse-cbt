@@ -1,6 +1,6 @@
 // Halaman Live Monitoring (PRD PRC-01, 7.4; FE §10.4; ADR-0025): kartu status, saringan kelas,
 // pencarian, serta tampilan kartu dan tabel, diperbarui event tanpa muat ulang.
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
@@ -14,11 +14,15 @@ import { RealtimeStatus } from "@/shared/ui/realtime-status";
 import { SearchableSelect } from "@/shared/ui/searchable-select";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+import type { Participant } from "../api";
 import { ParticipantCards } from "../components/ParticipantCards";
 import { ParticipantTable } from "../components/ParticipantTable";
 import { StatusCards } from "../components/StatusCards";
 import { useExamTitle, useRoster } from "../queries";
 import { classOptions, select, type Filters, type Roster } from "../roster";
+
+// Dimuat saat dialog pertama kali dibuka.
+const AnswersDialog = lazy(() => import("../components/AnswersDialog"));
 
 const NO_FILTERS: Filters = { status: null, classId: null, search: "" };
 const VIEWS = ["cards", "table"] as const;
@@ -53,10 +57,12 @@ function ViewToggle({ view, onChange }: { view: View; onChange: (view: View) => 
   );
 }
 
-function Participants({ roster }: { roster: Roster }) {
+function Participants({ exam, roster }: { exam: string; roster: Roster }) {
   const { t } = useTranslation();
   const [filters, setFilters] = useState(NO_FILTERS);
   const [view, setView] = useState<View>("cards");
+  const [reviewed, setReviewed] = useState<Participant | null>(null);
+  const closeReview = useCallback(() => setReviewed(null), []);
   const pager = useCursorPager();
   const { rows, summary } = select(roster.participants, filters);
   const page = pageLocally(rows, pager);
@@ -76,6 +82,7 @@ function Participants({ roster }: { roster: Roster }) {
     participants: page.rows,
     limit: roster.strikeLimit,
     clock: roster.clock,
+    onReview: setReviewed,
   };
   const pagination = { pager, nextCursor: page.nextCursor };
 
@@ -125,6 +132,17 @@ function Participants({ roster }: { roster: Roster }) {
       ) : (
         <ParticipantTable {...shared} pagination={pagination} />
       )}
+      {reviewed?.participant_id ? (
+        <Suspense fallback={null}>
+          <AnswersDialog
+            exam={exam}
+            participantId={reviewed.participant_id}
+            name={reviewed.name}
+            place={reviewed.class_name}
+            onClosed={closeReview}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }
@@ -160,7 +178,7 @@ export default function MonitoringPage() {
           </Button>
         </div>
       ) : roster ? (
-        <Participants key={id} roster={roster} />
+        <Participants key={id} exam={id} roster={roster} />
       ) : (
         <div role="status">
           <span className="sr-only">{t("common.status.loading")}</span>

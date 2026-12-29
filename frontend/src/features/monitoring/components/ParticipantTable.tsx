@@ -6,17 +6,19 @@ import type { ServerClock } from "@/shared/lib/server-clock";
 import { DataTable, dataColumns, type DataTablePager } from "@/shared/ui/data-table";
 
 import type { Participant } from "../api";
-import { Flags, Progress, StatusBadge, TimeLeft } from "./cells";
+import { AnswersButton, Flags, Progress, StatusBadge, TimeLeft } from "./cells";
 
 export function ParticipantTable({
   participants,
   limit,
   clock,
+  onReview,
   pagination,
 }: {
   participants: readonly Participant[];
   limit: number;
   clock: ServerClock;
+  onReview: (participant: Participant) => void;
   pagination: DataTablePager;
 }) {
   const { t } = useTranslation();
@@ -60,8 +62,13 @@ export function ParticipantTable({
         header: () => t("monitoring.fields.flags"),
         cell: ({ row }) => <Flags participant={row.original} limit={limit} />,
       }),
+      col.display({
+        id: "answers",
+        header: () => <span className="sr-only">{t("monitoring.answers.open")}</span>,
+        cell: ({ row }) => <AnswersButton participant={row.original} onReview={onReview} />,
+      }),
     ]);
-  }, [t, limit, clock]);
+  }, [t, limit, clock, onReview]);
   return (
     <DataTable
       caption={t("monitoring.title")}
