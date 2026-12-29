@@ -4,7 +4,7 @@
   "account_locked": "Akun terkunci sementara karena terlalu banyak percobaan password yang salah. Coba lagi nanti.",
   "constraint_violation": "Perubahan ini melanggar aturan pembatasan peran.",
   "device_approval_pending": "Menunggu izin pengawas untuk pindah perangkat.",
-  "device_request_rejected": "Permintaan pindah perangkat ditolak pengawas.",
+  "device_request_rejected": "Permintaan Anda ditolak pengawas.",
   "duplicate_options": "Ada soal dengan pilihan jawaban yang sama.",
   "duplicates": "Terdapat soal duplikat dalam data yang diimpor.",
   "exam_not_open": "Ujian belum dibuka atau sudah ditutup.",
