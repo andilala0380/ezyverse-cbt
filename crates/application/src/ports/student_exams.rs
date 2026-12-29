@@ -52,9 +52,12 @@ pub struct StudentExam {
     pub session_slot_name: String,
     /// Jendela sesi siswa.
     pub starts_at: OffsetDateTime,
+    /// Sebelum tambahan waktu.
     pub ends_at: OffsetDateTime,
     /// Potong keterlambatan (BE §13.2).
     pub late_cut: bool,
+    /// Jumlah tambahan waktu siswa ini, dari sesinya dan miliknya sendiri (ADR-0029).
+    pub extension_minutes: u32,
     /// Baris `exam_participants`; `None` bila belum ada.
     pub participant: Option<ParticipantId>,
     /// Status `exam_participants`; `terjadwal` bila barisnya belum ada.

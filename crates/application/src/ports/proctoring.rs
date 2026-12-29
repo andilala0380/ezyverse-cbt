@@ -1,5 +1,4 @@
-//! Tindakan pengawas pada seorang peserta (PRD PRC-03, PRC-12; Q-165 opsi a, ADR-0028).
-//! Implementasi di `infrastructure`.
+//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12; ADR-0028, ADR-0029). Implementasi di `infrastructure`.
 
 use std::error::Error as StdError;
 use std::future::Future;
@@ -11,6 +10,8 @@ use domain::tenant::TenantId;
 use domain::warning::WarningId;
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use super::job_runs::IdempotentRequest;
 
 /// Galat adapter; isinya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +60,48 @@ pub enum WarnOutcome {
     NotFound,
 }
 
+/// Siapa yang mendapat tambahan waktu (Q-166).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionTarget {
+    Participant(ParticipantId),
+    /// Semua siswa di sesi yang sedang berjalan, juga yang belum mulai.
+    RunningSessions,
+}
+
+/// Tambahan waktu yang sudah divalidasi. Pelakunya `IdempotentRequest::user`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewExtension {
+    pub exam: ExamId,
+    pub target: ExtensionTarget,
+    pub minutes: i32,
+    pub reason: Option<String>,
+}
+
+/// Peserta yang tersentuh; siswa yang belum punya baris peserta tidak tercantum.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Extended {
+    pub processed: Vec<ParticipantId>,
+    /// Sudah `selesai`.
+    pub finished: Vec<ParticipantId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtendOutcome {
+    Extended(Extended),
+    /// Kunci dan isi yang sama: hasil pertama, tanpa perubahan.
+    Replayed(Extended),
+    /// Kunci sudah dipakai untuk isi lain.
+    KeyConflict,
+    /// Peserta sudah `selesai`.
+    Invalid {
+        from: ParticipantStatus,
+    },
+    /// Tidak ada sesi yang sedang berjalan.
+    NotOpen,
+    /// Peserta tidak ada di ujian ini.
+    NotFound,
+}
+
 pub trait ProctorStore: Send + Sync {
     /// `None` bila `participant` bukan peserta `exam`.
     fn participant(
@@ -75,4 +118,13 @@ pub trait ProctorStore: Send + Sync {
         tenant: TenantId,
         warning: &NewWarning,
     ) -> impl Future<Output = Result<WarnOutcome, ProctorPortError>> + Send;
+
+    /// Mencatat tambahan waktu dan kunci idempotennya dalam satu transaksi. *Sedang berjalan* =
+    /// sudah dibuka dan submitnya masih diterima, menurut jam database.
+    fn extend(
+        &self,
+        tenant: TenantId,
+        extension: &NewExtension,
+        request: &IdempotentRequest,
+    ) -> impl Future<Output = Result<ExtendOutcome, ProctorPortError>> + Send;
 }

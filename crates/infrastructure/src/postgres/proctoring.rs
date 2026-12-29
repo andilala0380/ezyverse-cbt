@@ -1,18 +1,22 @@
-//! Tindakan pengawas pada seorang peserta (PRD PRC-03, PRC-12; Q-165 opsi a, ADR-0028) lewat
+//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12; ADR-0028, ADR-0029) lewat
 //! [`TenantTx`](super::TenantTx).
 
+use application::ports::job_runs::{IdempotentRequest, Replay};
 use application::ports::proctoring::{
-    NewWarning, ProctorPortError, ProctorStore, ProctoredParticipant, SentWarning, WarnOutcome,
+    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorPortError,
+    ProctorStore, ProctoredParticipant, SentWarning, WarnOutcome,
 };
 use domain::exam::ExamId;
+use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::participant::{ParticipantId, ParticipantStatus};
 use domain::tenant::TenantId;
 use domain::warning::{WarningId, can_be_warned};
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::PgTenantUnitOfWork;
+use super::{PgTenantUnitOfWork, TenantTx, idempotency};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> ProctorPortError {
     ProctorPortError::new(err)
@@ -29,6 +33,100 @@ impl PgProctoring {
             uow: PgTenantUnitOfWork::new(pool),
         }
     }
+}
+
+/// Hasil untuk `idempotency_keys.response`.
+fn extended_json(extended: &Extended) -> Value {
+    let texts = |ids: &[ParticipantId]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
+    json!({
+        "processed": texts(&extended.processed),
+        "finished": texts(&extended.finished),
+    })
+}
+
+fn stored_extended(response: &Value) -> Result<Extended, ProctorPortError> {
+    let broken = || port("jawaban idempoten tambah waktu rusak");
+    let list = |key: &str| -> Result<Vec<_>, ProctorPortError> {
+        response[key]
+            .as_array()
+            .ok_or_else(broken)?
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .and_then(|text| Uuid::parse_str(text).ok())
+                    .map(ParticipantId::from_uuid)
+                    .ok_or_else(broken)
+            })
+            .collect()
+    };
+    Ok(Extended {
+        processed: list("processed")?,
+        finished: list("finished")?,
+    })
+}
+
+/// Sesi `exam` yang sudah dibuka dan submitnya masih diterima, termasuk tambahan waktunya.
+async fn running_slots(tx: &mut TenantTx<'_>, exam: ExamId) -> Result<Vec<Uuid>, ProctorPortError> {
+    let rows = sqlx::query!(
+        r#"SELECT w.session_slot_id, w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,
+                  exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, NULL)
+                      AS "extension_minutes!",
+                  clock_timestamp() AS "now!"
+             FROM exam_session_windows w
+             JOIN exams e ON e.tenant_id = w.tenant_id AND e.id = w.exam_id
+            WHERE w.tenant_id = $1 AND w.exam_id = $2 AND e.deleted_at IS NULL
+            ORDER BY w.session_slot_id"#,
+        tx.tenant_id().as_uuid(),
+        exam.as_uuid(),
+    )
+    .fetch_all(tx.conn())
+    .await
+    .map_err(port)?;
+    let mut slots = Vec::new();
+    for row in rows {
+        let time = ExamTime {
+            starts_at: row.starts_at,
+            ends_at: row.ends_at,
+            duration_minutes: row.duration_minutes,
+            late_cut: row.late_cut,
+            extension_minutes: u32::try_from(row.extension_minutes).map_err(port)?,
+        };
+        if time.accepts_submit(row.now) {
+            slots.push(row.session_slot_id);
+        }
+    }
+    Ok(slots)
+}
+
+/// Peserta `exam` yang siswanya di salah satu `slots`.
+async fn extended_in(
+    tx: &mut TenantTx<'_>,
+    exam: ExamId,
+    slots: &[Uuid],
+) -> Result<Extended, ProctorPortError> {
+    let rows = sqlx::query!(
+        "SELECT p.id, p.status
+           FROM exam_participants p
+           JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id
+          WHERE p.tenant_id = $1 AND p.exam_id = $2 AND s.session_slot_id = ANY($3)
+          ORDER BY p.id",
+        tx.tenant_id().as_uuid(),
+        exam.as_uuid(),
+        slots,
+    )
+    .fetch_all(tx.conn())
+    .await
+    .map_err(port)?;
+    let mut extended = Extended::default();
+    for row in rows {
+        let id = ParticipantId::from_uuid(row.id);
+        match ParticipantStatus::parse(&row.status).map_err(port)? {
+            ParticipantStatus::Selesai => extended.finished.push(id),
+            _ => extended.processed.push(id),
+        }
+    }
+    Ok(extended)
 }
 
 impl ProctorStore for PgProctoring {
@@ -103,5 +201,91 @@ impl ProctorStore for PgProctoring {
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(WarnOutcome::Sent(SentWarning { id, sent_at }))
+    }
+
+    async fn extend(
+        &self,
+        tenant: TenantId,
+        extension: &NewExtension,
+        request: &IdempotentRequest,
+    ) -> Result<ExtendOutcome, ProctorPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        match idempotency::replay(&mut tx, request).await.map_err(port)? {
+            Replay::Same(response) => {
+                return Ok(ExtendOutcome::Replayed(stored_extended(&response)?));
+            }
+            Replay::Conflict => return Ok(ExtendOutcome::KeyConflict),
+            Replay::Fresh => {}
+        }
+
+        let (slots, participants, extended) = match extension.target {
+            ExtensionTarget::Participant(participant) => {
+                // Terkunci sampai commit: submit yang bersamaan menunggu atau terlihat di sini.
+                let status = sqlx::query_scalar!(
+                    "SELECT status FROM exam_participants
+                      WHERE tenant_id = $1 AND exam_id = $2 AND id = $3
+                        FOR SHARE",
+                    tenant.as_uuid(),
+                    extension.exam.as_uuid(),
+                    participant.as_uuid(),
+                )
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(port)?;
+                let Some(status) = status else {
+                    return Ok(ExtendOutcome::NotFound);
+                };
+                let from = ParticipantStatus::parse(&status).map_err(port)?;
+                if from == ParticipantStatus::Selesai {
+                    return Ok(ExtendOutcome::Invalid { from });
+                }
+                let extended = Extended {
+                    processed: vec![participant],
+                    finished: Vec::new(),
+                };
+                (vec![None], vec![Some(participant.as_uuid())], extended)
+            }
+            ExtensionTarget::RunningSessions => {
+                let slots = running_slots(&mut tx, extension.exam).await?;
+                if slots.is_empty() {
+                    return Ok(ExtendOutcome::NotOpen);
+                }
+                let extended = extended_in(&mut tx, extension.exam, &slots).await?;
+                let none = vec![None; slots.len()];
+                (slots.into_iter().map(Some).collect(), none, extended)
+            }
+        };
+        let ids: Vec<Uuid> = slots.iter().map(|_| Uuid::now_v7()).collect();
+        sqlx::query!(
+            "INSERT INTO exam_time_extensions
+                 (tenant_id, id, created_at, exam_id, session_slot_id, participant_id, minutes,
+                  reason, created_by)
+             SELECT $1, t.id, clock_timestamp(), $2, t.slot, t.participant, $3, $4, $5
+               FROM unnest($6::uuid[], $7::uuid[], $8::uuid[]) AS t (id, slot, participant)",
+            tenant.as_uuid(),
+            extension.exam.as_uuid(),
+            extension.minutes,
+            extension.reason.as_deref(),
+            request.user.as_uuid(),
+            &ids,
+            &slots as &[Option<Uuid>],
+            &participants as &[Option<Uuid>],
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(port)?;
+
+        if !idempotency::claim(&mut tx, request, &extended_json(&extended))
+            .await
+            .map_err(port)?
+        {
+            // Kunci yang sama baru saja dipakai kiriman lain; transaksi ini dibatalkan.
+            return match idempotency::replay(&mut tx, request).await.map_err(port)? {
+                Replay::Same(response) => Ok(ExtendOutcome::Replayed(stored_extended(&response)?)),
+                Replay::Conflict | Replay::Fresh => Ok(ExtendOutcome::KeyConflict),
+            };
+        }
+        tx.commit().await.map_err(port)?;
+        Ok(ExtendOutcome::Extended(extended))
     }
 }

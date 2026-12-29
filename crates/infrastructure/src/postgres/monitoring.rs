@@ -236,7 +236,9 @@ impl MonitoringStore for PgMonitoring {
                       p.id AS "participant_id?", COALESCE(p.status, 'terjadwal') AS "status!",
                       p.started_at AS "started_at?", p.finished_at AS "finished_at?",
                       w.starts_at AS "starts_at?", w.ends_at AS "ends_at?",
-                      e.duration_minutes, e.late_cut
+                      e.duration_minutes, e.late_cut,
+                      exam_extension_minutes(e.tenant_id, e.id, s.session_slot_id, p.id)
+                          AS "extension_minutes!"
                  FROM exams e
                  JOIN students s ON s.tenant_id = e.tenant_id
                  JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
@@ -285,6 +287,7 @@ impl MonitoringStore for PgMonitoring {
                     _ => head.question_count,
                 };
                 let count = count.unwrap_or_default();
+                let extension_minutes = u32::try_from(row.extension_minutes).map_err(port)?;
                 Ok(RosterEntry {
                     student: StudentId::from_uuid(row.id),
                     user: UserId::from_uuid(row.user_id),
@@ -299,7 +302,6 @@ impl MonitoringStore for PgMonitoring {
                     status: ParticipantStatus::parse(&row.status).map_err(port)?,
                     started_at: row.started_at,
                     finished_at: row.finished_at,
-                    // Tambahan waktu belum ada (F2-03).
                     time: row
                         .starts_at
                         .zip(row.ends_at)
@@ -308,7 +310,7 @@ impl MonitoringStore for PgMonitoring {
                             ends_at,
                             duration_minutes: row.duration_minutes,
                             late_cut: row.late_cut,
-                            extension_minutes: 0,
+                            extension_minutes,
                         }),
                     answered: u32::try_from(count.answered).map_err(port)?,
                     doubtful: u32::try_from(count.doubtful).map_err(port)?,

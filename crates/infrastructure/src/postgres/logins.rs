@@ -49,7 +49,10 @@ impl PgLoginRosters {
                   AND EXISTS (SELECT 1 FROM exam_session_windows w
                                WHERE w.tenant_id = e.tenant_id AND w.exam_id = e.id
                                  AND w.starts_at <= COALESCE($2, now()) + make_interval(mins => $3)
-                                 AND w.ends_at >= COALESCE($2, now()))
+                                 AND (w.ends_at >= COALESCE($2, now())
+                                      OR w.ends_at + make_interval(mins => exam_extension_minutes(
+                                             w.tenant_id, w.exam_id, w.session_slot_id, NULL))
+                                         >= COALESCE($2, now())))
                 ORDER BY e.id"#,
             tenant.as_uuid(),
             at,

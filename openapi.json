@@ -1554,6 +1554,72 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/extend-time": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "*Tambah Waktu* untuk satu peserta atau semua siswa di sesi yang sedang berjalan (PRC-04).",
+        "operationId": "extend_time",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan isi yang sama dalam 24 jam mengembalikan hasil pertama tanpa menambah waktu lagi.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtendTimeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Tambahan tercatat dengan pelakunya dan dikirim sebagai `time_extension`. Jendela sesi dan tenggat siswa ikut mundur; tenggat barunya dibaca dari `GET /student/exams/{id}/state`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtendTimeResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `participants:extend_time` atas peserta itu, atau atas ujiannya untuk `all`; `not_found` (`exam`, `participant`); `validation_failed` (`participant_id`, `minutes`, `Idempotency-Key`: `required` atau `invalid`; `all`, `reason`: `invalid`); `invalid_transition` (`details.status`) bila peserta `selesai`; `exam_not_open` bila tidak ada sesi yang sedang berjalan; `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/exams/{id}/participants": {
       "get": {
         "tags": [
@@ -6514,6 +6580,67 @@
           }
         }
       },
+      "ExtendTimeRequest": {
+        "type": "object",
+        "description": "Tepat satu dari `participant_id` dan `all`.",
+        "properties": {
+          "all": {
+            "type": "boolean",
+            "description": "`true` = semua siswa di sesi yang sedang berjalan, juga yang belum mulai.",
+            "default": false
+          },
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Tambahan dalam menit; tiap tindakan dijumlahkan.",
+            "default": null,
+            "maximum": 120,
+            "minimum": 1
+          },
+          "participant_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Satu peserta yang belum `selesai`.",
+            "default": null
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Paling banyak 200 karakter setelah dipangkas; tampil di layar siswa.",
+            "default": null,
+            "maxLength": 200
+          }
+        }
+      },
+      "ExtendTimeResponse": {
+        "type": "object",
+        "required": [
+          "processed",
+          "skipped"
+        ],
+        "properties": {
+          "processed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ID peserta yang waktunya bertambah. Siswa yang belum pernah mulai belum punya ID peserta,\nsehingga tidak tercantum walaupun ikut bertambah."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedParticipant"
+            }
+          }
+        }
+      },
       "FirstAdminResponse": {
         "type": "object",
         "description": "Admin pertama tenant baru. `password` hanya dikembalikan sekali di sini (Q-102).",
@@ -9014,6 +9141,23 @@
           }
         }
       },
+      "SkippedParticipant": {
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID peserta."
+          },
+          "reason": {
+            "type": "string",
+            "description": "`finished` (sudah `selesai`)."
+          }
+        }
+      },
       "SlotItemResponse": {
         "type": "object",
         "description": "Satu sesi atau ruang ujian.",
@@ -9254,7 +9398,7 @@
           "ends_at": {
             "type": "string",
             "format": "date-time",
-            "description": "Akhir jendela sesi siswa."
+            "description": "Akhir jendela sesi siswa, termasuk tambahan waktunya."
           },
           "exam_type_name": {
             "type": "string"

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id\n                 FROM exams e\n                WHERE e.tenant_id = $1 AND e.deleted_at IS NULL\n                  AND EXISTS (SELECT 1 FROM exam_session_windows w\n                               WHERE w.tenant_id = e.tenant_id AND w.exam_id = e.id\n                                 AND w.starts_at <= COALESCE($2, now()) + make_interval(mins => $3)\n                                 AND (w.ends_at >= COALESCE($2, now())\n                                      OR w.ends_at + make_interval(mins => exam_extension_minutes(\n                                             w.tenant_id, w.exam_id, w.session_slot_id, NULL))\n                                         >= COALESCE($2, now())))\n                ORDER BY e.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "76652ce751e8e4e5b674aa134edaef72ae8f00945261b90744c054546c71b901"
+}

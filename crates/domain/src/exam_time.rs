@@ -14,6 +14,12 @@ const SUBMIT_GRACE: Duration = Duration::minutes(15);
 /// Jeda sesudah tenggat peserta sebelum server mengumpulkan sendiri (PRC-10).
 const AUTO_SUBMIT_GRACE: Duration = Duration::minutes(2);
 
+/// Tambahan waktu terbanyak dalam satu tindakan, dalam menit (PRC-04).
+pub const EXTENSION_MAX_MINUTES: i32 = 120;
+
+/// Batas panjang alasan tambah waktu dalam karakter (PRC-04).
+pub const EXTENSION_REASON_MAX_CHARS: usize = 200;
+
 /// Aturan waktu satu ujian bagi satu peserta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExamTime {
@@ -36,7 +42,8 @@ impl ExamTime {
         Duration::minutes(i64::from(self.extension_minutes))
     }
 
-    fn window_ends_at(&self) -> OffsetDateTime {
+    /// Akhir jendela sesi, termasuk tambahan waktunya (Q-001).
+    pub fn window_ends_at(&self) -> OffsetDateTime {
         self.ends_at + self.extension()
     }
 

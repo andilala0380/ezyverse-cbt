@@ -101,14 +101,14 @@ pub struct Started {
     pub started_at: OffsetDateTime,
 }
 
-/// Aturan waktu ujian bagi siswa ini. Tambahan waktu belum ada (F2-03).
-pub(crate) fn exam_time(exam: &StudentExam) -> ExamTime {
+/// Aturan waktu ujian bagi siswa ini.
+pub fn exam_time(exam: &StudentExam) -> ExamTime {
     ExamTime {
         starts_at: exam.starts_at,
         ends_at: exam.ends_at,
         duration_minutes: exam.duration_minutes,
         late_cut: exam.late_cut,
-        extension_minutes: 0,
+        extension_minutes: exam.extension_minutes,
     }
 }
 
@@ -119,7 +119,7 @@ pub struct ExamState {
     pub participant: Option<ParticipantId>,
     pub status: ParticipantStatus,
     pub started_at: Option<OffsetDateTime>,
-    /// Tenggat peserta (BE §13.2 tanpa tambahan waktu); `None` bila belum pernah mulai.
+    /// Tenggat peserta (BE §13.2); `None` bila belum pernah mulai.
     pub deadline: Option<OffsetDateTime>,
     /// Kosong kecuali `berlangsung` atau `diblokir` (Q-145).
     pub answers: Vec<SavedAnswer>,
@@ -747,6 +747,7 @@ mod tests {
             starts_at: at(STARTS),
             ends_at: at(ENDS),
             late_cut: false,
+            extension_minutes: 0,
             participant: None,
             status: ParticipantStatus::Terjadwal,
             started_at: None,

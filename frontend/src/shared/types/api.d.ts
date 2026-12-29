@@ -392,6 +392,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/extend-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Tambah Waktu* untuk satu peserta atau semua siswa di sesi yang sedang berjalan (PRC-04). */
+        post: operations["extend_time"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/exams/{id}/participants": {
         parameters: {
             query?: never;
@@ -1867,6 +1884,38 @@ export interface components {
             /** @description `null` bila tidak ada halaman berikutnya. */
             next_cursor?: string | null;
         };
+        /** @description Tepat satu dari `participant_id` dan `all`. */
+        ExtendTimeRequest: {
+            /**
+             * @description `true` = semua siswa di sesi yang sedang berjalan, juga yang belum mulai.
+             * @default false
+             */
+            all?: boolean;
+            /**
+             * Format: int32
+             * @description Tambahan dalam menit; tiap tindakan dijumlahkan.
+             * @default null
+             */
+            minutes?: number | null;
+            /**
+             * @description Satu peserta yang belum `selesai`.
+             * @default null
+             */
+            participant_id?: string | null;
+            /**
+             * @description Paling banyak 200 karakter setelah dipangkas; tampil di layar siswa.
+             * @default null
+             */
+            reason?: string | null;
+        };
+        ExtendTimeResponse: {
+            /**
+             * @description ID peserta yang waktunya bertambah. Siswa yang belum pernah mulai belum punya ID peserta,
+             *     sehingga tidak tercantum walaupun ikut bertambah.
+             */
+            processed: string[];
+            skipped: components["schemas"]["SkippedParticipant"][];
+        };
         /** @description Admin pertama tenant baru. `password` hanya dikembalikan sekali di sini (Q-102). */
         FirstAdminResponse: {
             password: string;
@@ -2880,6 +2929,12 @@ export interface components {
              */
             reason: string;
         };
+        SkippedParticipant: {
+            /** @description ID peserta. */
+            id: string;
+            /** @description `finished` (sudah `selesai`). */
+            reason: string;
+        };
         /** @description Satu sesi atau ruang ujian. */
         SlotItemResponse: {
             /**
@@ -2974,7 +3029,7 @@ export interface components {
             duration_minutes: number;
             /**
              * Format: date-time
-             * @description Akhir jendela sesi siswa.
+             * @description Akhir jendela sesi siswa, termasuk tambahan waktunya.
              */
             ends_at: string;
             exam_type_name: string;
@@ -4455,6 +4510,45 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `devices:decide` pada ujian ini, `not_found` (`exam`), `validation_failed` (`request_ids`, `approve`, `Idempotency-Key`: `required` atau `invalid`; `reason`: `invalid`), `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    extend_time: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan isi yang sama dalam 24 jam mengembalikan hasil pertama tanpa menambah waktu lagi. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtendTimeRequest"];
+            };
+        };
+        responses: {
+            /** @description Tambahan tercatat dengan pelakunya dan dikirim sebagai `time_extension`. Jendela sesi dan tenggat siswa ikut mundur; tenggat barunya dibaca dari `GET /student/exams/{id}/state`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtendTimeResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:extend_time` atas peserta itu, atau atas ujiannya untuk `all`; `not_found` (`exam`, `participant`); `validation_failed` (`participant_id`, `minutes`, `Idempotency-Key`: `required` atau `invalid`; `all`, `reason`: `invalid`); `invalid_transition` (`details.status`) bila peserta `selesai`; `exam_not_open` bila tidak ada sesi yang sedang berjalan; `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
             default: {
                 headers: {
                     [name: string]: unknown;
