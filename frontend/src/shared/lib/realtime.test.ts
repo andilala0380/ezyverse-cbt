@@ -45,11 +45,24 @@ describe("codec realtime (Q-044)", () => {
     });
   });
 
-  it("reconnect_hint dikenali; balasan error dan teks rusak diabaikan", () => {
+  it("balasan langganan (Q-088, Q-159)", () => {
+    expect(wsCodec.decode('{"type":"subscribed","topic":"x","at":"","data":{}}')).toEqual({
+      kind: "subscribed",
+      topic: "x",
+    });
+    expect(wsCodec.decode('{"type":"error","topic":"x","data":{"code":"forbidden"}}')).toEqual({
+      kind: "rejected",
+      topic: "x",
+    });
+    expect(
+      wsCodec.decode('{"type":"error","topic":null,"data":{"code":"validation_failed"}}'),
+    ).toBeNull();
+  });
+
+  it("reconnect_hint dikenali; teks rusak diabaikan", () => {
     expect(wsCodec.decode('{"type":"reconnect_hint","topic":null,"seq":null,"data":{}}')).toEqual({
       kind: "reconnect_hint",
     });
-    expect(wsCodec.decode('{"type":"error","topic":"x","data":{"code":"forbidden"}}')).toBeNull();
     expect(wsCodec.decode("bukan json")).toBeNull();
     expect(wsCodec.decode("[]")).toBeNull();
   });

@@ -28,6 +28,7 @@ vi.mock("@/shared/lib/realtime", async (importOriginal) => ({
   useRealtime: (onEvent: (event: ServerEvent) => void, active: boolean) => {
     realtime.handler = onEvent;
     realtime.active = active;
+    return null;
   },
 }));
 
