@@ -11,6 +11,7 @@ pub mod logins;
 pub mod master;
 pub mod media;
 pub mod media_url;
+pub mod monitoring;
 pub mod participants;
 pub mod photo_import;
 pub mod platform;
