@@ -12,6 +12,7 @@ mod classes;
 mod coded_master;
 mod device_decisions;
 mod device_requests;
+mod exam_channels;
 mod exams;
 mod media;
 mod media_download;

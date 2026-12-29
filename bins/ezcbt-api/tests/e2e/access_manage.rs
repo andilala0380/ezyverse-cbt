@@ -41,7 +41,13 @@ async fn prepared() -> (Env, Users, Login) {
     (env, users, admin)
 }
 
-async fn call(env: &Env, method: Method, path: &str, who: &Login, body: Option<Value>) -> Reply {
+pub(crate) async fn call(
+    env: &Env,
+    method: Method,
+    path: &str,
+    who: &Login,
+    body: Option<Value>,
+) -> Reply {
     let request = Request::builder()
         .method(method)
         .uri(format!("/api/v1/admin/access/{path}"))
