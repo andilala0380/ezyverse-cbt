@@ -56,7 +56,7 @@ action "administration:update" in [Action::"proctoring_actions", Action::"tenant
 action "violations:view" in [Action::"proctoring_actions"]
   appliesTo { principal: [User], resource: [Exam], context: Ctx };
 action "devices:decide" in [Action::"proctoring_actions", Action::"tenant_writes"]
-  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+  appliesTo { principal: [User], resource: [Exam], context: Ctx };
 action "students:end_session" in [Action::"proctoring_actions", Action::"tenant_writes"]
   appliesTo { principal: [User], resource: [User], context: Ctx };
 action "participants:unblock" in [Action::"proctoring_actions", Action::"tenant_writes"]

@@ -7,6 +7,8 @@
 //!
 //! Izin untuk keduanya bekerja sama: satu perangkat, sekali pakai, sampai `expires_at`.
 
+use time::{Duration, OffsetDateTime};
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DeviceError {
     #[error("nilai {field} tidak dikenal: {value}")]
@@ -43,11 +45,63 @@ text_enum!(DeviceError;
         ApprovalRequested => "approval_requested",
         ResetRequested => "reset_requested",
         Switched => "switched",
+        // Pengawas memutuskan permintaan; hanya untuk staf ujian itu (ADR-0022).
+        Decided => "decided",
     }
 );
 
+text_enum!(DeviceError;
+    /// Alasan sebuah permintaan dilewati saat diputuskan (`skipped[].reason`, PRD 9; Q-158).
+    DecisionSkip, "reason", {
+        // Tidak ada di ujian itu.
+        NotFound => "not_found",
+        // Sudah diputuskan, misalnya oleh pengawas lain.
+        NotPending => "not_pending",
+        // Menunggu lebih dari [`STALE_AFTER`]; hanya bisa disetujui satu per satu.
+        Stale => "stale",
+    }
+);
+
+/// Lama izin berlaku sejak disetujui (AUTH-04).
+pub const APPROVAL_VALIDITY: Duration = Duration::minutes(15);
+
+/// Permintaan yang menunggu lebih lama dari ini dilewati setujui massal (PRC-09): halaman login
+/// siswanya mungkin sudah lama ditutup.
+pub const STALE_AFTER: Duration = Duration::minutes(15);
+
+/// Panjang alasan penolakan setelah dipangkas (Q-158).
+pub const REJECT_REASON_MAX_CHARS: usize = 200;
+
 /// Label perangkat yang disimpan di permintaan dan dikirim ke staf, sama dengan v1.6.
 pub const DEVICE_LABEL_MAX_CHARS: usize = 200;
+
+/// Permintaan masih menunggu dan sudah lebih lama dari [`STALE_AFTER`].
+pub fn is_stale(
+    status: DeviceRequestStatus,
+    requested_at: OffsetDateTime,
+    now: OffsetDateTime,
+) -> bool {
+    status == DeviceRequestStatus::Pending && now - requested_at > STALE_AFTER
+}
+
+/// Apakah permintaan boleh diputuskan sekarang. `alone` = satu-satunya permintaan yang dikirim:
+/// pengawas memilihnya sendiri, sehingga yang sudah lama menunggu pun boleh disetujui (Q-158).
+/// Penolakan tidak pernah melewati permintaan lama.
+pub fn decidable(
+    status: DeviceRequestStatus,
+    requested_at: OffsetDateTime,
+    now: OffsetDateTime,
+    approve: bool,
+    alone: bool,
+) -> Result<(), DecisionSkip> {
+    if status != DeviceRequestStatus::Pending {
+        Err(DecisionSkip::NotPending)
+    } else if approve && !alone && is_stale(status, requested_at, now) {
+        Err(DecisionSkip::Stale)
+    } else {
+        Ok(())
+    }
+}
 
 /// Permintaan terakhir untuk satu ujian, siswa, dan perangkat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,5 +289,31 @@ mod tests {
             assert_eq!(DeviceRequestStatus::parse(status.as_str()), Ok(status));
         }
         assert!(DeviceRequestStatus::parse("used").is_err());
+    }
+
+    #[test]
+    fn setujui_massal_melewati_yang_lebih_dari_15_menit() {
+        use DeviceRequestStatus::{Approved, Pending, Rejected};
+
+        let now = OffsetDateTime::UNIX_EPOCH + Duration::days(1);
+        let fresh = now - STALE_AFTER;
+        let old = fresh - Duration::seconds(1);
+        assert!(!is_stale(Pending, fresh, now));
+        assert!(is_stale(Pending, old, now));
+        assert!(!is_stale(Rejected, old, now));
+
+        assert_eq!(decidable(Pending, fresh, now, true, false), Ok(()));
+        assert_eq!(
+            decidable(Pending, old, now, true, false),
+            Err(DecisionSkip::Stale)
+        );
+        assert_eq!(decidable(Pending, old, now, true, true), Ok(()));
+        assert_eq!(decidable(Pending, old, now, false, false), Ok(()));
+        for status in [Approved, Rejected] {
+            assert_eq!(
+                decidable(status, old, now, true, true),
+                Err(DecisionSkip::NotPending)
+            );
+        }
     }
 }
