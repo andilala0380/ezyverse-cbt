@@ -28,6 +28,9 @@ pub struct ExamTime {
     pub extension_minutes: u32,
 }
 
+/// Ujian mulai dipantau selama ini sebelum jendela sesinya dibuka (ADR-0024; sama dengan ABAC-06).
+pub const MONITOR_LEAD: Duration = Duration::minutes(30);
+
 impl ExamTime {
     fn extension(&self) -> Duration {
         Duration::minutes(i64::from(self.extension_minutes))

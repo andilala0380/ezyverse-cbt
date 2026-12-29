@@ -46,6 +46,32 @@ text_enum!(ParticipantError;
     }
 );
 
+text_enum!(ParticipantError;
+    /// Status peserta di layar pengawas (PRD PRC-01) dan di `participant_status`: status tersimpan,
+    /// ditambah `sudah_login` yang diturunkan dari presence (BE §11.7).
+    MonitorStatus, "status", {
+        Terjadwal => "terjadwal",
+        SudahLogin => "sudah_login",
+        Berlangsung => "berlangsung",
+        Diblokir => "diblokir",
+        Selesai => "selesai",
+    }
+);
+
+impl MonitorStatus {
+    /// Status `stored` siswa yang `online` (presence ada) atau tidak: presence hanya berarti
+    /// selama siswa belum mulai.
+    pub const fn of(stored: ParticipantStatus, online: bool) -> Self {
+        match stored {
+            ParticipantStatus::Terjadwal if online => Self::SudahLogin,
+            ParticipantStatus::Terjadwal => Self::Terjadwal,
+            ParticipantStatus::Berlangsung => Self::Berlangsung,
+            ParticipantStatus::Diblokir => Self::Diblokir,
+            ParticipantStatus::Selesai => Self::Selesai,
+        }
+    }
+}
+
 /// Pelaku perpindahan status (`participant_status_history.actor_type`/`actor_id`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParticipantActor {
@@ -352,6 +378,20 @@ mod tests {
                     3 => proptest::prop_assert_eq!(pairs, vec![31, 32, 33]),
                     _ => proptest::prop_assert!(options.is_empty() && pairs.is_empty()),
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn presence_hanya_mengubah_status_terjadwal() {
+        for status in STATUSES {
+            let offline = MonitorStatus::of(status, false);
+            assert_eq!(offline.as_str(), status.as_str());
+            let online = MonitorStatus::of(status, true);
+            if status == ParticipantStatus::Terjadwal {
+                assert_eq!(online.as_str(), "sudah_login");
+            } else {
+                assert_eq!(online, offline);
             }
         }
     }
