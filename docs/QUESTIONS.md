@@ -1795,7 +1795,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Catatan: di semua opsi, status *Benar* tetap memberi tahu pengawas bahwa jawaban siswa itu benar. PRC-02 memintanya.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
 
-## Q-165 · OPEN · 2026-12-29
+## Q-165 · ANSWERED · 2026-12-29
 - Tugas: F2-03.1; memengaruhi F2-03.5 (dialog *Peringatkan*), F2-03.6 (modal siswa), F2-08.1 (linimasa pelanggaran), F3-08 (pengaturan tenant)
 - Dokumen: PRD PRC-03 (pesan preset atau bebas; *Saya Mengerti* tercatat), PRC-12, STU-11, SET-06 (preset pesan teguran, P0), 2 (seed otomatis memuat preset), 7.3 (`proctor_warning`), 9 (`GET/PUT /admin/settings` dengan hak Admin); FE §10.4, §11.3 (`warning_ack` di outbox); TASKLIST F2-03.1, F3-08
 - Pertanyaan: (1) Di mana preset disimpan, siapa yang mengubahnya, dan bagaimana Pengawas membacanya? Pengawas tidak berhak atas `/admin/settings`, dan rute itu baru dibuat di F3-08. (2) Berapa panjang pesan, dan apa yang terjadi bila kosong? (3) Peserta berstatus apa yang dapat ditegur? (4) Bagaimana teguran sampai ke siswa yang sedang terputus atau memuat ulang halaman? `proctor_warning` hanya dikirim sekali lewat WebSocket.
@@ -1807,4 +1807,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **SET-06 dikerjakan penuh sekarang**, dengan rute membaca dan menyimpan preset sendiri. Sekolah langsung dapat mengubahnya, tetapi menambah rute yang tidak ada di PRD 9 dan mendahului F3-08.
   - (d) Seperti (a), tetapi **tanpa mengirim ulang** teguran lewat `state`, seperti v1.6. Paling kecil, tetapi siswa yang terputus tidak pernah melihat tegurannya.
 - Catatan: di semua opsi, izinnya `participants:warn` yang sudah ada di katalog; *Pengawas* dan peran di atasnya memilikinya.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-29.
