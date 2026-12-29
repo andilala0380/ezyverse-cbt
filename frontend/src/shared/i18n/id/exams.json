@@ -4,6 +4,8 @@
     "create": "Buat ujian",
     "delete": "Hapus",
     "edit": "Buka",
+    "monitor": "Pantau",
+    "monitor_exam": "Pantau {name}",
     "open": "Aksi untuk {name}"
   },
   "classes": {

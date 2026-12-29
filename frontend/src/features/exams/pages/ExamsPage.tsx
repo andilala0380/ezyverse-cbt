@@ -1,6 +1,6 @@
 // Daftar ujian (PRD EXM-01; Q-139 opsi a): judul, mapel, jenis ujian, durasi, jumlah soal, dan
-// token, ber-cursor dari server. Buat dengan `exams:create`, hapus dengan `exams:delete`; server
-// tetap memeriksa cakupan setiap ujian (ABAC-02).
+// token, ber-cursor dari server. Buat dengan `exams:create`, hapus dengan `exams:delete`, pantau
+// dengan `exams:monitor`; server tetap memeriksa cakupan setiap ujian (ABAC-02).
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -8,7 +8,7 @@ import { Link, useNavigate } from "react-router";
 import { errorMessage } from "@/shared/lib/api-client";
 import { useCan } from "@/shared/lib/authz";
 import { useCursorPager } from "@/shared/lib/cursor";
-import { Button } from "@/shared/ui/button";
+import { Button, buttonVariants } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { DataTable, dataColumns } from "@/shared/ui/data-table";
 import {
@@ -29,33 +29,46 @@ const examPath = (id: string) => `${EXAMS_PATH}/${id}`;
 function RowActions({
   exam,
   canDelete,
+  canMonitor,
   onDelete,
 }: {
   exam: Exam;
   canDelete: boolean;
+  canMonitor: boolean;
   onDelete: (exam: Exam) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon-sm" />}
-        aria-label={t("exams.actions.open", { name: exam.title })}
-      >
-        <HorizontalDotsIcon aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => void navigate(examPath(exam.id))}>
-          {t("exams.actions.edit")}
-        </DropdownMenuItem>
-        {canDelete ? (
-          <DropdownMenuItem variant="destructive" onClick={() => onDelete(exam)}>
-            {t("exams.actions.delete")}
+    <div className="flex items-center justify-end gap-2">
+      {canMonitor ? (
+        <Link
+          to={`${examPath(exam.id)}/monitoring`}
+          aria-label={t("exams.actions.monitor_exam", { name: exam.title })}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          {t("exams.actions.monitor")}
+        </Link>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" size="icon-sm" />}
+          aria-label={t("exams.actions.open", { name: exam.title })}
+        >
+          <HorizontalDotsIcon aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => void navigate(examPath(exam.id))}>
+            {t("exams.actions.edit")}
           </DropdownMenuItem>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {canDelete ? (
+            <DropdownMenuItem variant="destructive" onClick={() => onDelete(exam)}>
+              {t("exams.actions.delete")}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
@@ -63,6 +76,7 @@ function useColumns(
   subjects: readonly CodedItem[],
   examTypes: readonly CodedItem[],
   canDelete: boolean,
+  canMonitor: boolean,
   onDelete: (exam: Exam) => void,
 ) {
   const { t } = useTranslation();
@@ -105,11 +119,16 @@ function useColumns(
         id: "actions",
         header: () => <span className="sr-only">{t("exams.actions.column")}</span>,
         cell: ({ row }) => (
-          <RowActions exam={row.original} canDelete={canDelete} onDelete={onDelete} />
+          <RowActions
+            exam={row.original}
+            canDelete={canDelete}
+            canMonitor={canMonitor}
+            onDelete={onDelete}
+          />
         ),
       }),
     ]);
-  }, [subjects, examTypes, canDelete, onDelete, t]);
+  }, [subjects, examTypes, canDelete, canMonitor, onDelete, t]);
 }
 
 export default function ExamsPage() {
@@ -117,6 +136,7 @@ export default function ExamsPage() {
   const navigate = useNavigate();
   const canCreate = useCan("exams:create");
   const canDelete = useCan("exams:delete");
+  const canMonitor = useCan("exams:monitor");
   const pager = useCursorPager();
   const exams = useExams({ pageSize: pager.pageSize, cursor: pager.cursor });
   const { subjects, examTypes } = useExamOptions();
@@ -126,6 +146,7 @@ export default function ExamsPage() {
     subjects.data ?? NO_ITEMS,
     examTypes.data ?? NO_ITEMS,
     canDelete,
+    canMonitor,
     setDeleting,
   );
   const close = () => {

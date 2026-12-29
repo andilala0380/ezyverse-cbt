@@ -4,6 +4,8 @@
     "create": "Create exam",
     "delete": "Delete",
     "edit": "Open",
+    "monitor": "Monitor",
+    "monitor_exam": "Monitor {name}",
     "open": "Actions for {name}"
   },
   "classes": {

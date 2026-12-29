@@ -59,6 +59,17 @@ describe("ExamsPage (PRD EXM-01, Q-139)", () => {
     expect(screen.queryByRole("button", { name: "Buat ujian" })).toBeNull();
   });
 
+  it("Pantau hanya untuk pemilik exams:monitor dan menuju halaman monitoring ujian itu", async () => {
+    const { unmount } = setup("exams:view");
+    await screen.findByRole("link", { name: "PTS Matematika" });
+    expect(screen.queryByRole("link", { name: "Pantau PTS Matematika" })).toBeNull();
+    unmount();
+
+    setup("exams:view", "exams:monitor");
+    const link = await screen.findByRole("link", { name: "Pantau PTS Matematika" });
+    expect(link.getAttribute("href")).toBe("/admin/exams/e1/monitoring");
+  });
+
   it("buat ujian membuka form; hapus lewat konfirmasi", async () => {
     const { router } = setup("exams:view", "exams:create", "exams:delete");
     api.deleteExam.mockResolvedValue(undefined);
