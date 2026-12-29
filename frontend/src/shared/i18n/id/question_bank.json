@@ -253,6 +253,25 @@
     "view_title": "Soal {number}",
     "weight_badge": "Bobot {weight}"
   },
+  "share": {
+    "add": "Tambah guru",
+    "copy": "Lihat dan salin",
+    "description": "Penerima dapat melihat soal beserta kunci jawabannya dan mengekspornya ke Word, tetapi tidak dapat mengubah paket ini.",
+    "dialog_title": "Bagikan {name}",
+    "empty": "Belum dibagikan kepada siapa pun.",
+    "inactive": "Akun tidak aktif. Dilepas dari daftar saat disimpan.",
+    "list": "Penerima",
+    "mode_for": "Akses {name}",
+    "no_match": "Tidak ada guru yang cocok.",
+    "placeholder": "Cari nama atau username guru",
+    "refused": "Akun salah satu penerima baru saja dinonaktifkan. Daftar sudah diperbarui; periksa lalu simpan lagi.",
+    "remove": "Lepas",
+    "remove_name": "Lepas {name}",
+    "save": "Simpan",
+    "saved": "Daftar penerima disimpan.",
+    "title": "Bagikan",
+    "view": "Lihat"
+  },
   "title": "Bank Soal",
   "truth": {
     "false": "Salah",

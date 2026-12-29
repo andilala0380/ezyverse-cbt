@@ -30,8 +30,9 @@ use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Action, Authorizer, Principal, QuestionPackageRef, Resource, Target};
 use crate::ports::question_packages::{
     CreatePackageOutcome, NewPackage, PackageDeleted, PackageQuery, PackageShare, QuestionPackage,
-    QuestionPackagePortError, QuestionPackageStore,
+    QuestionPackagePortError, QuestionPackageStore, RecipientQuery, ShareRecipient,
 };
+use crate::ports::staff::StaffKey;
 
 impl From<QuestionPackagePortError> for AppError {
     fn from(err: QuestionPackagePortError) -> Self {
@@ -74,6 +75,20 @@ pub struct UpdatePackageInput {
 pub struct ShareInput {
     pub user_id: String,
     pub mode: String,
+}
+
+/// Halaman `GET /admin/question-packages/{id}/share-recipients`, belum divalidasi.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListRecipientsInput {
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+/// Kunci cursor daftar penerima ([`StaffKey`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct RecipientCursor {
+    name: Option<String>,
+    username: String,
 }
 
 /// Kunci cursor daftar paket: kode, yang unik per tenant.
@@ -372,6 +387,44 @@ where
         }
     }
 
+    /// Satu halaman guru yang dapat menerima paket ini (ADR-0020): tepat yang diterima
+    /// [`Self::set_shares`], bagi yang boleh mengatur berbaginya.
+    pub async fn recipients(
+        &self,
+        who: &Principal,
+        id: QuestionPackageId,
+        input: ListRecipientsInput,
+    ) -> Result<Page<ShareRecipient>, AppError> {
+        let (package, _) = self.permitted(who, id, perm::QUESTIONS_UPDATE).await?;
+        let mut fields = Fields::default();
+        let after = input.cursor.as_deref().and_then(|cursor| {
+            let key = decode_cursor::<RecipientCursor>(cursor);
+            if key.is_none() {
+                fields.push("cursor", "invalid");
+            }
+            key
+        });
+        let limit = page_limit(input.limit);
+        if limit.is_none() {
+            fields.push("limit", "invalid");
+        }
+        fields.finish()?;
+        let limit = limit.ok_or_else(|| AppError::internal("limit penerima tidak lengkap"))?;
+        let query = RecipientQuery {
+            owner: package.owner_id,
+            after: after.map(|cursor| StaffKey {
+                name: cursor.name,
+                username: cursor.username,
+            }),
+            fetch: limit.saturating_add(1),
+        };
+        let rows = self.store.list_recipients(who.tenant, &query).await?;
+        Ok(Page::from_rows(rows, limit, |recipient| RecipientCursor {
+            name: recipient.name.clone(),
+            username: recipient.username.clone(),
+        }))
+    }
+
     /// Mengganti seluruh daftar berbagi (QB-15). Penerima: guru aktif tenant, bukan pemilik, satu
     /// entri per orang.
     pub async fn set_shares(
@@ -531,6 +584,7 @@ pub(crate) mod tests {
         pub(crate) stored: Option<QuestionPackage>,
         missing: Option<(bool, bool)>,
         eligible: Vec<UserId>,
+        recipient_queries: Mutex<Vec<RecipientQuery>>,
         pub(crate) authorized: Mutex<Vec<(&'static str, Option<UserId>)>>,
         queries: Mutex<Vec<PackageQuery>>,
         pub(crate) created: Mutex<Vec<(NewPackage, AuditEntry)>>,
@@ -661,6 +715,23 @@ pub(crate) mod tests {
                 .iter()
                 .copied()
                 .filter(|user| self.eligible.contains(user))
+                .collect())
+        }
+
+        async fn list_recipients(
+            &self,
+            _: TenantId,
+            query: &RecipientQuery,
+        ) -> Result<Vec<ShareRecipient>, QuestionPackagePortError> {
+            self.recipient_queries.lock().unwrap().push(query.clone());
+            Ok(self
+                .eligible
+                .iter()
+                .map(|user| ShareRecipient {
+                    user_id: *user,
+                    name: Some("Bu Teman".to_owned()),
+                    username: "teman".to_owned(),
+                })
                 .collect())
         }
 
@@ -945,6 +1016,70 @@ pub(crate) mod tests {
         let audit = fake.audits.lock().unwrap()[0].clone();
         assert_eq!(audit.action, AuditAction::QuestionPackageShare);
         assert_eq!(audit.details.get("recipients"), Some(&json!(1)));
+    }
+
+    #[tokio::test]
+    async fn daftar_penerima_hanya_untuk_yang_boleh_mengatur_berbagi() {
+        // Pemilik: halaman berikutnya melanjutkan dari penerima terakhir.
+        let mut fake = guru(Some(package(GURU, Vec::new())));
+        fake.eligible = vec![FRIEND, OTHER];
+        let uc = ManagePackages::new(&fake, &fake);
+        let input = ListRecipientsInput {
+            cursor: None,
+            limit: Some(1),
+        };
+        let page = uc
+            .recipients(&principal(GURU), PACKAGE, input)
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].user_id, FRIEND);
+        let next = ListRecipientsInput {
+            cursor: page.next_cursor,
+            limit: None,
+        };
+        uc.recipients(&principal(GURU), PACKAGE, next)
+            .await
+            .unwrap();
+        {
+            let queries = fake.recipient_queries.lock().unwrap();
+            assert_eq!((queries[0].owner, queries[0].fetch), (GURU, 2));
+            assert_eq!(queries[0].after, None);
+            assert_eq!(
+                queries[1].after,
+                Some(StaffKey {
+                    name: Some("Bu Teman".to_owned()),
+                    username: "teman".to_owned(),
+                })
+            );
+        }
+        let input = ListRecipientsInput {
+            cursor: Some("bukan cursor".to_owned()),
+            limit: Some(0),
+        };
+        let err = uc
+            .recipients(&principal(GURU), PACKAGE, input)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            fields(&err),
+            pairs(&[("cursor", "invalid"), ("limit", "invalid")])
+        );
+
+        // Penerima berbagi melihat paketnya, tetapi izin `questions:update` tetap dinilai.
+        let mut fake = guru(Some(package(OTHER, vec![share(GURU, ShareMode::Copy)])));
+        fake.allow = vec!["questions:view"];
+        let uc = ManagePackages::new(&fake, &fake);
+        let err = uc
+            .recipients(&principal(GURU), PACKAGE, ListRecipientsInput::default())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), ErrorCode::Forbidden);
+        assert_eq!(
+            fake.authorized.lock().unwrap().as_slice(),
+            [("questions:update", Some(OTHER))]
+        );
+        assert!(fake.recipient_queries.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -8,12 +8,12 @@ export const TOTAL = 10;
 
 export type Exam = { id: string; title: string; token: string };
 
-/** POST sebagai `e2e-admin`. */
+/** POST sebagai akun staf yang masuk lewat {@link asAdmin}. */
 type Post = <T>(path: string, body: { data: object } | { multipart: object }) => Promise<T>;
 
-export async function asAdmin(request: APIRequestContext): Promise<Post> {
+export async function asAdmin(request: APIRequestContext, username = ADMIN): Promise<Post> {
   const signedIn = await request.post("/api/v1/auth/login", {
-    data: { username: ADMIN, password: devPassword() },
+    data: { username, password: devPassword() },
   });
   expect(signedIn.ok(), await signedIn.text()).toBe(true);
   const { access_token } = (await signedIn.json()) as { access_token: string };

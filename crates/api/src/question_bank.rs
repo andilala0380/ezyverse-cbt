@@ -9,10 +9,13 @@ use std::sync::Arc;
 
 use application::media_url::MediaUrls;
 use application::ports::authz::Authorizer;
-use application::ports::question_packages::{QuestionPackage, QuestionPackageStore};
+use application::ports::question_packages::{
+    QuestionPackage, QuestionPackageStore, ShareRecipient,
+};
 use application::ports::questions::{Question, QuestionStore, QuestionSummary};
 use application::question_bank::packages::{
-    CreatePackageInput, ListPackagesInput, ManagePackages, ShareInput, UpdatePackageInput,
+    CreatePackageInput, ListPackagesInput, ListRecipientsInput, ManagePackages, ShareInput,
+    UpdatePackageInput,
 };
 use application::question_bank::questions::{
     ListQuestionsInput, ManageQuestions, OptionInput, PairInput, QuestionInput, StatementInput,
@@ -109,6 +112,11 @@ where
             put("/api/v1/admin/question-packages/{id}/shares")
                 .perm(QUESTIONS_UPDATE)
                 .handler(set_package_shares::<S, A>),
+        )
+        .register(
+            get("/api/v1/admin/question-packages/{id}/share-recipients")
+                .perm(QUESTIONS_UPDATE)
+                .handler(list_share_recipients::<S, A>),
         )
         .register(
             post("/api/v1/admin/question-packages/{id}/copy")
@@ -259,6 +267,51 @@ pub struct SetPackageSharesRequest {
     /// Kosong atau tidak dikirim = tidak dibagikan ke siapa pun.
     #[serde(default)]
     pub shares: Vec<PackageShareRequest>,
+}
+
+/// Satu guru yang dapat dipilih sebagai penerima berbagi.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareRecipientResponse {
+    pub user_id: String,
+    /// `null` bila akunnya belum punya nama.
+    pub name: Option<String>,
+    pub username: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareRecipientsResponse {
+    /// Urut nama lalu username; akun tanpa nama di akhir.
+    pub items: Vec<ShareRecipientResponse>,
+    /// `null` bila tidak ada halaman berikutnya.
+    pub next_cursor: Option<String>,
+}
+
+impl From<Page<ShareRecipient>> for ShareRecipientsResponse {
+    fn from(page: Page<ShareRecipient>) -> Self {
+        Self {
+            items: page
+                .items
+                .into_iter()
+                .map(|recipient| ShareRecipientResponse {
+                    user_id: recipient.user_id.to_string(),
+                    name: recipient.name,
+                    username: recipient.username,
+                })
+                .collect(),
+            next_cursor: page.next_cursor,
+        }
+    }
+}
+
+/// Paginasi `GET .../share-recipients`.
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[serde(default)]
+#[into_params(parameter_in = Query)]
+pub struct ShareRecipientsQuery {
+    /// `next_cursor` halaman sebelumnya.
+    pub cursor: Option<String>,
+    /// 1 s.d. 200, bawaan 50.
+    pub limit: Option<String>,
 }
 
 /// Paket soal yang terlihat, satu halaman.
@@ -460,6 +513,40 @@ where
         .set_shares(&principal.actor(client.ip), package_id(&id), shares)
         .await?;
     Ok(Json(package.into()))
+}
+
+/// Guru yang dapat menerima berbagi paket ini, satu halaman (ADR-0020).
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/question-packages/{id}/share-recipients",
+    tag = "question_bank",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID paket soal."), ShareRecipientsQuery),
+    responses(
+        (status = 200, description = "Akun aktif berperan guru di tenant yang sama, selain pemilik paket.", body = ShareRecipientsResponse),
+        (status = "default", description = "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`invalid` untuk `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn list_share_recipients<S, A>(
+    State(state): State<PackageState<S, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    QueryParams(query): QueryParams<ShareRecipientsQuery>,
+) -> Result<Json<ShareRecipientsResponse>, ApiError>
+where
+    S: QuestionPackageStore,
+    A: Authorizer,
+{
+    let input = ListRecipientsInput {
+        limit: parse_limit(query.limit.as_deref())?,
+        cursor: query.cursor,
+    };
+    let page = state
+        .packages
+        .recipients(&principal.actor(client.ip), package_id(&id), input)
+        .await?;
+    Ok(Json(page.into()))
 }
 
 /// Menyalin paket menjadi milik pelaku dengan kode baru.

@@ -429,6 +429,139 @@ async fn berbagi_memberi_lihat_atau_salin_tanpa_hak_ubah() {
     );
 }
 
+/// Username di satu halaman daftar penerima.
+async fn recipients(env: &Env, path: &str, who: &Login) -> (Vec<String>, Option<String>) {
+    let reply = call(env, Method::GET, path, who, None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let names = reply.body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["username"].as_str().expect("username").to_owned())
+        .collect();
+    let next = reply.body["next_cursor"].as_str().map(str::to_owned);
+    (names, next)
+}
+
+#[tokio::test]
+async fn guru_tanpa_users_view_mendapat_daftar_penerima_dari_tenantnya_saja() {
+    let users = prepared().await;
+    let env = &users.env;
+    let (subject, exam_type) = bing_psat(&users).await;
+    let package = create(env, &users.guru, &subject, &exam_type, "Milik guru").await;
+    let path = format!("{PACKAGES}/{}", id(&package));
+    let list = format!("{path}/share-recipients");
+
+    // Yang tidak boleh muncul: guru nonaktif, guru yang dihapus, peran lain, dan tenant lain.
+    env.add_user_as(A, "guru-nonaktif", PASSWORD, "guru", "inactive")
+        .await;
+    env.add_user_as(B, "guru-sekolah-lain", PASSWORD, "guru", "active")
+        .await;
+    let removed = env
+        .add_user_as(A, "guru-dihapus", PASSWORD, "guru", "active")
+        .await;
+    let guru_10 = env
+        .add_user_as(A, "guru-10", PASSWORD, "guru", "active")
+        .await;
+    let guru_9 = env
+        .add_user_as(A, "guru-9", PASSWORD, "guru", "active")
+        .await;
+    for (user, name) in [(&guru_10, "Guru 10"), (&guru_9, "Guru 9")] {
+        sqlx::query(
+            "INSERT INTO staff_profiles (tenant_id, user_id, name) VALUES ($1::uuid, $2::uuid, $3)",
+        )
+        .bind(A)
+        .bind(user)
+        .bind(name)
+        .execute(&mut env.superuser().await)
+        .await
+        .expect("profil");
+    }
+    let reply = call(
+        env,
+        Method::DELETE,
+        &format!("/api/v1/admin/system-users/{removed}"),
+        &users.admin,
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+
+    let staff = call(
+        env,
+        Method::GET,
+        "/api/v1/admin/system-users",
+        &users.guru,
+        None,
+    )
+    .await;
+    assert_eq!(staff.status, StatusCode::FORBIDDEN);
+
+    // Urut nama secara alami, lalu akun tanpa nama (`authz-publik` dari `seed`); pemilik tidak
+    // termasuk.
+    let expected = ["guru-9", "guru-10", "authz-publik", "guru-b"];
+    assert_eq!(
+        recipients(env, &list, &users.guru).await,
+        (expected.map(str::to_owned).to_vec(), None)
+    );
+    let mut paged = Vec::new();
+    let mut next = Some(format!("{list}?limit=1"));
+    while let Some(url) = next {
+        let (names, cursor) = recipients(env, &url, &users.guru).await;
+        assert_eq!(names.len(), 1);
+        paged.extend(names);
+        next = cursor.map(|cursor| format!("{list}?limit=1&cursor={cursor}"));
+    }
+    assert_eq!(paged, expected);
+    let reply = call(env, Method::GET, &list, &users.guru, None).await;
+    assert_eq!(
+        reply.body["items"][0],
+        json!({ "user_id": guru_9, "name": "Guru 9", "username": "guru-9" })
+    );
+
+    // Pemiliknya yang dikecualikan, bukan pemanggilnya.
+    assert_eq!(
+        recipients(env, &list, &users.admin).await.0,
+        expected.map(str::to_owned)
+    );
+
+    // Semua yang tampil diterima saat disimpan.
+    let shares: Vec<Value> = reply.body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| json!({ "user_id": item["user_id"], "mode": "view" }))
+        .collect();
+    // Belum dibagikan: paket tidak terlihat oleh guru lain.
+    let hidden = call(env, Method::GET, &list, &users.guru_b, None).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    let saved = call(
+        env,
+        Method::PUT,
+        &format!("{path}/shares"),
+        &users.guru,
+        Some(json!({ "shares": shares })),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    // Penerima berbagi melihat paketnya, tetapi tidak daftar gurunya.
+    let refused = call(env, Method::GET, &list, &users.guru_b, None).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+
+    let reply = call(
+        env,
+        Method::GET,
+        &format!("{list}?cursor=salah&limit=1"),
+        &users.guru,
+        None,
+    )
+    .await;
+    assert_eq!(
+        fields(&reply),
+        json!([{ "field": "cursor", "code": "invalid" }])
+    );
+}
+
 #[tokio::test]
 async fn validasi_dan_mapel_yang_dipakai_tidak_dapat_dihapus() {
     let users = prepared().await;

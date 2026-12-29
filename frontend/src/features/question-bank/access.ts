@@ -4,7 +4,7 @@
 import type { QuestionPackage } from "./api";
 
 export interface PackageAccess {
-  /** Ubah nama dan hapus paket; tetap boleh saat terkunci. */
+  /** Ubah nama dan atur berbagi; tetap boleh saat terkunci. */
   manage: boolean;
   remove: boolean;
   /** Tambah dan ubah soal serta wacana. */

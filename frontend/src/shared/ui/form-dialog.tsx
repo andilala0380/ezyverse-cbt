@@ -19,6 +19,7 @@ export function FormDialog({
   title,
   description,
   submitLabel,
+  submitDisabled = false,
   dirty,
   pending,
   error,
@@ -30,6 +31,8 @@ export function FormDialog({
   title: string;
   description?: string;
   submitLabel: string;
+  /** Isi form belum siap, misalnya datanya masih dimuat. */
+  submitDisabled?: boolean;
   /** Ada perubahan yang belum disimpan. */
   dirty: boolean;
   pending: boolean;
@@ -54,7 +57,7 @@ export function FormDialog({
         <DialogContent className="sm:max-w-lg">
           <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
             <DialogHeader>
-              <DialogTitle>{title}</DialogTitle>
+              <DialogTitle className="pr-6">{title}</DialogTitle>
               {description ? <DialogDescription>{description}</DialogDescription> : null}
             </DialogHeader>
             {children}
@@ -67,7 +70,7 @@ export function FormDialog({
               <Button type="button" variant="outline" onClick={requestClose} disabled={pending}>
                 {t("common.actions.cancel")}
               </Button>
-              <Button type="submit" disabled={pending}>
+              <Button type="submit" disabled={pending || submitDisabled}>
                 {submitLabel}
               </Button>
             </DialogFooter>

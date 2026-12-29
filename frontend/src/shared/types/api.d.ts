@@ -515,6 +515,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/question-packages/{id}/share-recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Guru yang dapat menerima berbagi paket ini, satu halaman (ADR-0020). */
+        get: operations["list_share_recipients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/question-packages/{id}/shares": {
         parameters: {
             query?: never;
@@ -2477,6 +2494,19 @@ export interface components {
         SetSessionRolesRequest: {
             /** @default [] */
             role_ids?: string[];
+        };
+        /** @description Satu guru yang dapat dipilih sebagai penerima berbagi. */
+        ShareRecipientResponse: {
+            /** @description `null` bila akunnya belum punya nama. */
+            name?: string | null;
+            user_id: string;
+            username: string;
+        };
+        ShareRecipientsResponse: {
+            /** @description Urut nama lalu username; akun tanpa nama di akhir. */
+            items: components["schemas"]["ShareRecipientResponse"][];
+            /** @description `null` bila tidak ada halaman berikutnya. */
+            next_cursor?: string | null;
         };
         /** @description Body `POST /admin/access/simulate` (Q-082). */
         SimulateRequest: {
@@ -4614,6 +4644,43 @@ export interface operations {
                 content?: never;
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `questions:delete` atau bila bukan pemilik paket (ABAC-02), `not_found` (`question_package`, `question`), `package_locked` bila paket sudah dikerjakan peserta (QB-12, Q-135). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_share_recipients: {
+        parameters: {
+            query?: {
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path: {
+                /** @description ID paket soal. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Akun aktif berperan guru di tenant yang sama, selain pemilik paket. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareRecipientsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`invalid` untuk `cursor`, `limit`). */
             default: {
                 headers: {
                     [name: string]: unknown;
