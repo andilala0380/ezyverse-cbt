@@ -31,4 +31,4 @@ PRD 7.3 menyebut empat pemicu `device_event`: login ditolak, minta pindah perang
 
 ## Status
 
-Proposed.
+Accepted — disetujui pemilik produk pada 2026-12-29.
