@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, content FROM question_options\n              WHERE tenant_id = $1 AND question_id = ANY($2)",
+  "query": "SELECT id, title, content FROM passages\n          WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -9,18 +9,29 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "question_options",
+            "table": "passages",
             "name": "id"
           }
         }
       },
       {
         "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "passages",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "content",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "question_options",
+            "table": "passages",
             "name": "content"
           }
         }
@@ -34,8 +45,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "06e4a86a9f87086dd1634d2f7f95b250a21596e8bc0f24435892881ec7079913"
+  "hash": "6570d85348987651c15042b0ecdf496873741ec34482f449f669faa8e26b3f41"
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use api::access::{self, AccessState};
 use api::access_manage::{self, ManageState};
+use api::answer_review::{self, AnswerReviewState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
@@ -33,6 +34,7 @@ use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
+use application::answer_review::ReviewAnswers;
 use application::devices::ManageDevices;
 use application::exam_channels::ExamChannels;
 use application::exams::ManageExams;
@@ -388,6 +390,18 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let answer_review_state = AnswerReviewState::new(
+        ReviewAnswers::new(
+            PgExams::new(pool.clone()),
+            PgMonitoring::new(pool.clone()),
+            ManagePackages::new(
+                PgQuestionPackages::new(pool.clone()),
+                Arc::clone(&authorizer),
+            ),
+        ),
+        media_urls.clone(),
+        auth.authenticator(),
+    );
     let progress_log = ProgressLog::default();
     let progress = PublishProgress::new(
         progress_log.clone(),
@@ -439,6 +453,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(exams::routes(exam_state))
         .merge(devices::routes(device_state))
         .merge(monitoring::routes(monitoring_state))
+        .merge(answer_review::routes(answer_review_state))
         .merge(student::routes(student_exam_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));

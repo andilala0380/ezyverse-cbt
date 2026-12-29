@@ -455,6 +455,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/exams/{id}/participants/{pid}/answers",
+        Expect::Perm("exams:monitor"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
     ),
@@ -1284,6 +1289,25 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             env.send(empty(request(
                 route.verb,
                 &format!("/api/v1/admin/exams/{exam}/participants"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Get, "/api/v1/admin/exams/{id}/participants/{pid}/answers") => {
+            let exam = running_exam(env, who).await;
+            let participant: Option<String> = sqlx::query_scalar(
+                "SELECT id::text FROM exam_participants
+                  WHERE tenant_id = $1::uuid AND exam_id = $2::uuid",
+            )
+            .bind(A)
+            .bind(&exam)
+            .fetch_optional(&mut env.superuser().await)
+            .await
+            .expect("peserta");
+            let participant = participant.unwrap_or_default();
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exams/{exam}/participants/{participant}/answers"),
                 access,
             )))
             .await

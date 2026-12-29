@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.question_id, q.type AS kind, q.weight::float8 AS \"weight!\", o.pair_ids AS right_order,\n                  (SELECT a.value FROM answers a\n                    WHERE a.tenant_id = o.tenant_id AND a.participant_id = o.participant_id\n                      AND a.question_id = o.question_id AND a.created_at = p.started_at)\n                      AS \"answer?\",\n                  COALESCE((SELECT a.doubtful FROM answers a\n                             WHERE a.tenant_id = o.tenant_id\n                               AND a.participant_id = o.participant_id\n                               AND a.question_id = o.question_id\n                               AND a.created_at = p.started_at), false) AS \"doubtful!\",\n                  ARRAY(SELECT c.id FROM question_options c\n                         WHERE c.tenant_id = q.tenant_id AND c.question_id = q.id\n                           AND c.is_correct) AS \"correct_ids!\",\n                  ARRAY(SELECT s.id FROM question_statements s\n                         WHERE s.tenant_id = q.tenant_id AND s.question_id = q.id\n                         ORDER BY s.id) AS \"statement_ids!\",\n                  ARRAY(SELECT s.is_true FROM question_statements s\n                         WHERE s.tenant_id = q.tenant_id AND s.question_id = q.id\n                         ORDER BY s.id) AS \"statement_truths!\",\n                  ARRAY(SELECT r.id FROM question_pairs r\n                         WHERE r.tenant_id = q.tenant_id AND r.question_id = q.id\n                         ORDER BY r.id) AS \"pair_ids!\",\n                  ARRAY(SELECT r.right_content FROM question_pairs r\n                         WHERE r.tenant_id = q.tenant_id AND r.question_id = q.id\n                         ORDER BY r.id) AS \"pair_rights!\"\n             FROM participant_question_orders o\n             JOIN exam_participants p ON p.tenant_id = o.tenant_id AND p.id = o.participant_id\n             JOIN questions q ON q.tenant_id = o.tenant_id AND q.id = o.question_id\n            WHERE o.tenant_id = $1 AND o.participant_id = $2 AND q.deleted_at IS NULL\n            ORDER BY o.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "question_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "participant_question_orders",
+            "name": "question_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "questions",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "weight!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "right_order",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "participant_question_orders",
+            "name": "pair_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "answer?",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "doubtful!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "correct_ids!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "statement_ids!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "statement_truths!",
+        "type_info": "BoolArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "pair_ids!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "pair_rights!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "aba84068b1cf9b43aba5c96b5e51c9fa424af38498f5e872466d2177ec87b418"
+}

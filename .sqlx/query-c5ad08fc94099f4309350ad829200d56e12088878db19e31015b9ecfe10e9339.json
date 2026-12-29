@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT o.question_id, o.position, o.option_ids, o.pair_ids,\n                      q.type AS kind, q.content, q.passage_id,\n                      COALESCE((SELECT a.version FROM answers a\n                                 WHERE a.tenant_id = o.tenant_id\n                                   AND a.participant_id = o.participant_id\n                                   AND a.question_id = o.question_id\n                                   AND a.created_at = p.started_at), 0) AS \"version!\"\n                 FROM participant_question_orders o\n                 JOIN exam_participants p\n                   ON p.tenant_id = o.tenant_id AND p.id = o.participant_id\n                 JOIN questions q ON q.tenant_id = o.tenant_id AND q.id = o.question_id\n                WHERE o.tenant_id = $1 AND o.participant_id = $2 AND q.deleted_at IS NULL\n                ORDER BY o.position",
+  "query": "SELECT o.question_id, o.position, o.option_ids, o.pair_ids,\n                  q.type AS kind, q.content, q.passage_id,\n                  COALESCE((SELECT a.version FROM answers a\n                             WHERE a.tenant_id = o.tenant_id\n                               AND a.participant_id = o.participant_id\n                               AND a.question_id = o.question_id\n                               AND a.created_at = p.started_at), 0) AS \"version!\"\n             FROM participant_question_orders o\n             JOIN exam_participants p\n               ON p.tenant_id = o.tenant_id AND p.id = o.participant_id\n             JOIN questions q ON q.tenant_id = o.tenant_id AND q.id = o.question_id\n            WHERE o.tenant_id = $1 AND o.participant_id = $2 AND q.deleted_at IS NULL\n            ORDER BY o.position",
   "describe": {
     "columns": [
       {
@@ -104,5 +104,5 @@
       null
     ]
   },
-  "hash": "8cd6293a26578afbc7354aee9cbedb316fb5953ee9365a7d527a3bc9da12ed68"
+  "hash": "c5ad08fc94099f4309350ad829200d56e12088878db19e31015b9ecfe10e9339"
 }

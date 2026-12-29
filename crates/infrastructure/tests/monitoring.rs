@@ -10,7 +10,8 @@ use application::monitoring::{ListParticipantsInput, MonitorExam, ParticipantLis
 use application::ports::authz::{Action, Authorizer, EffectivePermissions, Principal, Resource};
 use application::ports::identity::SessionRegistry as _;
 use application::ports::monitoring::{
-    MonitoringStore as _, PresenceReader as _, ProgressStore as _, RosterQuery,
+    AnswerReviewStore as _, MonitoringStore as _, PresenceReader as _, ProgressStore as _,
+    RosterQuery,
 };
 use application::ports::realtime::ParticipantProgress;
 use domain::exam::ExamId;
@@ -496,6 +497,44 @@ async fn peserta_hitungan_dan_ringkasan_di_setiap_kombinasi_saringan() {
         .await
         .expect("daftar");
     assert_eq!(roster.entries, []);
+}
+
+/// ADR-0027: soal yang dihitung terjawab di daftar sama dengan yang punya hasil di detail jawaban.
+#[tokio::test]
+async fn detail_jawaban_cocok_dengan_hitungan_daftar_dan_terisolasi() {
+    let (_pg, su, pool) = postgres().await;
+    school(&su).await;
+    let store = PgMonitoring::new(pool);
+    let roster = store
+        .roster(A, UJIAN, &RosterQuery::default())
+        .await
+        .expect("daftar");
+    let mut started = 0;
+    for entry in roster.entries {
+        let Some(participant) = entry.participant else {
+            continue;
+        };
+        started += 1;
+        let detail = store
+            .answers(A, UJIAN, participant)
+            .await
+            .expect("detail")
+            .expect("peserta");
+        let papers: Vec<_> = detail.paper.questions.iter().map(|q| q.id).collect();
+        let answers: Vec<_> = detail.answers.iter().map(|a| a.question).collect();
+        assert_eq!((&papers, papers.len()), (&answers, 3), "{}", entry.name);
+        let marked = detail.answers.iter().filter(|a| a.scored.mark().is_some());
+        assert_eq!(marked.count(), entry.answered as usize, "{}", entry.name);
+        let doubtful = detail.answers.iter().filter(|a| a.doubtful);
+        assert_eq!(doubtful.count(), entry.doubtful as usize, "{}", entry.name);
+
+        // Sekolah lain dan ujian lain tidak melihat peserta itu.
+        for (tenant, exam) in [(B, UJIAN), (A, ExamId::from_uuid(id(52)))] {
+            let other = store.answers(tenant, exam, participant).await;
+            assert!(other.expect("detail").is_none());
+        }
+    }
+    assert_eq!(started, 6);
 }
 
 #[tokio::test]

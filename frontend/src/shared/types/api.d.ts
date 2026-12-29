@@ -409,6 +409,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/participants/{pid}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jawaban seorang peserta dalam urutan soal dan opsi miliknya, dengan hasil per soal (PRC-02). */
+        get: operations["participant_answers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/media": {
         parameters: {
             query?: never;
@@ -2228,6 +2245,21 @@ export interface components {
              */
             photo_url?: string | null;
         };
+        /** @description `GET /admin/exams/{id}/participants/{pid}/answers`. */
+        ParticipantAnswersResponse: {
+            /** @description `true` bila paket soal ujian ini terlihat oleh pemanggil di bank soal. */
+            keys_visible: boolean;
+            /**
+             * @description URL bertanda tangan per `media_id` yang dirujuk soal atau wacana; berlaku 60 menit
+             *     (BE §14).
+             */
+            media: {
+                [key: string]: string;
+            };
+            passages: components["schemas"]["PaperPassageResponse"][];
+            /** @description Urutan peserta itu; kosong bila ia belum pernah mulai. */
+            questions: components["schemas"]["ReviewedQuestionResponse"][];
+        };
         /** @description Jumlah peserta per status setelah saringan `class_id` dan `q`, sebelum saringan `status`. */
         ParticipantSummaryResponse: {
             berlangsung: number;
@@ -2532,6 +2564,31 @@ export interface components {
             next_cursor?: string | null;
             /** @description Jumlah seluruh soal paket yang belum dihapus, tanpa saringan dan halaman. */
             summary: components["schemas"]["QuestionSummaryResponse"];
+        };
+        /** @description Satu soal seperti di paper peserta, ditambah jawaban dan hasilnya. */
+        ReviewedQuestionResponse: components["schemas"]["PaperQuestionResponse"] & {
+            /** @description Persis seperti dikirim siswa; `null` bila belum dijawab atau dikosongkan. */
+            answer?: unknown;
+            /** @description Tanda ragu-ragu. */
+            doubtful: boolean;
+            /**
+             * @description Kunci dalam bentuk jawabannya, kecuali `multiple_choice` dan `true_false` yang berupa
+             *     daftar ID opsi. `null` untuk uraian, dan selalu bila `keys_visible` = `false`.
+             */
+            key?: unknown;
+            /**
+             * Format: double
+             * @description Skor otomatis tanpa pembulatan; `null` untuk uraian dan soal yang belum dijawab.
+             */
+            points?: number | null;
+            /**
+             * @description `correct` (skor penuh), `partial`, `wrong` (skor 0), atau `ungraded` (uraian, dinilai
+             *     guru); `null` bila belum dijawab atau dikosongkan.
+             * @example partial
+             */
+            result?: string | null;
+            /** Format: double */
+            weight: number;
         };
         ReviewedUser: {
             id: string;
@@ -4365,6 +4422,40 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:monitor` pada ujian ini, `not_found` (`exam`), `validation_failed` (`status`, `class_id`, `q`: `invalid`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    participant_answers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description `participant_id` dari daftar peserta. */
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paper peserta dengan jawaban dan hasilnya. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantAnswersResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:monitor` pada ujian ini, `not_found` (`exam`, `participant`). */
             default: {
                 headers: {
                     [name: string]: unknown;

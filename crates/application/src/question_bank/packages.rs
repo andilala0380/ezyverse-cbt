@@ -213,6 +213,20 @@ where
         Ok((package, viewer))
     }
 
+    /// Apakah paket itu terlihat oleh pelaku di bank soal (ADR-0027). Bukan keputusan izin,
+    /// sehingga jawaban `false` tidak tercatat sebagai akses yang ditolak.
+    pub(crate) async fn is_visible(
+        &self,
+        who: &Principal,
+        id: QuestionPackageId,
+    ) -> Result<bool, AppError> {
+        match self.visible(who, id).await {
+            Ok(_) => Ok(true),
+            Err(AppError::Forbidden { .. } | AppError::NotFound { .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Paket terlihat yang boleh dikenai `action` (ABAC-02 untuk ubah dan hapus).
     pub(crate) async fn permitted(
         &self,

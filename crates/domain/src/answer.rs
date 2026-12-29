@@ -24,6 +24,20 @@ pub const DEFAULT_ANSWER_GRACE_MINUTES: i64 = 5;
 #[derive(Clone, PartialEq, Eq)]
 pub struct AnswerValue(pub Value);
 
+impl AnswerValue {
+    /// Dikosongkan: `null`, teks, daftar, atau objek kosong. Sama dengan hitungan soal terjawab di
+    /// daftar peserta (ADR-0025).
+    pub fn is_blank(&self) -> bool {
+        match &self.0 {
+            Value::Null => true,
+            Value::String(text) => text.is_empty(),
+            Value::Array(items) => items.is_empty(),
+            Value::Object(entries) => entries.is_empty(),
+            Value::Bool(_) | Value::Number(_) => false,
+        }
+    }
+}
+
 impl fmt::Debug for AnswerValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("AnswerValue(..)")
