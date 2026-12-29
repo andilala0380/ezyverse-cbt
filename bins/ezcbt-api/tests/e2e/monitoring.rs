@@ -12,7 +12,7 @@ use crate::student_exams::{STUDENT_EXAMS, put_answer, submit};
 use crate::support::Reply;
 
 impl Room {
-    async fn monitor(&self, query: &str) -> Reply {
+    pub(crate) async fn monitor(&self, query: &str) -> Reply {
         let path = format!("/exams/{}/participants{query}", self.exam);
         self.staff(2, &self.users.operator, (Method::GET, &path), None, None)
             .await
@@ -37,7 +37,7 @@ impl Room {
         rows[0].clone()
     }
 
-    async fn state(&self) -> Value {
+    pub(crate) async fn state(&self) -> Value {
         let path = format!("{STUDENT_EXAMS}/{}/state", self.exam);
         let reply = call(self.env(), Method::GET, &path, &self.student, None).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
