@@ -1809,7 +1809,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Catatan: di semua opsi, izinnya `participants:warn` yang sudah ada di katalog; *Pengawas* dan peran di atasnya memilikinya.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
 
-## Q-166 · OPEN · 2026-12-29
+## Q-166 · ANSWERED · 2026-12-29
 - Tugas: F2-03.2; memengaruhi F2-03.3 (Buka Kembali dengan waktu), F2-03.5 dan F2-04.2 (dialog), F2-03.6 (timer siswa), F2-06.1 (kumpulkan otomatis), F2-08.1 (linimasa)
 - Dokumen: PRD PRC-04 (satu atau semua peserta; preset 5/10/15/30, maks. 120, alasan maks. 200 karakter), PRC-12, STU-10, 7.2, 7.3 (`time_extension` ke `user` atau `students`), 9 (`POST /admin/exams/:id/extend-time`; `{processed, skipped}`; `Idempotency-Key` pada aksi massal); BE §6.2, §13.2; Q-001 (tambahan waktu juga memperpanjang jendela sesi); ADR-0023, ADR-0024, ADR-0025
 - Pertanyaan: (1) Pada ujian dengan beberapa sesi, siapa yang dimaksud "semua peserta"? Sesi 1 bisa sedang berjalan sementara Sesi 2 baru mulai nanti. (2) Apakah siswa yang belum menekan *Mulai* ikut mendapat tambahan? (3) Bentuk body untuk satu dan semua peserta? (4) Apakah 120 menit batas per tindakan atau batas total, dan apakah menitnya harus salah satu preset? (5) Siapa yang boleh menambah waktu untuk semua, bila penugasannya hanya satu ruang atau sesi?
@@ -1819,4 +1819,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (a) **Semua peserta di sesi yang sedang berjalan.** Satu tindakan mencatat satu baris per sesi yang sudah dibuka dan pengumpulannya belum ditutup. Siswa sesi itu yang belum menekan *Mulai* ikut mendapatnya; sesi yang belum dibuka tidak berubah. Bila tidak ada sesi yang berjalan: `exam_not_open`. **Body:** `{"participant_id": "…"}` untuk satu peserta atau `{"all": true}` untuk semua, ditambah `minutes` dan `reason`; tanpa keduanya, atau dengan keduanya, ditolak `validation_failed`. **Menit:** bilangan bulat 1–120 per tindakan, tanpa batas total, seperti v1.6. **Satu peserta:** semua status kecuali `selesai` (`invalid_transition`). **Izin:** `participants:extend_time` pada peserta itu; untuk semua, pada ujiannya, sehingga penugasan yang hanya satu ruang atau sesi tidak dapat menambah waktu semua orang. **`Idempotency-Key`** wajib untuk keduanya.
   - (b) **Seluruh ujian seperti v1.6**, termasuk sesi yang belum dibuka. Selebihnya seperti (a). Paling sederhana, tetapi sesi berikutnya ikut bertambah tanpa disadari pengawas.
   - (c) **Hanya peserta yang sedang mengerjakan atau diblokir** saat tombol ditekan, dicatat satu baris per peserta. Selebihnya seperti (a). Tidak menyentuh sesi lain, tetapi siswa yang belum menekan *Mulai* karena gangguan yang sama tidak mendapat tambahan, dan jendela masuknya tidak diperpanjang.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-29.
