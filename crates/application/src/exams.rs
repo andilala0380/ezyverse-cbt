@@ -46,7 +46,7 @@ impl From<ExamPortError> for AppError {
 }
 
 /// Nama entitas di galat `not_found`.
-const ENTITY: &str = "exam";
+pub(crate) const ENTITY: &str = "exam";
 
 /// `resource_type` entri audit.
 const RESOURCE_TYPE: &str = "exam";
@@ -135,7 +135,7 @@ fn audit(who: &Principal, action: AuditAction, id: ExamId) -> AuditEntry {
 }
 
 /// Sumber daya Cedar ujian: pemilik untuk ABAC-02, mapel untuk cakupan grant.
-fn resource(who: &Principal, exam: &Exam) -> Resource {
+pub(crate) fn resource(who: &Principal, exam: &Exam) -> Resource {
     Resource {
         tenant: who.tenant,
         target: Target::Exam(ExamRef {

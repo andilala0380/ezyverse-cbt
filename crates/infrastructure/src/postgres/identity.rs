@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use application::ports::audit::AuditEntry;
 use application::ports::identity::{
     Account, IdentityProvider, LoginDevices, LoginLogs, LoginRecord, NewSession, PortError,
     SessionAdmission, SessionDevices, SessionState, SessionStore, SessionUpdate, Verified,
@@ -317,6 +318,7 @@ impl SessionStore for PgSessionStore {
         &self,
         tenant: TenantId,
         user: UserId,
+        audit: Option<&AuditEntry>,
         release: F,
     ) -> Result<Option<Vec<SessionId>>, E>
     where
@@ -338,6 +340,9 @@ impl SessionStore for PgSessionStore {
         }
         let revoked = revoke_all(&mut tx, user).await.map_err(port)?;
         devices::release_device(&mut tx, user).await?;
+        if let Some(entry) = audit {
+            insert_audit_entry(&mut tx, entry).await.map_err(port)?;
+        }
         // Di bawah kunci baris yang sama dengan login, agar login yang mengantre melihat kunci
         // `session` yang sudah dilepas.
         release().await?;

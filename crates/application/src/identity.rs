@@ -460,7 +460,7 @@ fn is_waiting(outcome: LoginOutcome) -> bool {
 }
 
 /// *Keluarkan sesi lama* (BE §8.4, PRD AUTH-07): mencabut semua sesi siswa dan melepas perangkat
-/// ujiannya tanpa mengubah status ujian. Otorisasi dan rutenya ada di F2-11.2.
+/// ujiannya tanpa mengubah status ujian. Otorisasinya di pemanggil.
 #[derive(Clone)]
 pub struct EndStudentSessions<S, G, R, P> {
     sessions: S,
@@ -484,7 +484,12 @@ where
     }
 
     /// `not_found` bila pengguna tidak ada atau bukan siswa.
-    pub async fn execute(&self, tenant: TenantId, user: UserId) -> Result<(), AppError> {
+    pub async fn execute(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        audit: Option<&AuditEntry>,
+    ) -> Result<(), AppError> {
         let release = || async {
             self.registry
                 .release(tenant, user)
@@ -493,7 +498,7 @@ where
         };
         let revoked = self
             .sessions
-            .revoke_student_sessions(tenant, user, release)
+            .revoke_student_sessions(tenant, user, audit, release)
             .await?
             .ok_or_else(|| AppError::not_found("user"))?;
         self.notice.send(tenant, user, &revoked).await;
@@ -508,8 +513,13 @@ where
     R: RevocationCache,
     P: EventPublisher,
 {
-    async fn end(&self, tenant: TenantId, user: UserId) -> Result<(), AppError> {
-        self.execute(tenant, user).await
+    async fn end(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        audit: Option<&AuditEntry>,
+    ) -> Result<(), AppError> {
+        self.execute(tenant, user, audit).await
     }
 }
 
@@ -899,6 +909,7 @@ mod tests {
             &self,
             _: TenantId,
             user: UserId,
+            _: Option<&AuditEntry>,
             release: F,
         ) -> Result<Option<Vec<SessionId>>, E>
         where
@@ -1775,7 +1786,7 @@ mod tests {
     async fn keluarkan_sesi_lama_mencabut_semua_sesi_siswa() {
         let fake = Fake::new(UserStatus::Active);
         login(&fake, "siswa-a", PASSWORD).await.expect("login");
-        end(&fake).execute(T, USER).await.expect("keluarkan");
+        end(&fake).execute(T, USER, None).await.expect("keluarkan");
 
         assert!(fake.active().is_empty());
         assert_eq!(fake.calls().last().map(String::as_str), Some("release"));
@@ -1794,7 +1805,7 @@ mod tests {
         let other = UserId::from_uuid(Uuid::from_u128(0x99));
         let fake = Fake::new(UserStatus::Active);
         assert_eq!(
-            code(end(&fake).execute(T, other).await),
+            code(end(&fake).execute(T, other, None).await),
             ErrorCode::NotFound
         );
 
@@ -1803,7 +1814,7 @@ mod tests {
             .await
             .expect("login staf");
         assert_eq!(
-            code(end(&staff).execute(T, USER).await),
+            code(end(&staff).execute(T, USER, None).await),
             ErrorCode::NotFound
         );
         assert_eq!(staff.active(), vec![SID]);
@@ -1812,7 +1823,7 @@ mod tests {
         login(&fake, "siswa-a", PASSWORD).await.expect("login");
         *lock(&fake.claim) = None;
         assert_eq!(
-            code(end(&fake).execute(T, USER).await),
+            code(end(&fake).execute(T, USER, None).await),
             ErrorCode::InternalError
         );
         assert_eq!(fake.active(), vec![SID]);

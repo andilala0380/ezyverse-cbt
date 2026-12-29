@@ -401,7 +401,7 @@ where
                 deactivated,
             } => {
                 if deactivated {
-                    self.sessions.end(who.tenant, student.user_id).await?;
+                    self.sessions.end(who.tenant, student.user_id, None).await?;
                 }
                 Ok(*student)
             }
@@ -419,7 +419,7 @@ where
     pub async fn delete(&self, who: &Principal, id: StudentId) -> Result<(), AppError> {
         self.permit(who, perm::MASTER_MANAGE).await?;
         match self.store.delete(who.tenant, id).await? {
-            DeleteStudentOutcome::Deleted(user) => self.sessions.end(who.tenant, user).await,
+            DeleteStudentOutcome::Deleted(user) => self.sessions.end(who.tenant, user, None).await,
             DeleteStudentOutcome::NotFound => Err(AppError::not_found("student")),
         }
     }
@@ -437,6 +437,7 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::*;
+    use crate::ports::audit::AuditEntry;
     use crate::ports::authz::EffectivePermissions;
 
     const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
@@ -547,7 +548,12 @@ mod tests {
     }
 
     impl StudentSessions for &Fake {
-        async fn end(&self, _: TenantId, user: UserId) -> Result<(), AppError> {
+        async fn end(
+            &self,
+            _: TenantId,
+            user: UserId,
+            _: Option<&AuditEntry>,
+        ) -> Result<(), AppError> {
             self.ended.lock().unwrap().push(user);
             Ok(())
         }
