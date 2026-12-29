@@ -1755,3 +1755,15 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi tanpa saringan di server; seluruh saringan di browser seperti v1.6. Paling sederhana, tetapi menyimpang dari uraian tugas dan pemakai API lain tidak bisa menyaring.
   - (d) Seperti (a), ditambah alamat IP terakhir siswa seperti v1.6. PRD tidak memintanya, dan IP adalah data pribadi yang ikut tampil di layar pengawas.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
+
+## Q-162 · OPEN · 2026-12-29
+- Tugas: F2-01.2; memengaruhi F2-01.4 (klien staf dan snapshot saat `seq` melompat), F2-02.3 (layar Live Monitoring)
+- Dokumen: PRD 7.3 (`participant_progress`; `progress_batch` tidak ada di katalog; setiap event membawa `seq`), 7.4 (1 event per peserta per 2 detik, `progress_batch` tiap 1 detik); BE §11.4, §11.5; FE §10.3 (`seq` melompat berarti ambil snapshot), §10.4; ADR-0007 butir 3 dan 6 (penggabungan progres belum diverifikasi); ADR-0025 (`answered`, `doubtful`)
+- Pertanyaan: (1) Berapa `seq` sebuah `progress_batch`? Node menahan progres sampai 1 detik, sedangkan pelanggaran dan status di kanal yang sama diteruskan seketika dengan `seq` lebih besar. Klien melihat `seq` melompat lalu mundur, dan menurut FE §10.3 mengambil snapshot setiap kali. (2) Apa isi kedua event itu? (3) Apakah klien juga menerima `participant_progress` satuan?
+- Fakta v1.6: setiap jawaban langsung disiarkan sebagai `progress_update` berisi persentase yang dihitung browser siswa. Tidak ada `seq` dan tidak ada penggabungan.
+- Dampak bila salah: selama ujian berlangsung, setiap layar pengawas memuat ulang seluruh daftar peserta hampir tiap detik, persis beban yang ingin dihindari PRD 7.4; atau progres yang hilang tidak pernah diketahui.
+- Opsi yang terlihat:
+  - (a) **Progres di luar `seq`.** `participant_progress` diterbitkan tanpa menaikkan `seq`, dan `progress_batch` dikirim dengan `seq` `null`; klien tidak memakainya untuk mendeteksi celah. Isinya jumlah mutlak, bukan selisih: `{ exam_id, participants: [{ participant_id, student_id, answered, doubtful }] }`, dengan definisi yang sama dengan ADR-0025 dan dihitung server dari database. Dalam satu batch tiap peserta muncul sekali dengan angka terbarunya. Klien hanya menerima `progress_batch`; `participant_progress` hanya beredar antar node. Progres yang hilang karena gangguan Dragonfly dikoreksi oleh jawaban siswa itu berikutnya atau snapshot berikutnya.
+  - (b) **`seq` berentang.** Progres tetap menaikkan `seq`; `progress_batch` membawa `seq` terakhir dan `from_seq`, dan batch yang tertahan dikirim lebih dulu sebelum event lain di kanal itu. Progres yang hilang terdeteksi, tetapi batas 1 batch per detik tidak lagi berlaku saat ada event lain, dan aturan `seq` di klien bertambah rumit. Isi seperti (a).
+  - (c) **Kanal terpisah** `exam:{eid}:progress` dengan `seq` sendiri, dilanggani otomatis bersama `exam:{eid}:staff`. Batas 1 batch per detik terjaga dan celah terdeteksi, tetapi menambah kanal di PRD 7.2 dan dua langganan per layar. Isi seperti (a), ditambah `from_seq`.
+- Jawaban:
