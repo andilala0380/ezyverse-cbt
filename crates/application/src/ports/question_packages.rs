@@ -10,6 +10,7 @@ use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
 use crate::ports::audit::AuditEntry;
+use crate::ports::staff::StaffKey;
 
 /// Galat adapter paket soal; detailnya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +28,25 @@ impl QuestionPackagePortError {
 pub struct PackageShare {
     pub user_id: UserId,
     pub mode: ShareMode,
+}
+
+/// Guru yang dapat dipilih sebagai penerima berbagi (ADR-0020).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareRecipient {
+    pub user_id: UserId,
+    /// `staff_profiles.name`; `None` bila akunnya tanpa profil.
+    pub name: Option<String>,
+    pub username: String,
+}
+
+/// Halaman `GET /admin/question-packages/{id}/share-recipients` (ADR-0020).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipientQuery {
+    /// Pemilik paket, yang tidak dapat menjadi penerima.
+    pub owner: UserId,
+    pub after: Option<StaffKey>,
+    /// Jumlah baris yang diambil (halaman + 1).
+    pub fetch: u32,
 }
 
 /// Hasil [`QuestionPackageStore::delete`].
@@ -167,6 +187,13 @@ pub trait QuestionPackageStore: Send + Sync {
         tenant: TenantId,
         users: &[UserId],
     ) -> impl Future<Output = Result<Vec<UserId>, QuestionPackagePortError>> + Send;
+
+    /// Semua yang lolos [`Self::eligible_recipients`] selain pemilik, urut seperti [`StaffKey`].
+    fn list_recipients(
+        &self,
+        tenant: TenantId,
+        query: &RecipientQuery,
+    ) -> impl Future<Output = Result<Vec<ShareRecipient>, QuestionPackagePortError>> + Send;
 
     /// Mengganti seluruh daftar berbagi; `None` bila paket tidak ada atau sudah dihapus.
     fn replace_shares(

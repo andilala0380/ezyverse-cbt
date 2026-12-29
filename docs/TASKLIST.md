@@ -165,7 +165,7 @@ Dipecah di F0-26 dari epic di atas. ID `F1-xx.y` merujuk epicnya; epic dianggap 
 | F1-15.3 | Halaman bank soal dan editor (toolbar, tempel gambar, pratinjau, LaTeX, wacana) | F1-05.4, F1-05.5, F1-06.1 | PRD QB-04, 05, 11; FE §16, §18 | Gambar yang ditempel (Ctrl+V) langsung terunggah; badge *Tanpa Kunci* dan banner jumlah | DONE | agen-claude-code |
 | F1-15.4 | Halaman ujian: form dua tab dan kartu pengaturan | F1-08.2 | PRD EXM-01, 02; FE §17 | Kartu pengaturan 5/3/2 kolom menurut lebar layar; keterangan sebagai tooltip | DONE | agen-claude-code |
 | F1-15.5 | Penugasan bercakupan `class`, `subject`, `exam`, `exam_session`, `exam_room` di API dan UI Kontrol Akses (tindak lanjut Q-108) | F1-01.2, F1-01.3, F1-08.2 | PRD 3.3, 3.4; BE §9.3; Q-108 | Cakupan merujuk entitas master/ujian yang ada di tenant yang sama; prasyarat `exam_room` / `exam_session` ditegakkan | DONE | agen-claude-code |
-| F1-15.6 | UI berbagi paket soal dan endpoint daftar guru penerima (tindak lanjut Q-154) | F1-15.3 | PRD QB-15, 3.3; Q-125, Q-154 | Guru tanpa `users:view` dapat memilih penerima; endpoint baru ditetapkan lewat ADR sebelum dibuat; hanya pengguna di tenant yang sama yang tampil | READY | – |
+| F1-15.6 | UI berbagi paket soal dan endpoint daftar guru penerima (tindak lanjut Q-154) | F1-15.3 | PRD QB-15, 3.3; Q-125, Q-154 | Guru tanpa `users:view` dapat memilih penerima; endpoint baru ditetapkan lewat ADR sebelum dibuat; hanya pengguna di tenant yang sama yang tampil | REVIEW | agen-claude-code |
 | F1-16.1 | Gerbang 1: uji beban k6 10.000 peserta simulasi | F1-12.2, F1-13.3, F1-14.2, S-03 | PRD 10.1; BE §18 | Laporan p95/p99 terhadap target PRD 10.1 + tindak lanjut | BLOCKED (Q-005) | – |
 
 ---

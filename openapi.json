@@ -2384,6 +2384,71 @@
         ]
       }
     },
+    "/api/v1/admin/question-packages/{id}/share-recipients": {
+      "get": {
+        "tags": [
+          "question_bank"
+        ],
+        "summary": "Guru yang dapat menerima berbagi paket ini, satu halaman (ADR-0020).",
+        "operationId": "list_share_recipients",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID paket soal.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Akun aktif berperan guru di tenant yang sama, selain pemilik paket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareRecipientsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `not_found` (`question_package`) untuk paket yang tidak terlihat, `forbidden` tanpa `questions:update` atau bila bukan pemilik (ABAC-02), `validation_failed` (`invalid` untuk `cursor`, `limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/question-packages/{id}/shares": {
       "put": {
         "tags": [
@@ -7883,6 +7948,51 @@
               "type": "string"
             },
             "default": []
+          }
+        }
+      },
+      "ShareRecipientResponse": {
+        "type": "object",
+        "description": "Satu guru yang dapat dipilih sebagai penerima berbagi.",
+        "required": [
+          "user_id",
+          "username"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila akunnya belum punya nama."
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "ShareRecipientsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareRecipientResponse"
+            },
+            "description": "Urut nama lalu username; akun tanpa nama di akhir."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila tidak ada halaman berikutnya."
           }
         }
       },

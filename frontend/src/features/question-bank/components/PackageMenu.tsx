@@ -15,14 +15,17 @@ import type { QuestionPackage } from "../api";
 import { usePackageAccess } from "../queries";
 import { ExportPackageDialog } from "./ExportPackageDialog";
 import { CopyPackageDialog, DeletePackageDialog, RenamePackageDialog } from "./PackageDialogs";
+import { SharePackageDialog } from "./SharePackageDialog";
 
 const RENAME = "rename";
 const COPY = "copy";
+const SHARE = "share";
 const DELETE = "delete";
 const EXPORT = "export";
 const DIALOGS = {
   [RENAME]: RenamePackageDialog,
   [COPY]: CopyPackageDialog,
+  [SHARE]: SharePackageDialog,
   [DELETE]: DeletePackageDialog,
   [EXPORT]: ExportPackageDialog,
 };
@@ -54,6 +57,11 @@ export function PackageMenu({
           {access.manage ? (
             <DropdownMenuItem onClick={() => setOpen(RENAME)}>
               {t("question_bank.package.rename")}
+            </DropdownMenuItem>
+          ) : null}
+          {access.manage ? (
+            <DropdownMenuItem onClick={() => setOpen(SHARE)}>
+              {t("question_bank.share.title")}
             </DropdownMenuItem>
           ) : null}
           {access.copy ? (
