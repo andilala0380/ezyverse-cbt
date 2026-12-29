@@ -1,8 +1,11 @@
-# ADR-0024: Pemeriksaan status *Sudah Masuk* tiap 10 detik
+# ADR-0024 — Pemeriksaan status *Sudah Masuk* tiap 10 detik
 
 Tanggal: 2026-12-29
-Terkait: PRD PRC-01, 6.5, 7.3, 7.4; ARCHITECTURE-BACKEND.md §11.7, §12; Q-049, Q-130, Q-131, Q-160; F2-01.3
+Tugas: F2-01.3
 Mengubah: BE §12 (`presence_status_sweep` tidak memakai tabel `jobs`); isi `participant_status` (Q-131); kunci Dragonfly baru
+Rujukan: Q-160 (jawaban (a)); PRD PRC-01, 6.5, 7.3, 7.4; BE §11.7, §12; Q-049, Q-130, Q-131
+
+Aturan: AGENT.md §4.3. Agen hanya boleh mengusulkan (`Proposed`); status `Accepted` diberikan pemilik produk.
 
 ## Konteks
 
