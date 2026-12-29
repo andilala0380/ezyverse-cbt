@@ -40,4 +40,4 @@ Daftar berbagi yang tersimpan juga hanya berisi `user_id`, sehingga nama penerim
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-29.
