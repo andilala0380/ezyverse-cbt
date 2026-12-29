@@ -41,4 +41,4 @@ PRC-04 meminta tambahan waktu untuk satu atau semua peserta, tetapi tidak mengat
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-29.
