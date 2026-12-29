@@ -35,4 +35,4 @@ Langganan staf yang ditolak dibalas `error` (Q-088), tetapi yang berhasil tidak 
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-29.
