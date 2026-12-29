@@ -1,7 +1,7 @@
 //! Hub per node (BE §11.2): penerima lokal per kanal (refcount), langganan Dragonfly, antrean keluar
 //! per koneksi, dan kanal ujian (Q-159, ADR-0023).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
@@ -24,10 +24,12 @@ use axum::extract::ws::Utf8Bytes;
 use domain::exam::ExamId;
 use domain::identity::{PRESENCE_TTL, SessionId, UserId};
 use domain::tenant::TenantId;
+use serde_json::Value;
 use shared::error::{AppError, ErrorCode};
 use time::OffsetDateTime;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{Notify, mpsc, watch};
+use uuid::Uuid;
 
 use super::frame::{self, Head};
 
@@ -42,6 +44,9 @@ pub(crate) mod close {
     /// Antrean keluar penuh (BE §11.2).
     pub const QUEUE_FULL: u16 = 4008;
 }
+
+/// Jeda antar `progress_batch` per ujian (PRD 7.4).
+const PROGRESS_BATCH_INTERVAL: Duration = Duration::from_secs(1);
 
 type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
 type PendingPort<'a> = Pin<Box<dyn Future<Output = Result<(), PortError>> + Send + 'a>>;
@@ -214,6 +219,9 @@ impl Conn {
 struct State {
     conns: HashMap<ConnId, Conn>,
     channels: HashMap<String, HashSet<ConnId>>,
+    /// Progres per kanal ujian yang menunggu `progress_batch` berikutnya: angka terbaru per
+    /// peserta.
+    progress: HashMap<String, BTreeMap<Uuid, Value>>,
     draining: bool,
 }
 
@@ -336,10 +344,23 @@ impl Hub {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Loop dispatch: meneruskan pesan kanal ke koneksi lokal sampai subscriber berhenti.
+    /// Loop dispatch: meneruskan pesan kanal ke koneksi lokal sampai subscriber berhenti, dan
+    /// mengirim progres yang terkumpul tiap [`PROGRESS_BATCH_INTERVAL`].
     pub async fn run<M: BusReceiver>(self, mut messages: M) {
-        while let Some(message) = messages.recv().await {
-            self.dispatch(message);
+        let dispatch = async {
+            while let Some(message) = messages.recv().await {
+                self.dispatch(message);
+            }
+        };
+        let batches = async {
+            loop {
+                tokio::time::sleep(PROGRESS_BATCH_INTERVAL).await;
+                self.send_progress();
+            }
+        };
+        tokio::select! {
+            () = dispatch => {}
+            () = batches => {}
         }
         tracing::warn!("subscriber Dragonfly berhenti; event realtime tidak lagi diteruskan");
     }
@@ -561,6 +582,12 @@ impl Hub {
         {
             metrics::histogram!("ws_event_latency_seconds", "type" => kind.to_owned()).record(age);
         }
+        if kind == "participant_progress" {
+            if let Some(head) = head {
+                self.collect_progress(message.channel, head);
+            }
+            return;
+        }
         let logout = (kind == "force_logout")
             .then(|| head.as_ref().and_then(Head::session_id))
             .flatten();
@@ -590,6 +617,41 @@ impl Hub {
             }
         }
         self.spawn_recheck(recheck);
+    }
+
+    /// `participant_progress` antar node ditahan sampai `progress_batch` berikutnya (ADR-0026).
+    fn collect_progress(&self, channel: String, head: Head) {
+        let mut state = self.state();
+        if state.channels.contains_key(&channel) {
+            let pending = state.progress.entry(channel).or_default();
+            pending.extend(head.progress());
+        }
+    }
+
+    /// Satu `progress_batch` per ujian ke setiap koneksi yang melanggani ujian itu.
+    fn send_progress(&self) {
+        let mut state = self.state();
+        let State {
+            conns,
+            channels,
+            progress,
+            ..
+        } = &mut *state;
+        for (channel, participants) in progress.drain() {
+            // Kanalnya bisa sudah dilepas sejak progres itu tiba.
+            let Some(members) = channels.get(&channel) else {
+                continue;
+            };
+            let Some(batch) =
+                frame::progress_batch(&channel, participants, OffsetDateTime::now_utc())
+            else {
+                continue;
+            };
+            let text = Utf8Bytes::from(batch);
+            for conn in members.iter().filter_map(|id| conns.get(id)) {
+                conn.push(Outbound::Text(text.clone()));
+            }
+        }
     }
 
     /// `exam_joined`: koneksi pengguna `user_channel` di node ini mengikuti kanal siswa `exam`.
@@ -1112,6 +1174,103 @@ mod tests {
         assert!(drained(&mut a).is_empty());
         rig.hub.unregister(b.id).await;
         assert!(!subscribed(&rig.bus).contains(&staff_topic(t, watched)));
+    }
+
+    struct Messages(mpsc::UnboundedReceiver<BusMessage>);
+
+    impl BusReceiver for Messages {
+        async fn recv(&mut self) -> Option<BusMessage> {
+            self.0.recv().await
+        }
+    }
+
+    fn progress(t: TenantId, exam: ExamId, rows: &[(u128, u32)]) -> BusMessage {
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(id, answered)| {
+                let id = Uuid::from_u128(*id).to_string();
+                json!({ "participant_id": id, "student_id": id, "answered": answered, "doubtful": 0 })
+            })
+            .collect();
+        let data = json!({ "exam_id": exam.to_string(), "participants": rows });
+        message(
+            staff_topic(t, exam),
+            event(t, "participant_progress", "exam", data),
+        )
+    }
+
+    /// Isi `progress_batch`: ujian dan `(peserta, answered)`.
+    fn batch(out: &Outbound) -> (String, Vec<(u128, u64)>) {
+        let Outbound::Text(text) = out else {
+            panic!("{out:?}");
+        };
+        let batch: Value = serde_json::from_str(text.as_str()).unwrap();
+        assert_eq!(batch["type"], "progress_batch");
+        assert_eq!(batch["seq"], Value::Null);
+        let exam = batch["data"]["exam_id"].as_str().unwrap().to_owned();
+        assert_eq!(batch["topic"], format!("exam:{exam}:staff"));
+        let rows = batch["data"]["participants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let id = Uuid::parse_str(row["participant_id"].as_str().unwrap()).unwrap();
+                (id.as_u128(), row["answered"].as_u64().unwrap())
+            })
+            .collect();
+        (exam, rows)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn progres_digabung_satu_batch_per_detik_dan_event_lain_tidak_ditahan() {
+        let rig = rig(100);
+        let (t, watched, other) = (tenant(), exam(), exam());
+        rig.exams.monitored.lock().unwrap().extend([watched, other]);
+        let mut a = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        let mut b = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        assert_eq!(rig.hub.watch(a.id, watched).await, Watch::Active);
+        assert_eq!(rig.hub.watch(b.id, other).await, Watch::Active);
+        let (tx, rx) = mpsc::unbounded_channel();
+        let running = tokio::spawn(rig.hub.clone().run(Messages(rx)));
+
+        // 100 event selama 5 detik dari beberapa node, dua peserta bergantian.
+        let mut batches = Vec::new();
+        for n in 0..100_u32 {
+            let who = u128::from(n % 2) + 1;
+            tx.send(progress(t, watched, &[(who, n)])).unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let now = tokio::time::Instant::now();
+            batches.extend(drained(&mut a).iter().map(|out| (now, batch(out))));
+        }
+        // Berhenti di antara dua batch, agar bagian berikutnya tidak bertepatan dengan pengiriman.
+        tokio::time::sleep(PROGRESS_BATCH_INTERVAL + Duration::from_millis(300)).await;
+        let now = tokio::time::Instant::now();
+        batches.extend(drained(&mut a).iter().map(|out| (now, batch(out))));
+        assert!((5..=6).contains(&batches.len()), "{}", batches.len());
+        for pair in batches.windows(2) {
+            assert!(pair[1].0 - pair[0].0 >= PROGRESS_BATCH_INTERVAL);
+        }
+        // Tiap peserta sekali per batch, dengan angka terbarunya.
+        assert!(batches.iter().all(|(_, (_, rows))| rows.len() == 2));
+        assert_eq!(
+            batches.last().unwrap().1,
+            (watched.to_string(), vec![(1, 98), (2, 99)])
+        );
+        assert!(drained(&mut b).is_empty(), "pengawas ujian lain");
+
+        // Pelanggaran diteruskan seketika, mendahului progres yang masih tertahan.
+        tx.send(progress(t, watched, &[(1, 100)])).unwrap();
+        let violation = event(t, "violation", "exam", json!({}));
+        tx.send(message(staff_topic(t, watched), violation.clone()))
+            .unwrap();
+        settle().await;
+        assert_eq!(drained(&mut a), [Outbound::Text(violation.into())]);
+
+        // Berhenti berlangganan sebelum batch berikutnya: tidak ada yang terkirim.
+        rig.hub.unwatch(a.id, watched).await;
+        tokio::time::sleep(PROGRESS_BATCH_INTERVAL * 2).await;
+        assert!(drained(&mut a).is_empty());
+        running.abort();
     }
 
     #[tokio::test]

@@ -100,6 +100,12 @@ pub enum Event {
         student: StudentId,
         status: MonitorStatus,
     },
+    /// Jawaban peserta `exam` berubah (PRD 7.3; ADR-0026). Digabung node penerima menjadi
+    /// `progress_batch`, tidak diteruskan ke klien.
+    ParticipantProgress {
+        exam: ExamId,
+        participants: Vec<ParticipantProgress>,
+    },
     /// Pelanggaran tercatat beserta strike sesudahnya (PRD 7.3; Q-134), dikirim sekali per
     /// penerima.
     Violation {
@@ -132,7 +138,23 @@ pub enum Event {
     ExamJoined { user: UserId, exam: ExamId },
 }
 
+/// Jumlah mutlak, bukan selisih, sehingga event yang hilang tidak membuat angka berikutnya salah.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParticipantProgress {
+    pub participant: ParticipantId,
+    pub student: StudentId,
+    /// Soal yang jawabannya tidak kosong.
+    pub answered: u32,
+    /// Soal bertanda ragu-ragu.
+    pub doubtful: u32,
+}
+
 impl Event {
+    /// `false`: diterbitkan tanpa menaikkan `seq` kanalnya (ADR-0026).
+    pub fn sequenced(&self) -> bool {
+        !matches!(self, Self::ParticipantProgress { .. })
+    }
+
     /// Nama event (`type` di amplop BE §11.4).
     pub fn kind(&self) -> &'static str {
         match self {
@@ -140,6 +162,7 @@ impl Event {
             Self::AuthzChanged(_) => "authz_changed",
             Self::JobProgress { .. } => "job_progress",
             Self::ParticipantStatus { .. } => "participant_status",
+            Self::ParticipantProgress { .. } => "participant_progress",
             Self::Violation { .. } => "violation",
             Self::FocusIndicator { .. } => "focus_indicator",
             Self::Device { .. } | Self::DeviceDecided { .. } => "device_event",
@@ -158,6 +181,7 @@ impl Event {
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
             Self::JobProgress { user, .. } => format!("user:{user}"),
             Self::ParticipantStatus { exam, .. }
+            | Self::ParticipantProgress { exam, .. }
             | Self::Violation {
                 audience: ViolationAudience::ExamStaff,
                 exam,
@@ -205,6 +229,18 @@ impl Event {
                 "exam_id": exam.to_string(),
                 "student_id": student.to_string(),
                 "status": status.as_str(),
+            }),
+            Self::ParticipantProgress { exam, participants } => json!({
+                "exam_id": exam.to_string(),
+                "participants": participants
+                    .iter()
+                    .map(|progress| json!({
+                        "participant_id": progress.participant.to_string(),
+                        "student_id": progress.student.to_string(),
+                        "answered": progress.answered,
+                        "doubtful": progress.doubtful,
+                    }))
+                    .collect::<Vec<_>>(),
             }),
             Self::Violation {
                 exam,

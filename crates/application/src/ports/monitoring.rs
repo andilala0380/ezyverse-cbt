@@ -14,6 +14,7 @@ use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
 use super::identity::PortError;
+use super::realtime::ParticipantProgress;
 
 /// Galat adapter; isinya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -81,6 +82,16 @@ pub trait MonitoringStore: Send + Sync {
         exam: ExamId,
         query: &RosterQuery,
     ) -> impl Future<Output = Result<Roster, MonitoringPortError>> + Send;
+}
+
+pub trait ProgressStore: Send + Sync {
+    /// Progres `participants` beserta ujiannya, dihitung seperti [`RosterEntry`]; yang belum mulai
+    /// atau tidak ada dilewati.
+    fn progress(
+        &self,
+        tenant: TenantId,
+        participants: &[ParticipantId],
+    ) -> impl Future<Output = Result<Vec<(ExamId, ParticipantProgress)>, MonitoringPortError>> + Send;
 }
 
 pub trait PresenceReader: Send + Sync {

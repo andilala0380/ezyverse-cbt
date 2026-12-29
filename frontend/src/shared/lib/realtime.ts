@@ -28,8 +28,9 @@ export const wsCodec: WsCodec = {
     }
     if (!isRecord(msg) || typeof msg.type !== "string") return null;
     if (msg.type === "reconnect_hint") return { kind: "reconnect_hint" };
-    // Balasan `error` (Q-088) tidak punya `seq` dan tidak diteruskan.
-    if (typeof msg.topic !== "string" || typeof msg.seq !== "number") return null;
+    // Balasan `error` (Q-088) tidak punya `seq` dan tidak diteruskan; `progress_batch` membawa null.
+    if (typeof msg.topic !== "string") return null;
+    if (typeof msg.seq !== "number" && msg.seq !== null) return null;
     const event: ServerEvent = { type: msg.type, data: msg.data ?? {} };
     return { kind: "event", topic: msg.topic, seq: msg.seq, event };
   },

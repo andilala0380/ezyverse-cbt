@@ -496,6 +496,10 @@ async fn node(
         .expect("listener");
     let addr = listener.local_addr().expect("alamat");
     let served = app.router.clone();
+    tokio::spawn(api::progress::run(
+        app.progress.clone(),
+        std::future::pending(),
+    ));
     tokio::spawn(async move {
         axum::serve(
             listener,

@@ -1,5 +1,7 @@
 //! Frame klien dan balasan server (Q-044, Q-088, Q-090, Q-159).
 
+use std::collections::BTreeMap;
+
 use application::ports::realtime::timestamp;
 use domain::exam::ExamId;
 use domain::identity::UserId;
@@ -120,6 +122,32 @@ pub(crate) fn reconnect_hint(tenant: TenantId, at: OffsetDateTime) -> String {
     .to_string()
 }
 
+/// `progress_batch` kanal `t:{tid}:exam:{eid}:staff` (ADR-0026): angka terbaru tiap peserta, tanpa
+/// `seq`. `None` bila `channel` bukan kanal itu atau tidak ada peserta.
+pub(crate) fn progress_batch(
+    channel: &str,
+    participants: BTreeMap<Uuid, Value>,
+    at: OffsetDateTime,
+) -> Option<String> {
+    let (tenant, topic) = channel.strip_prefix("t:")?.split_once(':')?;
+    let exam = topic.strip_prefix("exam:")?.strip_suffix(":staff")?;
+    if participants.is_empty() {
+        return None;
+    }
+    let batch = json!({
+        "type": "progress_batch",
+        "tenant_id": tenant,
+        "topic": topic,
+        "seq": null,
+        "at": timestamp(at),
+        "data": {
+            "exam_id": exam,
+            "participants": participants.into_values().collect::<Vec<_>>(),
+        },
+    });
+    Some(batch.to_string())
+}
+
 /// Bagian amplop event (BE §11.4) yang dibaca gateway.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Head {
@@ -154,6 +182,21 @@ impl Head {
             UserId::from_uuid(self.uuid("user_id")?),
             ExamId::from_uuid(self.uuid("exam_id")?),
         ))
+    }
+
+    /// Peserta di event `participant_progress`, menurut `participant_id`.
+    pub(crate) fn progress(mut self) -> Vec<(Uuid, Value)> {
+        let Some(Value::Array(participants)) = self.data.get_mut("participants").map(Value::take)
+        else {
+            return Vec::new();
+        };
+        participants
+            .into_iter()
+            .filter_map(|progress| {
+                let id = Uuid::parse_str(progress.get("participant_id")?.as_str()?).ok()?;
+                Some((id, progress))
+            })
+            .collect()
     }
 
     fn uuid(&self, key: &str) -> Option<Uuid> {

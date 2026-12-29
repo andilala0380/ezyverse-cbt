@@ -34,6 +34,17 @@ describe("codec realtime (Q-044)", () => {
     });
   });
 
+  it("progress_batch membawa seq null (ADR-0026)", () => {
+    const data = { exam_id: "e1", participants: [] };
+    const raw = JSON.stringify({ type: "progress_batch", topic: "exam:e1:staff", seq: null, data });
+    expect(wsCodec.decode(raw)).toEqual({
+      kind: "event",
+      topic: "exam:e1:staff",
+      seq: null,
+      event: { type: "progress_batch", data },
+    });
+  });
+
   it("reconnect_hint dikenali; balasan error dan teks rusak diabaikan", () => {
     expect(wsCodec.decode('{"type":"reconnect_hint","topic":null,"seq":null,"data":{}}')).toEqual({
       kind: "reconnect_hint",

@@ -20,6 +20,7 @@ mod monitoring;
 mod passages;
 mod photo_import;
 mod platform;
+mod progress;
 mod question_import;
 mod question_packages;
 mod questions;

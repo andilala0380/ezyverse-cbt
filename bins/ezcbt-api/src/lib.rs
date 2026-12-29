@@ -48,6 +48,7 @@ use application::media_url::MediaUrls;
 use application::monitoring::MonitorExam;
 use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
+use application::progress::{ProgressLog, PublishProgress};
 use application::question_bank::import::StartQuestionImport;
 use application::question_bank::packages::ManagePackages;
 use application::question_bank::passages::ManagePassages;
@@ -114,6 +115,8 @@ pub struct App {
     pub router: Router,
     /// Hub WebSocket; dikosongkan saat node berhenti (BE §19.4).
     pub hub: Hub,
+    /// Pengirim progres jawaban; dijalankan pemanggil dengan [`api::progress::run`].
+    pub progress: PublishProgress<PgMonitoring, DragonflyPublisher>,
     /// Entri registri rute, untuk suite `tests/authz`.
     pub routes: Vec<RouteInfo>,
 }
@@ -385,6 +388,12 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let progress_log = ProgressLog::default();
+    let progress = PublishProgress::new(
+        progress_log.clone(),
+        PgMonitoring::new(pool.clone()),
+        DragonflyPublisher::new(dragonfly.clone()),
+    );
     let student_exam_state = StudentExamState::new(
         TakeExams::new(
             PgStudentExams::new(pool.clone()),
@@ -392,6 +401,7 @@ pub fn app(deps: Deps<'_>) -> App {
             DragonflyTokenAttempts::new(dragonfly.clone()),
             DragonflyReportRateLimiter::new(dragonfly.clone()),
             DragonflyPublisher::new(dragonfly.clone()),
+            progress_log,
             Arc::clone(&authorizer),
         ),
         media_urls,
@@ -444,6 +454,7 @@ pub fn app(deps: Deps<'_>) -> App {
     App {
         router: router(tenancy, gate, table),
         hub,
+        progress,
         routes: route_list,
     }
 }

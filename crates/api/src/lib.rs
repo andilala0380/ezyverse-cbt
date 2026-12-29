@@ -17,6 +17,7 @@ pub mod openapi;
 pub mod passages;
 pub mod photo_import;
 pub mod platform;
+pub mod progress;
 pub mod query;
 pub mod question_bank;
 pub mod question_import;
