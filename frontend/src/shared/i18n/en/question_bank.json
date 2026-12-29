@@ -253,6 +253,25 @@
     "view_title": "Question {number}",
     "weight_badge": "Weight {weight}"
   },
+  "share": {
+    "add": "Add a teacher",
+    "copy": "View and copy",
+    "description": "Recipients can view the questions with their answer keys and export them to Word, but cannot change this package.",
+    "dialog_title": "Share {name}",
+    "empty": "Not shared with anyone yet.",
+    "inactive": "Inactive account. Removed from the list when you save.",
+    "list": "Recipients",
+    "mode_for": "Access for {name}",
+    "no_match": "No matching teachers.",
+    "placeholder": "Search by teacher name or username",
+    "refused": "One recipient's account was just deactivated. The list has been updated; check it, then save again.",
+    "remove": "Remove",
+    "remove_name": "Remove {name}",
+    "save": "Save",
+    "saved": "Recipient list saved.",
+    "title": "Share",
+    "view": "View"
+  },
   "title": "Question Bank",
   "truth": {
     "false": "False",

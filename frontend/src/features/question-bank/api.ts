@@ -14,6 +14,8 @@ export type PassageBody = { title: string; content: string };
 export type Media = Schemas["MediaResponse"];
 export type CodedItem = Schemas["CodedItemResponse"];
 export type BulkBody = Schemas["BulkQuestionsRequest"];
+export type PackageShare = Schemas["PackageShareResponse"];
+export type ShareRecipient = Schemas["ShareRecipientResponse"];
 
 function need<T>(data: T | undefined): T {
   if (data === undefined) throw new Error("respons kosong");
@@ -54,6 +56,22 @@ export async function deletePackage(id: string) {
 
 export async function copyPackage(id: string) {
   return need((await api.POST("/api/v1/admin/question-packages/{id}/copy", path(id))).data);
+}
+
+export async function listShareRecipients(id: string, query: { cursor?: string; limit: number }) {
+  const { data } = await api.GET("/api/v1/admin/question-packages/{id}/share-recipients", {
+    params: { path: { id }, query: { ...query, limit: String(query.limit) } },
+  });
+  return need(data);
+}
+
+/** Mengganti seluruh daftar berbagi. */
+export async function setShares(id: string, shares: PackageShare[]) {
+  const { data } = await api.PUT("/api/v1/admin/question-packages/{id}/shares", {
+    ...path(id),
+    body: { shares },
+  });
+  return need(data);
 }
 
 export async function listQuestions(
