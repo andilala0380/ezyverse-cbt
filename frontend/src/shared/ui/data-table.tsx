@@ -141,7 +141,8 @@ export function DataTable<T extends RowData>({
   );
 }
 
-function Pager({ pager, nextCursor }: DataTablePager) {
+/** Tombol halaman, juga untuk daftar yang tidak berbentuk tabel. */
+export function Pager({ pager, nextCursor }: DataTablePager) {
   const { t } = useTranslation();
   const options = PAGE_SIZES.map((size) => ({
     value: String(size),
