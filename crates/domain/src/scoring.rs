@@ -2,7 +2,7 @@
 //! adanya dari v1.6, termasuk urutan operasi hitungnya, sehingga nilai hasil hitung ulang data v1.x
 //! sama persis.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::answer::{AnswerValue, contains};
 use crate::question_bank::QuestionPartId;
@@ -24,6 +24,73 @@ pub enum AnswerKey {
     Essay,
 }
 
+impl AnswerKey {
+    /// Kunci dalam bentuk jawabannya (ADR-0027), kecuali `SingleChoice` yang berupa daftar ID
+    /// opsi; `None` untuk uraian.
+    pub fn as_answer(&self) -> Option<Value> {
+        let ids = |ids: &[QuestionPartId]| {
+            Value::Array(ids.iter().map(|id| id.to_string().into()).collect())
+        };
+        Some(match self {
+            Self::SingleChoice { correct } | Self::ComplexChoice { correct } => ids(correct),
+            Self::Statements(statements) => Value::Object(
+                statements
+                    .iter()
+                    .map(|(id, truth)| (id.to_string(), Value::Bool(*truth)))
+                    .collect(),
+            ),
+            Self::Matching { pairs, right_order } => {
+                let mut matches = Map::new();
+                for (pair, _) in pairs {
+                    if let Some(index) = right_order.iter().position(|right| right == pair) {
+                        matches.insert(pair.to_string(), index.into());
+                    }
+                }
+                Value::Object(matches)
+            }
+            Self::Essay => return None,
+        })
+    }
+}
+
+/// Hasil penilaian satu soal yang dijawab (ADR-0027).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// Skor penuh.
+    Correct,
+    /// Skor di antara 0 dan bobot.
+    Partial,
+    /// Skor 0.
+    Wrong,
+    /// Uraian: dinilai guru.
+    Ungraded,
+}
+
+impl Mark {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Correct => "correct",
+            Self::Partial => "partial",
+            Self::Wrong => "wrong",
+            Self::Ungraded => "ungraded",
+        }
+    }
+}
+
+/// Skor otomatis satu soal.
+struct Score {
+    points: f64,
+    /// Semua bagian tepat, dari jumlah bagiannya: skor pecahan bisa meleset tipis dari bobot.
+    full: bool,
+}
+
+impl Score {
+    const ZERO: Self = Self {
+        points: 0.0,
+        full: false,
+    };
+}
+
 /// Satu soal paper peserta beserta jawabannya; `None` bila tidak pernah dijawab.
 pub struct ScoredQuestion {
     pub weight: f64,
@@ -32,14 +99,37 @@ pub struct ScoredQuestion {
 }
 
 impl ScoredQuestion {
+    /// Hasil dan skor soal ini, dari penilaian yang sama dengan [`final_score`]; `None` bila belum
+    /// dijawab atau dikosongkan. Uraian tidak punya skor.
+    pub fn mark(&self) -> Option<(Mark, Option<f64>)> {
+        if self.answer.as_ref().is_none_or(AnswerValue::is_blank) {
+            return None;
+        }
+        if matches!(self.key, AnswerKey::Essay) {
+            return Some((Mark::Ungraded, None));
+        }
+        let Score { points, full } = self.score();
+        let mark = if full {
+            Mark::Correct
+        } else if points > 0.0 {
+            Mark::Partial
+        } else {
+            Mark::Wrong
+        };
+        Some((mark, Some(points)))
+    }
+
     /// Skor soal ini, dari 0 sampai bobotnya.
-    fn points(&self) -> f64 {
+    fn score(&self) -> Score {
         let Some(AnswerValue(answer)) = &self.answer else {
-            return 0.0;
+            return Score::ZERO;
         };
         match (&self.key, answer) {
             (AnswerKey::SingleChoice { correct }, Value::String(id)) if contains(correct, id) => {
-                self.weight
+                Score {
+                    points: self.weight,
+                    full: true,
+                }
             }
             (AnswerKey::ComplexChoice { correct }, Value::Array(chosen)) if !correct.is_empty() => {
                 let right = count(chosen.iter(), |id| {
@@ -48,16 +138,19 @@ impl ScoredQuestion {
                 let wrong = chosen.len() as f64 - right;
                 let ratio = (right - wrong) / correct.len() as f64;
                 if ratio > 0.0 {
-                    ratio * self.weight
+                    Score {
+                        points: ratio * self.weight,
+                        full: wrong == 0.0 && right == correct.len() as f64,
+                    }
                 } else {
-                    0.0
+                    Score::ZERO
                 }
             }
             (AnswerKey::Statements(statements), Value::Object(marks)) if !statements.is_empty() => {
                 let right = count(statements.iter(), |(id, truth)| {
                     marks.get(&id.to_string()).and_then(Value::as_bool) == Some(*truth)
                 });
-                right * (self.weight / statements.len() as f64)
+                self.share(right, statements.len())
             }
             (AnswerKey::Matching { pairs, right_order }, Value::Object(matches))
                 if !pairs.is_empty() =>
@@ -77,9 +170,18 @@ impl ScoredQuestion {
                         .and_then(right_text)
                         == Some(text.trim())
                 });
-                right * (self.weight / pairs.len() as f64)
+                self.share(right, pairs.len())
             }
-            _ => 0.0,
+            _ => Score::ZERO,
+        }
+    }
+
+    /// Bobot dibagi rata per bagian.
+    fn share(&self, right: f64, parts: usize) -> Score {
+        let parts = parts as f64;
+        Score {
+            points: right * (self.weight / parts),
+            full: right == parts,
         }
     }
 }
@@ -94,7 +196,7 @@ pub fn final_score(questions: &[ScoredQuestion]) -> f64 {
     let (mut total, mut max) = (0.0, 0.0);
     for question in questions {
         max += question.weight;
-        total += question.points();
+        total += question.score().points;
     }
     if max > 0.0 {
         (total / max * 100.0).clamp(0.0, 100.0)
@@ -126,7 +228,81 @@ mod tests {
             key,
             answer: Some(AnswerValue(answer)),
         }
-        .points()
+        .score()
+        .points
+    }
+
+    fn mark(weight: f64, key: AnswerKey, answer: Option<Value>) -> Option<(Mark, Option<f64>)> {
+        ScoredQuestion {
+            weight,
+            key,
+            answer: answer.map(AnswerValue),
+        }
+        .mark()
+    }
+
+    #[test]
+    fn hasil_per_soal_dari_jumlah_bagian_yang_tepat() {
+        let complex = || AnswerKey::ComplexChoice {
+            correct: vec![part(0), part(1)],
+        };
+        let marked = |answer| mark(4.0, complex(), Some(answer));
+        assert_eq!(
+            marked(json!([id(1), id(0)])),
+            Some((Mark::Correct, Some(4.0)))
+        );
+        // Semua yang benar dipilih, tetapi satu pilihan salah ikut.
+        assert_eq!(
+            marked(json!([id(0), id(1), id(2)])),
+            Some((Mark::Partial, Some(2.0)))
+        );
+        assert_eq!(marked(json!([id(2)])), Some((Mark::Wrong, Some(0.0))));
+
+        // 49 × (1 / 49) kurang tipis dari 1, tetapi semua pernyataan tepat.
+        let statements = || AnswerKey::Statements((0..49).map(|n| (part(n), true)).collect());
+        let all: Map<_, _> = (0..49).map(|n| (id(n), json!(true))).collect();
+        let (result, points) = mark(1.0, statements(), Some(all.into())).expect("dijawab");
+        assert_eq!(result, Mark::Correct);
+        assert!(points.expect("skor") < 1.0);
+
+        assert_eq!(
+            mark(2.0, AnswerKey::Essay, Some(json!("Uraian"))),
+            Some((Mark::Ungraded, None))
+        );
+        for blank in [
+            None,
+            Some(Value::Null),
+            Some(json!("")),
+            Some(json!([])),
+            Some(json!({})),
+        ] {
+            assert_eq!(mark(1.0, statements(), blank.clone()), None);
+            assert_eq!(mark(1.0, AnswerKey::Essay, blank), None);
+        }
+    }
+
+    #[test]
+    fn kunci_dalam_bentuk_jawaban_bernilai_penuh() {
+        let keys = [
+            AnswerKey::ComplexChoice {
+                correct: vec![part(0), part(2)],
+            },
+            AnswerKey::Statements(vec![(part(0), true), (part(1), false)]),
+            AnswerKey::Matching {
+                pairs: vec![(part(0), "Jawa".to_owned()), (part(1), "Bali".to_owned())],
+                right_order: vec![part(1), part(0)],
+            },
+        ];
+        for key in keys {
+            let answer = key.as_answer();
+            let (result, _) = mark(3.0, key, answer).expect("dijawab");
+            assert_eq!(result, Mark::Correct);
+        }
+        let single = AnswerKey::SingleChoice {
+            correct: vec![part(1)],
+        };
+        assert_eq!(single.as_answer(), Some(json!([id(1)])));
+        assert_eq!(AnswerKey::Essay.as_answer(), None);
     }
 
     #[test]
