@@ -2,7 +2,9 @@
 -- lewat dev/e2e-users.sh dengan variabel psql `hash` = hash argon2id dari DEV_USER_PASSWORD
 -- (`ezcbt-migrator dev-password-hash`). Aman dijalankan ulang; password ikut diperbarui.
 --
--- - e2e-siswa: peran siswa, untuk login, account_in_use, dan force_logout.
+-- - e2e-siswa: peran siswa, untuk login, force_logout, dan ujian.
+-- - e2e-siswa-b: peran siswa tanpa ujian, untuk account_in_use; perangkat e2e-siswa terkunci selama
+--   ujiannya berjalan (F2-11.1).
 -- - e2e-staf: dua peran kustom yang dibatasi DSD (paling banyak satu aktif), untuk ganti peran.
 -- - e2e-admin: peran akun admin_sekolah (access:manage, access:review), untuk Kontrol Akses (F0-25).
 --   Penugasan peran sistemnya dibuat seed-system-roles dari users.role.
@@ -13,7 +15,8 @@ VALUES
     ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e011', 'e2e-siswa', :'hash', 'siswa'),
     ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e012', 'e2e-staf', :'hash', 'guru'),
     ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e013', 'e2e-admin', :'hash', 'admin_sekolah'),
-    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e014', 'e2e-guru', :'hash', 'guru')
+    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e014', 'e2e-guru', :'hash', 'guru'),
+    ('0193a000-0000-7000-8000-00000000a001', '0193a000-0000-7000-8000-000000e2e015', 'e2e-siswa-b', :'hash', 'siswa')
 ON CONFLICT (tenant_id, username) DO UPDATE SET password_hash = EXCLUDED.password_hash, status = 'active';
 
 INSERT INTO roles (tenant_id, id, key, name)

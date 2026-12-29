@@ -5,6 +5,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 export const SISWA = "e2e-siswa";
+/** Siswa tanpa ujian: perangkat `SISWA` terkunci selama ujiannya berjalan (AUTH-04). */
+export const SISWA_B = "e2e-siswa-b";
 export const STAF = "e2e-staf";
 export const ADMIN = "e2e-admin";
 export const GURU = "e2e-guru";
