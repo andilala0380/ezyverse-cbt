@@ -4,6 +4,7 @@
 //! (skrip Lua), penerbitan event dan subscriber per node (ADR-0007), serta tiket WebSocket.
 
 mod authz_cache;
+mod logins;
 mod publisher;
 mod registry;
 mod report_rate;
@@ -29,6 +30,7 @@ use uuid::Uuid;
 pub use authz_cache::{AUTHZ_CACHE_TTL_SECS, DragonflyGrantCache};
 pub use fred::clients::Client as DragonflyClient;
 pub use fred::error::Error as DragonflyError;
+pub use logins::DragonflyLoginTracker;
 pub use publisher::DragonflyPublisher;
 pub use registry::DragonflySessionRegistry;
 pub use report_rate::DragonflyReportRateLimiter;

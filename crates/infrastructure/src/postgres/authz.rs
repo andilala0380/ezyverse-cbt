@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
 use super::session_roles::session_activation;
+use super::tenancy::live_tenants;
 use super::{PgTenantUnitOfWork, TenantTx};
 use crate::cedar::PolicyLibrary;
 
@@ -416,12 +417,7 @@ impl PgAuthzEpochs {
 
 impl AuthzEpochs for PgAuthzEpochs {
     async fn tenants(&self) -> Result<Vec<TenantId>, AuthzPortError> {
-        let ids =
-            sqlx::query_scalar!("SELECT id FROM tenants WHERE status <> 'terminated' ORDER BY id")
-                .fetch_all(&self.pool)
-                .await
-                .map_err(AuthzPortError::new)?;
-        Ok(ids.into_iter().map(TenantId::from_uuid).collect())
+        live_tenants(&self.pool).await.map_err(AuthzPortError::new)
     }
 
     async fn bump_if_assignments_changed(
