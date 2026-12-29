@@ -1767,3 +1767,17 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) **`seq` berentang.** Progres tetap menaikkan `seq`; `progress_batch` membawa `seq` terakhir dan `from_seq`, dan batch yang tertahan dikirim lebih dulu sebelum event lain di kanal itu. Progres yang hilang terdeteksi, tetapi batas 1 batch per detik tidak lagi berlaku saat ada event lain, dan aturan `seq` di klien bertambah rumit. Isi seperti (a).
   - (c) **Kanal terpisah** `exam:{eid}:progress` dengan `seq` sendiri, dilanggani otomatis bersama `exam:{eid}:staff`. Batas 1 batch per detik terjaga dan celah terdeteksi, tetapi menambah kanal di PRD 7.2 dan dua langganan per layar. Isi seperti (a), ditambah `from_seq`.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
+
+## Q-163 · OPEN · 2026-12-29
+- Tugas: F2-01.4; memengaruhi F2-02.3 (layar Live Monitoring)
+- Dokumen: PRD 7.4 (bila Dragonfly tidak tersedia, realtime menurun ke polling 10 detik); FE §10.3, §10.4 (polling saat WebSocket tidak tersedia lebih dari 30 detik); BE §11.2; Q-089 (kegagalan presence tidak memutus koneksi, `ping` tidak dibalas); ADR-0007, ADR-0023
+- Pertanyaan: Bagaimana layar pengawas tahu bahwa Dragonfly mati, padahal WebSocket-nya sendiri masih tersambung?
+- Fakta kode: `subscribe` yang baru dan gagal di Dragonfly sudah menutup koneksinya (F2-01.1). Koneksi yang sudah berlangganan sebelum gangguan tetap terbuka dan diam, tanpa pemberitahuan apa pun. Setelah Dragonfly pulih, server berlangganan ulang sendiri, tetapi event yang hilang baru diketahui klien saat event ber-`seq` berikutnya datang.
+- Fakta v1.6: layar pengawas memuat ulang daftar peserta tiap 30 detik, baik WebSocket-nya tersambung maupun tidak.
+- Dampak bila salah: selama gangguan, layar pengawas tampak hidup padahal berhenti; pelanggaran dan siswa yang diblokir tidak terlihat, dan indikator *Realtime terputus* tidak muncul.
+- Opsi yang terlihat:
+  - (a) **Server menutup koneksi yang sedang melanggani `exam:{id}:staff`** saat node kehilangan sambungan Dragonfly, dengan kode 1000 seperti `subscribe` yang gagal. Klien menyambung ulang seperti biasa. Selama Dragonfly mati, tiket tidak bisa diterbitkan, sehingga setelah 30 detik layar beralih ke polling; gangguan singkat berakhir dengan sambung ulang dan snapshot, yang juga menutup event yang hilang. Koneksi siswa dan staf lain tidak ditutup. Tanpa event atau kode baru, tetapi tugas ini ikut mengubah `crates/infrastructure` dan `crates/api`.
+  - (b) **Server mengirim pemberitahuan** untuk topik itu (`error` dengan kode baru), lalu `subscribed` lagi setelah pulih. Koneksi tidak putus, tetapi menambah kode galat di BE §7.2 dan perlu ADR.
+  - (c) **Hanya di klien:** selain aturan FE §10.4, layar mengambil snapshot tiap 30 detik walau tersambung, seperti v1.6. Tanpa perubahan server, tetapi indikator tidak muncul saat Dragonfly mati, angka bisa tertinggal 30 detik, dan daftar utuh terus dimuat ulang walau realtime sehat.
+  - (d) **Hanya FE §10.4 apa adanya.** Paling kecil, tetapi PRD 7.4 tidak terpenuhi saat Dragonfly mati dengan WebSocket yang tetap tersambung.
+- Jawaban:
