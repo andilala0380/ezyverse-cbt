@@ -1768,7 +1768,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **Kanal terpisah** `exam:{eid}:progress` dengan `seq` sendiri, dilanggani otomatis bersama `exam:{eid}:staff`. Batas 1 batch per detik terjaga dan celah terdeteksi, tetapi menambah kanal di PRD 7.2 dan dua langganan per layar. Isi seperti (a), ditambah `from_seq`.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
 
-## Q-163 · OPEN · 2026-12-29
+## Q-163 · ANSWERED · 2026-12-29
 - Tugas: F2-01.4; memengaruhi F2-02.3 (layar Live Monitoring)
 - Dokumen: PRD 7.4 (bila Dragonfly tidak tersedia, realtime menurun ke polling 10 detik); FE §10.3, §10.4 (polling saat WebSocket tidak tersedia lebih dari 30 detik); BE §11.2; Q-089 (kegagalan presence tidak memutus koneksi, `ping` tidak dibalas); ADR-0007, ADR-0023
 - Pertanyaan: Bagaimana layar pengawas tahu bahwa Dragonfly mati, padahal WebSocket-nya sendiri masih tersambung?
@@ -1780,4 +1780,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) **Server mengirim pemberitahuan** untuk topik itu (`error` dengan kode baru), lalu `subscribed` lagi setelah pulih. Koneksi tidak putus, tetapi menambah kode galat di BE §7.2 dan perlu ADR.
   - (c) **Hanya di klien:** selain aturan FE §10.4, layar mengambil snapshot tiap 30 detik walau tersambung, seperti v1.6. Tanpa perubahan server, tetapi indikator tidak muncul saat Dragonfly mati, angka bisa tertinggal 30 detik, dan daftar utuh terus dimuat ulang walau realtime sehat.
   - (d) **Hanya FE §10.4 apa adanya.** Paling kecil, tetapi PRD 7.4 tidak terpenuhi saat Dragonfly mati dengan WebSocket yang tetap tersambung.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-29.
