@@ -4,6 +4,7 @@ pub mod access;
 pub mod access_manage;
 pub mod auth;
 pub mod bootstrap;
+pub mod devices;
 pub mod error;
 pub mod exams;
 pub mod jobs;

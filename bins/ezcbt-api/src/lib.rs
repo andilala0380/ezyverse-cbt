@@ -9,6 +9,7 @@ use api::access_manage::{self, ManageState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
 use api::bootstrap;
+use api::devices::{self, DeviceState};
 use api::exams::{self, ExamState};
 use api::jobs::{self, JobState};
 use api::master::classes::ClassState;
@@ -31,6 +32,7 @@ use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
+use application::devices::ManageDevices;
 use application::exams::ManageExams;
 use application::identity::{EndStudentSessions, RevocationNotice};
 use application::job_runs::GetJobRun;
@@ -67,12 +69,12 @@ use infrastructure::dragonfly::{
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses, PgExamTypes,
-    PgExams, PgLoginAttempts, PgMediaAssets, PgParticipants, PgPassages, PgPlatformAuditLog,
-    PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgQuestionPackages,
-    PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStaff,
-    PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner,
-    PgTenantRegistry,
+    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses,
+    PgDeviceRequests, PgExamTypes, PgExams, PgLoginAttempts, PgMediaAssets, PgParticipants,
+    PgPassages, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool,
+    PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots,
+    PgSessionStore, PgStaff, PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory,
+    PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -149,7 +151,7 @@ pub fn app(deps: Deps<'_>) -> App {
         DragonflyPublisher::new(dragonfly.clone()),
         tokens.access_ttl(),
     );
-    // Siswa yang dinonaktifkan atau dihapus kehilangan sesinya (Q-114).
+    // Siswa yang dinonaktifkan, dihapus (Q-114), atau dikeluarkan staf (AUTH-07) kehilangan sesinya.
     let student_sessions =
         EndStudentSessions::new(sessions.clone(), registry.clone(), notice.clone());
     let staff_passwords = hasher.clone();
@@ -246,7 +248,7 @@ pub fn app(deps: Deps<'_>) -> App {
         ManageStudents::new(
             PgStudents::new(pool.clone()),
             card_credentials,
-            student_sessions,
+            student_sessions.clone(),
             Arc::clone(&authorizer),
         ),
         auth.authenticator(),
@@ -357,6 +359,16 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let device_state = DeviceState::new(
+        ManageDevices::new(
+            PgExams::new(pool.clone()),
+            PgDeviceRequests::new(pool.clone()),
+            student_sessions,
+            DragonflyPublisher::new(dragonfly.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let student_exam_state = StudentExamState::new(
         TakeExams::new(
             PgStudentExams::new(pool.clone()),
@@ -399,6 +411,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(question_import::routes(question_import_state))
         .merge(passages::routes(passage_state))
         .merge(exams::routes(exam_state))
+        .merge(devices::routes(device_state))
         .merge(student::routes(student_exam_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
