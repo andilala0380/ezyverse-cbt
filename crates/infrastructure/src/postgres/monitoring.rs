@@ -213,6 +213,8 @@ impl MonitoringStore for PgMonitoring {
             r#"SELECT now() AS "now!",
                       (SELECT strike_limit FROM tenant_settings
                         WHERE tenant_id = $1) AS strike_limit,
+                      (SELECT warning_presets FROM tenant_settings
+                        WHERE tenant_id = $1) AS warning_presets,
                       (SELECT count(*)
                          FROM exam_questions eq
                          JOIN questions q ON q.tenant_id = eq.tenant_id AND q.id = eq.question_id
@@ -319,6 +321,7 @@ impl MonitoringStore for PgMonitoring {
         Ok(Roster {
             now: head.now,
             strike_limit: head.strike_limit.map_or(DEFAULT_STRIKE_LIMIT, i64::from),
+            warning_presets: head.warning_presets.unwrap_or_default(),
             entries,
         })
     }

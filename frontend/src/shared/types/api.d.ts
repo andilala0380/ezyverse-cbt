@@ -426,6 +426,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/participants/{pid}/warn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Peringatkan*: teguran tampil di layar siswa sampai ia menekan *Saya Mengerti* (PRC-03). */
+        post: operations["warn_participant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/media": {
         parameters: {
             query?: never;
@@ -1237,6 +1254,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student/exams/{id}/warnings/{wid}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Saya Mengerti* pada teguran pengawas. */
+        post: operations["acknowledge_warning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ws/ticket": {
         parameters: {
             query?: never;
@@ -1283,6 +1317,14 @@ export interface components {
         AcademicYearsResponse: {
             /** @description Belum dihapus, nama menurun (terbaru dulu). */
             items: components["schemas"]["AcademicYearResponse"][];
+        };
+        /** @description `POST /student/exams/{id}/warnings/{wid}/ack`. */
+        AcknowledgeWarningResponse: {
+            /**
+             * Format: date-time
+             * @description Waktu server saat *Saya Mengerti* pertama kali diterima.
+             */
+            acknowledged_at: string;
         };
         /** @description Body `POST /admin/access/assignments` (Q-096). */
         AssignRequest: {
@@ -1813,6 +1855,11 @@ export interface components {
             started_at?: string | null;
             /** @description `terjadwal`, `berlangsung`, `diblokir`, atau `selesai`. */
             status: string;
+            /**
+             * @description Teguran pengawas yang belum dikonfirmasi, terlama lebih dulu, selama `berlangsung` atau
+             *     `diblokir`; selain itu kosong.
+             */
+            warnings: components["schemas"]["PendingWarningResponse"][];
         };
         ExamsResponse: {
             /** @description Ujian yang terlihat, urut waktu dibuat. */
@@ -2285,6 +2332,8 @@ export interface components {
              */
             strike_limit: number;
             summary: components["schemas"]["ParticipantSummaryResponse"];
+            /** @description Preset pesan teguran sekolah (SET-06) untuk *Peringatkan*. */
+            warning_presets: string[];
         };
         /** @description Satu wacana. */
         PassageResponse: {
@@ -2308,6 +2357,16 @@ export interface components {
             items: components["schemas"]["PassageResponse"][];
             /** @description `null` bila tidak ada halaman berikutnya. */
             next_cursor?: string | null;
+        };
+        /**
+         * @description Teguran yang belum dikonfirmasi (STU-11; ADR-0028). `id` sama dengan di event
+         *     `proctor_warning`.
+         */
+        PendingWarningResponse: {
+            id: string;
+            message: string;
+            /** Format: date-time */
+            sent_at: string;
         };
         /** @description Satu izin katalog (Q-095). */
         PermissionItem: {
@@ -3330,6 +3389,21 @@ export interface components {
              * @description Pelanggaran sejak blokir terakhir dibuka.
              */
             strikes: number;
+        };
+        WarnRequest: {
+            /**
+             * @description Preset atau pesan bebas; 1–300 karakter setelah dipangkas.
+             * @default
+             */
+            message?: string;
+        };
+        WarnResponse: {
+            id: string;
+            /**
+             * Format: date-time
+             * @description Waktu server.
+             */
+            sent_at: string;
         };
     };
     responses: never;
@@ -4456,6 +4530,44 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:monitor` pada ujian ini, `not_found` (`exam`, `participant`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    warn_participant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description ID peserta (`participant_id`). */
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WarnRequest"];
+            };
+        };
+        responses: {
+            /** @description Teguran tercatat dengan pelakunya dan dikirim sebagai `proctor_warning`; siswa yang sedang terputus menerimanya lewat `GET /student/exams/{id}/state`. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarnResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:warn` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`message`: `required`, `invalid`); `invalid_transition` (`details.status`) bila peserta tidak `berlangsung` atau `diblokir`. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -6643,7 +6755,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan selama `berlangsung` atau `diblokir`. */
+            /** @description State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan dan `warnings` teguran yang belum dikonfirmasi selama `berlangsung` atau `diblokir`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6724,6 +6836,40 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta; `validation_failed` bila body tidak valid atau lebih dari 4 KB; `invalid_transition` (`details.status`) bila peserta tidak sedang mengerjakan; `quota_exceeded` (429, `Retry-After`, `details.scope` = `violation`) setelah 60 laporan pelanggaran dan indikasi dalam 60 detik. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    acknowledge_warning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description ID teguran. */
+                wid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Waktu konfirmasi pertama; kiriman ulang tidak mengubahnya. Berlaku juga setelah ujian dikumpulkan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcknowledgeWarningResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta, (`warning`) bila bukan tegurannya. */
             default: {
                 headers: {
                     [name: string]: unknown;

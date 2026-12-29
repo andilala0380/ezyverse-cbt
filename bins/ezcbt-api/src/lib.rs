@@ -23,6 +23,7 @@ use api::monitoring::{self, MonitoringState};
 use api::passages::{self, PassageState};
 use api::photo_import::{self, PhotoImportState};
 use api::platform::{self, PlatformConsole, PlatformState};
+use api::proctoring::{self, ProctoringState};
 use api::question_bank::{self, PackageState, QuestionState};
 use api::question_import::{self, QuestionImportState};
 use api::router::router;
@@ -50,6 +51,7 @@ use application::media_url::MediaUrls;
 use application::monitoring::MonitorExam;
 use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
+use application::proctoring::ProctorParticipants;
 use application::progress::{ProgressLog, PublishProgress};
 use application::question_bank::import::StartQuestionImport;
 use application::question_bank::packages::ManagePackages;
@@ -78,7 +80,7 @@ use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses,
     PgDeviceRequests, PgExamTypes, PgExams, PgLoginAttempts, PgMediaAssets, PgMonitoring,
     PgParticipants, PgPassages, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers,
-    PgPolicyModeStore, PgPool, PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms,
+    PgPolicyModeStore, PgPool, PgProctoring, PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms,
     PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStaff, PgStudentExams, PgStudents,
     PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
 };
@@ -390,6 +392,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let proctoring_state = ProctoringState::new(
+        ProctorParticipants::new(
+            PgExams::new(pool.clone()),
+            PgProctoring::new(pool.clone()),
+            DragonflyPublisher::new(dragonfly.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let answer_review_state = AnswerReviewState::new(
         ReviewAnswers::new(
             PgExams::new(pool.clone()),
@@ -453,6 +464,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(exams::routes(exam_state))
         .merge(devices::routes(device_state))
         .merge(monitoring::routes(monitoring_state))
+        .merge(proctoring::routes(proctoring_state))
         .merge(answer_review::routes(answer_review_state))
         .merge(student::routes(student_exam_state))
         .merge(realtime_routes)

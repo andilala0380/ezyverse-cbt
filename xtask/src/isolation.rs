@@ -306,6 +306,7 @@ mod tests {
                 "exam_session_windows",
                 "exam_types",
                 "exam_violations",
+                "exam_warnings",
                 "exams",
                 "idempotency_keys",
                 "impersonation_sessions",

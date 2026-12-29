@@ -34,6 +34,7 @@ export function sampleResponse(
   return {
     server_now: "2026-12-29T01:00:00Z",
     strike_limit: 5,
+    warning_presets: [],
     presence_available: true,
     summary: {
       total: 0,

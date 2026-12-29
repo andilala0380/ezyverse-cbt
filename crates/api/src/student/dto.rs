@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use application::media_url::MediaUrls;
 use application::ports::participants::Report;
 use application::ports::student_exams::{
-    AnswerDraft, AnswerResult, PaperPart, PaperPassage, PaperQuestion, SavedAnswer,
+    AnswerDraft, AnswerResult, PaperPart, PaperPassage, PaperQuestion, PendingWarning, SavedAnswer,
 };
 use application::student_exams::{
     ExamState, IndicatorReceipt, ListedExam, ParticipantPaper, SavedVersion, Started, Submitted,
@@ -148,6 +148,9 @@ pub struct ExamStateResponse {
     pub deadline: Option<String>,
     /// Jawaban tersimpan urut nomor soal, selama `berlangsung` atau `diblokir`; selain itu kosong.
     pub answers: Vec<SavedAnswerResponse>,
+    /// Teguran pengawas yang belum dikonfirmasi, terlama lebih dulu, selama `berlangsung` atau
+    /// `diblokir`; selain itu kosong.
+    pub warnings: Vec<PendingWarningResponse>,
     /// Waktu server saat respons dibuat; klien menghitung selisih jamnya darinya (FE §11.2).
     #[schema(format = DateTime)]
     pub server_now: String,
@@ -165,7 +168,48 @@ impl ExamStateResponse {
                 .into_iter()
                 .map(SavedAnswerResponse::from)
                 .collect(),
+            warnings: state
+                .warnings
+                .into_iter()
+                .map(PendingWarningResponse::from)
+                .collect(),
             server_now: timestamp(now),
+        }
+    }
+}
+
+/// Teguran yang belum dikonfirmasi (STU-11; ADR-0028). `id` sama dengan di event
+/// `proctor_warning`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PendingWarningResponse {
+    pub id: String,
+    pub message: String,
+    #[schema(format = DateTime)]
+    pub sent_at: String,
+}
+
+impl From<PendingWarning> for PendingWarningResponse {
+    fn from(warning: PendingWarning) -> Self {
+        Self {
+            id: warning.id.to_string(),
+            message: warning.message,
+            sent_at: timestamp(warning.sent_at),
+        }
+    }
+}
+
+/// `POST /student/exams/{id}/warnings/{wid}/ack`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AcknowledgeWarningResponse {
+    /// Waktu server saat *Saya Mengerti* pertama kali diterima.
+    #[schema(format = DateTime)]
+    pub acknowledged_at: String,
+}
+
+impl AcknowledgeWarningResponse {
+    pub fn new(at: OffsetDateTime) -> Self {
+        Self {
+            acknowledged_at: timestamp(at),
         }
     }
 }

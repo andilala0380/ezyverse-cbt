@@ -459,6 +459,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("exams:monitor"),
     ),
     (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/participants/{pid}/warn",
+        Expect::Perm("participants:warn"),
+    ),
+    (
         Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
@@ -501,6 +506,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     (
         Verb::Post,
         "/api/v1/student/exams/{id}/indicators",
+        Expect::Perm("exams:take"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/student/exams/{id}/warnings/{wid}/ack",
         Expect::Perm("exams:take"),
     ),
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
@@ -1295,21 +1305,25 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
         }
         (Verb::Get, "/api/v1/admin/exams/{id}/participants/{pid}/answers") => {
             let exam = running_exam(env, who).await;
-            let participant: Option<String> = sqlx::query_scalar(
-                "SELECT id::text FROM exam_participants
-                  WHERE tenant_id = $1::uuid AND exam_id = $2::uuid",
-            )
-            .bind(A)
-            .bind(&exam)
-            .fetch_optional(&mut env.superuser().await)
-            .await
-            .expect("peserta");
-            let participant = participant.unwrap_or_default();
+            let participant = running_participant(env, &exam).await;
             env.send(empty(request(
                 route.verb,
                 &format!("/api/v1/admin/exams/{exam}/participants/{participant}/answers"),
                 access,
             )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/exams/{id}/participants/{pid}/warn") => {
+            let exam = running_exam(env, who).await;
+            let participant = running_participant(env, &exam).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/exams/{exam}/participants/{participant}/warn"),
+                    access,
+                ),
+                &json!({ "message": "Uji otorisasi." }),
+            ))
             .await
         }
         // Permintaan yang tidak ada dilewati, bukan galat.
@@ -1428,6 +1442,30 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                     "occurred_at": "2026-12-23T08:00:00Z",
                 }),
             ))
+            .await
+        }
+        (Verb::Post, "/api/v1/student/exams/{id}/warnings/{wid}/ack") => {
+            let exam = running_exam(env, who).await;
+            let warning: Option<String> = sqlx::query_scalar(
+                "INSERT INTO exam_warnings (tenant_id, id, exam_id, participant_id, message,
+                                            created_by)
+                 SELECT p.tenant_id, gen_random_uuid(), p.exam_id, p.id, 'Uji otorisasi.', s.user_id
+                   FROM exam_participants p
+                   JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id
+                  WHERE p.tenant_id = $1::uuid AND p.exam_id = $2::uuid
+                 RETURNING id::text",
+            )
+            .bind(A)
+            .bind(&exam)
+            .fetch_optional(&mut env.superuser().await)
+            .await
+            .expect("teguran");
+            let warning = warning.unwrap_or_default();
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/student/exams/{exam}/warnings/{warning}/ack"),
+                access,
+            )))
             .await
         }
         // Rute lain tanpa parameter path dan tanpa body.
@@ -1653,6 +1691,20 @@ async fn running_exam(env: &Env, who: Option<&Login>) -> String {
         .expect("peserta berlangsung");
     }
     exam
+}
+
+/// Peserta [`running_exam`]; kosong bila ujiannya tanpa peserta.
+async fn running_participant(env: &Env, exam: &str) -> String {
+    let participant: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM exam_participants
+          WHERE tenant_id = $1::uuid AND exam_id = $2::uuid",
+    )
+    .bind(A)
+    .bind(exam)
+    .fetch_optional(&mut env.superuser().await)
+    .await
+    .expect("peserta");
+    participant.unwrap_or_default()
 }
 
 /// Soal uraian di paket ujian itu dan di paper semua pesertanya.

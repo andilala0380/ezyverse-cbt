@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exam_warnings\n                  SET acknowledged_at = COALESCE(acknowledged_at, clock_timestamp())\n                WHERE tenant_id = $1 AND participant_id = $2 AND id = $3\n            RETURNING acknowledged_at AS \"acknowledged_at!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "acknowledged_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_warnings",
+            "name": "acknowledged_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9079d072aa36289a25fbb6a76e6bad5dbc580a48f641e3eba155e9a336164ab9"
+}

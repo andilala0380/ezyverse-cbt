@@ -115,6 +115,7 @@ function state(over: Partial<ExamState> = {}): ExamState {
     deadline,
     server_now,
     answers: [],
+    warnings: [],
     ...over,
   };
 }

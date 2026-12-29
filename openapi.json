@@ -1683,6 +1683,72 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/participants/{pid}/warn": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "*Peringatkan*: teguran tampil di layar siswa sampai ia menekan *Saya Mengerti* (PRC-03).",
+        "operationId": "warn_participant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "description": "ID peserta (`participant_id`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Teguran tercatat dengan pelakunya dan dikirim sebagai `proctor_warning`; siswa yang sedang terputus menerimanya lewat `GET /student/exams/{id}/state`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarnResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `participants:warn` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`message`: `required`, `invalid`); `invalid_transition` (`details.status`) bila peserta tidak `berlangsung` atau `diblokir`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/media": {
       "post": {
         "tags": [
@@ -4925,7 +4991,7 @@
         ],
         "responses": {
           "200": {
-            "description": "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan selama `berlangsung` atau `diblokir`.",
+            "description": "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan dan `warnings` teguran yang belum dikonfirmasi selama `berlangsung` atau `diblokir`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5065,6 +5131,62 @@
         ]
       }
     },
+    "/api/v1/student/exams/{id}/warnings/{wid}/ack": {
+      "post": {
+        "tags": [
+          "student"
+        ],
+        "summary": "*Saya Mengerti* pada teguran pengawas.",
+        "operationId": "acknowledge_warning",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "wid",
+            "in": "path",
+            "description": "ID teguran.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Waktu konfirmasi pertama; kiriman ulang tidak mengubahnya. Berlaku juga setelah ujian dikumpulkan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcknowledgeWarningResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta, (`warning`) bila bukan tegurannya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/ws/ticket": {
       "post": {
         "tags": [
@@ -5160,6 +5282,20 @@
               "$ref": "#/components/schemas/AcademicYearResponse"
             },
             "description": "Belum dihapus, nama menurun (terbaru dulu)."
+          }
+        }
+      },
+      "AcknowledgeWarningResponse": {
+        "type": "object",
+        "description": "`POST /student/exams/{id}/warnings/{wid}/ack`.",
+        "required": [
+          "acknowledged_at"
+        ],
+        "properties": {
+          "acknowledged_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu server saat *Saya Mengerti* pertama kali diterima."
           }
         }
       },
@@ -6304,6 +6440,7 @@
         "required": [
           "status",
           "answers",
+          "warnings",
           "server_now"
         ],
         "properties": {
@@ -6345,6 +6482,13 @@
           "status": {
             "type": "string",
             "description": "`terjadwal`, `berlangsung`, `diblokir`, atau `selesai`."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingWarningResponse"
+            },
+            "description": "Teguran pengawas yang belum dikonfirmasi, terlama lebih dulu, selama `berlangsung` atau\n`diblokir`; selain itu kosong."
           }
         }
       },
@@ -7446,6 +7590,7 @@
         "required": [
           "server_now",
           "strike_limit",
+          "warning_presets",
           "presence_available",
           "summary",
           "participants"
@@ -7474,6 +7619,13 @@
           },
           "summary": {
             "$ref": "#/components/schemas/ParticipantSummaryResponse"
+          },
+          "warning_presets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Preset pesan teguran sekolah (SET-06) untuk *Peringatkan*."
           }
         }
       },
@@ -7546,6 +7698,27 @@
               "null"
             ],
             "description": "`null` bila tidak ada halaman berikutnya."
+          }
+        }
+      },
+      "PendingWarningResponse": {
+        "type": "object",
+        "description": "Teguran yang belum dikonfirmasi (STU-11; ADR-0028). `id` sama dengan di event\n`proctor_warning`.",
+        "required": [
+          "id",
+          "message",
+          "sent_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -10027,6 +10200,35 @@
             "type": "integer",
             "format": "int64",
             "description": "Pelanggaran sejak blokir terakhir dibuka."
+          }
+        }
+      },
+      "WarnRequest": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Preset atau pesan bebas; 1–300 karakter setelah dipangkas.",
+            "default": "",
+            "maxLength": 300,
+            "minLength": 1
+          }
+        }
+      },
+      "WarnResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "sent_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Waktu server."
           }
         }
       }

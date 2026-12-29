@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT now() AS \"now!\",\n                      (SELECT strike_limit FROM tenant_settings\n                        WHERE tenant_id = $1) AS strike_limit,\n                      (SELECT warning_presets FROM tenant_settings\n                        WHERE tenant_id = $1) AS warning_presets,\n                      (SELECT count(*)\n                         FROM exam_questions eq\n                         JOIN questions q ON q.tenant_id = eq.tenant_id AND q.id = eq.question_id\n                        WHERE eq.tenant_id = $1 AND eq.exam_id = $2\n                          AND q.deleted_at IS NULL) AS \"question_count!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "now!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "strike_limit",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "warning_presets",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "question_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "8ebcb2c42180047e3e164754ccc1a55eadefdcacf099b5b0897504c771e6ef47"
+}
