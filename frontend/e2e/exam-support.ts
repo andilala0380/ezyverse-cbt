@@ -80,6 +80,16 @@ export async function enterExam(
   await page.getByRole("button", { name: /^(Mulai|Lanjutkan) Ujian$/ }).click();
 }
 
+/** Memilih opsi ke-`option` di setiap soal, mulai dari soal pertama. */
+export async function answerAll(page: Page, option: number): Promise<void> {
+  await page.getByRole("button", { name: /^Soal 1,/ }).click();
+  for (let number = 1; number <= TOTAL; number++) {
+    await expect(page.getByText(`Soal ${number} dari ${TOTAL}`)).toBeVisible();
+    await page.getByRole("radio").nth(option).click();
+    if (number < TOTAL) await page.getByRole("button", { name: "Berikutnya" }).click();
+  }
+}
+
 /** Setelah halaman dimuat ulang, soal tertutup sampai siswa masuk layar penuh lagi (Q-152 a). */
 export async function resumeExam(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Lanjutkan Ujian" }).click();
