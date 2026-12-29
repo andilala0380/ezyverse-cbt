@@ -1781,3 +1781,16 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **Hanya di klien:** selain aturan FE §10.4, layar mengambil snapshot tiap 30 detik walau tersambung, seperti v1.6. Tanpa perubahan server, tetapi indikator tidak muncul saat Dragonfly mati, angka bisa tertinggal 30 detik, dan daftar utuh terus dimuat ulang walau realtime sehat.
   - (d) **Hanya FE §10.4 apa adanya.** Paling kecil, tetapi PRD 7.4 tidak terpenuhi saat Dragonfly mati dengan WebSocket yang tetap tersambung.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
+
+## Q-164 · OPEN · 2026-12-29
+- Tugas: F2-02.2; memengaruhi F2-02.4 (dialog detail jawaban), F3-02 (koreksi esai)
+- Dokumen: PRD PRC-02 (urutan milik peserta, status benar/salah per soal), 3.3 (pengawas dari luar sekolah "tidak dapat melihat bank soal"), 9 (hak `exams:view`), QB-02; BE §13.1, §13.4; ADR-0006 (skor sebagian), ADR-0025 (`exams:monitor`); TASKLIST F2-02.4 ("kunci hanya tampil bagi staf")
+- Pertanyaan: (1) Siapa yang melihat kunci jawaban? Pengawas dan Proktor adalah staf, tetapi peran mereka sengaja tidak membuka bank soal, dan layar ini dipakai selama ujian berlangsung. (2) Apakah isi soal ikut dikirim? (3) Apa status soal yang skornya sebagian, belum dijawab, atau uraian? (4) Apa jawabannya untuk peserta yang belum mulai?
+- Fakta v1.6: layar pengawas menampilkan nomor soal, huruf opsi yang dipilih, tanda ragu-ragu, dan *Benar*, *Salah*, atau *Perlu penilaian*. Isi soal dan kunci tidak ditampilkan. PG Kompleks, Benar/Salah Majemuk, dan Menjodohkan yang benar sebagian ditandai *Salah*, walaupun mendapat skor.
+- Dampak bila salah: kunci jawaban tersebar ke pengawas luar saat ujian masih berjalan; atau status di layar bertentangan dengan nilai yang diterima siswa.
+- Opsi yang terlihat:
+  - (a) **Soal untuk semua pengawas, kunci hanya bagi yang berhak atas bank soalnya.** Izin `exams:monitor`, sama dengan daftar peserta. Respons berisi soal persis seperti paper siswa itu (urutan, opsi, wacana, gambar), jawabannya, tanda ragu-ragu, dan statusnya. **Kunci** hanya disertakan bila pemanggil juga berizin `questions:view` atas paket soal ujian itu; selain itu tidak dikirim sama sekali. Dengan peran bawaan: Operator dan Admin Sekolah melihat kunci, Pengawas dan Proktor tidak. **Status** dihitung fungsi penilaian yang sama dengan submit: `correct` (skor penuh), `partial` (skor sebagian), `wrong` (skor 0), `ungraded` (uraian yang dijawab), dan `null` (belum dijawab), beserta `points` dan `weight`. **Belum mulai:** 200 dengan daftar kosong. Soal yang dihapus dilewati, seperti di paper.
+  - (b) Seperti (a), tetapi kunci dikirim ke semua pemegang `exams:monitor`. Paling sederhana dan sesuai bunyi F2-02.4, tetapi pengawas luar memegang kunci selama ujian berlangsung.
+  - (c) Seperti v1.6: hanya nomor, jawaban, ragu-ragu, dan status; tanpa isi soal dan tanpa kunci. Paling tertutup, tetapi F2-02.4 (soal bergambar, rumus, dan kunci) harus diubah.
+- Catatan: di semua opsi, status *Benar* tetap memberi tahu pengawas bahwa jawaban siswa itu benar. PRC-02 memintanya.
+- Jawaban:
