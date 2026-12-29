@@ -1687,3 +1687,23 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Persis v1.6. Aturan import tidak berubah, tetapi bobot hilang dan kesalahan baca di atas tetap terjadi.
   - (c) Seperti (a), dan wacana dibuat lagi sebagai wacana saat diimpor. Import harus membuat wacana lewat `POST /admin/passages` sebelum mengirim soal, sehingga wacana bisa tersisa bila import dibatalkan atau gagal, dan duplikat wacana perlu aturan sendiri.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-157 · OPEN · 2026-12-29
+- Tugas: F2-11.1; memengaruhi F2-11.2 (keputusan pengawas), F2-05.1 (panel), F2-07 (notifikasi), F2-08.1 (linimasa)
+- Dokumen: PRD AUTH-04 (pindah perangkat saat `berlangsung`/`diblokir` butuh izin, "dicatat sebagai indikasi bukan strike"), AUTH-05 ("ujian siswa hari itu"), AUTH-06, 7.3 (`device_event`), 8 (`device_change_requests.kind`, `status`, `expires_at`, `used_at`; tabel `devices`); BE §8.1, §8.4 (skrip `claim`); Q-054, Q-092; v1.6 `auth_device.go`
+- Pertanyaan: (1) PRD dan v1.6 meminta izin setiap kali siswa pindah perangkat saat ujian, sedangkan skrip BE §8.4 hanya bila perangkat lama masih terhubung (`presence` ada). Mana yang berlaku saat perangkat lama mati atau offline? (2) Perangkat mana yang dianggap perangkat ujian, dan apa yang melepasnya? (3) Kapan permintaan pindah perangkat dibuat? (4) Apa arti "ujian hari itu"? (5) Kolom tabel dan nilai `status` selain yang tertulis di PRD 8? (6) Isi `device_event`? (7) Apakah tiga kode galat baru masuk `login_logs`, padahal halaman login mencoba ulang tiap 5 detik?
+- Dampak bila salah: siswa dapat memutus jaringan lalu melanjutkan ujian di perangkat lain tanpa diketahui pengawas; atau siswa yang perangkatnya rusak tertahan tanpa cara meminta izin; `login_logs` penuh oleh percobaan ulang; notifikasi dan panel pengawas dibangun di atas bentuk yang berubah.
+- Opsi yang terlihat:
+  - (a)
+    - **Kapan izin diperlukan** (PRD AUTH-04, v1.6): selama peserta `berlangsung` atau `diblokir`, login dari perangkat selain perangkat ujiannya selalu butuh izin, juga saat perangkat lama offline. Di luar ujian aturannya tetap: ditolak `account_in_use` hanya selama perangkat lama terhubung. Dicatat sebagai ADR karena mengubah skrip BE §8.4.
+    - **Perangkat ujian** = perangkat sesi terakhir siswa. Login ulang di perangkat yang sama selalu boleh. Keluar akun sendiri tidak melepasnya; *Keluarkan sesi lama* oleh staf (F2-11.2) melepasnya.
+    - **Permintaan `device_change`** dibuat otomatis saat login pertama dari perangkat lain itu, lalu dijawab `device_approval_pending`. **`login_reset`** dibuat hanya dengan `request_reset: true`.
+    - **`request_state_of`** membaca permintaan terakhir untuk peserta dan perangkat itu: menunggu → kode menunggu; disetujui dan belum lewat 15 menit → login diteruskan; ditolak → `device_request_rejected` bila `auto_retry`, selain itu boleh meminta lagi; sudah dipakai, kedaluwarsa, atau tidak ada → seperti belum pernah meminta. `auto_retry` tidak pernah membuat permintaan.
+    - **Sekali pakai**: `used_at` diisi dalam transaksi yang sama dengan sesi baru.
+    - **Ujian hari itu**: ujian yang diikuti siswa, belum `selesai`, dan jendela sesinya menyentuh tanggal hari ini di zona waktu tenant serta belum berakhir; bila lebih dari satu, yang mulai paling awal. Peserta yang sedang ujian memakai ujian itu.
+    - **`device_change_requests`**: `id`, `tenant_id`, `exam_id`, `participant_id`, `user_id`, `kind`, `status` (`pending`, `approved`, `rejected`), `device_id`, `device_label`, `previous_device_label`, `ip`, `requested_at`, `decided_by`, `decided_at`, `reason`, `expires_at`, `used_at`; RLS tenant; paling banyak satu `pending` per peserta dan perangkat. Baris ini sekaligus menjadi catatan indikasinya di Laporan Pelanggaran. Tabel `devices` tidak dibuat; identitas perangkat sudah ada di `sessions`.
+    - **`device_event`** ke `staff` dan, bila ada ujiannya, `exam:{id}:staff`: `{kind, student_id, student_name, class_name, exam_id, participant_id, device_label, previous_device_label}`; `kind` = `account_in_use`, `approval_requested`, `reset_requested`, atau `switched`. `account_in_use` paling banyak sekali per menit per siswa, seperti v1.6.
+    - **`login_logs`**: ketiga kode baru dicatat. Percobaan ulang `auto_retry` yang hasilnya masih menunggu tidak dicatat.
+  - (b) Seperti (a), tetapi izin hanya diperlukan selama perangkat lama masih terhubung, persis skrip BE §8.4. Siswa yang perangkatnya mati langsung bisa pindah, tetapi siswa juga bisa memutus jaringan, menunggu 45 detik, lalu pindah tanpa izin.
+  - (c) Seperti (a), tetapi "ujian hari itu" hanya ujian yang jendela sesinya sedang terbuka, persis v1.6. Siswa yang tertahan sebelum ujian mulai dijawab `login_reset_unavailable`.
+- Jawaban:
