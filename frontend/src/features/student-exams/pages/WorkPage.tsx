@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate, useParams } from "react-router";
 
+import type { AnswerValue } from "@/shared/lib/answer-value";
 import { errorMessage } from "@/shared/lib/api-client";
 import { cn } from "@/shared/lib/cn";
 import type { LocalExam, LocalReport } from "@/shared/lib/offline";
@@ -57,7 +58,7 @@ import { StudentBadge } from "../work/StudentBadge";
 import { useAntiCheat } from "../work/use-anticheat";
 import { useExamMedia } from "../work/use-exam-media";
 import { type FinishResult, useFinish } from "../work/use-finish";
-import { type AnswerValue, isAnswered, pickByLetter } from "../work/value";
+import { isAnswered, pickByLetter } from "../work/value";
 import { ZoomButtons } from "../work/ZoomButtons";
 
 /** Uraian dikirim 1 detik setelah berhenti mengetik (Q-149). */

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import type { AnswerValue } from "@/shared/lib/answer-value";
+
 import type { PaperQuestion } from "../api";
 
-import { type AnswerValue, isAnswered, pickByLetter, setEntry, toggleChoice } from "./value";
+import { isAnswered, pickByLetter, setEntry, toggleChoice } from "./value";
 
 const part = (id: string) => ({ id, content: id });
 const question = (type: string): PaperQuestion => ({

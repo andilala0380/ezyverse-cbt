@@ -1,9 +1,7 @@
-// Bentuk `value` jawaban per tipe soal (Q-145): ID opsi, daftar ID opsi, peta pernyataan → benar/salah,
-// peta kiri → indeks kanan, atau teks uraian. `null` = jawaban dikosongkan.
-import type { PaperQuestion } from "../api";
+// Perubahan jawaban di halaman pengerjaan; bentuknya di `shared/lib/answer-value` (Q-145).
+import { type AnswerValue, choicesOf, entriesOf } from "@/shared/lib/answer-value";
 
-export type AnswerValue =
-  string | string[] | Record<string, boolean> | Record<string, number> | null;
+import type { PaperQuestion } from "../api";
 
 /** Batas panjang uraian di server (Q-145). */
 export const ESSAY_MAX = 50_000;
@@ -13,20 +11,6 @@ export function isAnswered(value: AnswerValue): boolean {
   if (value === null) return false;
   if (typeof value === "string") return value.trim() !== "";
   return (Array.isArray(value) ? value : Object.keys(value)).length > 0;
-}
-
-export function textOf(value: AnswerValue): string {
-  return typeof value === "string" ? value : "";
-}
-
-export function choicesOf(value: AnswerValue): string[] {
-  return Array.isArray(value) ? value : [];
-}
-
-export function entriesOf<T extends boolean | number>(value: AnswerValue): Record<string, T> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, T>)
-    : {};
 }
 
 /** Menambah atau melepas satu opsi PG Kompleks; tanpa opsi terpilih = `null`. */
@@ -45,11 +29,6 @@ export function setEntry<T extends boolean | number>(
   const next = Object.entries(entriesOf<T>(value)).filter(([key]) => key !== id);
   if (entry !== undefined) next.push([id, entry]);
   return next.length > 0 ? (Object.fromEntries(next) as AnswerValue) : null;
-}
-
-/** Huruf opsi: 0 → A. */
-export function letter(index: number): string {
-  return String.fromCharCode(65 + index);
 }
 
 /** Jawaban setelah menekan A–E, atau `undefined` bila huruf itu tidak berlaku untuk soal ini. */
