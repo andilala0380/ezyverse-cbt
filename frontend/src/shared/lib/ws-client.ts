@@ -6,7 +6,8 @@ export type ClientFrame =
   { kind: "ping" } | { kind: "subscribe"; topic: string } | { kind: "unsubscribe"; topic: string };
 
 export type ServerMessage =
-  { kind: "event"; topic: string; seq: number; event: unknown } | { kind: "reconnect_hint" };
+  /** `seq` null: event di luar urutan kanal (`progress_batch`, ADR-0026). */
+  { kind: "event"; topic: string; seq: number | null; event: unknown } | { kind: "reconnect_hint" };
 
 export type WsCodec = {
   encode: (frame: ClientFrame) => string;
@@ -132,9 +133,11 @@ export class WsClient {
       this.reconnectNow(Math.round(this.random() * RECONNECT_HINT_MAX_MS));
       return;
     }
-    const last = this.lastSeq.get(msg.topic);
-    this.lastSeq.set(msg.topic, msg.seq);
-    if (last !== undefined && msg.seq !== last + 1) this.opts.onSnapshot(msg.topic);
+    if (msg.seq !== null) {
+      const last = this.lastSeq.get(msg.topic);
+      this.lastSeq.set(msg.topic, msg.seq);
+      if (last !== undefined && msg.seq !== last + 1) this.opts.onSnapshot(msg.topic);
+    }
     this.opts.onEvent(msg.topic, msg.event);
   }
 

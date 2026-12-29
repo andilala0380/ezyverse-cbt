@@ -107,6 +107,20 @@ describe("WsClient", () => {
     client.stop();
   });
 
+  it("seq null diteruskan tanpa mengganggu urutan seq", async () => {
+    const { client, last, events, snapshots } = setup();
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    last().open();
+    const topic = "exam:e1:staff";
+    last().receive({ kind: "event", topic, seq: 10, event: "a" });
+    last().receive({ kind: "event", topic, seq: null, event: "progres" });
+    last().receive({ kind: "event", topic, seq: 11, event: "b" });
+    expect(snapshots).toEqual([]);
+    expect(events.map(([, e]) => e)).toEqual(["a", "progres", "b"]);
+    client.stop();
+  });
+
   it("putus: reconnect dengan backoff, kirim ulang langganan, lalu snapshot", async () => {
     const { client, sockets, last, snapshots } = setup();
     client.start();
