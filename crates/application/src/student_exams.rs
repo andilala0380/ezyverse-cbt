@@ -55,6 +55,7 @@ use crate::ports::student_exams::{
     AnswerDraft, AnswerResult, Paper, ReportRateLimiter, SaveOutcome, SavedAnswer, StudentExam,
     StudentExamPortError, StudentExamStore, TokenAttempts,
 };
+use crate::progress::ProgressLog;
 use crate::upload_job::request_hash;
 
 impl From<StudentExamPortError> for AppError {
@@ -221,6 +222,7 @@ pub struct TakeExams<S, P, T, R, E, A> {
     attempts: T,
     reports: R,
     events: E,
+    progress: ProgressLog,
     authorizer: A,
 }
 
@@ -239,6 +241,7 @@ where
         attempts: T,
         reports: R,
         events: E,
+        progress: ProgressLog,
         authorizer: A,
     ) -> Self {
         Self {
@@ -247,6 +250,7 @@ where
             attempts,
             reports,
             events,
+            progress,
             authorizer,
         }
     }
@@ -346,7 +350,15 @@ where
             .save_answers(who.tenant, participant, exam_time(&exam), now, answers)
             .await?
         {
-            SaveOutcome::Done(results) => Ok(results),
+            SaveOutcome::Done(results) => {
+                if results
+                    .iter()
+                    .any(|result| matches!(result, AnswerResult::Saved { applied: true, .. }))
+                {
+                    self.progress.changed(who.tenant, participant);
+                }
+                Ok(results)
+            }
             SaveOutcome::Invalid { from } => Err(not_running(from)),
             SaveOutcome::TimeOver => Err(conflict(ConflictCode::TimeOver)),
             SaveOutcome::NotFound => Err(AppError::not_found(ENTITY)),
@@ -984,7 +996,7 @@ mod tests {
     }
 
     fn take(fake: &Fake) -> TakeExams<&Fake, &Fake, &Fake, &Fake, &Fake, &Fake> {
-        TakeExams::new(fake, fake, fake, fake, fake, fake)
+        TakeExams::new(fake, fake, fake, fake, fake, ProgressLog::default(), fake)
     }
 
     /// Peserta `berlangsung` dengan laporan berhasil dicatat.
@@ -1461,6 +1473,41 @@ mod tests {
             extension_minutes: 0,
         };
         assert_eq!(*fake.saves.lock().unwrap(), vec![(time, at(NOW), 2)]);
+    }
+
+    #[tokio::test]
+    async fn hanya_jawaban_yang_berubah_dicatat_sebagai_progres() {
+        for (result, count) in [
+            (
+                AnswerResult::Saved {
+                    applied: true,
+                    version: 2,
+                },
+                1,
+            ),
+            (
+                AnswerResult::Saved {
+                    applied: false,
+                    version: 9,
+                },
+                0,
+            ),
+            (AnswerResult::InvalidValue, 0),
+        ] {
+            let fake = saving(SaveOutcome::Done(vec![result]));
+            let log = ProgressLog::default();
+            TakeExams::new(&fake, &fake, &fake, &fake, &fake, log.clone(), &fake)
+                .save_answers(&who(), EXAM, vec![draft(60)], at(NOW))
+                .await
+                .expect("tersimpan");
+            assert_eq!(
+                log.pending(),
+                vec![(TENANT, PARTICIPANT); count],
+                "{result:?}"
+            );
+            // Simpan jawaban sendiri tidak menerbitkan apa pun.
+            assert_eq!(*fake.published.lock().unwrap(), []);
+        }
     }
 
     #[tokio::test]
