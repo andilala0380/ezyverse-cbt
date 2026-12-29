@@ -392,6 +392,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seluruh peserta satu ujian untuk Live Monitoring (PRC-01), tanpa paginasi (ADR-0025). */
+        get: operations["list_participants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/media": {
         parameters: {
             query?: never;
@@ -2003,6 +2020,55 @@ export interface components {
              */
             file: string;
         };
+        /** @description Seorang peserta di layar pengawas. */
+        MonitoredParticipantResponse: {
+            /**
+             * Format: int32
+             * @description Soal yang jawabannya tidak kosong.
+             */
+            answered: number;
+            class_id: string;
+            /** @description Kode kelas. */
+            class_name: string;
+            /**
+             * Format: date-time
+             * @description Tenggat yang sama dengan layar siswa, hanya selama `berlangsung` atau `diblokir`.
+             */
+            deadline?: string | null;
+            /**
+             * Format: int32
+             * @description Soal bertanda ragu-ragu.
+             */
+            doubtful: number;
+            /** Format: date-time */
+            finished_at?: string | null;
+            /** Format: int64 */
+            focus_indicators: number;
+            name: string;
+            nisn?: string | null;
+            /** @description Sedang tersambung; `null` bila tidak diketahui (`presence_available` = `false`). */
+            online?: boolean | null;
+            /** @description `null` bila siswa belum punya baris peserta; event dicocokkan lewat `student_id`. */
+            participant_id?: string | null;
+            /** Format: int32 */
+            question_count: number;
+            room_name?: string | null;
+            session_slot_name?: string | null;
+            /** Format: date-time */
+            started_at?: string | null;
+            /**
+             * @description `terjadwal` (belum masuk), `sudah_login`, `berlangsung`, `diblokir`, atau `selesai`.
+             * @example berlangsung
+             */
+            status: string;
+            /**
+             * Format: int64
+             * @description Strike sejak buka blokir terakhir.
+             */
+            strikes: number;
+            student_id: string;
+            username: string;
+        };
         /** @description Satu paket soal. */
         PackageResponse: {
             /**
@@ -2161,6 +2227,32 @@ export interface components {
              *     punya foto.
              */
             photo_url?: string | null;
+        };
+        /** @description Jumlah peserta per status setelah saringan `class_id` dan `q`, sebelum saringan `status`. */
+        ParticipantSummaryResponse: {
+            berlangsung: number;
+            diblokir: number;
+            selesai: number;
+            sudah_login: number;
+            terjadwal: number;
+            total: number;
+        };
+        ParticipantsResponse: {
+            /** @description Urut kelas lalu nama. */
+            participants: components["schemas"]["MonitoredParticipantResponse"][];
+            /** @description `false` bila status masuk siswa tidak diketahui; yang belum mulai tampil `terjadwal`. */
+            presence_available: boolean;
+            /**
+             * Format: date-time
+             * @description Jam server; acuan sisa waktu terhadap `deadline`.
+             */
+            server_now: string;
+            /**
+             * Format: int64
+             * @description Batas strike tenant.
+             */
+            strike_limit: number;
+            summary: components["schemas"]["ParticipantSummaryResponse"];
         };
         /** @description Satu wacana. */
         PassageResponse: {
@@ -4232,6 +4324,47 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `devices:decide` pada ujian ini, `not_found` (`exam`), `validation_failed` (`request_ids`, `approve`, `Idempotency-Key`: `required` atau `invalid`; `reason`: `invalid`), `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_participants: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `terjadwal`, `sudah_login`, `berlangsung`, `diblokir`, atau `selesai`. Tidak memengaruhi
+                 *     `summary`.
+                 */
+                status?: string;
+                class_id?: string;
+                /** @description Potongan nama, NISN, atau nama pengguna, paling banyak 100 karakter. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Peserta terdaftar dan siapa pun yang sudah pernah mulai. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipantsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exams:monitor` pada ujian ini, `not_found` (`exam`), `validation_failed` (`status`, `class_id`, `q`: `invalid`). */
             default: {
                 headers: {
                     [name: string]: unknown;

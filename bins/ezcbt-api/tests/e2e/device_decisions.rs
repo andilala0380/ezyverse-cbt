@@ -33,7 +33,7 @@ fn key() -> String {
 }
 
 impl Room {
-    async fn staff(
+    pub(crate) async fn staff(
         &self,
         node: usize,
         who: &Login,

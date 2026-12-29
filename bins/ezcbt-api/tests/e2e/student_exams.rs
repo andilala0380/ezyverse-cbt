@@ -780,7 +780,13 @@ async fn pelanggaran_memblokir_indikasi_dan_rate_limit_laporan() {
     assert!((1..=60).contains(&retry), "{retry}");
 }
 
-async fn put_answer(env: &Env, who: &Login, exam: &str, question: &str, body: Value) -> Reply {
+pub(crate) async fn put_answer(
+    env: &Env,
+    who: &Login,
+    exam: &str,
+    question: &str,
+    body: Value,
+) -> Reply {
     call(
         env,
         Method::PUT,
@@ -999,7 +1005,7 @@ async fn jawaban_semua_tipe_tersimpan_berversi_dan_dilanjutkan() {
     assert_eq!(reply.body["answers"], json!([]), "{}", reply.body);
 }
 
-async fn submit(env: &Env, who: &Login, exam: &str, key: Option<&str>) -> Reply {
+pub(crate) async fn submit(env: &Env, who: &Login, exam: &str, key: Option<&str>) -> Reply {
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(format!("{STUDENT_EXAMS}/{exam}/submit"))

@@ -450,6 +450,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/exams/{id}/participants",
+        Expect::Perm("exams:monitor"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
     ),
@@ -1269,6 +1274,16 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             env.send(empty(request(
                 route.verb,
                 &format!("/api/v1/admin/exams/{exam}/device-requests"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Get, "/api/v1/admin/exams/{id}/participants") => {
+            let id = insert_package(env, who).await;
+            let exam = insert_exam(env, &id).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exams/{exam}/participants"),
                 access,
             )))
             .await

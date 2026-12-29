@@ -18,6 +18,7 @@ use api::master::slots::SlotState;
 use api::master::students::StudentState;
 use api::master::{self, MasterState};
 use api::media::{self, MediaState};
+use api::monitoring::{self, MonitoringState};
 use api::passages::{self, PassageState};
 use api::photo_import::{self, PhotoImportState};
 use api::platform::{self, PlatformConsole, PlatformState};
@@ -44,6 +45,7 @@ use application::master::slots::ManageSlots;
 use application::master::students::ManageStudents;
 use application::media::{DownloadMedia, UploadMedia};
 use application::media_url::MediaUrls;
+use application::monitoring::MonitorExam;
 use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::question_bank::import::StartQuestionImport;
@@ -71,11 +73,11 @@ use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses,
-    PgDeviceRequests, PgExamTypes, PgExams, PgLoginAttempts, PgMediaAssets, PgParticipants,
-    PgPassages, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool,
-    PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots,
-    PgSessionStore, PgStaff, PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory,
-    PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
+    PgDeviceRequests, PgExamTypes, PgExams, PgLoginAttempts, PgMediaAssets, PgMonitoring,
+    PgParticipants, PgPassages, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers,
+    PgPolicyModeStore, PgPool, PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms,
+    PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStaff, PgStudentExams, PgStudents,
+    PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -207,7 +209,7 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         sessions,
         DragonflyRevocations::new(dragonfly.clone()),
-        registry,
+        registry.clone(),
         DragonflyPublisher::new(dragonfly.clone()),
         Arc::clone(&tokens),
         PgSessionRoleStore::new(pool.clone()),
@@ -374,6 +376,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let monitoring_state = MonitoringState::new(
+        MonitorExam::new(
+            PgExams::new(pool.clone()),
+            PgMonitoring::new(pool.clone()),
+            registry,
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let student_exam_state = StudentExamState::new(
         TakeExams::new(
             PgStudentExams::new(pool.clone()),
@@ -417,6 +428,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(passages::routes(passage_state))
         .merge(exams::routes(exam_state))
         .merge(devices::routes(device_state))
+        .merge(monitoring::routes(monitoring_state))
         .merge(student::routes(student_exam_state))
         .merge(realtime_routes)
         .merge(platform::routes(platform_state));
