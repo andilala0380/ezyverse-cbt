@@ -180,7 +180,7 @@ impl<R: AccessReview, A: Authorizer> ReviewAccess<R, A> {
             target,
         };
         // Jenis sumber daya yang tidak sesuai action akan selalu ditolak dan menyesatkan.
-        if resource.kind() != action.resource {
+        if !action.resources.contains(&resource.kind()) {
             return Err(invalid(&["resource"]));
         }
         if !self.review.user_exists(who.tenant, cmd.user).await? {

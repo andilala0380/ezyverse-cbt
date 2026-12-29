@@ -353,7 +353,7 @@ pub fn evaluate(
             shadow: None,
         };
     }
-    if input.resource.kind() != input.action.resource {
+    if !input.action.resources.contains(&input.resource.kind()) {
         tracing::error!(
             action = input.action.key,
             resource = input.resource.kind().entity_type(),
@@ -485,7 +485,7 @@ mod tests {
         let policies = library.compose(&HashMap::new()).unwrap();
         let evaluation = evaluate(&engine, &policies, input);
         if input.principal.tenant == input.resource.tenant
-            && input.resource.kind() == input.action.resource
+            && input.action.resources.contains(&input.resource.kind())
         {
             let (request, entities, rbac) = build(input, Some(library.schema())).unwrap();
             let typed = decide(&engine, &request, &policies.enforce, &entities);

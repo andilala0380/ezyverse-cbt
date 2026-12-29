@@ -46,10 +46,15 @@ pub fn schema_text() -> String {
         } else {
             format!(" in [{}]", groups.join(", "))
         };
+        let resources: Vec<&str> = def
+            .resources
+            .iter()
+            .map(|kind| kind.entity_type())
+            .collect();
         out.push_str(&format!(
             "action \"{}\"{member_of}\n  appliesTo {{ principal: [User], resource: [{}], context: Ctx }};\n",
             def.key,
-            def.resource.entity_type()
+            resources.join(", ")
         ));
     }
     out

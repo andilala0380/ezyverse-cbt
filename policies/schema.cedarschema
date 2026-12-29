@@ -48,7 +48,7 @@ action "exams:monitor" in [Action::"proctoring_actions"]
 action "participants:warn" in [Action::"proctoring_actions", Action::"tenant_writes"]
   appliesTo { principal: [User], resource: [Participant], context: Ctx };
 action "participants:extend_time" in [Action::"proctoring_actions", Action::"tenant_writes"]
-  appliesTo { principal: [User], resource: [Participant], context: Ctx };
+  appliesTo { principal: [User], resource: [Participant, Exam], context: Ctx };
 action "administration:view" in [Action::"proctoring_actions"]
   appliesTo { principal: [User], resource: [Exam], context: Ctx };
 action "administration:update" in [Action::"proctoring_actions", Action::"tenant_writes"]

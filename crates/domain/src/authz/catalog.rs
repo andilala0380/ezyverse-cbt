@@ -7,9 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use super::ResourceKind::{
-    self, Exam as ExamRes, Participant, QuestionPackage, Tenant as TenantRes, User,
-};
+use super::ResourceKind;
 use super::ScopeType::{self, Class, Exam, ExamRoom, ExamSession, Subject, Tenant};
 use super::Sensitivity::{self, Locked, Normal, Sensitive};
 use crate::identity::UserRole;
@@ -22,23 +20,31 @@ pub struct PermissionDef {
     pub sensitivity: Sensitivity,
     /// Cakupan penugasan yang sah untuk izin ini.
     pub scopes: &'static [ScopeType],
-    /// Jenis sumber daya action Cedar (`appliesTo`, Q-065).
-    pub resource: ResourceKind,
+    /// Jenis sumber daya action Cedar (`appliesTo`, Q-065); lebih dari satu bila tindakannya juga
+    /// berlaku untuk seluruh ujian (ADR-0029).
+    pub resources: &'static [ResourceKind],
 }
 
 const fn p(
     key: &'static str,
     sensitivity: Sensitivity,
     scopes: &'static [ScopeType],
-    resource: ResourceKind,
+    resources: &'static [ResourceKind],
 ) -> PermissionDef {
     PermissionDef {
         key,
         sensitivity,
         scopes,
-        resource,
+        resources,
     }
 }
+
+const ON_TENANT: &[ResourceKind] = &[ResourceKind::Tenant];
+const ON_USER: &[ResourceKind] = &[ResourceKind::User];
+const ON_PACKAGE: &[ResourceKind] = &[ResourceKind::QuestionPackage];
+const ON_EXAM: &[ResourceKind] = &[ResourceKind::Exam];
+const ON_PARTICIPANT: &[ResourceKind] = &[ResourceKind::Participant];
+const ON_PARTICIPANT_OR_EXAM: &[ResourceKind] = &[ResourceKind::Participant, ResourceKind::Exam];
 
 const TENANT: &[ScopeType] = &[Tenant];
 const TENANT_CLASS: &[ScopeType] = &[Tenant, Class];
@@ -52,41 +58,47 @@ pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 /// dan dipakai juga di [`PERMISSIONS`], sehingga kunci tidak tersalin dan tidak dicari saat runtime.
 pub mod perm {
     use super::{
-        AUTHORING, EXAM_OWNED, EXAM_READ, ExamRes, Locked, Normal, PROCTORING, Participant,
-        PermissionDef, QuestionPackage, Sensitive, TENANT, TenantRes, User, p,
+        AUTHORING, EXAM_OWNED, EXAM_READ, Locked, Normal, ON_EXAM, ON_PACKAGE, ON_PARTICIPANT,
+        ON_PARTICIPANT_OR_EXAM, ON_TENANT, ON_USER, PROCTORING, PermissionDef, Sensitive, TENANT,
+        p,
     };
 
-    pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
-    pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, TenantRes);
-    pub const USERS_VIEW: &PermissionDef = &p("users:view", Normal, TENANT, TenantRes);
-    pub const USERS_MANAGE: &PermissionDef = &p("users:manage", Sensitive, TENANT, TenantRes);
-    pub const MASTER_VIEW: &PermissionDef = &p("master:view", Normal, TENANT, TenantRes);
-    pub const MASTER_MANAGE: &PermissionDef = &p("master:manage", Normal, TENANT, TenantRes);
+    pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, ON_TENANT);
+    pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, ON_TENANT);
+    pub const USERS_VIEW: &PermissionDef = &p("users:view", Normal, TENANT, ON_TENANT);
+    pub const USERS_MANAGE: &PermissionDef = &p("users:manage", Sensitive, TENANT, ON_TENANT);
+    pub const MASTER_VIEW: &PermissionDef = &p("master:view", Normal, TENANT, ON_TENANT);
+    pub const MASTER_MANAGE: &PermissionDef = &p("master:manage", Normal, TENANT, ON_TENANT);
     /// Sumber dayanya tenant, karena yang dibuat belum ada (Q-117); dipakai juga untuk upload media.
     pub const QUESTIONS_CREATE: &PermissionDef =
-        &p("questions:create", Normal, AUTHORING, TenantRes);
-    pub const QUESTIONS_VIEW: &PermissionDef =
-        &p("questions:view", Normal, AUTHORING, QuestionPackage);
+        &p("questions:create", Normal, AUTHORING, ON_TENANT);
+    pub const QUESTIONS_VIEW: &PermissionDef = &p("questions:view", Normal, AUTHORING, ON_PACKAGE);
     pub const QUESTIONS_UPDATE: &PermissionDef =
-        &p("questions:update", Normal, AUTHORING, QuestionPackage);
+        &p("questions:update", Normal, AUTHORING, ON_PACKAGE);
     pub const QUESTIONS_DELETE: &PermissionDef =
-        &p("questions:delete", Normal, AUTHORING, QuestionPackage);
-    pub const EXAMS_VIEW: &PermissionDef = &p("exams:view", Normal, EXAM_READ, ExamRes);
+        &p("questions:delete", Normal, AUTHORING, ON_PACKAGE);
+    pub const EXAMS_VIEW: &PermissionDef = &p("exams:view", Normal, EXAM_READ, ON_EXAM);
     /// Sumber dayanya tenant, karena ujian yang dibuat belum ada.
-    pub const EXAMS_CREATE: &PermissionDef = &p("exams:create", Normal, AUTHORING, TenantRes);
-    pub const EXAMS_UPDATE: &PermissionDef = &p("exams:update", Normal, EXAM_OWNED, ExamRes);
-    pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ExamRes);
-    pub const EXAMS_MONITOR: &PermissionDef = &p("exams:monitor", Normal, PROCTORING, ExamRes);
+    pub const EXAMS_CREATE: &PermissionDef = &p("exams:create", Normal, AUTHORING, ON_TENANT);
+    pub const EXAMS_UPDATE: &PermissionDef = &p("exams:update", Normal, EXAM_OWNED, ON_EXAM);
+    pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ON_EXAM);
+    pub const EXAMS_MONITOR: &PermissionDef = &p("exams:monitor", Normal, PROCTORING, ON_EXAM);
     pub const PARTICIPANTS_WARN: &PermissionDef =
-        &p("participants:warn", Normal, PROCTORING, Participant);
+        &p("participants:warn", Normal, PROCTORING, ON_PARTICIPANT);
+    pub const PARTICIPANTS_EXTEND_TIME: &PermissionDef = &p(
+        "participants:extend_time",
+        Normal,
+        PROCTORING,
+        ON_PARTICIPANT_OR_EXAM,
+    );
     /// Siswa mengikuti ujian (daftar dan mulai).
-    pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ExamRes);
-    pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, Participant);
-    pub const EXAMS_SUBMIT: &PermissionDef = &p("exams:submit", Normal, TENANT, Participant);
+    pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ON_EXAM);
+    pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, ON_PARTICIPANT);
+    pub const EXAMS_SUBMIT: &PermissionDef = &p("exams:submit", Normal, TENANT, ON_PARTICIPANT);
     /// Sumber dayanya ujian: reset login dapat diminta sebelum baris peserta ada (ADR-0022).
-    pub const DEVICES_DECIDE: &PermissionDef = &p("devices:decide", Normal, PROCTORING, ExamRes);
+    pub const DEVICES_DECIDE: &PermissionDef = &p("devices:decide", Normal, PROCTORING, ON_EXAM);
     pub const STUDENTS_END_SESSION: &PermissionDef =
-        &p("students:end_session", Normal, PROCTORING, User);
+        &p("students:end_session", Normal, PROCTORING, ON_USER);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -104,42 +116,42 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     // Pengawasan dan administrasi ujian.
     *perm::EXAMS_MONITOR,
     *perm::PARTICIPANTS_WARN,
-    p("participants:extend_time", Normal, PROCTORING, Participant),
-    p("administration:view", Normal, PROCTORING, ExamRes),
-    p("administration:update", Normal, PROCTORING, ExamRes),
-    p("violations:view", Normal, PROCTORING, ExamRes),
+    *perm::PARTICIPANTS_EXTEND_TIME,
+    p("administration:view", Normal, PROCTORING, ON_EXAM),
+    p("administration:update", Normal, PROCTORING, ON_EXAM),
+    p("violations:view", Normal, PROCTORING, ON_EXAM),
     // Tindakan proktor.
     *perm::DEVICES_DECIDE,
     *perm::STUDENTS_END_SESSION,
-    p("participants:unblock", Normal, PROCTORING, Participant),
-    p("participants:reopen", Normal, PROCTORING, Participant),
-    p("participants:kick", Normal, PROCTORING, Participant),
+    p("participants:unblock", Normal, PROCTORING, ON_PARTICIPANT),
+    p("participants:reopen", Normal, PROCTORING, ON_PARTICIPANT),
+    p("participants:kick", Normal, PROCTORING, ON_PARTICIPANT),
     p(
         "participants:force_submit",
         Sensitive,
         PROCTORING,
-        Participant,
+        ON_PARTICIPANT,
     ),
     // Hasil.
-    p("results:view", Normal, EXAM_READ, ExamRes),
-    p("results:grade", Normal, EXAM_OWNED, ExamRes),
-    p("results:recalculate", Sensitive, EXAM_OWNED, ExamRes),
-    p("exports:create", Sensitive, EXAM_READ, ExamRes),
+    p("results:view", Normal, EXAM_READ, ON_EXAM),
+    p("results:grade", Normal, EXAM_OWNED, ON_EXAM),
+    p("results:recalculate", Sensitive, EXAM_OWNED, ON_EXAM),
+    p("exports:create", Sensitive, EXAM_READ, ON_EXAM),
     // Data master, akun, dan kredensial siswa.
-    p("master:view", Normal, TENANT, TenantRes),
-    p("master:manage", Normal, TENANT, TenantRes),
-    p("accounts:unlock", Normal, TENANT, User),
+    p("master:view", Normal, TENANT, ON_TENANT),
+    p("master:manage", Normal, TENANT, ON_TENANT),
+    p("accounts:unlock", Normal, TENANT, ON_USER),
     *perm::USERS_VIEW,
-    p("credentials:reset", Sensitive, TENANT_CLASS, User),
-    p("credentials:decrypt", Locked, TENANT_CLASS, User),
+    p("credentials:reset", Sensitive, TENANT_CLASS, ON_USER),
+    p("credentials:decrypt", Locked, TENANT_CLASS, ON_USER),
     // Pengaturan sekolah, pengguna, kontrol akses, audit.
     *perm::USERS_MANAGE,
-    p("settings:view", Normal, TENANT, TenantRes),
-    p("settings:update", Sensitive, TENANT, TenantRes),
-    p("settings:security", Locked, TENANT, TenantRes),
+    p("settings:view", Normal, TENANT, ON_TENANT),
+    p("settings:update", Sensitive, TENANT, ON_TENANT),
+    p("settings:security", Locked, TENANT, ON_TENANT),
     *perm::ACCESS_REVIEW,
     *perm::ACCESS_MANAGE,
-    p("audit:view", Normal, TENANT, TenantRes),
+    p("audit:view", Normal, TENANT, ON_TENANT),
     // Siswa.
     *perm::EXAMS_TAKE,
     *perm::ANSWERS_SAVE,
