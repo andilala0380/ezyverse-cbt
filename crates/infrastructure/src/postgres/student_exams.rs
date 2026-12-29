@@ -25,7 +25,7 @@ use domain::participant::{ParticipantId, ParticipantStatus};
 use domain::question_bank::{PassageId, QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -141,6 +141,143 @@ fn part(id: Uuid, content: String) -> PaperPart {
     }
 }
 
+/// Paper peserta dari urutan tersimpannya, tanpa kunci.
+pub(super) async fn paper(
+    conn: &mut PgConnection,
+    tenant: TenantId,
+    participant: ParticipantId,
+) -> Result<Paper, StudentExamPortError> {
+    let orders = sqlx::query!(
+        r#"SELECT o.question_id, o.position, o.option_ids, o.pair_ids,
+                  q.type AS kind, q.content, q.passage_id,
+                  COALESCE((SELECT a.version FROM answers a
+                             WHERE a.tenant_id = o.tenant_id
+                               AND a.participant_id = o.participant_id
+                               AND a.question_id = o.question_id
+                               AND a.created_at = p.started_at), 0) AS "version!"
+             FROM participant_question_orders o
+             JOIN exam_participants p
+               ON p.tenant_id = o.tenant_id AND p.id = o.participant_id
+             JOIN questions q ON q.tenant_id = o.tenant_id AND q.id = o.question_id
+            WHERE o.tenant_id = $1 AND o.participant_id = $2 AND q.deleted_at IS NULL
+            ORDER BY o.position"#,
+        tenant.as_uuid(),
+        participant.as_uuid(),
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(port)?;
+    let ids: Vec<Uuid> = orders.iter().map(|o| o.question_id).collect();
+
+    let mut options: BTreeMap<Uuid, String> = BTreeMap::new();
+    for row in sqlx::query!(
+        "SELECT id, content FROM question_options
+          WHERE tenant_id = $1 AND question_id = ANY($2)",
+        tenant.as_uuid(),
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(port)?
+    {
+        options.insert(row.id, row.content);
+    }
+    let mut statements: Parts<PaperPart> = BTreeMap::new();
+    for row in sqlx::query!(
+        "SELECT question_id, id, content FROM question_statements
+          WHERE tenant_id = $1 AND question_id = ANY($2)
+          ORDER BY question_id, sort_order",
+        tenant.as_uuid(),
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(port)?
+    {
+        statements
+            .entry(row.question_id)
+            .or_default()
+            .push(part(row.id, row.content));
+    }
+    let mut left: Parts<PaperPart> = BTreeMap::new();
+    let mut right: BTreeMap<Uuid, String> = BTreeMap::new();
+    for row in sqlx::query!(
+        "SELECT question_id, id, left_content, right_content FROM question_pairs
+          WHERE tenant_id = $1 AND question_id = ANY($2)
+          ORDER BY question_id, sort_order",
+        tenant.as_uuid(),
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(port)?
+    {
+        right.insert(row.id, row.right_content);
+        left.entry(row.question_id)
+            .or_default()
+            .push(part(row.id, row.left_content));
+    }
+
+    let mut questions = Vec::with_capacity(orders.len());
+    let mut passage_order: Vec<Uuid> = Vec::new();
+    let mut seen = BTreeSet::new();
+    for order in orders {
+        if let Some(passage) = order.passage_id
+            && seen.insert(passage)
+        {
+            passage_order.push(passage);
+        }
+        questions.push(PaperQuestion {
+            id: QuestionId::from_uuid(order.question_id),
+            position: u32::try_from(order.position).map_err(port)?,
+            kind: QuestionType::parse(&order.kind).map_err(port)?,
+            content: order.content,
+            passage_id: order.passage_id.map(PassageId::from_uuid),
+            options: order
+                .option_ids
+                .iter()
+                .filter_map(|id| options.get(id).map(|c| part(*id, c.clone())))
+                .collect(),
+            statements: statements.remove(&order.question_id).unwrap_or_default(),
+            left: left.remove(&order.question_id).unwrap_or_default(),
+            right: order
+                .pair_ids
+                .iter()
+                .filter_map(|id| right.get(id).cloned())
+                .collect(),
+            version: order.version,
+        });
+    }
+
+    let mut passages: BTreeMap<Uuid, PaperPassage> = BTreeMap::new();
+    for row in sqlx::query!(
+        "SELECT id, title, content FROM passages
+          WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
+        tenant.as_uuid(),
+        &passage_order,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(port)?
+    {
+        passages.insert(
+            row.id,
+            PaperPassage {
+                id: PassageId::from_uuid(row.id),
+                title: row.title,
+                content: row.content,
+            },
+        );
+    }
+    Ok(Paper {
+        questions,
+        passages: passage_order
+            .iter()
+            .filter_map(|id| passages.remove(id))
+            .collect(),
+    })
+}
+
 impl StudentExamStore for PgStudentExams {
     async fn list(
         &self,
@@ -169,136 +306,9 @@ impl StudentExamStore for PgStudentExams {
         participant: ParticipantId,
     ) -> Result<Paper, StudentExamPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let orders = sqlx::query!(
-            r#"SELECT o.question_id, o.position, o.option_ids, o.pair_ids,
-                      q.type AS kind, q.content, q.passage_id,
-                      COALESCE((SELECT a.version FROM answers a
-                                 WHERE a.tenant_id = o.tenant_id
-                                   AND a.participant_id = o.participant_id
-                                   AND a.question_id = o.question_id
-                                   AND a.created_at = p.started_at), 0) AS "version!"
-                 FROM participant_question_orders o
-                 JOIN exam_participants p
-                   ON p.tenant_id = o.tenant_id AND p.id = o.participant_id
-                 JOIN questions q ON q.tenant_id = o.tenant_id AND q.id = o.question_id
-                WHERE o.tenant_id = $1 AND o.participant_id = $2 AND q.deleted_at IS NULL
-                ORDER BY o.position"#,
-            tenant.as_uuid(),
-            participant.as_uuid(),
-        )
-        .fetch_all(tx.conn())
-        .await
-        .map_err(port)?;
-        let ids: Vec<Uuid> = orders.iter().map(|o| o.question_id).collect();
-
-        let mut options: BTreeMap<Uuid, String> = BTreeMap::new();
-        for row in sqlx::query!(
-            "SELECT id, content FROM question_options
-              WHERE tenant_id = $1 AND question_id = ANY($2)",
-            tenant.as_uuid(),
-            &ids,
-        )
-        .fetch_all(tx.conn())
-        .await
-        .map_err(port)?
-        {
-            options.insert(row.id, row.content);
-        }
-        let mut statements: Parts<PaperPart> = BTreeMap::new();
-        for row in sqlx::query!(
-            "SELECT question_id, id, content FROM question_statements
-              WHERE tenant_id = $1 AND question_id = ANY($2)
-              ORDER BY question_id, sort_order",
-            tenant.as_uuid(),
-            &ids,
-        )
-        .fetch_all(tx.conn())
-        .await
-        .map_err(port)?
-        {
-            statements
-                .entry(row.question_id)
-                .or_default()
-                .push(part(row.id, row.content));
-        }
-        let mut left: Parts<PaperPart> = BTreeMap::new();
-        let mut right: BTreeMap<Uuid, String> = BTreeMap::new();
-        for row in sqlx::query!(
-            "SELECT question_id, id, left_content, right_content FROM question_pairs
-              WHERE tenant_id = $1 AND question_id = ANY($2)
-              ORDER BY question_id, sort_order",
-            tenant.as_uuid(),
-            &ids,
-        )
-        .fetch_all(tx.conn())
-        .await
-        .map_err(port)?
-        {
-            right.insert(row.id, row.right_content);
-            left.entry(row.question_id)
-                .or_default()
-                .push(part(row.id, row.left_content));
-        }
-
-        let mut questions = Vec::with_capacity(orders.len());
-        let mut passage_order: Vec<Uuid> = Vec::new();
-        let mut seen = BTreeSet::new();
-        for order in orders {
-            if let Some(passage) = order.passage_id
-                && seen.insert(passage)
-            {
-                passage_order.push(passage);
-            }
-            questions.push(PaperQuestion {
-                id: QuestionId::from_uuid(order.question_id),
-                position: u32::try_from(order.position).map_err(port)?,
-                kind: QuestionType::parse(&order.kind).map_err(port)?,
-                content: order.content,
-                passage_id: order.passage_id.map(PassageId::from_uuid),
-                options: order
-                    .option_ids
-                    .iter()
-                    .filter_map(|id| options.get(id).map(|c| part(*id, c.clone())))
-                    .collect(),
-                statements: statements.remove(&order.question_id).unwrap_or_default(),
-                left: left.remove(&order.question_id).unwrap_or_default(),
-                right: order
-                    .pair_ids
-                    .iter()
-                    .filter_map(|id| right.get(id).cloned())
-                    .collect(),
-                version: order.version,
-            });
-        }
-
-        let mut passages: BTreeMap<Uuid, PaperPassage> = BTreeMap::new();
-        for row in sqlx::query!(
-            "SELECT id, title, content FROM passages
-              WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
-            tenant.as_uuid(),
-            &passage_order,
-        )
-        .fetch_all(tx.conn())
-        .await
-        .map_err(port)?
-        {
-            passages.insert(
-                row.id,
-                PaperPassage {
-                    id: PassageId::from_uuid(row.id),
-                    title: row.title,
-                    content: row.content,
-                },
-            );
-        }
+        let paper = paper(tx.conn(), tenant, participant).await?;
         tx.commit().await.map_err(port)?;
-        Ok(Paper {
-            questions,
-            passages: passage_order
-                .iter()
-                .filter_map(|id| passages.remove(id))
-                .collect(),
-        })
+        Ok(paper)
     }
 
     async fn save_answers(

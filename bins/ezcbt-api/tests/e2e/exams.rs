@@ -117,7 +117,7 @@ pub(crate) fn window(slot: &str, starts_at: &str, ends_at: &str) -> Value {
     json!({ "session_slot_id": slot, "starts_at": starts_at, "ends_at": ends_at })
 }
 
-async fn role(env: &Env, key: &str) -> RoleId {
+pub(crate) async fn role(env: &Env, key: &str) -> RoleId {
     let id: Uuid =
         sqlx::query_scalar("SELECT id FROM roles WHERE tenant_id = $1::uuid AND key = $2")
             .bind(A)
@@ -129,7 +129,12 @@ async fn role(env: &Env, key: &str) -> RoleId {
 }
 
 /// Menugaskan `role` kepada `user` dengan cakupan non-tenant lewat store (API hanya cakupan tenant).
-async fn assign(env: &Env, user: &str, role: RoleId, scope: AssignmentScope) -> AssignOutcome {
+pub(crate) async fn assign(
+    env: &Env,
+    user: &str,
+    role: RoleId,
+    scope: AssignmentScope,
+) -> AssignOutcome {
     let assignment = NewAssignment {
         id: RoleAssignmentId::from_uuid(Uuid::now_v7()),
         user_id: UserId::from_uuid(Uuid::parse_str(user).expect("uuid")),
@@ -148,7 +153,7 @@ async fn assign(env: &Env, user: &str, role: RoleId, scope: AssignmentScope) -> 
         .expect("assign_role")
 }
 
-async fn pengawas(env: &Env) -> Login {
+pub(crate) async fn pengawas(env: &Env) -> Login {
     let id: String = sqlx::query_scalar(
         "SELECT id::text FROM users WHERE tenant_id = $1::uuid AND username = 'authz-pengawas'",
     )

@@ -134,7 +134,7 @@ pub(crate) async fn start(env: &Env, who: &Login, exam: &str, token: &str) -> Re
     .await
 }
 
-fn assert_code(reply: &Reply, status: StatusCode, code: &str) {
+pub(crate) fn assert_code(reply: &Reply, status: StatusCode, code: &str) {
     assert_eq!(reply.status, status, "{}", reply.body);
     assert_eq!(reply.body["code"], code, "{}", reply.body);
 }
@@ -281,7 +281,7 @@ fn parse_time(value: &Value) -> OffsetDateTime {
 }
 
 /// Semua kunci objek di `value`, rekursif.
-fn keys(value: &Value, out: &mut Vec<String>) {
+pub(crate) fn keys(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
             for (key, inner) in map {
@@ -295,7 +295,7 @@ fn keys(value: &Value, out: &mut Vec<String>) {
 }
 
 /// Satu soal per tipe, beserta kunci jawaban dan pembahasan yang tidak boleh sampai ke siswa.
-fn every_kind() -> Vec<Value> {
+pub(crate) fn every_kind() -> Vec<Value> {
     let choice = |kind: &str| {
         json!({
             "type": kind,
@@ -797,7 +797,7 @@ pub(crate) async fn put_answer(
     .await
 }
 
-async fn sync_answers(env: &Env, who: &Login, exam: &str, answers: Value) -> Reply {
+pub(crate) async fn sync_answers(env: &Env, who: &Login, exam: &str, answers: Value) -> Reply {
     call(
         env,
         Method::POST,
@@ -1019,7 +1019,7 @@ pub(crate) async fn submit(env: &Env, who: &Login, exam: &str, key: Option<&str>
 }
 
 /// ID opsi, pernyataan, atau sisi kiri berisi `content`.
-fn part_id(parts: &Value, content: &str) -> String {
+pub(crate) fn part_id(parts: &Value, content: &str) -> String {
     let part = parts
         .as_array()
         .expect("bagian")
@@ -1030,7 +1030,7 @@ fn part_id(parts: &Value, content: &str) -> String {
 
 /// Jawaban [`every_kind`]: PG, Benar/Salah, dan menjodohkan benar; PG Kompleks dan Benar/Salah
 /// Majemuk benar separuh; uraian diisi.
-fn scored_answer(question: &Value) -> Value {
+pub(crate) fn scored_answer(question: &Value) -> Value {
     let option = |content| part_id(&question["options"], content);
     match question["type"].as_str().expect("tipe") {
         "multiple_choice" => json!(option("Satu")),

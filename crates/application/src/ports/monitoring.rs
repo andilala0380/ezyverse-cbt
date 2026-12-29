@@ -9,12 +9,15 @@ use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::master::ClassId;
 use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::question_bank::QuestionId;
+use domain::scoring::ScoredQuestion;
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
 use super::identity::PortError;
 use super::realtime::ParticipantProgress;
+use super::student_exams::Paper;
 
 /// Galat adapter; isinya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -82,6 +85,30 @@ pub trait MonitoringStore: Send + Sync {
         exam: ExamId,
         query: &RosterQuery,
     ) -> impl Future<Output = Result<Roster, MonitoringPortError>> + Send;
+}
+
+/// Jawaban tersimpan satu soal beserta kunci dan bobotnya. Tanpa `Debug`: kunci tidak boleh masuk
+/// log.
+pub struct ReviewedAnswer {
+    pub question: QuestionId,
+    pub doubtful: bool,
+    pub scored: ScoredQuestion,
+}
+
+/// Paper seorang peserta dan jawabannya; keduanya kosong bila belum pernah mulai.
+pub struct ParticipantAnswers {
+    pub paper: Paper,
+    pub answers: Vec<ReviewedAnswer>,
+}
+
+pub trait AnswerReviewStore: Send + Sync {
+    /// `None` bila `participant` bukan peserta `exam`.
+    fn answers(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+    ) -> impl Future<Output = Result<Option<ParticipantAnswers>, MonitoringPortError>> + Send;
 }
 
 pub trait ProgressStore: Send + Sync {

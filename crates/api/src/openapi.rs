@@ -155,6 +155,7 @@ impl Modify for BearerAuth {
         crate::devices::decide_device_requests,
         crate::devices::end_student_session,
         crate::monitoring::list_participants,
+        crate::answer_review::participant_answers,
         crate::student::list_student_exams,
         crate::student::start_exam,
         crate::student::exam_paper,

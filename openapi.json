@@ -1627,6 +1627,62 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/participants/{pid}/answers": {
+      "get": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Jawaban seorang peserta dalam urutan soal dan opsi miliknya, dengan hasil per soal (PRC-02).",
+        "operationId": "participant_answers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "description": "`participant_id` dari daftar peserta.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paper peserta dengan jawaban dan hasilnya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipantAnswersResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exams:monitor` pada ujian ini, `not_found` (`exam`, `participant`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/media": {
       "post": {
         "tags": [
@@ -7308,6 +7364,45 @@
           }
         }
       },
+      "ParticipantAnswersResponse": {
+        "type": "object",
+        "description": "`GET /admin/exams/{id}/participants/{pid}/answers`.",
+        "required": [
+          "keys_visible",
+          "questions",
+          "passages",
+          "media"
+        ],
+        "properties": {
+          "keys_visible": {
+            "type": "boolean",
+            "description": "`true` bila paket soal ujian ini terlihat oleh pemanggil di bank soal."
+          },
+          "media": {
+            "type": "object",
+            "description": "URL bertanda tangan per `media_id` yang dirujuk soal atau wacana; berlaku 60 menit\n(BE §14).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaperPassageResponse"
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewedQuestionResponse"
+            },
+            "description": "Urutan peserta itu; kosong bila ia belum pernah mulai."
+          }
+        }
+      },
       "ParticipantSummaryResponse": {
         "type": "object",
         "description": "Jumlah peserta per status setelah saringan `class_id` dan `q`, sebelum saringan `status`.",
@@ -8117,6 +8212,53 @@
             "description": "Jumlah seluruh soal paket yang belum dihapus, tanpa saringan dan halaman."
           }
         }
+      },
+      "ReviewedQuestionResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PaperQuestionResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "doubtful",
+              "weight"
+            ],
+            "properties": {
+              "answer": {
+                "description": "Persis seperti dikirim siswa; `null` bila belum dijawab atau dikosongkan."
+              },
+              "doubtful": {
+                "type": "boolean",
+                "description": "Tanda ragu-ragu."
+              },
+              "key": {
+                "description": "Kunci dalam bentuk jawabannya, kecuali `multiple_choice` dan `true_false` yang berupa\ndaftar ID opsi. `null` untuk uraian, dan selalu bila `keys_visible` = `false`."
+              },
+              "points": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "Skor otomatis tanpa pembulatan; `null` untuk uraian dan soal yang belum dijawab."
+              },
+              "result": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`correct` (skor penuh), `partial`, `wrong` (skor 0), atau `ungraded` (uraian, dinilai\nguru); `null` bila belum dijawab atau dikosongkan.",
+                "example": "partial"
+              },
+              "weight": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          }
+        ],
+        "description": "Satu soal seperti di paper peserta, ditambah jawaban dan hasilnya."
       },
       "ReviewedUser": {
         "type": "object",

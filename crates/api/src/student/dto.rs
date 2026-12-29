@@ -17,6 +17,7 @@ use application::student_exams::{
 };
 use domain::answer::{AnswerValue, MAX_SYNC_ANSWERS};
 use domain::anticheat::{IndicatorKind, ViolationKind};
+use domain::media::MediaAssetId;
 use domain::participant::{PAPER_MEDIA_GRACE, ParticipantStatus};
 use domain::question_bank::{QuestionId, QuestionType, media_refs};
 use domain::tenant::TenantId;
@@ -312,6 +313,27 @@ pub struct PaperStudentResponse {
     pub photo_url: Option<String>,
 }
 
+/// URL per `media_id` yang dirujuk soal dan wacana paper.
+pub(crate) fn paper_media<'a>(
+    questions: impl IntoIterator<Item = &'a PaperQuestion>,
+    passages: &[PaperPassage],
+    url: impl Fn(MediaAssetId) -> String,
+) -> BTreeMap<String, String> {
+    questions
+        .into_iter()
+        .flat_map(|q| {
+            std::iter::once(q.content.as_str())
+                .chain(q.options.iter().map(|o| o.content.as_str()))
+                .chain(q.statements.iter().map(|s| s.content.as_str()))
+                .chain(q.left.iter().map(|l| l.content.as_str()))
+                .chain(q.right.iter().map(String::as_str))
+        })
+        .chain(passages.iter().map(|p| p.content.as_str()))
+        .flat_map(media_refs)
+        .map(|id| (id.to_string(), url(id)))
+        .collect()
+}
+
 /// `GET /student/exams/{id}/paper`.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PaperResponse {
@@ -343,22 +365,9 @@ impl PaperResponse {
         now: OffsetDateTime,
     ) -> Self {
         let expires_at = paper.deadline + PAPER_MEDIA_GRACE;
-        let body = &paper.paper;
-        let texts = body
-            .questions
-            .iter()
-            .flat_map(|q| {
-                std::iter::once(q.content.as_str())
-                    .chain(q.options.iter().map(|o| o.content.as_str()))
-                    .chain(q.statements.iter().map(|s| s.content.as_str()))
-                    .chain(q.left.iter().map(|l| l.content.as_str()))
-                    .chain(q.right.iter().map(String::as_str))
-            })
-            .chain(body.passages.iter().map(|p| p.content.as_str()));
-        let media = texts
-            .flat_map(media_refs)
-            .map(|id| (id.to_string(), urls.sign(tenant, id, expires_at).url))
-            .collect();
+        let media = paper_media(&paper.paper.questions, &paper.paper.passages, |id| {
+            urls.sign(tenant, id, expires_at).url
+        });
         Self {
             participant_id: paper.participant.to_string(),
             exam_id: paper.exam.to_string(),

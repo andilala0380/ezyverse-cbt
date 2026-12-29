@@ -9,7 +9,8 @@
 use std::collections::HashMap;
 
 use application::ports::monitoring::{
-    MonitoringPortError, MonitoringStore, ProgressStore, Roster, RosterEntry, RosterQuery,
+    AnswerReviewStore, MonitoringPortError, MonitoringStore, ParticipantAnswers, ProgressStore,
+    Roster, RosterEntry, RosterQuery,
 };
 use application::ports::realtime::ParticipantProgress;
 use domain::anticheat::DEFAULT_STRIKE_LIMIT;
@@ -25,7 +26,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::students::contains_pattern;
-use super::{PgTenantUnitOfWork, TenantTx};
+use super::{PgTenantUnitOfWork, TenantTx, scoring, student_exams};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> MonitoringPortError {
     MonitoringPortError::new(err)
@@ -165,6 +166,38 @@ impl ProgressStore for PgMonitoring {
                 Ok((ExamId::from_uuid(row.exam_id), progress))
             })
             .collect()
+    }
+}
+
+impl AnswerReviewStore for PgMonitoring {
+    async fn answers(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+    ) -> Result<Option<ParticipantAnswers>, MonitoringPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let enrolled = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM exam_participants
+                               WHERE tenant_id = $1 AND exam_id = $2 AND id = $3) AS "enrolled!""#,
+            tenant.as_uuid(),
+            exam.as_uuid(),
+            participant.as_uuid(),
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        if !enrolled {
+            return Ok(None);
+        }
+        let paper = student_exams::paper(tx.conn(), tenant, participant)
+            .await
+            .map_err(port)?;
+        let answers = scoring::load(tx.conn(), tenant, participant)
+            .await
+            .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(Some(ParticipantAnswers { paper, answers }))
     }
 }
 
