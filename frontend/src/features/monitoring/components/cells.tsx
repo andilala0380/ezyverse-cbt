@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useMinutesLeft, type ServerClock } from "@/shared/lib/server-clock";
 import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
 
 import type { Participant } from "../api";
 
@@ -60,6 +61,28 @@ export function TimeLeft({
 }) {
   if (!deadline) return <span className="text-muted-foreground">–</span>;
   return <Minutes clock={clock} until={Date.parse(deadline)} />;
+}
+
+/** Peserta yang belum pernah mulai tidak punya jawaban. */
+export function AnswersButton({
+  participant,
+  onReview,
+}: {
+  participant: Participant;
+  onReview: (participant: Participant) => void;
+}) {
+  const { t } = useTranslation();
+  if (!participant.participant_id) return null;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={t("monitoring.answers.title", { name: participant.name })}
+      onClick={() => onReview(participant)}
+    >
+      {t("monitoring.answers.open")}
+    </Button>
+  );
 }
 
 export function Flags({ participant, limit }: { participant: Participant; limit: number }) {

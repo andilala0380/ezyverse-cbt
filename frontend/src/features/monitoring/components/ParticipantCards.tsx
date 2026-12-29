@@ -5,16 +5,18 @@ import { useTranslation } from "react-i18next";
 import type { ServerClock } from "@/shared/lib/server-clock";
 
 import type { Participant } from "../api";
-import { Flags, Progress, StatusBadge, TimeLeft } from "./cells";
+import { AnswersButton, Flags, Progress, StatusBadge, TimeLeft } from "./cells";
 
 const ParticipantCard = memo(function ParticipantCard({
   participant,
   limit,
   clock,
+  onReview,
 }: {
   participant: Participant;
   limit: number;
   clock: ServerClock;
+  onReview: (participant: Participant) => void;
 }) {
   const { t } = useTranslation();
   const place = [participant.class_name, participant.room_name, participant.session_slot_name];
@@ -37,6 +39,7 @@ const ParticipantCard = memo(function ParticipantCard({
         {participant.strikes + participant.focus_indicators > 0 ? (
           <Flags participant={participant} limit={limit} />
         ) : null}
+        <AnswersButton participant={participant} onReview={onReview} />
       </div>
     </li>
   );
@@ -46,10 +49,12 @@ export function ParticipantCards({
   participants,
   limit,
   clock,
+  onReview,
 }: {
   participants: readonly Participant[];
   limit: number;
   clock: ServerClock;
+  onReview: (participant: Participant) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -63,6 +68,7 @@ export function ParticipantCards({
           participant={participant}
           limit={limit}
           clock={clock}
+          onReview={onReview}
         />
       ))}
     </ul>

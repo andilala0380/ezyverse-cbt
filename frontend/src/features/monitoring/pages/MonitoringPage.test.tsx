@@ -13,7 +13,11 @@ import { FakeSocket } from "../../../test/fake-socket";
 import { sampleParticipant, sampleResponse } from "../test-utils";
 import MonitoringPage from "./MonitoringPage";
 
-const api = vi.hoisted(() => ({ listParticipants: vi.fn(), getExamTitle: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listParticipants: vi.fn(),
+  getExamTitle: vi.fn(),
+  getAnswers: vi.fn(),
+}));
 vi.mock("../api", () => api);
 
 const TOPIC = examStaffTopic("e1");
@@ -162,6 +166,28 @@ describe("MonitoringPage (PRD PRC-01)", () => {
     const table = screen.getByRole("table", { name: "Live Monitoring" });
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     expect(within(table).getByText("Ani Lestari")).toBeTruthy();
+    page.socket.stop();
+  });
+
+  it("Jawaban hanya untuk peserta yang sudah mulai, dan fokus kembali setelah ditutup", async () => {
+    api.listParticipants.mockResolvedValue(sampleResponse([ANI, BUDI]));
+    api.getAnswers.mockResolvedValue({
+      keys_visible: false,
+      questions: [],
+      passages: [],
+      media: {},
+    });
+    const page = setup();
+    await waitFor(() => expect(names()).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Jawaban Ani Lestari" })).toBeNull();
+    const open = screen.getByRole("button", { name: "Jawaban Budi Santoso" });
+    open.focus();
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "Jawaban Budi Santoso" });
+    await waitFor(() => expect(api.getAnswers).toHaveBeenCalledWith("e1", "p2"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Tutup" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(open));
     page.socket.stop();
   });
 

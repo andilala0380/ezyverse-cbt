@@ -4,16 +4,32 @@ import { useCallback, useEffect } from "react";
 
 import { examStaffTopic, useTopic, type ServerEvent } from "@/shared/lib/realtime";
 
-import { getExamTitle, listParticipants } from "./api";
+import { getAnswers, getExamTitle, listParticipants } from "./api";
 import { applyEvent, toRoster, type Roster } from "./roster";
 
 export const monitoringKeys = {
   roster: (exam: string) => ["monitoring", "roster", exam] as const,
   title: (exam: string) => ["monitoring", "title", exam] as const,
+  answers: (exam: string, participant: string) =>
+    ["monitoring", "answers", exam, participant] as const,
 };
 
 export function useExamTitle(exam: string) {
   return useQuery({ queryKey: monitoringKeys.title(exam), queryFn: () => getExamTitle(exam) });
+}
+
+/**
+ * Jawaban seorang peserta saat dialognya dibuka. Tidak dimuat ulang sendiri, agar soal yang sedang
+ * dibaca tidak bergeser, dan tidak disimpan setelah dialog ditutup.
+ */
+export function useAnswers(exam: string, participant: string) {
+  return useQuery({
+    queryKey: monitoringKeys.answers(exam, participant),
+    queryFn: () => getAnswers(exam, participant),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 }
 
 /**

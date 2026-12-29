@@ -1,5 +1,26 @@
 {
   "all_classes": "All classes",
+  "answers": {
+    "doubtful": "Marked doubtful",
+    "empty": "No questions to show.",
+    "false": "False",
+    "key": "Key",
+    "number": "Question {number}",
+    "open": "Answers",
+    "points": "Score {points} of {weight}",
+    "reload": "Reload",
+    "result": {
+      "correct": "Correct",
+      "empty": "Not answered",
+      "partial": "Partly correct",
+      "ungraded": "Needs grading",
+      "wrong": "Wrong"
+    },
+    "snapshot": "Does not update while the student is answering.",
+    "student": "Student's answer",
+    "title": "Answers from {name}",
+    "true": "True"
+  },
   "back": "Back to exams",
   "doubtful": "{total} marked doubtful",
   "empty": "This exam has no participants yet.",

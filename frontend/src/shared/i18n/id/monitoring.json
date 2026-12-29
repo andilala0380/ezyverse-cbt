@@ -1,5 +1,26 @@
 {
   "all_classes": "Semua kelas",
+  "answers": {
+    "doubtful": "Ragu-ragu",
+    "empty": "Tidak ada soal yang dapat ditampilkan.",
+    "false": "Salah",
+    "key": "Kunci",
+    "number": "Soal {number}",
+    "open": "Jawaban",
+    "points": "Skor {points} dari {weight}",
+    "reload": "Muat ulang",
+    "result": {
+      "correct": "Benar",
+      "empty": "Belum dijawab",
+      "partial": "Benar sebagian",
+      "ungraded": "Perlu dinilai",
+      "wrong": "Salah"
+    },
+    "snapshot": "Tidak berubah sendiri saat siswa menjawab.",
+    "student": "Jawaban siswa",
+    "title": "Jawaban {name}",
+    "true": "Benar"
+  },
   "back": "Kembali ke daftar ujian",
   "doubtful": "{total} ragu-ragu",
   "empty": "Belum ada peserta di ujian ini.",
