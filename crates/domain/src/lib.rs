@@ -53,6 +53,7 @@ pub mod anticheat;
 pub mod archive;
 pub mod audit;
 pub mod authz;
+pub mod device;
 pub mod exam;
 pub mod exam_time;
 pub mod identity;
