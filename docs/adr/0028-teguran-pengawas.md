@@ -38,4 +38,4 @@ PRC-03 dan STU-11 meminta teguran dengan pesan preset atau bebas, yang tampil di
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-29.
