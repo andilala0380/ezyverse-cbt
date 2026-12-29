@@ -186,6 +186,56 @@ Dipecah di F0-26 dari epic di atas. ID `F1-xx.y` merujuk epicnya; epic dianggap 
 | F2-11 | Izin pindah perangkat dan reset login: `device_change_requests` (`kind`), `device_approval_pending`, `request_reset` / `auto_retry`, `login_reset_pending` / `login_reset_unavailable`, `device_request_rejected`, aturan `requestStateOf`; rute `POST /admin/students/:id/end-session`, `GET /admin/exams/:id/device-requests`, `POST /admin/exams/:id/device-requests/decide` | F0-11, F0-15, F1-10 | AUTH-04..07; BE §8.1, §8.4 | Dipisah dari F0-11 (Q-041). Kriteria PRD 6.2: izin yang sudah dipakai tidak bisa dipakai lagi dan tidak menghalangi permintaan berikutnya |
 | F2-10 | Gerbang 2: checklist paritas 6.7–6.9 | Semua F2 | | |
 
+### 5.1 Tugas rinci Fase 2
+
+Dipecah dari epic di atas; aturan ID, DoD, dan penyelesaian epic sama dengan §4.1. Izin mengikuti katalog kode (`exams:monitor`, `participants:*`, `devices:decide`, `violations:view`); kolom hak `exams:edit` di PRD 9 adalah kunci v1.x. Setiap aksi pengawas mencatat pelakunya (PRC-12) dan mengirim event hanya setelah commit (BE §11.6). Event `maintenance_notice` tidak termasuk; ia mengikuti PLT-09 (P1).
+
+| ID | Tugas | Bergantung | Rujukan | Kriteria selesai | Status | Pelaksana |
+| --- | --- | --- | --- | --- | --- | --- |
+| F2-01.1 | Langganan kanal ujian: frame `subscribe` ke `exam:{id}:staff` diperiksa `Authorizer` (`exams:monitor`), dan peserta otomatis mengikuti `exam:{id}:students` | G1 | BE §11.3, §9.8; Q-084 | Staf tanpa izin, ujian tenant lain, dan siswa yang bukan peserta ditolak; izin yang dicabut menghentikan langganan tanpa login ulang | WAITING | – |
+| F2-01.2 | Event `participant_progress` dari simpan jawaban dan sync, serta `progress_batch` per koneksi staf | F2-01.1 | PRD 7.3, 7.4; BE §11.5 | Paling banyak 1 event per peserta per 2 detik dan 1 batch per koneksi per detik (tes dengan jam tiruan); simpan jawaban tetap berhasil saat Dragonfly mati | WAITING | – |
+| F2-01.3 | Job `presence_status_sweep`: status turunan *Sudah Masuk* dari presence, dikirim sebagai `participant_status` hanya saat berubah | F2-01.1 | PRD 7.4; BE §11.7, §12 | Tiap 10 detik per ujian aktif; tiga worker tidak mengirim event ganda; heartbeat tidak memicu event | WAITING | – |
+| F2-01.4 | Klien staf: langganan per halaman, snapshot saat `seq` melompat atau setelah tersambung lagi, dan polling 10 detik dengan indikator *Realtime terputus* | F2-01.1 | FE §10.2, §10.3, §10.4 | Terputus lebih dari 30 detik beralih ke polling, lalu kembali ke realtime saat pulih (tes dengan soket tiruan) | WAITING | – |
+| F2-02.1 | `GET /admin/exams/{id}/participants`: status, presence, progres, strike, sisa waktu, dan ringkasan jumlah per status; filter status, kelas, dan pencarian | F2-01.3 | PRD PRC-01, 9; BE §13.2 | Ringkasan selalu sama dengan daftarnya; sisa waktu memakai `exam_time`; 1.000 peserta dimuat tanpa query per peserta | WAITING | – |
+| F2-02.2 | `GET /admin/exams/{id}/participants/{pid}/answers`: jawaban dalam urutan soal dan opsi milik peserta, dengan status benar/salah per soal | F2-02.1 | PRD PRC-02, 9; BE §13.1, §13.4 | Urutan sama dengan paper peserta itu; status benar/salah berasal dari fungsi penilaian yang sama dengan submit | WAITING | – |
+| F2-02.3 | Halaman Live Monitoring: enam kartu status, filter, pencarian, tampilan kartu dan tabel, diperbarui realtime | F2-01.2, F2-01.4, F2-02.1 | PRD PRC-01; FE §10.4, §16 | Angka kartu berubah tanpa muat ulang saat siswa mulai, menjawab, diblokir, dan selesai (E2E) | WAITING | – |
+| F2-02.4 | Dialog detail jawaban peserta | F2-02.2, F2-02.3 | PRD PRC-02; FE §18 | Soal bergambar, rumus, dan enam tipe soal tampil; kunci hanya tampil bagi staf | WAITING | – |
+| F2-03.1 | Peringatkan: `exam_warnings`, `POST .../{pid}/warn`, event `proctor_warning`, dan `POST /student/exams/{id}/warnings/{wid}/ack` | F2-01.1 | PRD PRC-03, 12, STU-11; 7.3, 9 | Pelaku dan waktu *Saya Mengerti* tercatat; siswa hanya dapat mengonfirmasi teguran miliknya; `ack` ulang tidak mengubah waktunya | WAITING | – |
+| F2-03.2 | Tambah waktu satu atau semua peserta: `exam_time_extensions`, `POST /admin/exams/{id}/extend-time`, event `time_extension` | F2-01.1 | PRD PRC-04, 12, STU-10; BE §13.2 | 5/10/15/30 menit, maks. 120, alasan maks. 200 karakter; tenggat di `state`, simpan jawaban, dan submit ikut berubah; pengiriman ulang dengan kunci idempoten yang sama tidak menambah dua kali | WAITING | – |
+| F2-03.3 | Buka blokir dan Buka Kembali mode *Lanjutkan*: `unblock`, `reopen`, event `unblocked` dan `reopened` | F2-03.2 | PRD PRC-05, 06, 12, AC-03; BE §13.5, §13.6 | `no_time_left` bila waktu habis dan tambahan kurang; strike dihitung ulang sejak buka blokir; riwayat pelanggaran tidak terhapus dan mencatat `unblocked_at/by`, `resolved_at/by` | WAITING | – |
+| F2-03.4 | Paksa Kumpul dan Keluarkan: `exam_force_submits`, `force-submit`, `kick`, event `force_submitted` dan `kick` | F2-01.1 | PRD PRC-07, 08, 12; Q-130, Q-146 | Hanya peserta yang sudah mulai dapat dikumpulkan paksa, dan nilainya sama dengan submit biasa; Keluarkan memutus semua sesi peserta dan mengembalikannya ke `terjadwal`; paksa kumpul bersamaan dengan submit siswa menghasilkan tepat satu pengumpulan | WAITING | – |
+| F2-03.5 | Aksi pengawas di Live Monitoring: dialog peringatkan, tambah waktu, buka blokir, buka kembali, paksa kumpul, dan keluarkan | F2-02.3, F2-03.1, F2-03.2, F2-03.3, F2-03.4 | PRD PRC-03..08; FE §15, §16 | Aksi yang tampil mengikuti izin dan status peserta; `no_time_left` ditampilkan dengan tambahan waktu yang dibutuhkan | WAITING | – |
+| F2-03.6 | Sisi siswa: `ProctorWarningModal` dengan bunyi dan `ack`, timer mengikuti `time_extension`, serta alur `force_submitted`, `kick`, `unblocked`, dan `reopened` | F2-03.1, F2-03.2, F2-03.3, F2-03.4 | PRD STU-10, 11, AC-05; FE §10.4, §15 | E2E alur 3 lulus; teguran tidak dapat ditutup dengan `Esc`; jawaban yang tertunda dikirim sebelum siswa dikeluarkan | WAITING | – |
+| F2-04.1 | `unblock-all` dan `force-submit-all` dengan `Idempotency-Key` | F2-03.3, F2-03.4 | PRD PRC-05, 07, 9 | Respons `{processed, skipped: [{id, reason}]}`; satu peserta yang gagal tidak membatalkan yang lain; pengiriman ulang memberi hasil yang sama | WAITING | – |
+| F2-04.2 | Dialog massal: *Buka Semua Blokir*, paksa kumpul dari kartu *Sedang Ujian* dengan persentase terjawab dan konfirmasi kedua, dan tambah waktu semua | F2-03.5, F2-04.1 | PRD PRC-04, 05, 07; FE §16 | E2E alur 4 lulus; peserta yang gagal disebut namanya beserta alasannya | WAITING | – |
+| F2-11.1 | Permintaan pindah perangkat dan reset login di sisi login: `device_change_requests`, `request_reset`, `auto_retry`, aturan `request_state_of`, empat kode galatnya, dan event `device_event` | F0-11, F0-15, F1-10 | PRD AUTH-04..06, 7.3; BE §8.1, §8.4; Q-041 | Kredensial tetap diperiksa lebih dulu; izin yang sudah dipakai tidak bisa dipakai lagi dan tidak menghalangi permintaan berikutnya; tanpa ujian hari itu → `login_reset_unavailable`; tiga node yang login bersamaan menyisakan tepat satu sesi | READY | – |
+| F2-11.2 | Keputusan pengawas: `GET .../device-requests`, `POST .../device-requests/decide` (satu atau banyak), dan `POST /admin/students/{id}/end-session` | F2-11.1 | PRD AUTH-04, 06, 07, PRC-09, 12; 9 | Izin berlaku 15 menit; permintaan lebih dari 15 menit dilewati setujui massal; penolakan membawa `details.reason`; *Keluarkan sesi lama* hanya untuk akun siswa dan tidak mengubah status ujian | WAITING | – |
+| F2-05.1 | Panel *Siswa Login di Perangkat Lain* dengan badge jenis, Setujui/Tolak Terpilih, dan modal login siswa memakai server asli | F2-02.3, F2-11.2 | PRD PRC-09, AUTH-05, 06; FE §8, §10.4 | E2E alur 1 lulus dari permintaan sampai siswa masuk; permintaan lebih dari 15 menit ditandai dan dilewati *Pilih Semua* | WAITING | – |
+| F2-06.1 | Job `auto_submit_expired`: `exam_force_submits` dengan pelaku sistem dan satu `system_notice` per ujian | F2-03.4 | PRD PRC-10, NTF-04; BE §12, §13.2 | Dengan tiga worker, setiap peserta dikumpulkan tepat sekali; peserta yang lewat ≤ 2 menit tidak tersentuh; tenant yang setelannya mati tidak diproses | WAITING | – |
+| F2-06.2 | Sakelar *Kumpulkan otomatis saat waktu habis* dengan pratinjau jumlah peserta ujian lama dan konfirmasi | F2-06.1 | PRD PRC-11, SET-02 | Jumlah pratinjau sama dengan yang dikumpulkan job pada putaran pertama | WAITING | – |
+| F2-07.1 | Lonceng di server: `notifications` per pengguna dari pelanggaran, perangkat, dan tindakan sistem | F2-01.1, F2-06.1, F2-11.2 | PRD NTF-04, 05, 06, 8 | Hanya staf tenant yang sama yang menerima; notifikasi tetap tersimpan bagi staf yang sedang offline | WAITING | – |
+| F2-07.2 | `ViolationToastStack`, `DeviceNoticeCard`, `SystemNoticeCard`, dan bunyi | F2-01.4, F2-03.5, F2-05.1, F2-06.1 | PRD NTF-01..04; FE §15, §16 | 200 pelanggaran dari 200 siswa dalam 10 detik: paling banyak 4 kartu, bunyi sekali, dan halaman tetap dapat dipakai | WAITING | – |
+| F2-07.3 | Lonceng di header dengan tautan ke Live Monitoring ujian terkait | F2-02.3, F2-07.1 | PRD NTF-02, 05 | Kartu yang ditutup atau tidak sempat tampil tetap ada di lonceng, juga setelah muat ulang | WAITING | – |
+| F2-08.1 | `GET /admin/exams/{id}/violations` dan `/focus-indicators`: satu linimasa pelanggaran, indikasi fokus, teguran, paksa kumpul, tambah waktu, dan perpindahan perangkat | F2-03.1, F2-03.4, F2-06.1, F2-11.2 | PRD AUD-01, 9 | Filter jenis, kelas, dan peserta; pelaku staf dan sistem dibedakan; paginasi cursor tetap urut lintas jenis | WAITING | – |
+| F2-08.2 | Halaman Laporan Pelanggaran dan ekspor Excel | F2-08.1 | PRD AUD-01; FE §16 | Isi Excel sama dengan daftar setelah difilter | WAITING | – |
+| F2-09.1 | `proctor_scope` dan ABAC-05 mode `shadow`: aksi pengawasan hanya pada ujian, ruang, atau sesi yang ditugaskan | F2-02.1 | PRD 3.3, 3.5, 3.8; BE §9.6, §9.7 | Setiap rute pengawasan punya kasus di dalam dan di luar cakupan; bawaan (semua ujian) tidak berubah; divergensi tercatat tanpa menolak | WAITING | – |
+| F2-09.2 | ABAC-06 (30 menit sebelum sampai 60 menit setelah jendela sesi) dan ABAC-07 (konflik kepentingan, opsional) mode `shadow` | F2-09.1 | PRD 3.5; BE §9.6, §9.7; Q-059 | Batas waktu diuji tepat di tepinya dan mengikuti `tenant_settings`; ABAC-07 bawaan mati | WAITING | – |
+| F2-09.3 | Daftar peserta, langganan, dan notifikasi mengikuti cakupan penugasan saat `assigned_only` | F2-07.1, F2-09.2 | PRD PRC-13, NTF-06; BE §11.3 | Pengawas Ruang 3 tidak melihat peserta atau menerima event ruang lain; penugasan yang berakhir menghentikan langganan | WAITING | – |
+| F2-09.4 | Pengaturan `proctor_scope` dan mode ABAC-05..07 (`shadow` → `enforce`) di *Kontrol Akses*, beserta divergensinya | F2-03.5, F2-09.3 | PRD 3.7, 3.8, SET-04; FE §9 | E2E alur 7 lulus; `enforce` dapat dikembalikan ke `shadow` tanpa deploy | WAITING | – |
+| F2-10.1 | Tinjauan Gerbang 2 | Semua F2 | PRD 6.7, 6.8, 6.9 | Checklist paritas PRD 6.7–6.9 lulus dengan bukti per baris; kriteria penerimaan 6.2 dan 6.9 lulus; epic F3 dipecah menjadi tugas rinci | WAITING | – |
+
+Hal yang belum tertulis di dokumen dan dicatat di `QUESTIONS.md` saat tugasnya dimulai:
+
+| Tugas | Yang belum ditetapkan |
+| --- | --- |
+| F2-01.3 | Penjadwalan tiap 10 detik; `job_schedules` memakai cron per menit |
+| F2-03.1 | Tempat dan pengelola preset pesan teguran (SET-06 ada di F3-08) |
+| F2-03.2 | Bentuk body `extend-time` untuk satu dan semua peserta |
+| F2-06.2, F2-09.4 | Rute menyimpan setelan; `GET/PUT /admin/settings` ada di F3-08 |
+| F2-07.1 | Rute membaca dan menandai notifikasi (tidak ada di PRD 9), dan masa simpannya |
+| F2-08.2 | Excel disusun di browser atau lewat job, dan izinnya |
+| F2-09.1 | Nama nilai `proctor_scope`: PRD menulis `all_exams`, database memakai `all` |
+
 ---
 
 ## 6. Fase 3 — Hasil dan administrasi (epic)
@@ -257,3 +307,4 @@ Dipecah di F0-26 dari epic di atas. ID `F1-xx.y` merujuk epicnya; epic dianggap 
 | 1.5 | 8 Des 2026 | F0-28 (API Kontrol Akses) ditambahkan; F0-25 bergantung padanya (Q-058) |
 | 1.6 | 8 Des 2026 | Aturan PRD 3.4 yang bergantung pada entitas lain menjadi kriteria F0-16, F0-18, F1-08, dan tugas Auditor (P1) (Q-059) |
 | 1.7 | 8 Des 2026 | `GET /auth/me`, `GET /auth/session/roles`, dan `sessions.authz_epoch` masuk F0-16 (Q-071, Q-073, Q-076) |
+| 1.8 | 29 Des 2026 | Epic Fase 2 dipecah menjadi tugas rinci (§5.1) |
