@@ -1732,7 +1732,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Jawaban: (a) — pemilik produk, 2026-12-29.
 
 ## Q-160 · OPEN · 2026-12-29
-- Tugas: F2-01.3; memengaruhi F2-02.1 (daftar peserta), F2-02.2 (layar Live Monitoring)
+- Tugas: F2-01.3; memengaruhi F2-02.1 (daftar peserta), F2-02.3 (layar Live Monitoring)
 - Dokumen: PRD PRC-01, 6.5, 7.3, 7.4; BE §11.7 (*Sudah Masuk* = presence ada dan `terjadwal`; "job ringan per ujian aktif tiap 10 detik"), §12 (job dibuat di tabel `jobs` dengan `dedupe_key`); Q-049 (`presence_status_sweep` tidak memakai `job_schedules`), Q-130 (baris `exam_participants` dibuat malas), Q-131 (isi `participant_status` memuat `participant_id`), Q-157 (`device_event` memakai `participant_id` null bila siswa belum mulai); ABAC-06 (pengawas aktif mulai 30 menit sebelum jendela sesi)
 - Pertanyaan: (1) Kapan sebuah ujian dianggap aktif untuk pemeriksaan ini? Siswa biasanya masuk sebelum sesinya dibuka. (2) Siswa berstatus *Sudah Masuk* belum menekan *Mulai*, jadi umumnya belum punya baris `exam_participants` dan belum punya `participant_id`. Apa isi event-nya? (3) `job_schedules` hanya bisa per menit (Q-049). Apa yang menjalankan pemeriksaan tiap 10 detik, dan bagaimana tiga worker tidak mengirim event ganda?
 - Dampak bila salah: kartu *Sudah Masuk* tetap nol tepat saat pengawas membutuhkannya, yaitu sebelum ujian dibuka; event ditolak atau tidak cocok dengan baris mana pun di layar; tabel `jobs` penuh oleh baris yang tidak pernah dibaca lagi.
