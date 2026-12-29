@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use application::ports::identity::PortError;
-use application::ports::realtime::{BusMessage, BusReceiver, TopicBus};
+use application::ports::realtime::{BusEvent, BusMessage, BusReceiver, TopicBus};
 use fred::clients::SubscriberClient;
+use fred::error::Error;
 use fred::interfaces::{ClientLike, EventInterface, PubsubInterface};
 use fred::types::Builder;
 use fred::types::Message;
-use fred::types::config::{Config, ReconnectPolicy};
+use fred::types::config::{Config, ReconnectPolicy, Server};
 use tokio::sync::{Mutex, broadcast};
 
 use super::DragonflyError;
@@ -29,6 +30,21 @@ pub struct DragonflySubscriber {
 /// Aliran pesan [`DragonflySubscriber`].
 pub struct DragonflyMessages {
     rx: broadcast::Receiver<Message>,
+    errors: broadcast::Receiver<(Error, Option<Server>)>,
+}
+
+/// Menunggu sambungan putus. `fred` menyertakan server hanya pada galat yang mengakhiri sambungan;
+/// perintah atau percobaan sambung ulang yang gagal tidak menyertakannya.
+async fn disconnected(errors: &mut broadcast::Receiver<(Error, Option<Server>)>) {
+    loop {
+        match errors.recv().await {
+            // Galat yang terlewat mungkin salah satunya sambungan putus.
+            Ok((_, Some(_))) | Err(broadcast::error::RecvError::Lagged(_)) => return,
+            Ok((_, None)) => {}
+            // Klien berhenti; aliran pesannya yang melaporkan.
+            Err(broadcast::error::RecvError::Closed) => std::future::pending().await,
+        }
+    }
 }
 
 /// Membuka klien subscriber; batas waktu perintah sama dengan klien biasa (Q-035).
@@ -44,6 +60,7 @@ pub async fn subscriber(
     });
     let client = builder.build_subscriber_client()?;
     let rx = client.message_rx();
+    let errors = client.error_rx();
     let reconnects = client.reconnect_rx();
     client.init().await?;
     let subscriber = DragonflySubscriber {
@@ -51,7 +68,7 @@ pub async fn subscriber(
         desired: Arc::new(Mutex::new(BTreeSet::new())),
     };
     tokio::spawn(subscriber.clone().resubscribe_on_reconnect(reconnects));
-    Ok((subscriber, DragonflyMessages { rx }))
+    Ok((subscriber, DragonflyMessages { rx, errors }))
 }
 
 impl DragonflySubscriber {
@@ -96,15 +113,21 @@ impl TopicBus for DragonflySubscriber {
 }
 
 impl BusReceiver for DragonflyMessages {
-    async fn recv(&mut self) -> Option<BusMessage> {
+    async fn recv(&mut self) -> Option<BusEvent> {
         loop {
-            match self.rx.recv().await {
+            // Pesan yang sudah diterima diteruskan sebelum pemberitahuan putus.
+            let received = tokio::select! {
+                biased;
+                received = self.rx.recv() => received,
+                () = disconnected(&mut self.errors) => return Some(BusEvent::Disconnected),
+            };
+            match received {
                 Ok(message) => match message.value.as_string() {
                     Some(payload) => {
-                        return Some(BusMessage {
+                        return Some(BusEvent::Message(BusMessage {
                             channel: message.channel.to_string(),
                             payload,
-                        });
+                        }));
                     }
                     None => tracing::warn!(channel = %message.channel, "pesan kanal bukan teks"),
                 },

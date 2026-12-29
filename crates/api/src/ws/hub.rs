@@ -16,7 +16,7 @@ use application::ports::identity::{
     PortError, RevocationCache, SessionDevices, SessionRegistry, SessionStore,
 };
 use application::ports::realtime::{
-    BusMessage, BusReceiver, PLATFORM_BROADCAST, TopicBus, WsTickets, tenant_channel,
+    BusEvent, BusMessage, BusReceiver, PLATFORM_BROADCAST, TopicBus, WsTickets, tenant_channel,
 };
 use application::ports::student_exams::StudentExamStore;
 use application::realtime::{ConnCtx, Realtime, is_staff};
@@ -348,8 +348,11 @@ impl Hub {
     /// mengirim progres yang terkumpul tiap [`PROGRESS_BATCH_INTERVAL`].
     pub async fn run<M: BusReceiver>(self, mut messages: M) {
         let dispatch = async {
-            while let Some(message) = messages.recv().await {
-                self.dispatch(message);
+            while let Some(event) = messages.recv().await {
+                match event {
+                    BusEvent::Message(message) => self.dispatch(message),
+                    BusEvent::Disconnected => self.close_watchers(),
+                }
             }
         };
         let batches = async {
@@ -363,6 +366,19 @@ impl Hub {
             () = batches => {}
         }
         tracing::warn!("subscriber Dragonfly berhenti; event realtime tidak lagi diteruskan");
+    }
+
+    /// Dragonfly terputus (Q-163): layar pengawas ujian akan tampak hidup padahal diam. Koneksinya
+    /// ditutup seperti `subscribe` yang gagal, sehingga klien menyambung ulang lalu mengambil
+    /// snapshot, atau beralih ke polling selama gangguan berlangsung. Koneksi lain dibiarkan.
+    fn close_watchers(&self) {
+        let state = self.state();
+        let closed = state
+            .conns
+            .values()
+            .filter(|conn| !conn.watching.is_empty() && conn.kill(close::NORMAL))
+            .count();
+        tracing::warn!(closed, "Dragonfly terputus; koneksi pengawas ujian ditutup");
     }
 
     /// Mendaftarkan koneksi dan melanggani kanal otomatisnya. `None` bila node sedang berhenti.
@@ -1176,10 +1192,10 @@ mod tests {
         assert!(!subscribed(&rig.bus).contains(&staff_topic(t, watched)));
     }
 
-    struct Messages(mpsc::UnboundedReceiver<BusMessage>);
+    struct Messages(mpsc::UnboundedReceiver<BusEvent>);
 
     impl BusReceiver for Messages {
-        async fn recv(&mut self) -> Option<BusMessage> {
+        async fn recv(&mut self) -> Option<BusEvent> {
             self.0.recv().await
         }
     }
@@ -1237,7 +1253,8 @@ mod tests {
         let mut batches = Vec::new();
         for n in 0..100_u32 {
             let who = u128::from(n % 2) + 1;
-            tx.send(progress(t, watched, &[(who, n)])).unwrap();
+            tx.send(BusEvent::Message(progress(t, watched, &[(who, n)])))
+                .unwrap();
             tokio::time::sleep(Duration::from_millis(50)).await;
             let now = tokio::time::Instant::now();
             batches.extend(drained(&mut a).iter().map(|out| (now, batch(out))));
@@ -1259,10 +1276,11 @@ mod tests {
         assert!(drained(&mut b).is_empty(), "pengawas ujian lain");
 
         // Pelanggaran diteruskan seketika, mendahului progres yang masih tertahan.
-        tx.send(progress(t, watched, &[(1, 100)])).unwrap();
-        let violation = event(t, "violation", "exam", json!({}));
-        tx.send(message(staff_topic(t, watched), violation.clone()))
+        tx.send(BusEvent::Message(progress(t, watched, &[(1, 100)])))
             .unwrap();
+        let violation = event(t, "violation", "exam", json!({}));
+        let sent = message(staff_topic(t, watched), violation.clone());
+        tx.send(BusEvent::Message(sent)).unwrap();
         settle().await;
         assert_eq!(drained(&mut a), [Outbound::Text(violation.into())]);
 
@@ -1333,6 +1351,31 @@ mod tests {
         *rig.bus.down.lock().unwrap() = true;
         assert_eq!(rig.hub.watch(staff.id, id).await, Watch::Closing);
         assert_eq!(drained(&mut staff), [Outbound::Close(close::NORMAL)]);
+    }
+
+    #[tokio::test]
+    async fn dragonfly_putus_menutup_hanya_koneksi_pengawas_ujian() {
+        let rig = rig(100);
+        let (t, watched) = (tenant(), exam());
+        rig.exams.monitored.lock().unwrap().insert(watched);
+        rig.exams.joined.lock().unwrap().push(watched);
+        let watching = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        let stopped = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        let student = rig.hub.register(ctx(t, &["siswa"])).await.unwrap();
+        for id in [watching.id, stopped.id] {
+            assert_eq!(rig.hub.watch(id, watched).await, Watch::Active);
+        }
+        rig.hub.unwatch(stopped.id, watched).await;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let running = tokio::spawn(rig.hub.clone().run(Messages(rx)));
+
+        tx.send(BusEvent::Disconnected).unwrap();
+        settle().await;
+        assert_eq!(*watching.kill.borrow(), Some(close::NORMAL));
+        assert_eq!(*stopped.kill.borrow(), None, "tidak lagi mengawasi");
+        assert_eq!(*student.kill.borrow(), None, "siswa");
+        assert!(!running.is_finished(), "node tetap melayani");
+        running.abort();
     }
 
     #[tokio::test]
