@@ -1659,3 +1659,31 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Porting persis, termasuk cacat di atas; hanya gambar yang dialihkan ke `POST /admin/media`. Berkas lama terbaca sama seperti di v1.6, tetapi kunci terbalik dan isi yang hilang tetap terjadi, dan kunci yang ditebak melanggar QB-07.
   - (c) Seperti (a), tetapi memakai `mammoth` seperti v1.6. Pembacaan struktur Word paling dekat dengan v1.6, tetapi butuh ADR dependensi baru, menambah sekitar 137 KB gzip pada chunk import, dan pangkat, indeks, serta rumus Equation tetap perlu penanganan sendiri.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
+
+## Q-156 · ANSWERED · 2026-12-28
+- Tugas: F1-07.1; mengubah aturan baca import DOCX (F1-06.2), memengaruhi QB-14
+- Dokumen: PRD QB-10 (export dalam format template import, round-trip, audio/video "sebagai tautan"); FE §18 (library `docx`, dimuat saat tombol diklik); BE §14 (URL media bertanda tangan berlaku 60 menit, tidak ada URL publik); Q-126 a (bobot per soal), Q-127 a (wacana milik paket), Q-155 a (aturan baca import); PRD 3.3 (`exports:create` sensitif dan diaudit; di katalog izin bercakupan ujian); kode v1.6 `frontend/src/utils/docxQuestionExporter.ts` (commit `bddbeec`)
+- Pertanyaan: (1) Tautan audio/video menunjuk ke mana, bila URL medianya mati setelah 60 menit? (2) Format v1.6 tidak memuat bobot, dan wacana dilebur ke isi soal. Apa yang terjadi pada keduanya? (3) Sebagian isi soal terbaca salah saat diimpor lagi (lihat fakta). Bolehkah aturan import ditambah agar round-trip benar? (4) Izin apa yang dibutuhkan untuk export?
+- Fakta, dari membaca format export v1.6 dengan parser F1-06.2:
+  - **Daftar "A. … B. …" di dalam isi soal** menjadi opsi: soal dengan 2 opsi terbaca 4 opsi dengan dua kunci.
+  - **Baris isi soal yang diawali "Soal 2 …"** menjadi awal soal baru: soal aslinya dilewati, dan opsi serta kuncinya berpindah ke soal yang keliru.
+  - **Pasangan yang sisi kirinya memuat `=`** terpotong di tanda pertama: `x = 2` ↔ `dua` menjadi `x` ↔ `2 = dua`.
+  - **Bobot:** tidak ada di format v1.6 karena di v1.6 bobot diatur per ujian. Bila ditulis `Bobot: 5`, barisnya kini terbaca sebagai isi soal.
+  - **Audio/video:** v1.6 membiarkan teks `![Audio: …](…)` di dokumen. Teks yang sama dengan `media:{id}` terbaca kembali utuh. Server menolak soal yang merujuk media yang tidak ada di sekolah itu.
+  - **Wacana:** v1.6 menulisnya di bawah `Stimulus:` pada setiap soal yang memakainya, dan saat diimpor menjadi bagian isi soal.
+- Dampak bila salah: guru memakai berkas export sebagai cadangan atau untuk berbagi, lalu mendapat kunci, jumlah soal, atau bobot yang berbeda tanpa peringatan; tautan media di berkas mati setelah satu jam.
+- Opsi yang terlihat:
+  - (a) Format export v1.6, ditambah yang diperlukan agar isinya kembali sama.
+    - **Tidak berubah dari v1.6:** blok `[SOAL n]`, judul berisi data paket, gambar tersemat (WebP diubah menjadi PNG), rumus sebagai teks LaTeX, nama berkas `Soal_<KODE>.docx`. Merek GoCBT dan Tingkat Kesulitan tidak ditulis.
+    - **Audio dan video** ditulis sebagai `![Audio: judul](media:{id})`, dan teks itu bertautan ke halaman soalnya di aplikasi (perlu login). Tautannya tidak kedaluwarsa, dan medianya ikut kembali saat diimpor di sekolah yang sama.
+    - **Bobot** ditulis sebagai baris `Bobot: 5` hanya bila bukan 1. Import Word mengenali baris itu.
+    - **Penanda baris isi:** baris isi yang mirip penanda soal, opsi, atau kunci diberi karakter tak terlihat, begitu juga tanda `=` pemisah pasangan bila sisi kirinya memuat `=`. Import membaca baris bertanda itu sebagai isi biasa. Berkas tanpa penanda dibaca persis seperti sekarang.
+    - **Wacana** seperti v1.6: ditulis di setiap soal yang memakainya, dan menjadi bagian isi soal bila diimpor lagi.
+    - **Benar/Salah dengan teks opsi sendiri** (misalnya "Ya" dan "Tidak") ditulis beserta opsinya; v1.6 hanya menulis kuncinya.
+    - **Soal tanpa kunci** (data lama) ditulis `Kunci Jawaban: -`, sehingga import menolaknya dengan nomor soal (QB-07).
+    - **Gambar yang gagal dimuat** diganti teks seperti v1.6, dan nomor soalnya diberitahukan setelah export.
+    - **Izin:** `questions:view` pada paketnya, karena browser hanya menyusun data yang sudah dapat dilihat pengguna. Tidak ada endpoint baru dan tidak dicatat di audit. `exports:create` tetap untuk hasil ujian.
+    - **Tetap hilang saat diimpor lagi:** lebar gambar (QB-14) serta tebal dan miring di opsi (Q-155).
+  - (b) Persis v1.6. Aturan import tidak berubah, tetapi bobot hilang dan kesalahan baca di atas tetap terjadi.
+  - (c) Seperti (a), dan wacana dibuat lagi sebagai wacana saat diimpor. Import harus membuat wacana lewat `POST /admin/passages` sebelum mengirim soal, sehingga wacana bisa tersisa bila import dibatalkan atau gagal, dan duplikat wacana perlu aturan sendiri.
+- Jawaban: (a) — pemilik produk, 2026-12-28.

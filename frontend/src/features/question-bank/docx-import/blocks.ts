@@ -6,6 +6,7 @@ import { Rich } from "./rich";
 import {
   EXPLICIT_HEADER,
   FOOTER,
+  hasMeaning,
   INLINE_KEY,
   INLINE_LEVEL,
   INLINE_NOTE,
@@ -17,6 +18,8 @@ import {
   LATE_OPTION,
   letter,
   LEVEL_FIELD,
+  LITERAL,
+  LITERAL_OPTION,
   NOT_A_HEADER,
   NOTE_FIELD,
   NUMBERED_HEADER,
@@ -29,6 +32,7 @@ import {
   SUMMARY_LABEL,
   summaryKeys,
   TYPE_FIELD,
+  WEIGHT_LINE,
 } from "./rules";
 
 export interface ParsedDocument {
@@ -38,8 +42,8 @@ export interface ParsedDocument {
 }
 
 interface Row extends Line {
-  /** Baris tabel data yang selnya digabung; tidak dicocokkan dengan pola opsi atau kunci. */
-  data?: boolean;
+  /** Isi soal yang tidak dicocokkan dengan pola apa pun: baris tabel data, atau bertanda `LITERAL`. */
+  literal?: boolean;
 }
 
 const EMPTY = new Rich();
@@ -47,20 +51,11 @@ const ESSAY = /essay|uraian|isian|esai/;
 /** Paragraf pembuka sepanjang ini mungkin wacana, bukan sekadar judul. */
 const LONG_PREAMBLE = 120;
 
-const special = (text: string) =>
-  [
-    EXPLICIT_HEADER,
-    NUMBERED_HEADER,
-    TYPE_FIELD,
-    LEVEL_FIELD,
-    KEY_FIELD,
-    NOTE_FIELD,
-    STEM_FIELD,
-    STEM_LABEL,
-    OPTIONS_LABEL,
-    PAIRS_LABEL,
-    OPTION,
-  ].some((pattern) => pattern.test(text));
+function rowOf(line: Line): Row {
+  const content = line.content.trim();
+  if (!content.text.startsWith(LITERAL)) return line;
+  return { content: content.after(LITERAL.length), list: null, literal: true };
+}
 
 /**
  * Tabel yang memuat nomor soal, opsi, atau keterangan dibaca per paragraf seperti v1.6. Tabel lain
@@ -68,12 +63,12 @@ const special = (text: string) =>
  */
 function rowsOf(blocks: readonly Block[]): Row[] {
   return blocks.flatMap((block): Row[] => {
-    if (!("rows" in block)) return [block];
+    if (!("rows" in block)) return [rowOf(block)];
     const lines = flatten(block);
     const isData =
       block.rows.some((row) => row.length > 1) &&
-      !lines.some((line) => line.list || special(line.content.text.trim()));
-    if (!isData) return lines;
+      !lines.some((line) => line.list || hasMeaning(line.content.text.trim()));
+    if (!isData) return lines.map(rowOf);
     return block.rows.map((cells) => ({
       content: Rich.join(
         cells.map((cell) =>
@@ -85,7 +80,7 @@ function rowsOf(blocks: readonly Block[]): Row[] {
         " | ",
       ),
       list: null,
-      data: true,
+      literal: true,
     }));
   });
 }
@@ -110,7 +105,7 @@ function takeSummary(rows: readonly Row[], isHeader: (row: Row) => boolean): Sum
   const summary: Summary = { keys: new Map(), rest: [], skipped: [] };
   for (let at = 0; at < rows.length; at++) {
     const row = rows[at] as Row;
-    if (!SUMMARY_LABEL.test(row.content.text.trim())) {
+    if (row.literal || !SUMMARY_LABEL.test(row.content.text.trim())) {
       summary.rest.push(row);
       continue;
     }
@@ -120,7 +115,7 @@ function takeSummary(rows: readonly Row[], isHeader: (row: Row) => boolean): Sum
     for (; end < rows.length; end++) {
       const next = rows[end] as Row;
       const text = next.content.text.trim();
-      const keys = summaryKeys(text);
+      const keys = next.literal ? null : summaryKeys(text);
       if (keys) found.push(...keys);
       else if (isHeader(next)) break;
       else if (text) other.push(text);
@@ -151,6 +146,7 @@ class Draft {
   readonly notes: Rich[] = [];
   key = EMPTY;
   type = "";
+  private weight: number | undefined;
   private section: Section = "stem";
   private awaitingKey = false;
 
@@ -200,8 +196,12 @@ class Draft {
   add(row: Row): void {
     const line = row.content.trim();
     const { text } = line;
-    if (line.blank || FOOTER.test(text)) return;
-    if (row.data) return this.append(line);
+    if (line.blank) return;
+    if (row.literal) {
+      this.awaitingKey = false;
+      return this.append(line, true);
+    }
+    if (FOOTER.test(text)) return;
     const valueOf = (pattern: RegExp): Rich | null => {
       const match = pattern.exec(text);
       return match ? line.after(match[0].length).trim() : null;
@@ -221,6 +221,12 @@ class Draft {
     }
     // v2 tidak punya kolom tingkat kesulitan (Q-155 opsi a).
     if (LEVEL_FIELD.test(text)) return;
+    // "Bobot: 5" di dalam pembahasan adalah bagian rubrik.
+    const weight = this.section === "notes" ? null : WEIGHT_LINE.exec(text)?.[1];
+    if (weight) {
+      this.weight = Number(weight.replace(",", "."));
+      return;
+    }
     const key = valueOf(KEY_FIELD);
     if (key) {
       this.key = key;
@@ -261,6 +267,13 @@ class Draft {
       this.pairs.push(line.after(OPTION.exec(line.text)?.[0].length ?? 0));
       return true;
     }
+    const literal = LITERAL_OPTION.exec(line.text);
+    if (literal) {
+      this.section = "options";
+      const content = [line.after(literal[0].length).trim()];
+      this.options.push({ label: literal[1] ?? "", content, literal: true });
+      return true;
+    }
     const inline = inlineOptions(line);
     if (inline) {
       if (!inline.lead.blank) this.append(inline.lead);
@@ -290,14 +303,14 @@ class Draft {
     return false;
   }
 
-  private append(line: Rich): void {
+  private append(line: Rich, literal = false): void {
     const last = this.options.at(-1);
     if (this.section === "stem") this.stem.push(line);
     else if (this.section === "pairs") this.pairs.push(line);
     else if (this.section === "notes") this.notes.push(line);
     // Gambar atau paragraf di bawah "A. ..." adalah lanjutan opsi itu; v1.6 membuatnya opsi baru
     // sehingga huruf kunci sesudahnya bergeser.
-    else if (last?.label && !/=\s*[BS]\s*$/i.test(line.text)) last.content.push(line);
+    else if (last?.label && (literal || !/=\s*[BS]\s*$/i.test(line.text))) last.content.push(line);
     else this.options.push({ label: null, content: [line] });
   }
 
@@ -338,16 +351,18 @@ class Draft {
     const stem = [...this.stem, ...extra];
     // Baris berlabel tanpa "=" tetap disertakan agar dilaporkan, tidak hilang.
     const pairs = [...this.pairs, ...options.flatMap(({ content }) => content)];
-    return buildQuestion({ kind, stem, options, pairs, notes, key });
+    return buildQuestion({ kind, stem, options, pairs, notes, key, weight: this.weight });
   }
 }
 
 function parseRows(rows: readonly Row[]): ParsedDocument {
-  const explicit = rows.some((row) => EXPLICIT_HEADER.test(row.content.text.trim()));
+  const explicit = rows.some(
+    (row) => !row.literal && EXPLICIT_HEADER.test(row.content.text.trim()),
+  );
   const pattern = explicit ? EXPLICIT_HEADER : NUMBERED_HEADER;
   const isHeader = (row: Row) => {
     const text = row.content.text.trim();
-    return !row.data && !NOT_A_HEADER.test(text) && pattern.test(text);
+    return !row.literal && !NOT_A_HEADER.test(text) && pattern.test(text);
   };
   const { keys, rest, skipped } = takeSummary(rows, isHeader);
 

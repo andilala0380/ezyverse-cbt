@@ -29,3 +29,9 @@ export function png(): Buffer {
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
+
+/** WebP 1 × 1 piksel. */
+export const WEBP = Buffer.from(
+  "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",
+  "base64",
+);

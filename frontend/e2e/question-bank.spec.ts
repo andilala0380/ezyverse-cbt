@@ -1,4 +1,4 @@
-// E2E bank soal (F1-15.3, F1-06.2; PRD QB-01, 04, 05, 08, 09, 11, 12, 13; FE §19) terhadap server asli. Import
+// E2E bank soal (F1-15.3, F1-06.2, F1-07.1; PRD QB-01, 04, 05, 08, 09, 10, 11, 12, 13; FE §19) terhadap server asli. Import
 // membutuhkan ezcbt-worker; paket "Paket E2E Tanpa Kunci" berasal dari `dev/e2e/exam.sql`.
 import { readFile } from "node:fs/promises";
 
@@ -6,7 +6,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { docx, image, p } from "../src/features/question-bank/docx-import/fixtures/docx";
 import { asAdmin, createExam, createPackage, startExam } from "./exam-support";
-import { png } from "./files";
+import { png, WEBP } from "./files";
 import { ADMIN, DEVICE_A, deviceContext, expectAccessible, login } from "./support";
 
 const unique = (name: string, browser: string) => `${name} ${browser} ${Date.now()}`;
@@ -282,6 +282,81 @@ test("templat Word yang diunduh dapat diimpor", async ({ page, request, browserN
   await expect(dialog.getByText("Tersimpan")).toBeVisible({ timeout: 20_000 });
   await dialog.getByRole("button", { name: "Tutup" }).first().click();
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(7);
+});
+
+test("paket diekspor ke Word, lalu berkasnya diimpor ke paket lain", async ({
+  page,
+  request,
+  browserName,
+}) => {
+  const post = await asAdmin(request);
+  const source = await createPackage(post, unique("Asal", browserName));
+  const target = unique("Tujuan", browserName);
+  await createPackage(post, target);
+  const media = await post<{ id: string }>("media", {
+    multipart: { file: { name: "peta.webp", mimeType: "image/webp", buffer: WEBP } },
+  });
+  const add = (data: object) => post(`question-packages/${source.id}/questions`, { data });
+  await add({
+    type: "multiple_choice",
+    // Tanpa penanda dari export, daftar ini terbaca sebagai opsi (Q-156).
+    content: `Perhatikan peta. ![Peta|80](media:${media.id})\nA. Air itu basah\nB. Api itu dingin`,
+    options: [
+      { content: "Pertama", is_correct: false },
+      { content: "Kedua", is_correct: true },
+    ],
+    weight: 2.5,
+  });
+  await add({
+    type: "multiple_true_false",
+    content: "Nilai pernyataan.",
+    statements: [
+      { content: "x = 2 bila x + 1 = 3", is_true: true },
+      { content: "Bulan adalah planet", is_true: false },
+    ],
+  });
+
+  await login(page, ADMIN);
+  await page.getByRole("link", { name: "Bank Soal" }).click();
+  await page.getByRole("searchbox").fill("Asal " + browserName);
+  await page
+    .getByRole("button", { name: /^Aksi untuk Asal/ })
+    .first()
+    .click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Export ke Word" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^Soal_.+\.docx$/);
+  await expect(page.getByText(/^Soal_.+\.docx diunduh\.$/).first()).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Export ke Word" })).toHaveCount(0);
+  await expectAccessible(page);
+
+  await page.getByRole("searchbox").fill(target);
+  await page.getByRole("link", { name: target, exact: true }).click();
+  await expect(page.getByRole("heading", { name: target, level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Import soal" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import soal" });
+  await dialog.getByLabel("Berkas").setInputFiles({
+    name: "soal.docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: await readFile(await file.path()),
+  });
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(dialog.getByText("Tersimpan")).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Tutup" }).first().click();
+  const rows = page.getByRole("table").getByRole("row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toContainText("Pilihan Ganda");
+  await expect(rows.nth(1)).toContainText("2.5");
+  await expect(rows.nth(2)).toContainText("Benar/Salah Majemuk");
+
+  await page.getByRole("link", { name: "Ubah soal 1" }).click();
+  await expect(field(page, "Soal")).toHaveValue(/A\. Air itu basah\s+B\. Api itu dingin$/);
+  await expect(field(page, "Pilihan B")).toHaveValue("Kedua");
+  await expect(page.getByRole("radio", { name: "B adalah kunci" })).toBeChecked();
+  await page.getByRole("button", { name: "Pratinjau" }).click();
+  const preview = page.getByRole("complementary", { name: "Pratinjau" });
+  await expect(preview.getByRole("img", { name: "Peta" })).toBeVisible();
 });
 
 test("mengelola wacana dan memakainya di soal", async ({ page, request, browserName }) => {

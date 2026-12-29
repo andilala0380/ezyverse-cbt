@@ -3,7 +3,15 @@
 import type { components } from "@/shared/types/api";
 
 import type { ImageRef, Rich } from "./rich";
-import { keyLetters, letter, type QuestionKind, statementOf, truth } from "./rules";
+import {
+  keyLetters,
+  letter,
+  LITERAL,
+  pairSeparator,
+  type QuestionKind,
+  statementOf,
+  truth,
+} from "./rules";
 
 export type QuestionRequest = components["schemas"]["QuestionRequest"];
 
@@ -29,6 +37,8 @@ export interface ParsedQuestion {
 export interface OptionParts {
   label: string | null;
   content: Rich[];
+  /** Isinya bertanda `LITERAL`, sehingga opsi Benar/Salah memakai teksnya apa adanya. */
+  literal?: boolean;
 }
 
 export interface QuestionParts {
@@ -38,6 +48,7 @@ export interface QuestionParts {
   pairs: Rich[];
   notes: Rich[];
   key: Rich;
+  weight?: number;
 }
 
 const SNIPPET = 60;
@@ -54,16 +65,13 @@ const paragraphs = (parts: readonly Rich[], emphasis = true) =>
 /** Tebal dan miring di opsi dibuang seperti v1.6: guru sering menebalkan jawaban yang benar. */
 const optionText = (parts: readonly Rich[]) => paragraphs(parts, false);
 
-/** Posisi `=` pertama di luar rumus `$…$`. */
-function equalsAt(text: string): number {
-  const outside = text.replace(/\$[^$]*\$/g, (math) => " ".repeat(math.length));
-  return outside.indexOf("=");
-}
-
 /** Kunci Benar/Salah: huruf opsi yang ditulis, lalu kata, lalu `B`/`S` (dan `A` = Benar, v1.6). */
 function trueFalseKey(key: string, options: readonly OptionParts[]): boolean | null {
   const typed = options.length === 2 ? options : [];
   const letters = keyLetters(key);
+  if (typed.length && typed.every(({ literal }) => literal)) {
+    return letters.length === 1 && /^[AB]$/.test(letters[0] ?? "") ? letters[0] === "A" : null;
+  }
   const chosen =
     letters.length === 1
       ? typed.findIndex(({ label }, at) => (label ?? letter(at)) === letters[0])
@@ -88,6 +96,7 @@ export function buildQuestion(parts: QuestionParts): ParsedQuestion {
   const question: QuestionRequest = { type: kind, content: paragraphs(parts.stem) };
   const explanation = paragraphs(notes);
   if (explanation) question.explanation = explanation;
+  if (parts.weight !== undefined) question.weight = parts.weight;
 
   switch (kind) {
     case "multiple_choice":
@@ -114,7 +123,8 @@ export function buildQuestion(parts: QuestionParts): ParsedQuestion {
       const own =
         texts.length === 2 &&
         texts.every(Boolean) &&
-        !texts.some((text) => /benar|salah|true|false/i.test(text));
+        (options.every(({ literal }) => literal) ||
+          !texts.some((text) => /benar|salah|true|false/i.test(text)));
       question.options = (own ? texts : ["Benar", "Salah"]).map((content, at) => ({
         content,
         is_correct: correct !== null && correct === (at === 0),
@@ -124,8 +134,8 @@ export function buildQuestion(parts: QuestionParts): ParsedQuestion {
     }
     case "multiple_true_false": {
       const keys = key.split(/[,;\s]+/).map(truth);
-      question.statements = options.map(({ content }, at) => {
-        const last = statementOf(content.at(-1) ?? parts.key);
+      question.statements = options.map(({ label, content }, at) => {
+        const last = statementOf(content.at(-1) ?? parts.key, label !== null);
         const correct = last.correct ?? keys[at] ?? null;
         if (correct === null) problems.add(key ? "invalid_key" : "missing_key");
         const body = [...content.slice(0, -1), last.content];
@@ -138,8 +148,9 @@ export function buildQuestion(parts: QuestionParts): ParsedQuestion {
     case "matching": {
       question.pairs = pairs.flatMap((line) => {
         used.push(line);
-        const at = equalsAt(line.text);
-        const left = line.slice(0, Math.max(at, 0)).markdown({ emphasis: false });
+        const at = pairSeparator(line.text);
+        const mark = line.text[at - 1] === LITERAL ? 1 : 0;
+        const left = line.slice(0, Math.max(at - mark, 0)).markdown({ emphasis: false });
         const right = line.slice(at + 1).markdown({ emphasis: false });
         if (at >= 0 && left && right) return [{ left_content: left, right_content: right }];
         problems.add("invalid_pair");

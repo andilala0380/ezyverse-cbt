@@ -13,24 +13,34 @@ import { HorizontalDotsIcon } from "@/shared/ui/icons";
 
 import type { QuestionPackage } from "../api";
 import { usePackageAccess } from "../queries";
+import { ExportPackageDialog } from "./ExportPackageDialog";
 import { CopyPackageDialog, DeletePackageDialog, RenamePackageDialog } from "./PackageDialogs";
 
 const RENAME = "rename";
 const COPY = "copy";
 const DELETE = "delete";
+const EXPORT = "export";
 const DIALOGS = {
   [RENAME]: RenamePackageDialog,
   [COPY]: CopyPackageDialog,
   [DELETE]: DeletePackageDialog,
+  [EXPORT]: ExportPackageDialog,
 };
 
-export function PackageMenu({ pkg, onDeleted }: { pkg: QuestionPackage; onDeleted?: () => void }) {
+export function PackageMenu({
+  pkg,
+  timeZone,
+  onDeleted,
+}: {
+  pkg: QuestionPackage;
+  timeZone?: string;
+  onDeleted?: () => void;
+}) {
   const { t } = useTranslation();
   const access = usePackageAccess()(pkg);
   const [open, setOpen] = useState<keyof typeof DIALOGS | null>(null);
   const Dialog = open && DIALOGS[open];
   const close = () => setOpen(null);
-  if (!access.manage && !access.copy && !access.remove) return null;
   return (
     <>
       <DropdownMenu>
@@ -51,6 +61,10 @@ export function PackageMenu({ pkg, onDeleted }: { pkg: QuestionPackage; onDelete
               {t("question_bank.package.copy")}
             </DropdownMenuItem>
           ) : null}
+          {/* Paket yang tampil boleh diekspor: isinya memang dapat dilihat (Q-156 opsi a). */}
+          <DropdownMenuItem onClick={() => setOpen(EXPORT)}>
+            {t("question_bank.export.title")}
+          </DropdownMenuItem>
           {access.remove ? (
             <DropdownMenuItem variant="destructive" onClick={() => setOpen(DELETE)}>
               {t("question_bank.actions.delete")}
@@ -58,7 +72,9 @@ export function PackageMenu({ pkg, onDeleted }: { pkg: QuestionPackage; onDelete
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      {Dialog ? <Dialog pkg={pkg} onClose={close} onDeleted={onDeleted} /> : null}
+      {Dialog ? (
+        <Dialog pkg={pkg} timeZone={timeZone} onClose={close} onDeleted={onDeleted} />
+      ) : null}
     </>
   );
 }

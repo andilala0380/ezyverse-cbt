@@ -27,6 +27,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dexie": "^4.4.7",
+    "docx": "^9.21.0",
     "i18next": "^27.2.10",
     "i18next-icu": "^2.7.1",
     "jszip": "^3.10.2",

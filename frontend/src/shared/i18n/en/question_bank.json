@@ -24,6 +24,16 @@
     "uploading": "Uploading {name} #{number}",
     "waiting": "Waiting for uploads…"
   },
+  "export": {
+    "description": "The questions in {name} are put into a Word file that can be imported again.",
+    "done": "{name} downloaded.",
+    "empty": "This package has no questions yet.",
+    "images": "Loading images: {done} of {total}",
+    "partial": "The file was downloaded, but the images in question {numbers} could not be loaded and were replaced with the text \"Gambar tidak dapat dimuat\".",
+    "questions": "Loading questions…",
+    "title": "Export to Word",
+    "writing": "Writing the file…"
+  },
   "fields": {
     "code": "Code",
     "content": "Question",

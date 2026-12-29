@@ -24,6 +24,16 @@
     "uploading": "Mengunggah {name} #{number}",
     "waiting": "Menunggu unggahan…"
   },
+  "export": {
+    "description": "Soal {name} disusun menjadi berkas Word yang dapat diimpor kembali.",
+    "done": "{name} diunduh.",
+    "empty": "Paket ini belum berisi soal.",
+    "images": "Memuat gambar: {done} dari {total}",
+    "partial": "Berkas sudah diunduh, tetapi gambar di soal {numbers} gagal dimuat dan diganti tulisan \"Gambar tidak dapat dimuat\".",
+    "questions": "Memuat soal…",
+    "title": "Export ke Word",
+    "writing": "Menyusun berkas…"
+  },
   "fields": {
     "code": "Kode",
     "content": "Soal",

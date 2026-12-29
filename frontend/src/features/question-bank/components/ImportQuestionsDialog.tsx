@@ -32,6 +32,7 @@ import {
   uploadImages,
   withMedia,
 } from "../docx-import";
+import { downloadBlob } from "../download";
 import { bankKeys } from "../queries";
 import {
   createQuestionTemplate,
@@ -63,13 +64,7 @@ const listIn = <T,>(error: unknown, code: string, key: string): T[] =>
 
 async function downloadTemplate(format: keyof typeof TEMPLATES) {
   const { name, type, create } = TEMPLATES[format];
-  const url = URL.createObjectURL(new Blob([await create()], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  // Unduhan sudah mengambil isinya setelah giliran ini selesai.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  downloadBlob(name, new Blob([await create()], { type }));
 }
 
 const downloadWord = () => void downloadTemplate("word");
