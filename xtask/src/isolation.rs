@@ -304,6 +304,7 @@ mod tests {
                 "exam_questions",
                 "exam_session_slots",
                 "exam_session_windows",
+                "exam_time_extensions",
                 "exam_types",
                 "exam_violations",
                 "exam_warnings",
