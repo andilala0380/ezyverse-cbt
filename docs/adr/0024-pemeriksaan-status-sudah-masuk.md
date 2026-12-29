@@ -36,4 +36,4 @@ Aturan: AGENT.md §4.3. Agen hanya boleh mengusulkan (`Proposed`); status `Accep
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-29.
