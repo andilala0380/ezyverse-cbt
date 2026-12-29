@@ -1782,7 +1782,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (d) **Hanya FE §10.4 apa adanya.** Paling kecil, tetapi PRD 7.4 tidak terpenuhi saat Dragonfly mati dengan WebSocket yang tetap tersambung.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
 
-## Q-164 · OPEN · 2026-12-29
+## Q-164 · ANSWERED · 2026-12-29
 - Tugas: F2-02.2; memengaruhi F2-02.4 (dialog detail jawaban), F3-02 (koreksi esai)
 - Dokumen: PRD PRC-02 (urutan milik peserta, status benar/salah per soal), 3.3 (pengawas dari luar sekolah "tidak dapat melihat bank soal"), 9 (hak `exams:view`), QB-02; BE §13.1, §13.4; ADR-0006 (skor sebagian), ADR-0025 (`exams:monitor`); TASKLIST F2-02.4 ("kunci hanya tampil bagi staf")
 - Pertanyaan: (1) Siapa yang melihat kunci jawaban? Pengawas dan Proktor adalah staf, tetapi peran mereka sengaja tidak membuka bank soal, dan layar ini dipakai selama ujian berlangsung. (2) Apakah isi soal ikut dikirim? (3) Apa status soal yang skornya sebagian, belum dijawab, atau uraian? (4) Apa jawabannya untuk peserta yang belum mulai?
@@ -1793,4 +1793,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi kunci dikirim ke semua pemegang `exams:monitor`. Paling sederhana dan sesuai bunyi F2-02.4, tetapi pengawas luar memegang kunci selama ujian berlangsung.
   - (c) Seperti v1.6: hanya nomor, jawaban, ragu-ragu, dan status; tanpa isi soal dan tanpa kunci. Paling tertutup, tetapi F2-02.4 (soal bergambar, rumus, dan kunci) harus diubah.
 - Catatan: di semua opsi, status *Benar* tetap memberi tahu pengawas bahwa jawaban siswa itu benar. PRC-02 memintanya.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-29.
