@@ -34,4 +34,4 @@ Baris `exam_participants` baru dibuat saat siswa menekan *Mulai*. Siswa yang men
 
 ## Status
 
-Proposed.
+Accepted — disetujui pemilik produk pada 2026-12-29.
