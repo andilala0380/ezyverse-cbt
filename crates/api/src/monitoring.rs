@@ -176,6 +176,8 @@ pub struct ParticipantsResponse {
     pub server_now: String,
     /// Batas strike tenant.
     pub strike_limit: i64,
+    /// Preset pesan teguran sekolah (SET-06) untuk *Peringatkan*.
+    pub warning_presets: Vec<String>,
     /// `false` bila status masuk siswa tidak diketahui; yang belum mulai tampil `terjadwal`.
     pub presence_available: bool,
     pub summary: ParticipantSummaryResponse,
@@ -188,6 +190,7 @@ impl From<ParticipantList> for ParticipantsResponse {
         Self {
             server_now: timestamp(list.now),
             strike_limit: list.strike_limit,
+            warning_presets: list.warning_presets,
             presence_available: list.presence_available,
             summary: list.summary.into(),
             participants: list.participants.into_iter().map(Into::into).collect(),

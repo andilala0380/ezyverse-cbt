@@ -5,7 +5,8 @@
 //! urutan tersimpan: soal, opsi, pernyataan, sisi kiri dan kanan menjodohkan, dan wacana tanpa
 //! duplikat. Jawaban berversi (Q-145 opsi a): versi lama, simpan bersamaan, status, batas waktu, isi
 //! kiriman sync, dan isolasi tenant. Submit (Q-146 opsi a): nilai, idempotensi, balapan dengan simpan
-//! jawaban, kegagalan memuat data penilaian, dan batas waktu. Data sintetis.
+//! jawaban, kegagalan memuat data penilaian, dan batas waktu. Teguran pengawas (Q-165 opsi a):
+//! pelaku, urutan, konfirmasi pertama, status, dan isolasi tenant. Data sintetis.
 
 use std::collections::BTreeSet;
 
@@ -13,6 +14,7 @@ use application::ports::job_runs::IdempotentRequest;
 use application::ports::participants::{
     ParticipantStore, StartOutcome, SubmitOutcome, TransitionOutcome,
 };
+use application::ports::proctoring::{NewWarning, ProctorStore, SentWarning, WarnOutcome};
 use application::ports::student_exams::{AnswerDraft, AnswerResult, SaveOutcome, StudentExamStore};
 use domain::answer::AnswerValue;
 use domain::exam::ExamId;
@@ -22,7 +24,8 @@ use domain::participant::{ParticipantActor, ParticipantEvent, ParticipantId, Par
 use domain::question_bank::QuestionId;
 use domain::student::StudentId;
 use domain::tenant::TenantId;
-use infrastructure::postgres::{PgParticipants, PgStudentExams, connect_pool};
+use domain::warning::WarningId;
+use infrastructure::postgres::{PgParticipants, PgProctoring, PgStudentExams, connect_pool};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool};
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -1255,4 +1258,189 @@ async fn submit_menurut_batas_waktu_tenant_dan_kiriman_kembar() {
         assert_eq!(second, expected);
         assert_eq!(run.submit_history().await, before + 1);
     }
+}
+
+fn warning(participant: ParticipantId, message: &str) -> NewWarning {
+    NewWarning {
+        exam: ExamId::from_uuid(UJIAN_1),
+        participant,
+        message: message.to_owned(),
+        by: UserId::from_uuid(GURU),
+    }
+}
+
+impl Running {
+    async fn proctor(&self) -> PgProctoring {
+        PgProctoring::new(self.db.pool().await)
+    }
+
+    async fn pending(&self) -> Vec<(WarningId, String)> {
+        self.store
+            .pending_warnings(A, self.participant)
+            .await
+            .expect("teguran")
+            .into_iter()
+            .map(|warning| (warning.id, warning.message))
+            .collect()
+    }
+
+    async fn ack(&self, tenant: TenantId, warning: WarningId) -> Option<OffsetDateTime> {
+        self.store
+            .acknowledge_warning(tenant, self.participant, warning)
+            .await
+            .expect("konfirmasi")
+    }
+}
+
+async fn warned(proctor: &PgProctoring, warning: &NewWarning) -> SentWarning {
+    match proctor.warn(A, warning).await.expect("teguran") {
+        WarnOutcome::Sent(sent) => sent,
+        other => panic!("terkirim: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn teguran_mencatat_pelaku_dan_konfirmasi_pertama() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let first = warned(&proctor, &warning(run.participant, "Fokus.")).await;
+    let second = warned(&proctor, &warning(run.participant, "Simpan ponsel.")).await;
+    assert!(first.sent_at <= second.sent_at);
+    let (by, message): (Uuid, String) =
+        sqlx::query_as("SELECT created_by, message FROM exam_warnings WHERE id = $1")
+            .bind(first.id.as_uuid())
+            .fetch_one(&mut run.db.su().await)
+            .await
+            .expect("tercatat");
+    assert_eq!((by, message.as_str()), (GURU, "Fokus."));
+    assert_eq!(
+        run.pending().await,
+        [
+            (first.id, "Fokus.".to_owned()),
+            (second.id, "Simpan ponsel.".to_owned())
+        ]
+    );
+
+    // Kiriman bersamaan dan ulang mendapat waktu konfirmasi yang sama.
+    let acknowledged = run.ack(A, first.id).await.expect("teguran sendiri");
+    assert!(acknowledged >= first.sent_at);
+    let (left, right) = tokio::join!(run.ack(A, second.id), run.ack(A, second.id));
+    assert!(left.is_some());
+    assert_eq!(left, right);
+    assert_eq!(run.ack(A, first.id).await, Some(acknowledged));
+    assert_eq!(run.pending().await, []);
+
+    // Hanya konfirmasinya yang dapat diubah aplikasi.
+    let pool = run.db.pool().await;
+    for sql in [
+        "UPDATE exam_warnings SET message = 'x'",
+        "DELETE FROM exam_warnings",
+    ] {
+        let err = sqlx::query(sql).execute(&pool).await.expect_err("ditolak");
+        assert!(err.to_string().contains("permission denied"), "{err}");
+    }
+}
+
+#[tokio::test]
+async fn teguran_menurut_status_ujian_pemilik_dan_tenant() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let blocked = |from| WarnOutcome::Invalid { from };
+    let sent = warned(&proctor, &warning(run.participant, "Fokus.")).await;
+
+    // Siswa ke-3 belum mulai dan bukan pemilik teguran itu.
+    let other = run
+        .participants
+        .ensure(
+            A,
+            ExamId::from_uuid(UJIAN_1),
+            StudentId::from_uuid(student(3)),
+        )
+        .await
+        .expect("ensure")
+        .expect("peserta");
+    assert_eq!(
+        run.store
+            .acknowledge_warning(A, other, sent.id)
+            .await
+            .expect("bukan pemilik"),
+        None
+    );
+    assert_eq!(run.ack(B, sent.id).await, None);
+    assert_eq!(run.pending().await.len(), 1, "tidak ikut terkonfirmasi");
+    assert_eq!(
+        proctor.warn(A, &warning(other, "Fokus.")).await.expect("-"),
+        blocked(ParticipantStatus::Terjadwal)
+    );
+
+    // Peserta dicari di ujian dan tenantnya sendiri.
+    let exam = ExamId::from_uuid(UJIAN_1);
+    let found = proctor
+        .participant(A, exam, run.participant)
+        .await
+        .expect("cari")
+        .expect("peserta");
+    assert_eq!(
+        (found.user, found.session_slot, found.room, found.class),
+        (uid(1), Some(SESI_1), None, KELAS_1)
+    );
+    for (tenant, exam) in [(B, exam), (A, ExamId::from_uuid(UJIAN_2))] {
+        assert_eq!(
+            proctor
+                .participant(tenant, exam, run.participant)
+                .await
+                .expect("cari"),
+            None
+        );
+        let elsewhere = NewWarning {
+            exam,
+            ..warning(run.participant, "Fokus.")
+        };
+        assert_eq!(
+            proctor.warn(tenant, &elsewhere).await.expect("-"),
+            WarnOutcome::NotFound
+        );
+    }
+
+    run.event(ParticipantEvent::Block).await;
+    warned(&proctor, &warning(run.participant, "Saat diblokir.")).await;
+    run.event(ParticipantEvent::Unblock).await;
+    run.submit(1).await;
+    assert_eq!(
+        proctor
+            .warn(A, &warning(run.participant, "Terlambat."))
+            .await
+            .expect("-"),
+        blocked(ParticipantStatus::Selesai)
+    );
+    // Konfirmasi dari antrean offline tetap tercatat setelah ujian dikumpulkan.
+    assert!(run.ack(A, sent.id).await.is_some());
+}
+
+#[tokio::test]
+async fn teguran_menunggu_submit_lalu_ditolak() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let mut su = run.db.su().await;
+    let mut tx = su.begin().await.expect("tx");
+    sqlx::query(
+        "UPDATE exam_participants SET status = 'selesai', finished_at = now() WHERE id = $1",
+    )
+    .bind(run.participant.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .expect("selesai");
+    let participant = run.participant;
+    let warning =
+        tokio::spawn(async move { proctor.warn(A, &warning(participant, "Fokus.")).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!warning.is_finished(), "menunggu kunci peserta");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        warning.await.expect("tugas").expect("-"),
+        WarnOutcome::Invalid {
+            from: ParticipantStatus::Selesai
+        }
+    );
+    assert_eq!(run.pending().await, []);
 }

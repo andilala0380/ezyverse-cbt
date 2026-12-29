@@ -97,6 +97,7 @@ impl StatusSummary {
 pub struct ParticipantList {
     pub now: OffsetDateTime,
     pub strike_limit: i64,
+    pub warning_presets: Vec<String>,
     /// `false`: siswa yang belum mulai tampil `terjadwal` karena presence tidak diketahui.
     pub presence_available: bool,
     pub summary: StatusSummary,
@@ -169,6 +170,7 @@ where
         Ok(ParticipantList {
             now: roster.now,
             strike_limit: roster.strike_limit,
+            warning_presets: roster.warning_presets,
             presence_available: online.is_some(),
             summary,
             participants,

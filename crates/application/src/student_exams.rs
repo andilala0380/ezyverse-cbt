@@ -11,7 +11,10 @@
 //!   sesudah commit. Penghitung token tanpa cadangan: bila Dragonfly gagal, mulai ditolak
 //!   `internal_error` seperti login siswa (gagal tertutup, Q-040).
 //! - **State:** status peserta, saat mulai, dan tenggat untuk semua status (cara klien tahu ia
-//!   diblokir atau selesai), dengan jawaban tersimpan selama `berlangsung` atau `diblokir`.
+//!   diblokir atau selesai), dengan jawaban tersimpan dan teguran yang belum dikonfirmasi selama
+//!   `berlangsung` atau `diblokir`.
+//! - **Saya Mengerti** (ADR-0028): tanpa syarat status, sehingga konfirmasi dari antrean offline
+//!   tetap tercatat setelah ujian dikumpulkan. Teguran siswa lain → `not_found` (`warning`).
 //! - **Paper:** hanya untuk `berlangsung`; status lain → `invalid_transition` dengan
 //!   `details.status`. Soal dari urutan tersimpan tanpa kunci jawaban.
 //! - **Simpan jawaban** (Q-145): izin `answers:save`, bukan `exams:take`, agar tetap berlaku saat
@@ -36,6 +39,7 @@ use domain::exam::{DRAFT_STATUS, ExamId, ExamToken};
 use domain::exam_time::ExamTime;
 use domain::media::MediaAssetId;
 use domain::participant::{MonitorStatus, ParticipantId, ParticipantStatus};
+use domain::warning::WarningId;
 use serde_json::{Value, json};
 use shared::error::{
     AppError, ConflictCode, DenyReason, FieldError, RateLimitCode, ValidationCode,
@@ -52,8 +56,8 @@ use crate::ports::participants::{
 };
 use crate::ports::realtime::{Event, EventPublisher, ViolationAudience};
 use crate::ports::student_exams::{
-    AnswerDraft, AnswerResult, Paper, ReportRateLimiter, SaveOutcome, SavedAnswer, StudentExam,
-    StudentExamPortError, StudentExamStore, TokenAttempts,
+    AnswerDraft, AnswerResult, Paper, PendingWarning, ReportRateLimiter, SaveOutcome, SavedAnswer,
+    StudentExam, StudentExamPortError, StudentExamStore, TokenAttempts,
 };
 use crate::progress::ProgressLog;
 use crate::upload_job::request_hash;
@@ -119,10 +123,12 @@ pub struct ExamState {
     pub deadline: Option<OffsetDateTime>,
     /// Kosong kecuali `berlangsung` atau `diblokir` (Q-145).
     pub answers: Vec<SavedAnswer>,
+    /// Teguran yang belum dikonfirmasi, terlama lebih dulu; kosong seperti `answers` (ADR-0028).
+    pub warnings: Vec<PendingWarning>,
 }
 
 impl ExamState {
-    /// Tanpa jawaban tersimpan.
+    /// Tanpa jawaban tersimpan dan teguran.
     fn of(exam: &StudentExam) -> Self {
         Self {
             participant: exam.participant,
@@ -132,6 +138,7 @@ impl ExamState {
                 .started_at
                 .map(|started_at| exam_time(exam).deadline(started_at)),
             answers: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 }
@@ -201,7 +208,7 @@ pub struct IndicatorReceipt {
 }
 
 /// `invalid_transition` dengan status peserta sekarang.
-fn not_running(status: ParticipantStatus) -> AppError {
+pub(crate) fn not_running(status: ParticipantStatus) -> AppError {
     AppError::Conflict {
         code: ConflictCode::InvalidTransition,
         details: json!({ "status": status.as_str() }),
@@ -301,8 +308,25 @@ where
             (state.participant, state.status)
         {
             state.answers = self.store.answers(who.tenant, participant).await?;
+            state.warnings = self.store.pending_warnings(who.tenant, participant).await?;
         }
         Ok(state)
+    }
+
+    /// Pelaku menekan *Saya Mengerti* pada teguran `warning` di ujian `id`; mengembalikan waktu
+    /// konfirmasi pertamanya.
+    pub async fn acknowledge_warning(
+        &self,
+        who: &Principal,
+        id: ExamId,
+        warning: WarningId,
+    ) -> Result<OffsetDateTime, AppError> {
+        let missing = || AppError::not_found("warning");
+        let participant = self.taken(who, id).await?.participant.ok_or_else(missing)?;
+        self.store
+            .acknowledge_warning(who.tenant, participant, warning)
+            .await?
+            .ok_or_else(missing)
     }
 
     /// Ujian `id` yang sudah pernah dimulai pelaku, bila ia boleh `action` atas kepesertaannya.
@@ -825,6 +849,25 @@ mod tests {
         ) -> Result<Vec<SavedAnswer>, StudentExamPortError> {
             assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
             Ok(vec![saved_answer()])
+        }
+
+        async fn pending_warnings(
+            &self,
+            tenant: TenantId,
+            participant: ParticipantId,
+        ) -> Result<Vec<PendingWarning>, StudentExamPortError> {
+            assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
+            Ok(vec![pending_warning()])
+        }
+
+        async fn acknowledge_warning(
+            &self,
+            tenant: TenantId,
+            participant: ParticipantId,
+            warning: WarningId,
+        ) -> Result<Option<OffsetDateTime>, StudentExamPortError> {
+            assert_eq!((tenant, participant), (TENANT, PARTICIPANT));
+            Ok((warning == WARNING).then_some(at(NOW)))
         }
     }
 
@@ -1415,8 +1458,18 @@ mod tests {
         }
     }
 
+    const WARNING: WarningId = WarningId::from_uuid(Uuid::from_u128(61));
+
+    fn pending_warning() -> PendingWarning {
+        PendingWarning {
+            id: WARNING,
+            message: "Fokus pada layar ujian Anda.".to_owned(),
+            sent_at: at(NOW),
+        }
+    }
+
     #[tokio::test]
-    async fn state_menyertakan_jawaban_hanya_selama_berlangsung_atau_diblokir() {
+    async fn state_menyertakan_jawaban_dan_teguran_hanya_selama_berlangsung_atau_diblokir() {
         for (status, count) in [
             (ParticipantStatus::Berlangsung, 1),
             (ParticipantStatus::Diblokir, 1),
@@ -1426,7 +1479,57 @@ mod tests {
             let fake = fake(vec![started(status, false)]);
             let state = take(&fake).state(&who(), EXAM).await.expect("state");
             assert_eq!(state.answers, vec![saved_answer(); count], "{status:?}");
+            assert_eq!(state.warnings, vec![pending_warning(); count], "{status:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn saya_mengerti_tercatat_juga_sesudah_dikumpulkan() {
+        for status in [ParticipantStatus::Berlangsung, ParticipantStatus::Selesai] {
+            let fake = fake(vec![started(status, false)]);
+            let acknowledged = take(&fake)
+                .acknowledge_warning(&who(), EXAM, WARNING)
+                .await
+                .expect("tercatat");
+            assert_eq!(acknowledged, at(NOW));
+            assert_eq!(
+                fake.authorized.lock().unwrap().as_slice(),
+                &[("exams:take", Some(GURU))]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn saya_mengerti_hanya_untuk_teguran_sendiri() {
+        let other = WarningId::from_uuid(Uuid::from_u128(62));
+        // Teguran lain, siswa yang belum pernah mulai, dan bukan peserta.
+        for (exams, warning, entity) in [
+            (
+                vec![started(ParticipantStatus::Berlangsung, false)],
+                other,
+                "warning",
+            ),
+            (vec![exam(false)], WARNING, "warning"),
+            (Vec::new(), WARNING, "exam"),
+        ] {
+            let fake = fake(exams);
+            let err = take(&fake)
+                .acknowledge_warning(&who(), EXAM, warning)
+                .await
+                .expect_err("404");
+            assert_eq!(err.code(), ErrorCode::NotFound);
+            let AppError::NotFound { entity: found } = err else {
+                panic!("harus not_found");
+            };
+            assert_eq!(found, entity);
+        }
+        let mut denied = fake(vec![started(ParticipantStatus::Berlangsung, false)]);
+        denied.denied = true;
+        let err = take(&denied)
+            .acknowledge_warning(&who(), EXAM, WARNING)
+            .await
+            .expect_err("403");
+        assert_eq!(err.code(), ErrorCode::Forbidden);
     }
 
     fn draft(n: u128) -> AnswerDraft {

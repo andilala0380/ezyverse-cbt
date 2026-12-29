@@ -138,13 +138,17 @@ fn audit(who: &Principal, action: AuditAction, id: ExamId) -> AuditEntry {
 pub(crate) fn resource(who: &Principal, exam: &Exam) -> Resource {
     Resource {
         tenant: who.tenant,
-        target: Target::Exam(ExamRef {
-            id: exam.id.as_uuid(),
-            owner: exam.created_by,
-            status: DRAFT_STATUS.to_owned(),
-            class_id: None,
-            subject_id: Some(exam.body.subject_id.as_uuid()),
-        }),
+        target: Target::Exam(exam_ref(exam)),
+    }
+}
+
+pub(crate) fn exam_ref(exam: &Exam) -> ExamRef {
+    ExamRef {
+        id: exam.id.as_uuid(),
+        owner: exam.created_by,
+        status: DRAFT_STATUS.to_owned(),
+        class_id: None,
+        subject_id: Some(exam.body.subject_id.as_uuid()),
     }
 }
 

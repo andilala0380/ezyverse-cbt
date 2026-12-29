@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO exam_warnings\n                 (tenant_id, id, created_at, exam_id, participant_id, message, created_by)\n             VALUES ($1, $2, clock_timestamp(), $3, $4, $5, $6)\n             RETURNING created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_warnings",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "51e9437a104ff6182789cc42f9e2f8a897f13f2b40ddabe0e2467c850fb07249"
+}

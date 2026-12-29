@@ -72,6 +72,8 @@ pub struct Roster {
     /// Jam database saat daftar dibaca.
     pub now: OffsetDateTime,
     pub strike_limit: i64,
+    /// Preset pesan teguran sekolah (SET-06; ADR-0028).
+    pub warning_presets: Vec<String>,
     /// Urut kelas lalu nama.
     pub entries: Vec<RosterEntry>,
 }

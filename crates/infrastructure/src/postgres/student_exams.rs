@@ -13,8 +13,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use application::ports::student_exams::{
-    AnswerDraft, Paper, PaperPart, PaperPassage, PaperQuestion, SaveOutcome, SavedAnswer,
-    StudentExam, StudentExamPortError, StudentExamStore,
+    AnswerDraft, Paper, PaperPart, PaperPassage, PaperQuestion, PendingWarning, SaveOutcome,
+    SavedAnswer, StudentExam, StudentExamPortError, StudentExamStore,
 };
 use domain::exam::{ExamId, ExamToken};
 use domain::exam_time::ExamTime;
@@ -25,6 +25,7 @@ use domain::participant::{ParticipantId, ParticipantStatus};
 use domain::question_bank::{PassageId, QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
+use domain::warning::WarningId;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -334,5 +335,55 @@ impl StudentExamStore for PgStudentExams {
         let saved = answers::list(tx.conn(), tenant, participant).await?;
         tx.commit().await.map_err(port)?;
         Ok(saved)
+    }
+
+    async fn pending_warnings(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+    ) -> Result<Vec<PendingWarning>, StudentExamPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let rows = sqlx::query!(
+            "SELECT id, message, created_at FROM exam_warnings
+              WHERE tenant_id = $1 AND participant_id = $2 AND acknowledged_at IS NULL
+              ORDER BY created_at, id",
+            tenant.as_uuid(),
+            participant.as_uuid(),
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| PendingWarning {
+                id: WarningId::from_uuid(row.id),
+                message: row.message,
+                sent_at: row.created_at,
+            })
+            .collect())
+    }
+
+    async fn acknowledge_warning(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        warning: WarningId,
+    ) -> Result<Option<OffsetDateTime>, StudentExamPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let acknowledged_at = sqlx::query_scalar!(
+            r#"UPDATE exam_warnings
+                  SET acknowledged_at = COALESCE(acknowledged_at, clock_timestamp())
+                WHERE tenant_id = $1 AND participant_id = $2 AND id = $3
+            RETURNING acknowledged_at AS "acknowledged_at!""#,
+            tenant.as_uuid(),
+            participant.as_uuid(),
+            warning.as_uuid(),
+        )
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(acknowledged_at)
     }
 }

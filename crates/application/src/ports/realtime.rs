@@ -11,8 +11,10 @@ use domain::identity::{SessionId, UserId};
 use domain::participant::{MonitorStatus, ParticipantId};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
+use domain::warning::WarningId;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use super::identity::PortError;
@@ -133,6 +135,14 @@ pub enum Event {
     /// Permintaan perangkat di `exam` diputuskan (ADR-0022): layar pengawas ujian itu memuat ulang
     /// daftarnya. Tidak dikirim ke kanal staf tenant, sehingga lonceng tidak berbunyi.
     DeviceDecided { exam: ExamId },
+    /// Teguran pengawas untuk siswa `user` (PRC-03, STU-11; ADR-0028).
+    ProctorWarning {
+        user: UserId,
+        exam: ExamId,
+        id: WarningId,
+        message: String,
+        sent_at: OffsetDateTime,
+    },
     /// `user` memulai atau melanjutkan `exam` (ADR-0023): node pemegang soketnya mengikutkannya ke
     /// `exam:{eid}:students`. Hanya antar node, tidak pernah diteruskan ke klien.
     ExamJoined { user: UserId, exam: ExamId },
@@ -166,6 +176,7 @@ impl Event {
             Self::Violation { .. } => "violation",
             Self::FocusIndicator { .. } => "focus_indicator",
             Self::Device { .. } | Self::DeviceDecided { .. } => "device_event",
+            Self::ProctorWarning { .. } => "proctor_warning",
             Self::ExamJoined { .. } => "exam_joined",
         }
     }
@@ -179,7 +190,9 @@ impl Event {
                 "internal".to_owned()
             }
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
-            Self::JobProgress { user, .. } => format!("user:{user}"),
+            Self::JobProgress { user, .. } | Self::ProctorWarning { user, .. } => {
+                format!("user:{user}")
+            }
             Self::ParticipantStatus { exam, .. }
             | Self::ParticipantProgress { exam, .. }
             | Self::Violation {
@@ -284,6 +297,18 @@ impl Event {
             Self::DeviceDecided { exam } => json!({
                 "kind": DeviceEventKind::Decided.as_str(),
                 "exam_id": exam.to_string(),
+            }),
+            Self::ProctorWarning {
+                exam,
+                id,
+                message,
+                sent_at,
+                ..
+            } => json!({
+                "id": id.to_string(),
+                "exam_id": exam.to_string(),
+                "message": message,
+                "sent_at": sent_at.format(&Rfc3339).unwrap_or_default(),
             }),
             Self::ExamJoined { user, exam } => json!({
                 "user_id": user.to_string(),

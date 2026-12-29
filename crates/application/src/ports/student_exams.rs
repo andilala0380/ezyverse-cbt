@@ -16,6 +16,7 @@ use domain::participant::{ParticipantId, ParticipantStatus};
 use domain::question_bank::{PassageId, QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
+use domain::warning::WarningId;
 use time::OffsetDateTime;
 
 use super::identity::PortError;
@@ -137,6 +138,14 @@ pub struct SavedAnswer {
     pub doubtful: bool,
 }
 
+/// Teguran yang belum dikonfirmasi siswanya (STU-11; ADR-0028).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingWarning {
+    pub id: WarningId,
+    pub message: String,
+    pub sent_at: OffsetDateTime,
+}
+
 /// Hasil satu [`AnswerDraft`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnswerResult {
@@ -204,6 +213,22 @@ pub trait StudentExamStore: Send + Sync {
         tenant: TenantId,
         participant: ParticipantId,
     ) -> impl Future<Output = Result<Vec<SavedAnswer>, StudentExamPortError>> + Send;
+
+    /// Teguran peserta yang belum dikonfirmasi, terlama lebih dulu.
+    fn pending_warnings(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+    ) -> impl Future<Output = Result<Vec<PendingWarning>, StudentExamPortError>> + Send;
+
+    /// *Saya Mengerti*: waktu server konfirmasi pertama; yang berikutnya tidak mengubahnya. `None`
+    /// bila `warning` bukan teguran `participant`.
+    fn acknowledge_warning(
+        &self,
+        tenant: TenantId,
+        participant: ParticipantId,
+        warning: WarningId,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, StudentExamPortError>> + Send;
 }
 
 /// Penghitung token salah per peserta `t:{tid}:rl:token:{participant}` (BE §8.5, EXM-04). Tanpa

@@ -1,4 +1,4 @@
-//! F1-11.1, F1-11.2, F1-12.1, F1-12.2, dan F1-14.1: `/api/v1/student/exams` (PRD STU-01, 04, 05, 12,
+//! F1-11.1, F1-11.2, F1-12.1, F1-12.2, F1-14.1, dan F2-03.1: `/api/v1/student/exams` (PRD STU-01, 04, 05, 12,
 //! EXM-03, 04, 10, RES-01, 02, AC-02, AC-03, AC-04, AC-06, 9, SEC-001; BE §13.1, §13.3, §13.4, §13.6,
 //! §14, §16; Q-131, Q-132, Q-134, Q-145, dan Q-146 opsi a). Rute dideklarasikan dengan izin
 //! `exams:take`, `answers:save` untuk simpan jawaban, dan `exams:submit` untuk submit (BE §9.9); use
@@ -26,15 +26,16 @@ use domain::anticheat::REPORT_BODY_LIMIT;
 use domain::authz::catalog::perm::{ANSWERS_SAVE, EXAMS_SUBMIT, EXAMS_TAKE};
 use domain::exam::ExamId;
 use domain::tenant::TenantId;
+use domain::warning::WarningId;
 use shared::metrics::{ANSWER_SAVE_DURATION_SECONDS, ANSWER_STALE_WRITES_TOTAL};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use self::dto::{
-    ExamStateResponse, IndicatorRequest, IndicatorResponse, PaperResponse, SaveAnswerRequest,
-    SaveAnswerResponse, StartExamRequest, StartExamResponse, StudentExamsResponse,
-    SubmitExamResponse, SyncAnswersRequest, SyncAnswersResponse, ViolationRequest,
-    ViolationResponse,
+    AcknowledgeWarningResponse, ExamStateResponse, IndicatorRequest, IndicatorResponse,
+    PaperResponse, SaveAnswerRequest, SaveAnswerResponse, StartExamRequest, StartExamResponse,
+    StudentExamsResponse, SubmitExamResponse, SyncAnswersRequest, SyncAnswersResponse,
+    ViolationRequest, ViolationResponse,
 };
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
@@ -139,6 +140,11 @@ where
                 .perm(EXAMS_TAKE)
                 .handler(report_indicator::<S, P, T, R, E, A>)
                 .body_limit(REPORT_BODY_LIMIT),
+        )
+        .register(
+            post("/api/v1/student/exams/{id}/warnings/{wid}/ack")
+                .perm(EXAMS_TAKE)
+                .handler(acknowledge_warning::<S, P, T, R, E, A>),
         )
         .with_state(state)
 }
@@ -261,7 +267,7 @@ where
     security(("bearer" = [])),
     params(("id" = String, Path, description = "ID ujian.")),
     responses(
-        (status = 200, description = "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan selama `berlangsung` atau `diblokir`.", body = ExamStateResponse),
+        (status = 200, description = "State peserta. `participant_id`, `started_at`, `deadline` bernilai `null` bila belum pernah mulai. `answers` berisi jawaban tersimpan dan `warnings` teguran yang belum dikonfirmasi selama `berlangsung` atau `diblokir`.", body = ExamStateResponse),
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta.", body = crate::openapi::ErrorEnvelope),
     )
 )]
@@ -499,6 +505,44 @@ where
         .report_indicator(&who, exam_id(&id), report)
         .await?;
     Ok(Json(receipt.into()))
+}
+
+/// *Saya Mengerti* pada teguran pengawas.
+#[utoipa::path(
+    post,
+    path = "/api/v1/student/exams/{id}/warnings/{wid}/ack",
+    tag = "student",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("wid" = String, Path, description = "ID teguran."),
+    ),
+    responses(
+        (status = 200, description = "Waktu konfirmasi pertama; kiriman ulang tidak mengubahnya. Berlaku juga setelah ujian dikumpulkan.", body = AcknowledgeWarningResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exams:take`; `not_found` (`exam`) bila bukan peserta, (`warning`) bila bukan tegurannya.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn acknowledge_warning<S, P, T, R, E, A>(
+    State(state): State<StudentExamState<S, P, T, R, E, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path((id, wid)): Path<(String, String)>,
+) -> Result<Json<AcknowledgeWarningResponse>, ApiError>
+where
+    S: StudentExamStore,
+    P: ParticipantStore,
+    T: TokenAttempts,
+    R: ReportRateLimiter,
+    E: EventPublisher,
+    A: Authorizer,
+{
+    let who = principal.actor(client.ip);
+    let warning = WarningId::from_uuid(Uuid::parse_str(&wid).unwrap_or_default());
+    let at = state
+        .exams
+        .acknowledge_warning(&who, exam_id(&id), warning)
+        .await?;
+    Ok(Json(AcknowledgeWarningResponse::new(at)))
 }
 
 #[cfg(test)]

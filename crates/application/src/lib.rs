@@ -17,6 +17,7 @@ pub mod participants;
 pub mod photo_import;
 pub mod platform;
 pub mod ports;
+pub mod proctoring;
 pub mod progress;
 pub mod question_bank;
 pub mod rbac;

@@ -15,6 +15,7 @@ pub mod monitoring;
 pub mod participants;
 pub mod passages;
 pub mod platform;
+pub mod proctoring;
 pub mod question_packages;
 pub mod questions;
 pub mod rbac;
