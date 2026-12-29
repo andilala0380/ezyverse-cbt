@@ -1794,3 +1794,17 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti v1.6: hanya nomor, jawaban, ragu-ragu, dan status; tanpa isi soal dan tanpa kunci. Paling tertutup, tetapi F2-02.4 (soal bergambar, rumus, dan kunci) harus diubah.
 - Catatan: di semua opsi, status *Benar* tetap memberi tahu pengawas bahwa jawaban siswa itu benar. PRC-02 memintanya.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
+
+## Q-165 · OPEN · 2026-12-29
+- Tugas: F2-03.1; memengaruhi F2-03.5 (dialog *Peringatkan*), F2-03.6 (modal siswa), F2-08.1 (linimasa pelanggaran), F3-08 (pengaturan tenant)
+- Dokumen: PRD PRC-03 (pesan preset atau bebas; *Saya Mengerti* tercatat), PRC-12, STU-11, SET-06 (preset pesan teguran, P0), 2 (seed otomatis memuat preset), 7.3 (`proctor_warning`), 9 (`GET/PUT /admin/settings` dengan hak Admin); FE §10.4, §11.3 (`warning_ack` di outbox); TASKLIST F2-03.1, F3-08
+- Pertanyaan: (1) Di mana preset disimpan, siapa yang mengubahnya, dan bagaimana Pengawas membacanya? Pengawas tidak berhak atas `/admin/settings`, dan rute itu baru dibuat di F3-08. (2) Berapa panjang pesan, dan apa yang terjadi bila kosong? (3) Peserta berstatus apa yang dapat ditegur? (4) Bagaimana teguran sampai ke siswa yang sedang terputus atau memuat ulang halaman? `proctor_warning` hanya dikirim sekali lewat WebSocket.
+- Fakta v1.6: lima preset ditulis tetap di layar pengawas (*Tolong jangan keluar dari tab ujian!*; *Fokus pada layar ujian Anda.*; *Dilarang berbicara atau bekerja sama dengan peserta lain.*; *Simpan ponsel Anda dan jangan gunakan selama ujian.*; *Waktu ujian hampir habis, periksa kembali jawaban Anda.*). Pesan maksimal 300 karakter; yang kosong diganti preset pertama. Status peserta tidak diperiksa. Siswa yang sedang terputus tidak pernah melihat teguran itu, walaupun tercatat sebagai terkirim.
+- Dampak bila salah: siswa tidak melihat teguran yang menurut laporan sudah dikirim; atau preset dibangun dua kali saat F3-08 dikerjakan.
+- Opsi yang terlihat:
+  - (a) **Preset di pengaturan tenant, dibaca lewat daftar peserta.** Kolom `tenant_settings.warning_presets` berisi kelima preset v1.6 sebagai bawaan, untuk tenant lama dan baru. `GET /admin/exams/{id}/participants` menyertakannya, seperti `strike_limit`, sehingga tidak ada rute baru. Mengubahnya dikerjakan di F3-08 oleh Admin Sekolah (SET-06). **Pesan:** wajib, 1–300 karakter setelah dipangkas; yang kosong ditolak `validation_failed`, karena dialognya sudah menawarkan preset. **Status:** hanya `berlangsung` dan `diblokir`; selain itu `invalid_transition`. **Pengiriman:** event `proctor_warning` seperti di PRD, dan `GET /student/exams/{id}/state` menyertakan teguran yang belum dikonfirmasi, sehingga tetap muncul setelah koneksi pulih atau halaman dimuat ulang.
+  - (b) **Preset tetap di frontend seperti v1.6** sampai F3-08. Tanpa kolom baru sekarang, tetapi sekolah belum punya preset sendiri dan daftarnya dipindah lagi nanti. Pesan, status, dan pengiriman seperti (a).
+  - (c) **SET-06 dikerjakan penuh sekarang**, dengan rute membaca dan menyimpan preset sendiri. Sekolah langsung dapat mengubahnya, tetapi menambah rute yang tidak ada di PRD 9 dan mendahului F3-08.
+  - (d) Seperti (a), tetapi **tanpa mengirim ulang** teguran lewat `state`, seperti v1.6. Paling kecil, tetapi siswa yang terputus tidak pernah melihat tegurannya.
+- Catatan: di semua opsi, izinnya `participants:warn` yang sudah ada di katalog; *Pengawas* dan peran di atasnya memilikinya.
+- Jawaban:
