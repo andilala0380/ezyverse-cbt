@@ -1,0 +1,221 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { i18n } from "@/shared/i18n";
+import { ApiError } from "@/shared/lib/api-client";
+import { examStaffTopic, RealtimeContext, wsCodec } from "@/shared/lib/realtime";
+import { WsClient } from "@/shared/lib/ws-client";
+
+import { FakeSocket } from "../../../test/fake-socket";
+import { sampleParticipant, sampleResponse } from "../test-utils";
+import MonitoringPage from "./MonitoringPage";
+
+const api = vi.hoisted(() => ({ listParticipants: vi.fn(), getExamTitle: vi.fn() }));
+vi.mock("../api", () => api);
+
+const TOPIC = examStaffTopic("e1");
+const HISTORY = ["/admin/exams/e1/monitoring"];
+const later = (minutes: number) =>
+  new Date(Date.parse("2026-12-29T01:00:00Z") + minutes * 60_000).toISOString();
+
+const ANI = sampleParticipant();
+const BUDI = sampleParticipant({
+  student_id: "s2",
+  participant_id: "p2",
+  name: "Budi Santoso",
+  username: "budi",
+  class_id: "k2",
+  class_name: "X-2",
+  status: "berlangsung",
+  deadline: later(43),
+  answered: 3,
+  doubtful: 1,
+});
+
+function setup() {
+  api.getExamTitle.mockResolvedValue("PTS Matematika");
+  const sockets: FakeSocket[] = [];
+  const socket = new WsClient({
+    codec: wsCodec,
+    connectUrl: async () => "wss://sekolah.test/ws?ticket=t",
+    createSocket: (url) => {
+      const created = new FakeSocket(url);
+      sockets.push(created);
+      return created;
+    },
+  });
+  socket.start();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <I18nextProvider i18n={i18n}>
+        <RealtimeContext value={socket}>
+          <MemoryRouter initialEntries={HISTORY}>
+            <Routes>
+              <Route path="/admin/exams/:id/monitoring" element={<MonitoringPage />} />
+            </Routes>
+          </MemoryRouter>
+        </RealtimeContext>
+      </I18nextProvider>
+    </QueryClientProvider>,
+  );
+  let seq = 0;
+  const subscribe = async () => {
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    await act(async () => {
+      sockets[0]?.open();
+      sockets[0]?.receive({ type: "subscribed", topic: TOPIC, data: {} });
+    });
+  };
+  const emit = (type: string, data: object, numbered = true) =>
+    act(async () => {
+      sockets[0]?.receive({ type, topic: TOPIC, seq: numbered ? ++seq : null, data });
+    });
+  return { ...view, client, socket, subscribe, emit };
+}
+
+/** Angka kartu, urut seperti di layar. */
+function cards(): string {
+  const group = screen.getByRole("group", { name: "Saring status" });
+  return within(group)
+    .getAllByRole("button")
+    .map((card) => card.lastElementChild?.textContent)
+    .join(" ");
+}
+
+const names = () =>
+  within(screen.getByRole("list", { name: "Live Monitoring" }))
+    .getAllByRole("listitem")
+    .map((item) => item.querySelector("p")?.textContent);
+
+afterEach(() => vi.clearAllMocks());
+
+describe("MonitoringPage (PRD PRC-01)", () => {
+  it("menampilkan kartu dan peserta, lalu mengikuti event tanpa muat ulang", async () => {
+    api.listParticipants.mockResolvedValue(sampleResponse([ANI, BUDI]));
+    const page = setup();
+    expect(await screen.findByText("PTS Matematika")).toBeTruthy();
+    // Tampil sebelum WebSocket tersambung.
+    await waitFor(() => expect(cards()).toBe("2 1 0 1 0 0"));
+    expect(names()).toEqual(["Ani Lestari", "Budi Santoso"]);
+    expect(screen.getByText("3 dari 10 soal")).toBeTruthy();
+    expect(screen.getByText("1 ragu-ragu")).toBeTruthy();
+    expect(screen.getByText("43 menit")).toBeTruthy();
+    await page.subscribe();
+    await waitFor(() => expect(api.listParticipants).toHaveBeenCalledTimes(2));
+
+    await page.emit("participant_status", {
+      student_id: "s1",
+      participant_id: null,
+      status: "sudah_login",
+    });
+    await waitFor(() => expect(cards()).toBe("2 0 1 1 0 0"));
+    await page.emit(
+      "progress_batch",
+      { participants: [{ participant_id: "p2", student_id: "s2", answered: 5, doubtful: 0 }] },
+      false,
+    );
+    expect(await screen.findByText("5 dari 10 soal")).toBeTruthy();
+    expect(screen.queryByText("1 ragu-ragu")).toBeNull();
+    await page.emit("violation", { student_id: "s2", participant_id: "p2", strikes: 5 });
+    await page.emit("participant_status", {
+      student_id: "s2",
+      participant_id: "p2",
+      status: "diblokir",
+    });
+    await waitFor(() => expect(cards()).toBe("2 0 1 0 1 0"));
+    expect(screen.getByText("5 dari 5 pelanggaran")).toBeTruthy();
+    await page.emit("participant_status", {
+      student_id: "s2",
+      participant_id: "p2",
+      status: "selesai",
+    });
+    await waitFor(() => expect(cards()).toBe("2 0 1 0 0 1"));
+    expect(screen.queryByText("43 menit")).toBeNull();
+    expect(api.listParticipants).toHaveBeenCalledTimes(2);
+    page.socket.stop();
+  });
+
+  it("kartu, kelas, dan pencarian menyaring; tabel berisi peserta yang sama", async () => {
+    api.listParticipants.mockResolvedValue(sampleResponse([ANI, BUDI]));
+    const page = setup();
+    await waitFor(() => expect(names()).toHaveLength(2));
+    const running = screen.getByRole("button", { name: /^Sedang Ujian/ });
+    fireEvent.click(running);
+    expect(running.getAttribute("aria-pressed")).toBe("true");
+    expect(names()).toEqual(["Budi Santoso"]);
+    // Angka kartu tidak ikut saringan status.
+    expect(cards()).toBe("2 1 0 1 0 0");
+    fireEvent.click(running);
+    expect(names()).toHaveLength(2);
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ANI" } });
+    expect([names(), cards()]).toEqual([["Ani Lestari"], "1 1 0 0 0 0"]);
+    fireEvent.click(running);
+    expect(screen.getByText("Tidak ada peserta yang cocok dengan saringan.")).toBeTruthy();
+    fireEvent.click(running);
+
+    fireEvent.click(screen.getByRole("button", { name: "Tampilan tabel" }));
+    const table = screen.getByRole("table", { name: "Live Monitoring" });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getByText("Ani Lestari")).toBeTruthy();
+    page.socket.stop();
+  });
+
+  it("50 peserta per halaman; halaman yang menjadi kosong kembali ke awal", async () => {
+    const many = Array.from({ length: 51 }, (_, n) =>
+      sampleParticipant({ student_id: `s${n}`, name: `Siswa ${n}`, status: "sudah_login" }),
+    );
+    api.listParticipants.mockResolvedValue(sampleResponse(many));
+    const page = setup();
+    await waitFor(() => expect(names()).toHaveLength(50));
+    await page.subscribe();
+    fireEvent.click(screen.getByRole("button", { name: /^Sudah Masuk/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Berikutnya" }));
+    expect(names()).toEqual(["Siswa 50"]);
+    await page.emit("participant_status", {
+      student_id: "s50",
+      participant_id: null,
+      status: "terjadwal",
+    });
+    await waitFor(() => expect(names()).toHaveLength(50));
+    page.socket.stop();
+  });
+
+  it("presence tidak diketahui diberitahukan; ujian tanpa peserta punya keterangan", async () => {
+    api.listParticipants.mockResolvedValue(sampleResponse([], { presence_available: false }));
+    const page = setup();
+    expect(await screen.findByText(/^Status masuk siswa sedang tidak diketahui/)).toBeTruthy();
+    expect(screen.getByText("Belum ada peserta di ujian ini.")).toBeTruthy();
+    page.socket.stop();
+  });
+
+  it("gangguan sesaat mempertahankan daftar; akses yang dicabut menutupnya", async () => {
+    api.listParticipants.mockResolvedValueOnce(sampleResponse([ANI, BUDI]));
+    const page = setup();
+    await waitFor(() => expect(names()).toHaveLength(2));
+    api.listParticipants.mockRejectedValueOnce(new TypeError("jaringan"));
+    await page.subscribe();
+    await waitFor(() => expect(api.listParticipants).toHaveBeenCalledTimes(2));
+    expect(names()).toHaveLength(2);
+
+    api.listParticipants.mockRejectedValue(
+      new ApiError(403, { code: "forbidden", message: "Akses ditolak.", details: {} } as never),
+    );
+    await act(async () => {
+      await page.client
+        .fetchQuery({
+          queryKey: ["monitoring", "roster", "e1"],
+          queryFn: () => api.listParticipants("e1") as Promise<never>,
+          staleTime: 0,
+        })
+        .catch(() => undefined);
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe("Akses ditolak.");
+    expect(screen.queryByRole("list", { name: "Live Monitoring" })).toBeNull();
+    page.socket.stop();
+  });
+});

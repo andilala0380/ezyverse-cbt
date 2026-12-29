@@ -1,0 +1,43 @@
+{
+  "all_classes": "Semua kelas",
+  "back": "Kembali ke daftar ujian",
+  "doubtful": "{total} ragu-ragu",
+  "empty": "Belum ada peserta di ujian ini.",
+  "empty_search": "Tidak ada peserta yang cocok dengan saringan.",
+  "fields": {
+    "class": "Kelas",
+    "flags": "Pelanggaran",
+    "name": "Peserta",
+    "progress": "Progres",
+    "room": "Ruang",
+    "session": "Sesi",
+    "status": "Status",
+    "time_left": "Sisa waktu"
+  },
+  "filter_class": "Saring kelas",
+  "focus_indicators": "{total} indikasi fokus",
+  "no_classes": "Tidak ada kelas",
+  "presence_unknown": "Status masuk siswa sedang tidak diketahui. Siswa yang belum mulai tampil sebagai Belum Masuk.",
+  "progress": "{answered} dari {total} soal",
+  "search": "Cari nama, NISN, atau nama pengguna",
+  "status": {
+    "berlangsung": "Sedang Ujian",
+    "diblokir": "Diblokir",
+    "selesai": "Selesai",
+    "sudah_login": "Sudah Masuk",
+    "terjadwal": "Belum Masuk",
+    "total": "Total Peserta"
+  },
+  "status_group": "Saring status",
+  "strikes": "{strikes} dari {limit} pelanggaran",
+  "time": {
+    "left": "{minutes} menit",
+    "over": "Waktu habis"
+  },
+  "title": "Live Monitoring",
+  "view": {
+    "cards": "Tampilan kartu",
+    "label": "Tampilan",
+    "table": "Tampilan tabel"
+  }
+}

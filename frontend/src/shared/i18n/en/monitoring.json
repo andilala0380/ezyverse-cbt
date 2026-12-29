@@ -1,0 +1,43 @@
+{
+  "all_classes": "All classes",
+  "back": "Back to exams",
+  "doubtful": "{total} marked doubtful",
+  "empty": "This exam has no participants yet.",
+  "empty_search": "No participants match the filters.",
+  "fields": {
+    "class": "Class",
+    "flags": "Violations",
+    "name": "Participant",
+    "progress": "Progress",
+    "room": "Room",
+    "session": "Session",
+    "status": "Status",
+    "time_left": "Time left"
+  },
+  "filter_class": "Filter class",
+  "focus_indicators": "{total} focus indicators",
+  "no_classes": "No classes",
+  "presence_unknown": "Student sign-in status is currently unknown. Students who have not started are shown as Not Signed In.",
+  "progress": "{answered} of {total} questions",
+  "search": "Search name, NISN, or username",
+  "status": {
+    "berlangsung": "In Progress",
+    "diblokir": "Blocked",
+    "selesai": "Finished",
+    "sudah_login": "Signed In",
+    "terjadwal": "Not Signed In",
+    "total": "All Participants"
+  },
+  "status_group": "Filter status",
+  "strikes": "{strikes} of {limit} violations",
+  "time": {
+    "left": "{minutes} min",
+    "over": "Time is up"
+  },
+  "title": "Live Monitoring",
+  "view": {
+    "cards": "Card view",
+    "label": "View",
+    "table": "Table view"
+  }
+}

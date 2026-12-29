@@ -5,7 +5,7 @@ import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 
 import { api } from "@/shared/lib/api-client";
 import type { EndedReason } from "@/shared/lib/session";
-import { syncTopic } from "@/shared/lib/topic-sync";
+import { syncTopic, type Applied } from "@/shared/lib/topic-sync";
 import { WsClient, type WsCodec } from "@/shared/lib/ws-client";
 
 /** Event server yang diteruskan ke aplikasi. */
@@ -91,13 +91,14 @@ export const RealtimeContext = createContext<WsClient | null>(null);
 
 /**
  * Melanggani `topic` selama halaman terbuka (FE §10.2–§10.4). `snapshot` memuat ulang data topik
- * itu lewat REST dan gagal (reject) bila tidak termuat; `onEvent` menerapkan event ke data itu.
+ * itu lewat REST dan gagal (reject) bila tidak termuat; `onEvent` menerapkan event ke data itu, atau
+ * mengembalikan `"reload"` bila isinya tidak cukup. Snapshot itu dibatasi satu per 10 detik.
  * Hasilnya `true` selama realtime terputus dan data dimuat ulang tiap 10 detik.
  */
 export function useTopic(
   topic: string,
   snapshot: () => Promise<unknown>,
-  onEvent: (event: ServerEvent) => void,
+  onEvent: (event: ServerEvent) => Applied,
 ): boolean {
   const client = use(RealtimeContext);
   const [degraded, setDegraded] = useState(false);

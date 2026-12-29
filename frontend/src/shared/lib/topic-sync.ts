@@ -6,11 +6,16 @@ import type { WsClient } from "@/shared/lib/ws-client";
 export const DEGRADED_AFTER_MS = 30_000;
 /** Jeda antar snapshot selama polling. */
 export const POLL_MS = 10_000;
+/** Jeda terpendek antar snapshot yang diminta event. */
+export const RELOAD_MS = 10_000;
+
+/** `"reload"`: isi event tidak cukup, data perlu dimuat ulang. */
+export type Applied = "reload" | undefined;
 
 export type TopicSync = {
   /** Memuat ulang data topik; gagal (reject) bila tidak termuat. */
   snapshot: () => Promise<unknown>;
-  onEvent: (event: unknown) => void;
+  onEvent: (event: unknown) => Applied;
   /** `true` saat beralih ke polling, `false` saat realtime pulih. */
   onDegraded: (degraded: boolean) => void;
 };
@@ -31,6 +36,9 @@ export function syncTopic(client: WsClient | null, topic: string, sync: TopicSyn
   let held: unknown[] = [];
   let grace: ReturnType<typeof setTimeout> | null = null;
   let poll: ReturnType<typeof setInterval> | null = null;
+  /** Berjalan selama {@link RELOAD_MS} sejak snapshot terakhir dimulai. */
+  let cooldown: ReturnType<typeof setTimeout> | null = null;
+  let wanted = false;
 
   const update = () => {
     if (stopped) return;
@@ -55,6 +63,12 @@ export function syncTopic(client: WsClient | null, topic: string, sync: TopicSyn
   const load = async () => {
     const current = {};
     loading = current;
+    wanted = false;
+    if (cooldown) clearTimeout(cooldown);
+    cooldown = setTimeout(() => {
+      cooldown = null;
+      if (wanted) void load();
+    }, RELOAD_MS);
     const loaded = await sync.snapshot().then(
       () => true,
       () => false,
@@ -64,8 +78,15 @@ export function syncTopic(client: WsClient | null, topic: string, sync: TopicSyn
     synced = loaded;
     const events = held;
     held = [];
-    for (const event of events) sync.onEvent(event);
+    for (const event of events) apply(event);
     update();
+  };
+
+  /** Banyak event berdekatan (siswa mulai bersamaan) berbagi satu snapshot. */
+  const apply = (event: unknown) => {
+    if (sync.onEvent(event) !== "reload") return;
+    if (cooldown) wanted = true;
+    else void load();
   };
 
   const tick = () => {
@@ -77,7 +98,7 @@ export function syncTopic(client: WsClient | null, topic: string, sync: TopicSyn
   const unsubscribe = client?.subscribe(topic, {
     onEvent: (event) => {
       if (loading) held.push(event);
-      else sync.onEvent(event);
+      else apply(event);
     },
     onLive: (value) => {
       // Setelah tersambung lagi, data baru segar setelah snapshot berikutnya.
@@ -96,6 +117,7 @@ export function syncTopic(client: WsClient | null, topic: string, sync: TopicSyn
   return () => {
     stopped = true;
     if (grace) clearTimeout(grace);
+    if (cooldown) clearTimeout(cooldown);
     if (poll) {
       clearInterval(poll);
       sync.onDegraded(false);

@@ -49,6 +49,11 @@ export function useSecondsLeft(clock: ServerClock, until: number): number {
   return useSyncExternalStore(everyTick, () => Math.ceil((until - clockNow(clock)) / 1_000));
 }
 
+/** Seperti {@link useSecondsLeft} dalam menit, sehingga daftar panjang hanya digambar tiap menit. */
+export function useMinutesLeft(clock: ServerClock, until: number): number {
+  return useSyncExternalStore(everyTick, () => Math.ceil((until - clockNow(clock)) / 60_000));
+}
+
 const JUMP_MS = 2_000;
 
 /**

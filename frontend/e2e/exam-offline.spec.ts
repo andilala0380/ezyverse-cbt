@@ -4,18 +4,16 @@
 // membuat ujiannya sendiri lewat API sebagai `e2e-admin`.
 import { expect, test, type Page } from "@playwright/test";
 
-import { createExam, enterExam, reopen, resumeExam, startExam, TOTAL } from "./exam-support";
+import {
+  answerAll,
+  createExam,
+  enterExam,
+  reopen,
+  resumeExam,
+  startExam,
+  TOTAL,
+} from "./exam-support";
 import { DEVICE_A, deviceContext, expectAccessible, login, SISWA } from "./support";
-
-/** Memilih opsi ke-`option` di setiap soal, mulai dari soal pertama. */
-async function answerAll(page: Page, option: number): Promise<void> {
-  await page.getByRole("button", { name: /^Soal 1,/ }).click();
-  for (let number = 1; number <= TOTAL; number++) {
-    await expect(page.getByText(`Soal ${number} dari ${TOTAL}`)).toBeVisible();
-    await page.getByRole("radio").nth(option).click();
-    if (number < TOTAL) await page.getByRole("button", { name: "Berikutnya" }).click();
-  }
-}
 
 const sync = (page: Page) =>
   page.waitForResponse((response) => response.url().endsWith("/answers/sync"));

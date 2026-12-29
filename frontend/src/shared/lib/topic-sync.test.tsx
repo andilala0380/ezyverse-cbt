@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSocket } from "../../test/fake-socket";
 
 import { examStaffTopic, RealtimeContext, type ServerEvent, useTopic, wsCodec } from "./realtime";
-import { DEGRADED_AFTER_MS, POLL_MS } from "./topic-sync";
+import { DEGRADED_AFTER_MS, POLL_MS, RELOAD_MS } from "./topic-sync";
 import { WsClient } from "./ws-client";
 
 const EXAM = "e1";
@@ -43,7 +43,10 @@ function setup() {
     if (fail) throw new Error("gagal dimuat");
     state.shown = data;
   };
-  const onEvent = (event: ServerEvent) => state.shown.push(event.type);
+  const onEvent = (event: ServerEvent) => {
+    state.shown.push(event.type);
+    return event.type === "started" ? "reload" : undefined;
+  };
   function Page({ topic }: { topic: string }) {
     return <p>{useTopic(topic, snapshot, onEvent) ? "polling" : "realtime"}</p>;
   }
@@ -140,6 +143,35 @@ describe("useTopic (FE §10.2–§10.4)", () => {
     expect(t.state.shown).toEqual(["a", "b", "c", "c-event", "d"]);
     act(() => t.event(5, "e"));
     expect(t.state.shown.at(-1)).toBe("e");
+    t.client.stop();
+  });
+
+  it("event yang meminta muat ulang berbagi satu snapshot per 10 detik", async () => {
+    const t = setup();
+    t.client.start();
+    render(t.tree(TOPIC));
+    await t.wait(0);
+    await t.connect();
+    // Lama setelah snapshot terakhir: langsung dimuat.
+    await t.wait(60_000);
+    t.state.server = ["pertama"];
+    await act(async () => {
+      t.event(1, "started");
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect([t.state.snapshots, t.state.shown]).toEqual([2, ["pertama"]]);
+
+    // Banyak siswa mulai bersamaan: satu snapshot setelah jedanya habis, lalu berhenti.
+    t.state.server = ["semua"];
+    act(() => {
+      for (let seq = 2; seq <= 200; seq++) t.event(seq, "started");
+    });
+    await t.wait(RELOAD_MS - 1);
+    expect(t.state.snapshots).toBe(2);
+    await t.wait(1);
+    expect([t.state.snapshots, t.state.shown]).toEqual([3, ["semua"]]);
+    await t.wait(5 * 60_000);
+    expect([mode(), t.state.snapshots]).toEqual(["realtime", 3]);
     t.client.stop();
   });
 

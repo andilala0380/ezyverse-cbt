@@ -24,6 +24,7 @@ const PackagesPage = lazy(() => import("@/features/question-bank/pages/PackagesP
 const PackagePage = lazy(() => import("@/features/question-bank/pages/PackagePage"));
 const QuestionPage = lazy(() => import("@/features/question-bank/pages/QuestionPage"));
 const ExamsPage = lazy(() => import("@/features/exams/pages/ExamsPage"));
+const MonitoringPage = lazy(() => import("@/features/monitoring/pages/MonitoringPage"));
 const ExamFormPage = lazy(() => import("@/features/exams/pages/ExamFormPage"));
 
 /** Kontrol Akses (FE §9): kelola dengan `access:manage`, tinjauan juga dengan `access:review`. */
@@ -38,6 +39,9 @@ const STAFF_PERM = "users:view";
 /** Ujian (PRD 6.5, Q-139): lihat dengan `exams:view`; buat dengan `exams:create`. */
 const EXAMS_PERM = "exams:view";
 const EXAMS_CREATE_PERM = "exams:create";
+
+/** Live Monitoring (PRD PRC-01, ADR-0025). */
+const MONITOR_PERM = "exams:monitor";
 
 /** Bank soal (PRD 6.4, Q-154): lihat dengan `questions:view`; tindakan lain diatur di halaman. */
 const QUESTIONS_PERM = "questions:view";
@@ -146,6 +150,16 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
             element={
               <Suspense fallback={<Loading />}>
                 <ExamFormPage timeZone={timeZone} />
+              </Suspense>
+            }
+          />
+        </Route>
+        <Route element={<RequirePermission perm={MONITOR_PERM} />}>
+          <Route
+            path="exams/:id/monitoring"
+            element={
+              <Suspense fallback={<Loading />}>
+                <MonitoringPage />
               </Suspense>
             }
           />
