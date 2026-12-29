@@ -20,19 +20,36 @@ use super::{fail_fast, seconds};
 /// KEYS[1] = set `t:{tid}:exam:{eid}:logged_in`, KEYS[i] = `t:{tid}:presence:{uid}` siswa ARGV[i].
 /// ARGV[1] = TTL set (detik). Balasan: ID siswa yang berubah, berawalan `+` (masuk) atau `-`.
 /// Siswa di set yang tidak lagi menunggu dilupakan tanpa diumumkan.
+///
+/// Presence dibaca dan set ditulis per `STEP` kunci, bukan per siswa: tiap `redis.call` menunggu semua
+/// shard Dragonfly, sehingga ribuan panggilan melewati batas waktu perintah (Q-035).
 const CHANGES: &str = r"
-local waiting, changed = {}, {}
-for i = 2, #KEYS do
-  local id = ARGV[i]
-  waiting[id] = true
-  if redis.call('EXISTS', KEYS[i]) == 1 then
-    if redis.call('SADD', KEYS[1], id) == 1 then changed[#changed + 1] = '+' .. id end
-  elseif redis.call('SREM', KEYS[1], id) == 1 then
-    changed[#changed + 1] = '-' .. id
+local STEP = 1000
+local known, waiting, changed, add, remove = {}, {}, {}, {}, {}
+for _, id in ipairs(redis.call('SMEMBERS', KEYS[1])) do known[id] = true end
+for from = 2, #KEYS, STEP do
+  local to = math.min(from + STEP - 1, #KEYS)
+  local devices = redis.call('MGET', unpack(KEYS, from, to))
+  for i = from, to do
+    local id, online = ARGV[i], devices[i - from + 1]
+    waiting[id] = true
+    if online and not known[id] then
+      add[#add + 1] = id
+      changed[#changed + 1] = '+' .. id
+    elseif not online and known[id] then
+      remove[#remove + 1] = id
+      changed[#changed + 1] = '-' .. id
+    end
   end
 end
-for _, id in ipairs(redis.call('SMEMBERS', KEYS[1])) do
-  if not waiting[id] then redis.call('SREM', KEYS[1], id) end
+for id in pairs(known) do
+  if not waiting[id] then remove[#remove + 1] = id end
+end
+for from = 1, #add, STEP do
+  redis.call('SADD', KEYS[1], unpack(add, from, math.min(from + STEP - 1, #add)))
+end
+for from = 1, #remove, STEP do
+  redis.call('SREM', KEYS[1], unpack(remove, from, math.min(from + STEP - 1, #remove)))
 end
 redis.call('EXPIRE', KEYS[1], ARGV[1])
 return changed
