@@ -3,11 +3,12 @@
 use application::ports::realtime::{Event, EventPublisher, tenant_channel, timestamp};
 use domain::tenant::TenantId;
 use fred::clients::Client;
+use fred::interfaces::{ClientLike, PubsubInterface};
 use serde_json::Value;
 use time::OffsetDateTime;
 
-use super::DragonflyError;
 use super::script::LuaScript;
+use super::{DragonflyError, fail_fast};
 
 /// KEYS[1] = `t:{tid}:seq:{topic}`. ARGV = kanal, amplop sebelum nilai `seq`, sesudahnya.
 /// `INCR` dan `PUBLISH` dalam satu skrip agar urutan `seq` sama dengan urutan `PUBLISH`.
@@ -30,7 +31,7 @@ impl DragonflyPublisher {
     }
 }
 
-/// Amplop BE §11.4 dibelah di posisi nilai `seq`, yang diisi skrip.
+/// Amplop BE §11.4 dibelah di posisi nilai `seq`, yang diisi skrip, atau null (ADR-0026).
 fn envelope(tenant: TenantId, topic: &str, event: &Event, at: OffsetDateTime) -> (String, String) {
     let string = |s: String| Value::String(s).to_string();
     let head = format!(
@@ -51,13 +52,21 @@ impl EventPublisher for DragonflyPublisher {
     async fn publish(&self, tenant: TenantId, event: &Event) {
         let topic = event.topic();
         let (head, tail) = envelope(tenant, &topic, event, OffsetDateTime::now_utc());
-        let result: Result<i64, DragonflyError> = PUBLISH_SCRIPT
-            .call(
-                &self.client,
-                vec![format!("t:{tenant}:seq:{topic}")],
-                vec![tenant_channel(tenant, &topic), head, tail],
-            )
-            .await;
+        let channel = tenant_channel(tenant, &topic);
+        let result: Result<i64, DragonflyError> = if event.sequenced() {
+            PUBLISH_SCRIPT
+                .call(
+                    &self.client,
+                    vec![format!("t:{tenant}:seq:{topic}")],
+                    vec![channel, head, tail],
+                )
+                .await
+        } else {
+            self.client
+                .with_options(&fail_fast())
+                .publish(channel, format!("{head}null{tail}"))
+                .await
+        };
         if let Err(error) = result {
             tracing::warn!(%error, kind = event.kind(), "event realtime gagal diterbitkan");
         }

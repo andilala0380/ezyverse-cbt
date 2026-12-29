@@ -9,8 +9,9 @@
 use std::collections::HashMap;
 
 use application::ports::monitoring::{
-    MonitoringPortError, MonitoringStore, Roster, RosterEntry, RosterQuery,
+    MonitoringPortError, MonitoringStore, ProgressStore, Roster, RosterEntry, RosterQuery,
 };
+use application::ports::realtime::ParticipantProgress;
 use domain::anticheat::DEFAULT_STRIKE_LIMIT;
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
@@ -124,6 +125,47 @@ async fn counts(
             .focus_indicators = row.indicators;
     }
     Ok(counts)
+}
+
+impl ProgressStore for PgMonitoring {
+    async fn progress(
+        &self,
+        tenant: TenantId,
+        participants: &[ParticipantId],
+    ) -> Result<Vec<(ExamId, ParticipantProgress)>, MonitoringPortError> {
+        let ids: Vec<Uuid> = participants.iter().map(|id| id.as_uuid()).collect();
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        // `created_at` = `started_at`: hanya satu partisi per peserta. Hitungannya sama dengan
+        // [`counts`].
+        let rows = sqlx::query!(
+            r#"SELECT p.exam_id, p.id, p.student_id,
+                      count(a.question_id)
+                          FILTER (WHERE a.value NOT IN ('null', '""', '[]', '{}')) AS "answered!",
+                      count(a.question_id) FILTER (WHERE a.doubtful) AS "doubtful!"
+                 FROM exam_participants p
+                 JOIN answers a ON a.tenant_id = p.tenant_id AND a.participant_id = p.id
+                               AND a.created_at = p.started_at
+                WHERE p.tenant_id = $1 AND p.id = ANY($2)
+                GROUP BY p.exam_id, p.id, p.student_id"#,
+            tenant.as_uuid(),
+            &ids
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        rows.into_iter()
+            .map(|row| {
+                let progress = ParticipantProgress {
+                    participant: ParticipantId::from_uuid(row.id),
+                    student: StudentId::from_uuid(row.student_id),
+                    answered: u32::try_from(row.answered).map_err(port)?,
+                    doubtful: u32::try_from(row.doubtful).map_err(port)?,
+                };
+                Ok((ExamId::from_uuid(row.exam_id), progress))
+            })
+            .collect()
+    }
 }
 
 impl MonitoringStore for PgMonitoring {

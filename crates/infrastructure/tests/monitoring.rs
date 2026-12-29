@@ -9,10 +9,13 @@ use std::time::{Duration, Instant};
 use application::monitoring::{ListParticipantsInput, MonitorExam, ParticipantList};
 use application::ports::authz::{Action, Authorizer, EffectivePermissions, Principal, Resource};
 use application::ports::identity::SessionRegistry as _;
-use application::ports::monitoring::{MonitoringStore as _, PresenceReader as _, RosterQuery};
+use application::ports::monitoring::{
+    MonitoringStore as _, PresenceReader as _, ProgressStore as _, RosterQuery,
+};
+use application::ports::realtime::ParticipantProgress;
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
-use domain::participant::MonitorStatus;
+use domain::participant::{MonitorStatus, ParticipantId};
 use domain::tenant::TenantId;
 use infrastructure::dragonfly::{self, DragonflySessionRegistry};
 use infrastructure::postgres::{PgExams, PgMonitoring, PgPool, connect_pool};
@@ -380,6 +383,28 @@ async fn peserta_hitungan_dan_ringkasan_di_setiap_kombinasi_saringan() {
     assert_eq!(counts("Cici"), ((1, 0, 3), (5, 0)));
     // Belum mulai: soal ujian yang belum dihapus.
     assert_eq!(counts("Ani 2"), ((0, 0, 3), (0, 0)));
+
+    // Progres realtime memakai hitungan yang sama; yang belum mulai dan tenant lain dilewati.
+    let store = PgMonitoring::new(pool.clone());
+    let ids: Vec<_> = (1..=8)
+        .map(|n| ParticipantId::from_uuid(participant(n)))
+        .collect();
+    let mut progress = store.progress(A, &ids).await.expect("progres");
+    progress.sort_by_key(|(_, p)| p.participant.as_uuid());
+    let expected: Vec<_> = ["Budi", "Cici"]
+        .map(|name| {
+            let entry = &of(name).entry;
+            let progress = ParticipantProgress {
+                participant: entry.participant.expect("peserta"),
+                student: entry.student,
+                answered: entry.answered,
+                doubtful: entry.doubtful,
+            };
+            (UJIAN, progress)
+        })
+        .into();
+    assert_eq!(progress, expected);
+    assert_eq!(store.progress(B, &ids).await.expect("tenant lain"), []);
 
     let ani = of("Ani 2");
     assert_eq!(ani.entry.participant, None);
