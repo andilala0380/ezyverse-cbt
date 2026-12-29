@@ -1,12 +1,14 @@
 //! Gateway WebSocket (BE §11.1, §11.3, §11.7; Q-085, Q-086, Q-087, Q-089): tiket sekali pakai,
 //! konteks koneksi, evaluasi ulang peran aktif, dan presence. Fan-out ada di `api::ws`.
 
+use std::net::IpAddr;
+
 use domain::identity::{SessionId, UserId, UserRole};
 use domain::tenant::TenantId;
 use shared::error::{AppError, UnauthorizedCode};
 
 use crate::identity::Sessions;
-use crate::ports::authz::{SessionRoleStore, SessionRoles};
+use crate::ports::authz::{Principal, SessionRoleStore, SessionRoles};
 use crate::ports::identity::{RevocationCache, SessionDevices, SessionRegistry, SessionStore};
 use crate::ports::realtime::{TicketHolder, WsTickets};
 use crate::session_roles::GetSessionRoles;
@@ -25,12 +27,25 @@ pub struct ConnCtx {
     pub device: Option<String>,
     /// Kunci peran aktif sesi.
     pub active_roles: Vec<String>,
+    /// Alamat saat menyambung, untuk konteks kebijakan.
+    pub client_ip: IpAddr,
 }
 
 impl ConnCtx {
     /// Staf = minimal satu peran aktif selain `siswa` (Q-086).
     pub fn is_staff(&self) -> bool {
         is_staff(&self.active_roles)
+    }
+
+    /// Pelaku untuk port otorisasi. Sesi impersonasi tidak membuka WebSocket (Q-105).
+    pub fn principal(&self) -> Principal {
+        Principal {
+            tenant: self.tenant,
+            user: self.user,
+            session: self.session,
+            impersonating: false,
+            client_ip: self.client_ip,
+        }
     }
 }
 
@@ -106,7 +121,12 @@ where
 
     /// `GET /ws?ticket=` (Q-085): tiket tidak sah, kedaluwarsa, atau sudah dipakai →
     /// `ws_ticket_invalid`; sesi pemiliknya sudah dicabut → `session_revoked`.
-    pub async fn open(&self, tenant: TenantId, ticket: &str) -> Result<ConnCtx, AppError> {
+    pub async fn open(
+        &self,
+        tenant: TenantId,
+        ticket: &str,
+        client_ip: IpAddr,
+    ) -> Result<ConnCtx, AppError> {
         if !well_formed(ticket) {
             return Err(ticket_invalid());
         }
@@ -127,6 +147,7 @@ where
             session: holder.session,
             device,
             active_roles: active_keys(roles),
+            client_ip,
         })
     }
 
@@ -168,6 +189,8 @@ mod tests {
         Account, ClaimMode, Claimed, LoginDevices, NewSession, PortError, SessionAdmission,
         SessionState, SessionUpdate,
     };
+
+    const IP: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
     #[derive(Default)]
     struct Fake {
@@ -371,14 +394,14 @@ mod tests {
         );
         let ticket = uc(&fake).issue(t, user, session).await.unwrap();
 
-        let ctx = uc(&fake).open(t, &ticket).await.unwrap();
+        let ctx = uc(&fake).open(t, &ticket, IP).await.unwrap();
         assert_eq!(ctx.user, user);
         assert_eq!(ctx.session, session);
         assert_eq!(ctx.device.as_deref(), Some("dev-1"));
         assert_eq!(ctx.active_roles, ["guru"]);
         assert!(ctx.is_staff());
 
-        let again = uc(&fake).open(t, &ticket).await.unwrap_err();
+        let again = uc(&fake).open(t, &ticket, IP).await.unwrap_err();
         assert_eq!(code(&again), ErrorCode::WsTicketInvalid);
     }
 
@@ -386,7 +409,7 @@ mod tests {
     async fn tiket_tidak_sah_ditolak_tanpa_membaca_penyimpanan() {
         let fake = Fake::default();
         for ticket in ["", "abc", &"A".repeat(TICKET_LEN), &"g".repeat(TICKET_LEN)] {
-            let err = uc(&fake).open(tenant(), ticket).await.unwrap_err();
+            let err = uc(&fake).open(tenant(), ticket, IP).await.unwrap_err();
             assert_eq!(code(&err), ErrorCode::WsTicketInvalid);
         }
     }
@@ -406,7 +429,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let err = uc(&fake).open(t, &ticket).await.unwrap_err();
+        let err = uc(&fake).open(t, &ticket, IP).await.unwrap_err();
         assert_eq!(code(&err), ErrorCode::SessionRevoked);
     }
 
@@ -428,6 +451,7 @@ mod tests {
             session: SessionId::from_uuid(Uuid::now_v7()),
             device: None,
             active_roles: vec!["siswa".to_owned()],
+            client_ip: IP,
         };
         uc(&fake).heartbeat(&ctx).await.unwrap();
         assert!(fake.presence.lock().unwrap().is_empty());
@@ -452,6 +476,7 @@ mod tests {
             session: SessionId::from_uuid(Uuid::now_v7()),
             device: None,
             active_roles: vec!["pengawas".to_owned()],
+            client_ip: IP,
         };
         assert_eq!(uc(&fake).recheck(&ctx).await.unwrap(), ["siswa"]);
         fake.revoked = true;

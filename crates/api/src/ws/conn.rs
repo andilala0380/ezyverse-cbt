@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::frame::{self, FRAME_LIMIT, Inbound, Topic};
-use super::hub::{Hub, Outbound, Registration, close};
+use super::hub::{ConnId, Hub, Outbound, Registration, Watch, close};
 
 /// Batas tunggu mengirim frame tutup ke klien yang tidak lagi membaca.
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
@@ -72,7 +72,9 @@ async fn run(
                     Message::Binary(bytes) if bytes.len() > FRAME_LIMIT => {
                         return Some(close::TOO_BIG);
                     }
-                    Message::Text(text) => handle(hub, ctx, frame::parse(text.as_str())).await,
+                    Message::Text(text) => {
+                        handle(hub, registration.id, ctx, frame::parse(text.as_str())).await
+                    }
                     Message::Binary(_) => Some(invalid(None)),
                     Message::Ping(_) | Message::Pong(_) => None,
                     Message::Close(_) => return None,
@@ -93,8 +95,8 @@ fn invalid(topic: Option<&str>) -> String {
     reply(topic, ErrorCode::ValidationFailed)
 }
 
-/// Balasan untuk frame klien, bila ada (Q-088).
-async fn handle(hub: &Hub, ctx: &ConnCtx, inbound: Inbound) -> Option<String> {
+/// Balasan untuk frame klien, bila ada (Q-088, Q-159).
+async fn handle(hub: &Hub, id: ConnId, ctx: &ConnCtx, inbound: Inbound) -> Option<String> {
     match inbound {
         Inbound::Ping => {
             // Tidak dibalas (Q-089); kegagalan presence tidak memutus koneksi.
@@ -104,12 +106,20 @@ async fn handle(hub: &Hub, ctx: &ConnCtx, inbound: Inbound) -> Option<String> {
             None
         }
         Inbound::Ack => None,
-        // Belum ada kanal yang dapat dilanggani lewat frame (Q-084).
-        Inbound::Subscribe(topic) => Some(match frame::classify(&topic) {
-            Topic::Known | Topic::Foreign => reply(Some(&topic), ErrorCode::Forbidden),
-            Topic::Unknown => invalid(Some(&topic)),
-        }),
+        Inbound::Subscribe(topic) => match frame::classify(&topic) {
+            Topic::ExamStaff(exam) => match hub.watch(id, exam).await {
+                Watch::Active => Some(frame::subscribed(&topic, OffsetDateTime::now_utc())),
+                Watch::Denied => Some(reply(Some(&topic), ErrorCode::Forbidden)),
+                Watch::Closing => None,
+            },
+            Topic::Known | Topic::Foreign => Some(reply(Some(&topic), ErrorCode::Forbidden)),
+            Topic::Unknown => Some(invalid(Some(&topic))),
+        },
         Inbound::Unsubscribe(topic) => match frame::classify(&topic) {
+            Topic::ExamStaff(exam) => {
+                hub.unwatch(id, exam).await;
+                None
+            }
             Topic::Known => None,
             Topic::Foreign => Some(reply(Some(&topic), ErrorCode::Forbidden)),
             Topic::Unknown => Some(invalid(Some(&topic))),

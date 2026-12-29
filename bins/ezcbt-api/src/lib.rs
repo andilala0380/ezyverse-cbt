@@ -33,6 +33,7 @@ use api::tenancy::TenancyState;
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
 use application::devices::ManageDevices;
+use application::exam_channels::ExamChannels;
 use application::exams::ManageExams;
 use application::identity::{EndStudentSessions, RevocationNotice};
 use application::job_runs::GetJobRun;
@@ -156,15 +157,19 @@ pub fn app(deps: Deps<'_>) -> App {
         EndStudentSessions::new(sessions.clone(), registry.clone(), notice.clone());
     let staff_passwords = hasher.clone();
     let card_credentials = PgCardCredentials::new(pool.clone(), keys.clone(), hasher.clone());
-    let hub = Hub::new(realtime, subscriber, hub);
-    tokio::spawn(hub.clone().run(messages));
-
     // Satu `CedarAuthorizer` (beserta cache PolicySet-nya) untuk use case dan deklarasi rute.
     let authorizer = Arc::new(CedarAuthorizer::new(
         pool.clone(),
         DragonflyGrantCache::new(dragonfly.clone()),
         Arc::clone(&policies),
     ));
+    let exam_channels = ExamChannels::new(
+        PgExams::new(pool.clone()),
+        PgStudentExams::new(pool.clone()),
+        Arc::clone(&authorizer),
+    );
+    let hub = Hub::new(realtime, exam_channels, subscriber, hub);
+    tokio::spawn(hub.clone().run(messages));
     // Konsol platform (F0-18): pengguna platform di rute `/auth/*` dan middleware registri.
     let platform_users = PgPlatformUsers::new(platform_pool.clone());
     let platform_audit = PgPlatformAuditLog::new(platform_pool.clone());

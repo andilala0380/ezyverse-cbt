@@ -150,17 +150,21 @@ pub struct Principal {
 }
 
 impl Principal {
-    /// Pelaku untuk port otorisasi. IP hanya dipakai konteks Cedar; tanpa IP (soket tidak
-    /// diketahui) dipakai alamat tak tertentu.
+    /// Pelaku untuk port otorisasi.
     pub fn actor(&self, ip: Option<IpAddr>) -> authz::Principal {
         authz::Principal {
             tenant: self.tenant,
             user: self.user,
             session: self.session,
             impersonating: self.impersonation.is_some(),
-            client_ip: ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+            client_ip: known_ip(ip),
         }
     }
+}
+
+/// IP hanya dipakai konteks Cedar; tanpa IP (soket tidak diketahui) dipakai alamat tak tertentu.
+pub(crate) fn known_ip(ip: Option<IpAddr>) -> IpAddr {
+    ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
 }
 
 fn unauthorized(code: UnauthorizedCode) -> ApiError {

@@ -76,6 +76,7 @@ pub mod perm {
     pub const EXAMS_CREATE: &PermissionDef = &p("exams:create", Normal, AUTHORING, TenantRes);
     pub const EXAMS_UPDATE: &PermissionDef = &p("exams:update", Normal, EXAM_OWNED, ExamRes);
     pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ExamRes);
+    pub const EXAMS_MONITOR: &PermissionDef = &p("exams:monitor", Normal, PROCTORING, ExamRes);
     /// Siswa mengikuti ujian (daftar dan mulai).
     pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ExamRes);
     pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, Participant);
@@ -99,7 +100,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     *perm::EXAMS_UPDATE,
     *perm::EXAMS_DELETE,
     // Pengawasan dan administrasi ujian.
-    p("exams:monitor", Normal, PROCTORING, ExamRes),
+    *perm::EXAMS_MONITOR,
     p("participants:warn", Normal, PROCTORING, Participant),
     p("participants:extend_time", Normal, PROCTORING, Participant),
     p("administration:view", Normal, PROCTORING, ExamRes),

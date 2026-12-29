@@ -126,6 +126,9 @@ pub enum Event {
     /// Permintaan perangkat di `exam` diputuskan (ADR-0022): layar pengawas ujian itu memuat ulang
     /// daftarnya. Tidak dikirim ke kanal staf tenant, sehingga lonceng tidak berbunyi.
     DeviceDecided { exam: ExamId },
+    /// `user` memulai atau melanjutkan `exam` (ADR-0023): node pemegang soketnya mengikutkannya ke
+    /// `exam:{eid}:students`. Hanya antar node, tidak pernah diteruskan ke klien.
+    ExamJoined { user: UserId, exam: ExamId },
 }
 
 impl Event {
@@ -139,6 +142,7 @@ impl Event {
             Self::Violation { .. } => "violation",
             Self::FocusIndicator { .. } => "focus_indicator",
             Self::Device { .. } | Self::DeviceDecided { .. } => "device_event",
+            Self::ExamJoined { .. } => "exam_joined",
         }
     }
 
@@ -147,7 +151,9 @@ impl Event {
         match self {
             Self::ForceLogout { user, .. } => format!("user:{user}"),
             Self::AuthzChanged(AuthzAudience::Staff) => "staff".to_owned(),
-            Self::AuthzChanged(AuthzAudience::Internal) => "internal".to_owned(),
+            Self::AuthzChanged(AuthzAudience::Internal) | Self::ExamJoined { .. } => {
+                "internal".to_owned()
+            }
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
             Self::JobProgress { user, .. } => format!("user:{user}"),
             Self::ParticipantStatus { exam, .. }
@@ -240,6 +246,10 @@ impl Event {
             }),
             Self::DeviceDecided { exam } => json!({
                 "kind": DeviceEventKind::Decided.as_str(),
+                "exam_id": exam.to_string(),
+            }),
+            Self::ExamJoined { user, exam } => json!({
+                "user_id": user.to_string(),
                 "exam_id": exam.to_string(),
             }),
         }
