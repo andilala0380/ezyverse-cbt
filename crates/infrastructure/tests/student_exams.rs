@@ -6,7 +6,8 @@
 //! duplikat. Jawaban berversi (Q-145 opsi a): versi lama, simpan bersamaan, status, batas waktu, isi
 //! kiriman sync, dan isolasi tenant. Submit (Q-146 opsi a): nilai, idempotensi, balapan dengan simpan
 //! jawaban, kegagalan memuat data penilaian, dan batas waktu. Teguran pengawas (Q-165 opsi a):
-//! pelaku, urutan, konfirmasi pertama, status, dan isolasi tenant. Data sintetis.
+//! pelaku, urutan, konfirmasi pertama, status, dan isolasi tenant. Tambah waktu (Q-166 opsi a): sesi
+//! yang mendapatnya, kunci idempoten, status, dan isolasi tenant. Data sintetis.
 
 use std::collections::BTreeSet;
 
@@ -14,7 +15,10 @@ use application::ports::job_runs::IdempotentRequest;
 use application::ports::participants::{
     ParticipantStore, StartOutcome, SubmitOutcome, TransitionOutcome,
 };
-use application::ports::proctoring::{NewWarning, ProctorStore, SentWarning, WarnOutcome};
+use application::ports::proctoring::{
+    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorStore, SentWarning,
+    WarnOutcome,
+};
 use application::ports::student_exams::{AnswerDraft, AnswerResult, SaveOutcome, StudentExamStore};
 use domain::answer::AnswerValue;
 use domain::exam::ExamId;
@@ -1443,4 +1447,203 @@ async fn teguran_menunggu_submit_lalu_ditolak() {
         }
     );
     assert_eq!(run.pending().await, []);
+}
+
+const fn extend_key(n: u128, minutes: u8) -> IdempotentRequest {
+    IdempotentRequest {
+        key: id(9500 + n),
+        user: UserId::from_uuid(GURU),
+        route: "POST /admin/exams/{id}/extend-time",
+        request_hash: [minutes; 32],
+    }
+}
+
+fn extension(target: ExtensionTarget, minutes: i32) -> NewExtension {
+    NewExtension {
+        exam: ExamId::from_uuid(UJIAN_1),
+        target,
+        minutes,
+        reason: None,
+    }
+}
+
+impl Running {
+    /// Akhir jendela sesi 1, dalam menit dari sekarang; sesi 2 baru dibuka 2 jam lagi.
+    async fn windows(&self, ends_in: i32) {
+        self.db
+            .exec(&format!(
+                "DELETE FROM exam_session_windows WHERE exam_id = '{UJIAN_1}';
+                 INSERT INTO exam_session_windows
+                     (tenant_id, exam_id, session_slot_id, starts_at, ends_at)
+                 VALUES ('{a}', '{UJIAN_1}', '{SESI_1}', now() - interval '3 hours',
+                         now() + interval '{ends_in} minutes'),
+                        ('{a}', '{UJIAN_1}', '{SESI_2}', now() + interval '2 hours',
+                         now() + interval '4 hours')",
+                a = A.as_uuid()
+            ))
+            .await;
+    }
+
+    async fn ensure(&self, n: u128) -> ParticipantId {
+        self.participants
+            .ensure(
+                A,
+                ExamId::from_uuid(UJIAN_1),
+                StudentId::from_uuid(student(n)),
+            )
+            .await
+            .expect("ensure")
+            .expect("peserta")
+    }
+
+    /// Tambahan waktu ujian 1 yang berlaku bagi siswa ke-n.
+    async fn extension_of(&self, n: u128) -> u32 {
+        self.store
+            .find(A, uid(n), ExamId::from_uuid(UJIAN_1))
+            .await
+            .expect("ujian")
+            .expect("peserta")
+            .extension_minutes
+    }
+}
+
+#[tokio::test]
+async fn tambah_waktu_semua_hanya_untuk_sesi_yang_sedang_berjalan() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let later = run.ensure(4).await;
+    let extend = |n, minutes: u8| {
+        let proctor = proctor.clone();
+        async move {
+            let all = extension(ExtensionTarget::RunningSessions, i32::from(minutes));
+            proctor
+                .extend(A, &all, &extend_key(n, minutes))
+                .await
+                .expect("tambah waktu")
+        }
+    };
+    let done = Extended {
+        processed: vec![run.participant],
+        finished: Vec::new(),
+    };
+
+    run.windows(60).await;
+    assert_eq!(extend(1, 15).await, ExtendOutcome::Extended(done.clone()));
+    assert_eq!(
+        (run.extension_of(1).await, run.extension_of(4).await),
+        (15, 0)
+    );
+    assert_eq!(extend(1, 15).await, ExtendOutcome::Replayed(done.clone()));
+    assert_eq!(extend(1, 20).await, ExtendOutcome::KeyConflict);
+    assert_eq!(run.extension_of(1).await, 15);
+
+    // Submit diterima sampai 15 menit sesudah jendela yang sudah diperpanjang 15 menit.
+    run.windows(-31).await;
+    assert_eq!(extend(2, 5).await, ExtendOutcome::NotOpen);
+    run.windows(-29).await;
+    assert_eq!(extend(2, 5).await, ExtendOutcome::Extended(done));
+    assert_eq!(run.extension_of(1).await, 20);
+
+    // Tambahan pribadi dan yang sudah selesai.
+    let one = extension(ExtensionTarget::Participant(later), 30);
+    assert_eq!(
+        proctor
+            .extend(A, &one, &extend_key(3, 30))
+            .await
+            .expect("-"),
+        ExtendOutcome::Extended(Extended {
+            processed: vec![later],
+            finished: Vec::new(),
+        }),
+        "yang belum mulai boleh ditambah"
+    );
+    assert_eq!(
+        (run.extension_of(1).await, run.extension_of(4).await),
+        (20, 30)
+    );
+    run.submit(1).await;
+    assert_eq!(
+        extend(4, 5).await,
+        ExtendOutcome::Extended(Extended {
+            processed: Vec::new(),
+            finished: vec![run.participant],
+        })
+    );
+    let slots: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(
+        "SELECT session_slot_id, created_by FROM exam_time_extensions ORDER BY created_at",
+    )
+    .fetch_all(&mut run.db.su().await)
+    .await
+    .expect("tercatat");
+    let slot = (Some(SESI_1), GURU);
+    assert_eq!(slots, [slot, slot, (None, GURU), slot]);
+}
+
+#[tokio::test]
+async fn tambah_waktu_peserta_sekali_per_kunci_dan_menurut_status() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    run.windows(60).await;
+    let one = extension(ExtensionTarget::Participant(run.participant), 10);
+    let done = Extended {
+        processed: vec![run.participant],
+        finished: Vec::new(),
+    };
+
+    // Klik ganda yang benar-benar bersamaan.
+    let key = extend_key(1, 10);
+    let (left, right) = tokio::join!(proctor.extend(A, &one, &key), proctor.extend(A, &one, &key));
+    let outcomes = [left.expect("-"), right.expect("-")];
+    assert!(outcomes.contains(&ExtendOutcome::Extended(done.clone())));
+    assert!(
+        outcomes.contains(&ExtendOutcome::Replayed(done)),
+        "{outcomes:?}"
+    );
+    assert_eq!(run.extension_of(1).await, 10);
+
+    for (tenant, exam) in [
+        (B, ExamId::from_uuid(UJIAN_1)),
+        (A, ExamId::from_uuid(UJIAN_2)),
+    ] {
+        let elsewhere = NewExtension {
+            exam,
+            ..one.clone()
+        };
+        assert_eq!(
+            proctor
+                .extend(tenant, &elsewhere, &extend_key(2, 10))
+                .await
+                .expect("-"),
+            ExtendOutcome::NotFound
+        );
+    }
+    let all = extension(ExtensionTarget::RunningSessions, 10);
+    assert_eq!(
+        proctor
+            .extend(B, &all, &extend_key(3, 10))
+            .await
+            .expect("-"),
+        ExtendOutcome::NotOpen
+    );
+
+    run.submit(1).await;
+    assert_eq!(
+        proctor
+            .extend(A, &one, &extend_key(4, 10))
+            .await
+            .expect("-"),
+        ExtendOutcome::Invalid {
+            from: ParticipantStatus::Selesai
+        }
+    );
+    assert_eq!(run.extension_of(1).await, 10);
+
+    let pool = run.db.pool().await;
+    for sql in [
+        "UPDATE exam_time_extensions SET minutes = 120",
+        "DELETE FROM exam_time_extensions",
+    ] {
+        let err = sqlx::query(sql).execute(&pool).await.expect_err("ditolak");
+        assert!(err.to_string().contains("permission denied"), "{err}");
+    }
 }

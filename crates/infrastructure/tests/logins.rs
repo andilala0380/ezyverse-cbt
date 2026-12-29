@@ -212,7 +212,7 @@ fn seen(n: u128, status: &str, participant: bool) -> (String, String, bool) {
 
 #[tokio::test]
 async fn ujian_aktif_dari_30_menit_sebelum_sampai_akhir_tiap_jendela() {
-    let (_pg, _su, pool) = postgres().await;
+    let (_pg, su, pool) = postgres().await;
     let rosters = PgLoginRosters::new(pool.clone());
     let at = |t: OffsetDateTime| {
         let rosters = rosters.clone();
@@ -240,6 +240,22 @@ async fn ujian_aktif_dari_30_menit_sebelum_sampai_akhir_tiap_jendela() {
         assert_eq!(at(to).await, all);
         assert!(at(to + second).await.is_empty());
     }
+    // Tambahan waktu sesi 1 memperpanjang jendelanya (ADR-0029), bukan sesi 2.
+    sqlx::query(
+        "INSERT INTO exam_time_extensions
+             (tenant_id, id, exam_id, session_slot_id, minutes, created_by)
+         SELECT tenant_id, gen_random_uuid(), $1, id, 30, $2
+           FROM exam_session_slots WHERE name = 'Sesi 1'",
+    )
+    .bind(UJIAN.as_uuid())
+    .bind(GURU)
+    .execute(&mut sqlx::PgConnection::connect(&su).await.expect("superuser"))
+    .await
+    .expect("tambahan waktu");
+    let extended = datetime!(2026-12-29 10:30 UTC);
+    assert_eq!(at(extended).await.len(), 1);
+    assert!(at(extended + second).await.is_empty());
+    assert!(at(datetime!(2026-12-29 15:00:01 UTC)).await.is_empty());
     let open = datetime!(2026-12-29 09:00 UTC);
     assert!(
         rosters

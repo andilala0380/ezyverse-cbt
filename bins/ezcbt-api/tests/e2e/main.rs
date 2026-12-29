@@ -15,6 +15,7 @@ mod device_decisions;
 mod device_requests;
 mod exam_channels;
 mod exams;
+mod extend_time;
 mod media;
 mod media_download;
 mod monitoring;

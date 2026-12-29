@@ -464,6 +464,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("participants:warn"),
     ),
     (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/extend-time",
+        Expect::Perm("participants:extend_time"),
+    ),
+    (
         Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
@@ -1323,6 +1328,20 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                     access,
                 ),
                 &json!({ "message": "Uji otorisasi." }),
+            ))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/exams/{id}/extend-time") => {
+            let exam = running_exam(env, who).await;
+            let participant = running_participant(env, &exam).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/exams/{exam}/extend-time"),
+                    access,
+                )
+                .header("Idempotency-Key", Uuid::now_v7().to_string()),
+                &json!({ "participant_id": participant, "minutes": 5 }),
             ))
             .await
         }
