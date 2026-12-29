@@ -1731,7 +1731,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Tanpa event antar node: saat menyambung, siswa ikut semua ujian yang mendaftarkannya, sudah dimulai atau belum. Lebih sederhana, tetapi berbeda dari BE §11.3 dan peserta yang didaftarkan setelah tersambung tidak ikut sampai menyambung ulang. Untuk staf sama seperti (a).
 - Jawaban: (a) — pemilik produk, 2026-12-29.
 
-## Q-160 · OPEN · 2026-12-29
+## Q-160 · ANSWERED · 2026-12-29
 - Tugas: F2-01.3; memengaruhi F2-02.1 (daftar peserta), F2-02.3 (layar Live Monitoring)
 - Dokumen: PRD PRC-01, 6.5, 7.3, 7.4; BE §11.7 (*Sudah Masuk* = presence ada dan `terjadwal`; "job ringan per ujian aktif tiap 10 detik"), §12 (job dibuat di tabel `jobs` dengan `dedupe_key`); Q-049 (`presence_status_sweep` tidak memakai `job_schedules`), Q-130 (baris `exam_participants` dibuat malas), Q-131 (isi `participant_status` memuat `participant_id`), Q-157 (`device_event` memakai `participant_id` null bila siswa belum mulai); ABAC-06 (pengawas aktif mulai 30 menit sebelum jendela sesi)
 - Pertanyaan: (1) Kapan sebuah ujian dianggap aktif untuk pemeriksaan ini? Siswa biasanya masuk sebelum sesinya dibuka. (2) Siswa berstatus *Sudah Masuk* belum menekan *Mulai*, jadi umumnya belum punya baris `exam_participants` dan belum punya `participant_id`. Apa isi event-nya? (3) `job_schedules` hanya bisa per menit (Q-049). Apa yang menjalankan pemeriksaan tiap 10 detik, dan bagaimana tiga worker tidak mengirim event ganda?
@@ -1741,4 +1741,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi ujian aktif sejak awal hari pelaksanaannya menurut zona waktu tenant ("ujian hari itu", Q-157). Siswa yang masuk pagi langsung terlihat di ujian siang, dengan beban pemeriksaan sepanjang hari.
   - (c) Seperti (a), tetapi lewat tabel `jobs`: worker membuat satu job per ujian per 10 detik dengan `dedupe_key`. Sesuai BE §12 apa adanya, tetapi menambah 6 baris per menit per ujian, dan pembersihan tabel `jobs` belum ada.
   - (d) Seperti (a), tetapi baris `exam_participants` dibuat saat siswa terdeteksi masuk, sehingga `participant_id` selalu ada. Presence jadi menulis ke PostgreSQL, yang dihindari di Q-130.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-29.
