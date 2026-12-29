@@ -7,6 +7,7 @@ import { expect, type Browser, type BrowserContext, type Page } from "@playwrigh
 export const SISWA = "e2e-siswa";
 export const STAF = "e2e-staf";
 export const ADMIN = "e2e-admin";
+export const GURU = "e2e-guru";
 
 /** Dua ID perangkat sintetis (format `gocbt_device_id`, FE §8). */
 export const DEVICE_A = "e2e0000000000000000000000000000a";

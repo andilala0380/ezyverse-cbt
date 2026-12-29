@@ -1,5 +1,5 @@
-// E2E bank soal (F1-15.3, F1-06.2, F1-07.1; PRD QB-01, 04, 05, 08, 09, 10, 11, 12, 13; FE §19) terhadap server asli. Import
-// membutuhkan ezcbt-worker; paket "Paket E2E Tanpa Kunci" berasal dari `dev/e2e/exam.sql`.
+// E2E bank soal (F1-15.3, F1-15.6, F1-06.2, F1-07.1; PRD QB-01, 04, 05, 08..13, 15; FE §19)
+// terhadap server asli. Import membutuhkan ezcbt-worker; paket "Paket E2E Tanpa Kunci" berasal dari `dev/e2e/exam.sql`.
 import { readFile } from "node:fs/promises";
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
@@ -7,7 +7,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { docx, image, p } from "../src/features/question-bank/docx-import/fixtures/docx";
 import { asAdmin, createExam, createPackage, startExam } from "./exam-support";
 import { png, WEBP } from "./files";
-import { ADMIN, DEVICE_A, deviceContext, expectAccessible, login } from "./support";
+import { ADMIN, DEVICE_A, deviceContext, expectAccessible, GURU, login, STAF } from "./support";
 
 const unique = (name: string, browser: string) => `${name} ${browser} ${Date.now()}`;
 
@@ -357,6 +357,66 @@ test("paket diekspor ke Word, lalu berkasnya diimpor ke paket lain", async ({
   await page.getByRole("button", { name: "Pratinjau" }).click();
   const preview = page.getByRole("complementary", { name: "Pratinjau" });
   await expect(preview.getByRole("img", { name: "Peta" })).toBeVisible();
+});
+
+test("guru membagikan paket ke guru lain, lalu melepasnya", async ({
+  page,
+  browser,
+  request,
+  browserName,
+}) => {
+  const name = unique("Bagi", browserName);
+  await createPackage(await asAdmin(request, GURU), name);
+  await login(page, GURU);
+  await page.getByRole("link", { name: "Bank Soal" }).click();
+  await page.getByRole("searchbox").fill(name);
+  const share = async () => {
+    await page.getByRole("button", { name: `Aksi untuk ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Bagikan" }).click();
+    return page.getByRole("dialog", { name: `Bagikan ${name}` });
+  };
+  let dialog = await share();
+  const picker = dialog.getByRole("combobox", { name: "Tambah guru" });
+  await picker.fill("e2e-");
+  // Pemiliknya sendiri dan akun yang bukan guru tidak ditawarkan.
+  const offered = page.getByRole("option");
+  await expect(offered).toHaveCount(1);
+  await offered.filter({ hasText: STAF }).click();
+  await expect(picker).toHaveValue("");
+  await expect(picker).toBeFocused();
+  await expect(dialog.getByRole("combobox", { name: `Akses ${STAF}` })).toContainText("Lihat");
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Simpan" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Sesi baru setiap kali: daftar di sesi yang sama boleh berumur 30 detik (FE §7.2).
+  const asRecipient = async () => {
+    const context = await deviceContext(browser, DEVICE_A);
+    const other = await context.newPage();
+    await login(other, STAF);
+    await other.getByRole("link", { name: "Bank Soal" }).click();
+    await other.getByRole("searchbox").fill(name);
+    return other;
+  };
+  let other = await asRecipient();
+  await other.getByRole("button", { name: `Aksi untuk ${name}` }).click();
+  await expect(other.getByRole("menuitem", { name: "Export ke Word" })).toBeVisible();
+  await expect(other.getByRole("menuitem", { name: "Bagikan" })).toHaveCount(0);
+  await expect(other.getByRole("menuitem", { name: "Salin Paket" })).toHaveCount(0);
+  await other.keyboard.press("Escape");
+  await other.getByRole("link", { name, exact: true }).click();
+  await expect(other.getByText(`Paket ini dibagikan oleh ${GURU}.`)).toBeVisible();
+  await expect(other.getByRole("button", { name: "Tambah soal" })).toHaveCount(0);
+  await other.context().close();
+
+  dialog = await share();
+  await dialog.getByRole("button", { name: `Lepas ${STAF}` }).click();
+  await expect(dialog.getByText("Belum dibagikan kepada siapa pun.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Simpan" }).click();
+  await expect(dialog).toHaveCount(0);
+  other = await asRecipient();
+  await expect(other.getByText("Tidak ada paket yang cocok dengan pencarian.")).toBeVisible();
+  await other.context().close();
 });
 
 test("mengelola wacana dan memakainya di soal", async ({ page, request, browserName }) => {
