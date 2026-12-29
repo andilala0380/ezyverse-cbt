@@ -111,7 +111,7 @@ impl Room {
             .expect("presence");
     }
 
-    async fn disconnected(&self) {
+    pub(crate) async fn disconnected(&self) {
         let key = format!("t:{A}:presence:{}", self.student.user);
         let _: i64 = self.env().redis.del(key).await.expect("presence");
     }

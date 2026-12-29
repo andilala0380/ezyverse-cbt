@@ -11,6 +11,7 @@ pub mod jobs;
 pub mod json;
 pub mod master;
 pub mod media;
+pub mod monitoring;
 pub mod observability;
 pub mod openapi;
 pub mod passages;

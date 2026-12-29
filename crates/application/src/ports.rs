@@ -11,6 +11,7 @@ pub mod job_runs;
 pub mod jobs;
 pub mod logins;
 pub mod master;
+pub mod monitoring;
 pub mod participants;
 pub mod passages;
 pub mod platform;

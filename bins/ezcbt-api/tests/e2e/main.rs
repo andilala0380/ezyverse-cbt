@@ -16,6 +16,7 @@ mod exam_channels;
 mod exams;
 mod media;
 mod media_download;
+mod monitoring;
 mod passages;
 mod photo_import;
 mod platform;
