@@ -112,7 +112,12 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         .base_domains
         .first()
         .context("PLATFORM_BASE_DOMAINS kosong")?;
-    let App { router, hub, .. } = app(Deps {
+    let App {
+        router,
+        hub,
+        progress,
+        ..
+    } = app(Deps {
         pool,
         platform_pool,
         keys: KeyRing::from_config(&config.kek),
@@ -153,7 +158,14 @@ async fn run(config: ApiConfig) -> anyhow::Result<()> {
         until(stopped).await;
         hub.drain(WS_DRAIN_TIMEOUT).await;
     };
+    // Berhenti setelah request terakhir selesai, agar progres dari jawabannya ikut terkirim.
+    let (finish, finished) = watch::channel(false);
+    let progress = tokio::spawn(api::progress::run(progress, until(finished)));
     let (served, ()) = tokio::join!(server.into_future(), drain);
+    let _ = finish.send(true);
+    if let Err(error) = progress.await {
+        tracing::error!(%error, "pengirim progres berhenti dengan galat");
+    }
     served.context("server HTTP berhenti dengan galat")
 }
 
