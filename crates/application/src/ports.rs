@@ -9,6 +9,7 @@ pub mod exams;
 pub mod identity;
 pub mod job_runs;
 pub mod jobs;
+pub mod logins;
 pub mod master;
 pub mod participants;
 pub mod passages;

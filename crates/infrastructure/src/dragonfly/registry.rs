@@ -79,7 +79,7 @@ impl DragonflySessionRegistry {
         format!("t:{tenant}:session:{user}")
     }
 
-    fn presence_key(tenant: TenantId, user: UserId) -> String {
+    pub(super) fn presence_key(tenant: TenantId, user: UserId) -> String {
         format!("t:{tenant}:presence:{user}")
     }
 

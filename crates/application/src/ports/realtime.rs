@@ -8,7 +8,7 @@ use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::device::DeviceEventKind;
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
-use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::participant::{MonitorStatus, ParticipantId};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
@@ -92,12 +92,13 @@ pub enum Event {
         processed: u32,
         total: u32,
     },
-    /// Status peserta berubah, untuk staf ujian (PRD 7.3; Q-131).
+    /// Status peserta berubah, untuk staf ujian (PRD 7.3; Q-131; ADR-0024).
     ParticipantStatus {
         exam: ExamId,
-        participant: ParticipantId,
+        /// `None` bila siswa belum punya baris peserta; klien mencocokkan lewat `student`.
+        participant: Option<ParticipantId>,
         student: StudentId,
-        status: ParticipantStatus,
+        status: MonitorStatus,
     },
     /// Pelanggaran tercatat beserta strike sesudahnya (PRD 7.3; Q-134), dikirim sekali per
     /// penerima.
@@ -200,7 +201,7 @@ impl Event {
                 student,
                 status,
             } => json!({
-                "participant_id": participant.to_string(),
+                "participant_id": participant.map(|id| id.to_string()),
                 "exam_id": exam.to_string(),
                 "student_id": student.to_string(),
                 "status": status.as_str(),

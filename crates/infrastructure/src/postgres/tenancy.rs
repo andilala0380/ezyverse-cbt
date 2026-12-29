@@ -97,3 +97,12 @@ impl TenantDirectory for PgTenantDirectory {
         })
     }
 }
+
+/// Semua tenant yang belum dihentikan, untuk job lintas tenant.
+pub(super) async fn live_tenants(pool: &PgPool) -> sqlx::Result<Vec<TenantId>> {
+    let ids =
+        sqlx::query_scalar!("SELECT id FROM tenants WHERE status <> 'terminated' ORDER BY id")
+            .fetch_all(pool)
+            .await?;
+    Ok(ids.into_iter().map(TenantId::from_uuid).collect())
+}

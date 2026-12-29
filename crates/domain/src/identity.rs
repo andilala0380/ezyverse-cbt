@@ -48,6 +48,9 @@ pub const LOGIN_LOCK: Duration = Duration::from_secs(15 * 60);
 /// Umur kunci presence perangkat siswa; diperbarui heartbeat (BE §8.4, PRD 7.4).
 pub const PRESENCE_TTL: Duration = Duration::from_secs(45);
 
+/// Jarak antar pemeriksaan *Sudah Masuk* (BE §11.7, §12).
+pub const PRESENCE_SWEEP_INTERVAL: Duration = Duration::from_secs(10);
+
 /// Input berbentuk hash bcrypt atau argon2 ditolak sebagai password (BE §8.2, SEC-009), agar hash
 /// yang bocor tidak dapat dipakai untuk login.
 pub fn looks_like_password_hash(input: &str) -> bool {

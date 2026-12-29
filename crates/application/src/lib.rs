@@ -7,6 +7,7 @@ pub mod exam_channels;
 pub mod exams;
 pub mod identity;
 pub mod job_runs;
+pub mod logins;
 pub mod master;
 pub mod media;
 pub mod media_url;

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id AS exam_id, s.id AS student_id, s.user_id, p.id AS \"participant_id?\"\n                 FROM exams e\n                 JOIN exam_classes ec ON ec.tenant_id = e.tenant_id AND ec.exam_id = e.id\n                 JOIN students s ON s.tenant_id = ec.tenant_id AND s.class_id = ec.class_id\n                 JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id\n                 JOIN exam_session_windows w\n                   ON w.tenant_id = e.tenant_id AND w.exam_id = e.id\n                  AND w.session_slot_id = s.session_slot_id\n                 LEFT JOIN exam_participants p\n                   ON p.tenant_id = e.tenant_id AND p.exam_id = e.id AND p.student_id = s.id\n                WHERE e.tenant_id = $1 AND e.id = ANY($2)\n                  AND s.deleted_at IS NULL AND u.status = 'active'\n                  AND (e.religion_filter IS NULL OR e.religion_filter = s.religion)\n                  AND COALESCE(p.status, 'terjadwal') = 'terjadwal'\n                ORDER BY e.id, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exam_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "student_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "students",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "students",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "participant_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "75f3f2de0c5b7511d57fedd9f31f15181a29d0a6c18a3fb1a2e5067e669a4941"
+}

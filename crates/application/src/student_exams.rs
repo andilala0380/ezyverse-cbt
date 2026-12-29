@@ -35,7 +35,7 @@ use domain::authz::catalog::perm;
 use domain::exam::{DRAFT_STATUS, ExamId, ExamToken};
 use domain::exam_time::ExamTime;
 use domain::media::MediaAssetId;
-use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::participant::{MonitorStatus, ParticipantId, ParticipantStatus};
 use serde_json::{Value, json};
 use shared::error::{
     AppError, ConflictCode, DenyReason, FieldError, RateLimitCode, ValidationCode,
@@ -458,9 +458,9 @@ where
             StartOutcome::Started { started_at } => {
                 let event = Event::ParticipantStatus {
                     exam: id,
-                    participant,
+                    participant: Some(participant),
                     student: exam.student,
-                    status: ParticipantStatus::Berlangsung,
+                    status: MonitorStatus::Berlangsung,
                 };
                 self.events.publish(tenant, &event).await;
                 started_at
@@ -506,9 +506,9 @@ where
             SubmitOutcome::Submitted(submission) => {
                 let event = Event::ParticipantStatus {
                     exam: id,
-                    participant,
+                    participant: Some(participant),
                     student: exam.student,
-                    status: ParticipantStatus::Selesai,
+                    status: MonitorStatus::Selesai,
                 };
                 self.events.publish(who.tenant, &event).await;
                 submission
@@ -602,9 +602,9 @@ where
             if receipt.status == ParticipantStatus::Diblokir {
                 let event = Event::ParticipantStatus {
                     exam: id,
-                    participant,
+                    participant: Some(participant),
                     student: exam.student,
-                    status: ParticipantStatus::Diblokir,
+                    status: MonitorStatus::Diblokir,
                 };
                 self.events.publish(who.tenant, &event).await;
             }
@@ -1073,9 +1073,9 @@ mod tests {
             published[2],
             Event::ParticipantStatus {
                 exam: EXAM,
-                participant: PARTICIPANT,
+                participant: Some(PARTICIPANT),
                 student: STUDENT,
-                status: ParticipantStatus::Diblokir,
+                status: MonitorStatus::Diblokir,
             }
         );
     }
@@ -1303,9 +1303,9 @@ mod tests {
             vec![
                 Event::ParticipantStatus {
                     exam: EXAM,
-                    participant: PARTICIPANT,
+                    participant: Some(PARTICIPANT),
                     student: STUDENT,
-                    status: ParticipantStatus::Berlangsung,
+                    status: MonitorStatus::Berlangsung,
                 },
                 Event::ExamJoined {
                     user: SISWA,
@@ -1563,9 +1563,9 @@ mod tests {
                 *fake.published.lock().unwrap(),
                 vec![Event::ParticipantStatus {
                     exam: EXAM,
-                    participant: PARTICIPANT,
+                    participant: Some(PARTICIPANT),
                     student: STUDENT,
-                    status: ParticipantStatus::Selesai,
+                    status: MonitorStatus::Selesai,
                 }]
             );
             let submits = fake.submits.lock().unwrap();
