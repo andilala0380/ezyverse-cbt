@@ -6,18 +6,21 @@ use std::time::Duration;
 
 use anyhow::Context;
 use application::identity::RevocationNotice;
+use application::logins::SweepLogins;
 use application::photo_import::RunPhotoImport;
 use application::question_bank::import::RunQuestionImport;
 use application::staff_import::RunStaffImport;
 use application::student_import::RunStudentImport;
 use infrastructure::archive::ZipArchives;
 use infrastructure::crypto::KeyRing;
-use infrastructure::dragonfly::{self, DragonflyPublisher, DragonflyRevocations};
+use infrastructure::dragonfly::{
+    self, DragonflyLoginTracker, DragonflyPublisher, DragonflyRevocations,
+};
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgPartitionMaintenance, PgQuestions, PgStaff,
-    PgStudents, PgTenantJobs, connect_pool,
+    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgLoginRosters, PgPartitionMaintenance,
+    PgQuestions, PgStaff, PgStudents, PgTenantJobs, connect_pool,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -28,6 +31,7 @@ use worker::import_questions::ImportQuestionsJob;
 use worker::import_staff::ImportStaffJob;
 use worker::import_students::ImportStudentsJob;
 use worker::partition::PartitionMaintenanceJob;
+use worker::presence_sweep;
 use worker::runner::{JobHandler, Runner, RunnerSettings};
 
 fn main() -> ExitCode {
@@ -132,6 +136,12 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
         DragonflyPublisher::new(dragonfly.clone()),
     );
 
+    let sweep = SweepLogins::new(
+        PgLoginRosters::new(app_pool.clone()),
+        DragonflyLoginTracker::new(dragonfly.clone()),
+        DragonflyPublisher::new(dragonfly.clone()),
+    );
+
     let handlers: Vec<Arc<dyn JobHandler>> = vec![
         Arc::new(PartitionMaintenanceJob::new(PgPartitionMaintenance::new(
             pool.clone(),
@@ -161,7 +171,18 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
         handlers,
     );
     tracing::info!(%worker_id, "ezcbt-worker siap");
-    runner.run(shutdown_signal()).await;
+    // Sinyal berhenti sampai ke keduanya bersamaan; putaran yang sedang berjalan diselesaikan.
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let sweeping = tokio::spawn(presence_sweep::run(sweep, async {
+        let _ = stopped.await;
+    }));
+    runner
+        .run(async {
+            shutdown_signal().await;
+            let _ = stop.send(());
+        })
+        .await;
+    sweeping.await.context("pemeriksaan Sudah Masuk panik")?;
     Ok(())
 }
 
