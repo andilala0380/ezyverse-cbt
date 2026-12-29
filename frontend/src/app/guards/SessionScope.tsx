@@ -7,7 +7,12 @@ import { Outlet, useNavigate } from "react-router";
 import { LoadFailedPage } from "@/areas/public/StatusPages";
 import { ApiError } from "@/shared/lib/api-client";
 import { useMe } from "@/shared/lib/me";
-import { sessionAction, useRealtime, type ServerEvent } from "@/shared/lib/realtime";
+import {
+  RealtimeContext,
+  sessionAction,
+  useRealtime,
+  type ServerEvent,
+} from "@/shared/lib/realtime";
 import { exitFullscreen, releaseWakeLock } from "@/shared/lib/screen";
 import { useSession } from "@/shared/lib/session";
 import { finishSessionTasks } from "@/shared/lib/session-ending";
@@ -24,7 +29,7 @@ export function SessionScope() {
   const navigate = useNavigate();
   const ending = useRef(false);
 
-  useRealtime(
+  const realtime = useRealtime(
     (event: ServerEvent) => {
       const action = sessionAction(event, useSession.getState().sessionId);
       if (action === "authz_changed") {
@@ -67,7 +72,13 @@ export function SessionScope() {
       />
     );
   }
-  if (me.data) return <Outlet />;
+  if (me.data) {
+    return (
+      <RealtimeContext value={realtime}>
+        <Outlet />
+      </RealtimeContext>
+    );
+  }
   if (me.isError && !revoked) return <LoadFailedPage onRetry={() => void me.refetch()} />;
   return <Loading />;
 }

@@ -315,6 +315,14 @@ pub struct BusMessage {
     pub payload: String,
 }
 
+/// Isi aliran [`BusReceiver`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BusEvent {
+    Message(BusMessage),
+    /// Sambungan subscriber putus: event yang terbit sampai langganannya pulih hilang (Q-163).
+    Disconnected,
+}
+
 /// Langganan kanal satu node (BE §11.2). Adapter mengingat kanal yang diminta dan berlangganan ulang
 /// setelah koneksinya pulih (ADR-0007 butir 2).
 pub trait TopicBus: Send + Sync {
@@ -326,7 +334,7 @@ pub trait TopicBus: Send + Sync {
 /// Aliran pesan kanal yang dilanggani [`TopicBus`]. Pesan yang hilang di adapter dicatat adapter.
 pub trait BusReceiver: Send {
     /// `None` bila subscriber berhenti.
-    fn recv(&mut self) -> impl Future<Output = Option<BusMessage>> + Send;
+    fn recv(&mut self) -> impl Future<Output = Option<BusEvent>> + Send;
 }
 
 /// Pemilik tiket WebSocket: `{uid, sid}` (BE §11.1).

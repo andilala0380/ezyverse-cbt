@@ -1,10 +1,11 @@
 // Sambungan realtime aplikasi (FE §10) di atas `ws-client`: format kabel Q-044 (frame klien
 // `{type, topic}`, event server `{type, tenant_id, topic, seq, at, data}`, BE §11.4) dan tiket
 // `POST /api/v1/ws/ticket` (Q-087).
-import { useEffect, useRef } from "react";
+import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 
 import { api } from "@/shared/lib/api-client";
 import type { EndedReason } from "@/shared/lib/session";
+import { syncTopic } from "@/shared/lib/topic-sync";
 import { WsClient, type WsCodec } from "@/shared/lib/ws-client";
 
 /** Event server yang diteruskan ke aplikasi. */
@@ -28,8 +29,10 @@ export const wsCodec: WsCodec = {
     }
     if (!isRecord(msg) || typeof msg.type !== "string") return null;
     if (msg.type === "reconnect_hint") return { kind: "reconnect_hint" };
-    // Balasan `error` (Q-088) tidak punya `seq` dan tidak diteruskan; `progress_batch` membawa null.
     if (typeof msg.topic !== "string") return null;
+    if (msg.type === "subscribed") return { kind: "subscribed", topic: msg.topic };
+    if (msg.type === "error") return { kind: "rejected", topic: msg.topic };
+    // `progress_batch` membawa `seq` null (ADR-0026).
     if (typeof msg.seq !== "number" && msg.seq !== null) return null;
     const event: ServerEvent = { type: msg.type, data: msg.data ?? {} };
     return { kind: "event", topic: msg.topic, seq: msg.seq, event };
@@ -69,22 +72,50 @@ export function sessionAction(
 /**
  * Menyambung WebSocket selama `active`. Server mengikutkan kanal pengguna dan staf secara otomatis
  * (FE §10.2); heartbeat sekaligus presence yang dipakai aturan satu perangkat (PRD AUTH-03).
+ * Klien yang dikembalikan dibagikan lewat [`RealtimeContext`], sehingga satu tab memakai satu soket.
  */
-export function useRealtime(onEvent: (event: ServerEvent) => void, active: boolean): void {
-  const handler = useRef(onEvent);
-  useEffect(() => {
-    handler.current = onEvent;
-  });
+export function useRealtime(onEvent: (event: ServerEvent) => void, active: boolean): WsClient {
+  const [client] = useState(() => new WsClient({ codec: wsCodec, connectUrl: ticketUrl }));
+  const handle = useEffectEvent((event: unknown) => onEvent(event as ServerEvent));
+  useEffect(() => client.listen((event) => handle(event)), [client]);
   useEffect(() => {
     if (!active) return;
-    const client = new WsClient({
-      codec: wsCodec,
-      connectUrl: ticketUrl,
-      onEvent: (_topic, event) => handler.current(event as ServerEvent),
-      // Belum ada topik yang dilanggani klien; snapshot per topik ditambahkan bersama topiknya.
-      onSnapshot: () => undefined,
-    });
     client.start();
     return () => client.stop();
-  }, [active]);
+  }, [client, active]);
+  return client;
+}
+
+/** Sambungan realtime tab ini, dari `SessionScope`. */
+export const RealtimeContext = createContext<WsClient | null>(null);
+
+/**
+ * Melanggani `topic` selama halaman terbuka (FE §10.2–§10.4). `snapshot` memuat ulang data topik
+ * itu lewat REST dan gagal (reject) bila tidak termuat; `onEvent` menerapkan event ke data itu.
+ * Hasilnya `true` selama realtime terputus dan data dimuat ulang tiap 10 detik.
+ */
+export function useTopic(
+  topic: string,
+  snapshot: () => Promise<unknown>,
+  onEvent: (event: ServerEvent) => void,
+): boolean {
+  const client = use(RealtimeContext);
+  const [degraded, setDegraded] = useState(false);
+  const load = useEffectEvent(snapshot);
+  const apply = useEffectEvent((event: unknown) => onEvent(event as ServerEvent));
+  useEffect(
+    () =>
+      syncTopic(client, topic, {
+        snapshot: () => load(),
+        onEvent: (event) => apply(event),
+        onDegraded: setDegraded,
+      }),
+    [client, topic],
+  );
+  return degraded;
+}
+
+/** Topik layar pengawas satu ujian (BE §11.3). */
+export function examStaffTopic(examId: string): string {
+  return `exam:${examId}:staff`;
 }

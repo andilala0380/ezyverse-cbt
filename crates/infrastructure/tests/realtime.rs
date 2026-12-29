@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use application::ports::identity::{ClaimMode, Claimed, SessionRegistry};
 use application::ports::realtime::{
-    BusMessage, BusReceiver, Event, EventPublisher, TicketHolder, TopicBus, WsTickets,
+    BusEvent, BusMessage, BusReceiver, Event, EventPublisher, TicketHolder, TopicBus, WsTickets,
 };
 use application::ports::student_exams::{ReportRateLimiter, TokenAttempts};
 use domain::anticheat::{REPORT_RATE_LIMIT, REPORT_RATE_WINDOW};
@@ -472,18 +472,18 @@ async fn tiket_ws_sekali_pakai_per_tenant_dengan_ttl_30_detik() {
     assert_ne!(tickets.issue(A, holder).await.expect("issue"), ticket);
 }
 
-async fn next(messages: &mut impl BusReceiver) -> BusMessage {
+async fn next(messages: &mut impl BusReceiver) -> BusEvent {
     tokio::time::timeout(Duration::from_secs(5), messages.recv())
         .await
         .expect("pesan tepat waktu")
         .expect("subscriber hidup")
 }
 
-fn message(channel: &str, payload: &str) -> BusMessage {
-    BusMessage {
+fn message(channel: &str, payload: &str) -> BusEvent {
+    BusEvent::Message(BusMessage {
         channel: channel.to_owned(),
         payload: payload.to_owned(),
-    }
+    })
 }
 
 async fn client_ids(client: &Client) -> Vec<String> {
@@ -554,6 +554,9 @@ async fn subscriber_berlangganan_ulang_setelah_koneksi_putus() {
         tokio::time::sleep(Duration::from_millis(50)).await;
         waited += 1;
     }
+
+    // Putusnya diberitahukan sekali (Q-163), sebelum pesan dari koneksi baru.
+    assert_eq!(next(&mut messages).await, BusEvent::Disconnected);
 
     // Kanal yang diminta dilanggani ulang di koneksi baru (ADR-0007 butir 2); yang dilepas tidak.
     wait_numsub(&client, "kanal-a", 1).await;

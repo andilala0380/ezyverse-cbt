@@ -161,6 +161,9 @@
     "multiple_true_false": "Multiple True/False",
     "true_false": "True/False"
   },
+  "realtime": {
+    "disconnected": "Realtime disconnected"
+  },
   "select": {
     "clear": "Clear selection",
     "options": "Options",

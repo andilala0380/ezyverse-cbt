@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::access_manage;
 use crate::authz::{login, role_permissions};
 use crate::device_requests::{Room, room};
-use crate::question_packages::tenant;
+use crate::question_packages::{self, tenant};
 use crate::realtime::{error_frame, open, wait_subscribers};
 use crate::support::A;
 use crate::ws_client::{Frame, WsClient};
@@ -245,4 +245,27 @@ async fn peserta_mengikuti_kanal_ujian_dari_node_mana_pun() {
         .await;
     error_frame(&late.recv().await, json!("?"), "validation_failed");
     room.members("students", 0).await;
+}
+
+#[tokio::test]
+async fn dragonfly_mati_menutup_koneksi_pengawas_dan_membiarkan_siswa() {
+    let room = room().await;
+    let env = room.env();
+    let topic = room.topic("staff");
+    let mut watcher = open(env, 0, &room.users.operator.access).await;
+    subscribed(&subscribe(&mut watcher, &topic).await, &topic);
+    // Staf di node yang sama tanpa layar pengawas.
+    let mut staff = open(env, 0, &room.users.guru.access).await;
+    let mut student = open(env, 0, &room.student.access).await;
+
+    env.dragonfly.stop().await.expect("hentikan dragonfly");
+    let closed = watcher.recv_within(Duration::from_secs(5)).await;
+    assert_eq!(closed, Some(Frame::Close(Some(1000))));
+    assert_eq!(student.recv_within(QUIET).await, None, "siswa");
+    assert_eq!(staff.recv_within(QUIET).await, None, "staf lain");
+    // Tiket baru tidak bisa diterbitkan, sehingga klien beralih ke polling (FE §10.4).
+    let operator = &room.users.operator;
+    let ticket =
+        question_packages::call(env, Method::POST, "/api/v1/ws/ticket", operator, None).await;
+    assert!(ticket.status.is_server_error(), "{}", ticket.status);
 }

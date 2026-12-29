@@ -9,7 +9,7 @@ use application::logins::SweepLogins;
 use application::ports::identity::SessionRegistry;
 use application::ports::logins::{ActiveExam, LoginRosters, LoginTracker, WaitingStudent};
 use application::ports::participants::{ParticipantStore, StartOutcome, TransitionOutcome};
-use application::ports::realtime::{BusReceiver, TopicBus};
+use application::ports::realtime::{BusEvent, BusReceiver, TopicBus};
 use domain::exam::ExamId;
 use domain::identity::UserId;
 use domain::participant::{ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus};
@@ -188,10 +188,11 @@ fn waiting(n: u128) -> WaitingStudent {
 /// Semua event yang tiba sampai kanal diam 700 ms: siswa, status, dan apakah `participant_id` ada.
 async fn received(messages: &mut impl BusReceiver) -> Vec<(String, String, bool)> {
     let mut events = Vec::new();
-    while let Ok(message) = tokio::time::timeout(Duration::from_millis(700), messages.recv()).await
-    {
-        let envelope: Value =
-            serde_json::from_str(&message.expect("subscriber hidup").payload).expect("json");
+    while let Ok(event) = tokio::time::timeout(Duration::from_millis(700), messages.recv()).await {
+        let Some(BusEvent::Message(message)) = event else {
+            panic!("subscriber terputus: {event:?}");
+        };
+        let envelope: Value = serde_json::from_str(&message.payload).expect("json");
         assert_eq!(envelope["type"], "participant_status");
         assert_eq!(envelope["data"]["exam_id"], UJIAN.to_string());
         let text = |field: &str| envelope["data"][field].as_str().expect(field).to_owned();

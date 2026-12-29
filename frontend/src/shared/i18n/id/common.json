@@ -161,6 +161,9 @@
     "multiple_true_false": "Benar/Salah Majemuk",
     "true_false": "Benar/Salah"
   },
+  "realtime": {
+    "disconnected": "Realtime terputus"
+  },
   "select": {
     "clear": "Kosongkan pilihan",
     "options": "Daftar pilihan",

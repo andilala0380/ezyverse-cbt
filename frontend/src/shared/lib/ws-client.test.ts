@@ -1,57 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FakeSocket } from "../../test/fake-socket";
+
 import {
   backoffDelay,
   CLOSE_QUEUE_FULL,
   HEARTBEAT_MS,
-  type ClientFrame,
   type ServerMessage,
   type WsCodec,
   WsClient,
 } from "./ws-client";
 
-/** Codec uji: format kabel sebenarnya menunggu Q-044. */
+/** Codec uji: pesan dikirim apa adanya; format kabel diuji di `realtime.test.ts`. */
 const codec: WsCodec = {
   encode: (frame) => JSON.stringify(frame),
   decode: (raw) => JSON.parse(raw) as ServerMessage,
 };
 
-class FakeSocket {
-  readyState = 0;
-  sent: ClientFrame[] = [];
-  onopen: ((ev: Event) => void) | null = null;
-  onclose: ((ev: CloseEvent) => void) | null = null;
-  onmessage: ((ev: MessageEvent) => void) | null = null;
-  constructor(readonly url: string) {}
-  send(data: string) {
-    this.sent.push(JSON.parse(data) as ClientFrame);
-  }
-  close() {
-    this.readyState = 3;
-  }
-  open() {
-    this.readyState = 1;
-    this.onopen?.(new Event("open"));
-  }
-  receive(msg: ServerMessage) {
-    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(msg) }));
-  }
-  drop(code = 1006) {
-    this.readyState = 3;
-    this.onclose?.(new CloseEvent("close", { code }));
-  }
-}
-
 function setup(random = () => 1) {
   const sockets: FakeSocket[] = [];
-  const events: [string, unknown][] = [];
-  const snapshots: string[] = [];
+  const log: unknown[] = [];
   let tickets = 0;
   const client = new WsClient({
     codec,
     connectUrl: async () => `wss://sekolah.test/ws?ticket=t${++tickets}`,
-    onEvent: (topic, event) => events.push([topic, event]),
-    onSnapshot: (topic) => snapshots.push(topic),
     createSocket: (url) => {
       const socket = new FakeSocket(url);
       sockets.push(socket);
@@ -64,8 +36,17 @@ function setup(random = () => 1) {
     if (!socket) throw new Error("belum ada socket");
     return socket;
   };
-  return { client, sockets, events, snapshots, last };
+  /** Penerima yang mencatat semua panggilannya di `log`. */
+  const sink = {
+    onEvent: (event: unknown) => log.push(event),
+    onLive: (live: boolean) => log.push(live ? "live" : "mati"),
+    onSnapshot: () => log.push("snapshot"),
+  };
+  return { client, sockets, log, sink, last };
 }
+
+const TOPIC = "exam:e1:staff";
+const subscribe = { kind: "subscribe", topic: TOPIC };
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -86,48 +67,61 @@ describe("WsClient", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(last().url).toBe("wss://sekolah.test/ws?ticket=t1");
     last().open();
-    expect(last().sent).toEqual([{ kind: "ping" }]);
+    expect(last().frames()).toEqual([{ kind: "ping" }]);
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
-    expect(last().sent).toEqual([{ kind: "ping" }, { kind: "ping" }, { kind: "ping" }]);
+    expect(last().frames()).toEqual([{ kind: "ping" }, { kind: "ping" }, { kind: "ping" }]);
     client.stop();
   });
 
-  it("seq melompat memicu snapshot topik itu", async () => {
-    const { client, last, events, snapshots } = setup();
+  it("langganan aktif: snapshot sekali; seq melompat: snapshot lagi; seq null diabaikan", async () => {
+    const { client, last, log, sink } = setup();
     client.start();
+    client.subscribe(TOPIC, sink);
     await vi.advanceTimersByTimeAsync(0);
     last().open();
-    const topic = "exam:e1:staff";
-    last().receive({ kind: "event", topic, seq: 10, event: "a" });
-    last().receive({ kind: "event", topic, seq: 11, event: "b" });
-    expect(snapshots).toEqual([]);
-    last().receive({ kind: "event", topic, seq: 14, event: "c" });
-    expect(snapshots).toEqual([topic]);
-    expect(events.map(([, e]) => e)).toEqual(["a", "b", "c"]);
+    expect(last().frames()).toEqual([{ kind: "ping" }, subscribe]);
+    expect(log).toEqual([]);
+    last().receive({ kind: "subscribed", topic: TOPIC });
+    expect(log.splice(0)).toEqual(["live", "snapshot"]);
+    last().receive({ kind: "event", topic: TOPIC, seq: 10, event: "a" });
+    last().receive({ kind: "event", topic: TOPIC, seq: null, event: "progres" });
+    last().receive({ kind: "event", topic: TOPIC, seq: 11, event: "b" });
+    expect(log.splice(0)).toEqual(["a", "progres", "b"]);
+    last().receive({ kind: "event", topic: TOPIC, seq: 14, event: "c" });
+    expect(log).toEqual(["snapshot", "c"]);
     client.stop();
   });
 
-  it("seq null diteruskan tanpa mengganggu urutan seq", async () => {
-    const { client, last, events, snapshots } = setup();
+  it("listen menerima event semua topik; topik lain tidak sampai ke penerima", async () => {
+    const { client, last, log, sink } = setup();
+    const heard: unknown[] = [];
+    const stop = client.listen((event) => heard.push(event));
+    client.subscribe(TOPIC, sink);
     client.start();
     await vi.advanceTimersByTimeAsync(0);
     last().open();
-    const topic = "exam:e1:staff";
-    last().receive({ kind: "event", topic, seq: 10, event: "a" });
-    last().receive({ kind: "event", topic, seq: null, event: "progres" });
-    last().receive({ kind: "event", topic, seq: 11, event: "b" });
-    expect(snapshots).toEqual([]);
-    expect(events.map(([, e]) => e)).toEqual(["a", "progres", "b"]);
+    last().receive({ kind: "event", topic: "staff", seq: 1, event: "a" });
+    last().receive({ kind: "event", topic: "staff", seq: 5, event: "b" });
+    last().receive({ kind: "event", topic: TOPIC, seq: 1, event: "c" });
+    expect(heard).toEqual(["a", "b", "c"]);
+    expect(log).toEqual(["c"]);
+    stop();
+    last().receive({ kind: "event", topic: "staff", seq: 6, event: "d" });
+    expect(heard).toHaveLength(3);
     client.stop();
   });
 
-  it("putus: reconnect dengan backoff, kirim ulang langganan, lalu snapshot", async () => {
-    const { client, sockets, last, snapshots } = setup();
+  it("putus: reconnect dengan backoff, langganan dikirim ulang, snapshot setelah aktif", async () => {
+    const { client, sockets, last, log, sink } = setup();
     client.start();
     await vi.advanceTimersByTimeAsync(0);
     last().open();
-    client.subscribe("exam:e1:staff");
+    client.subscribe(TOPIC, sink);
+    last().receive({ kind: "subscribed", topic: TOPIC });
+    last().receive({ kind: "event", topic: TOPIC, seq: 10, event: "a" });
+    log.length = 0;
     last().drop();
+    expect(log.splice(0)).toEqual(["mati"]);
     await vi.advanceTimersByTimeAsync(999);
     expect(sockets).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -138,22 +132,73 @@ describe("WsClient", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(sockets).toHaveLength(3);
     last().open();
-    expect(last().sent).toContainEqual({ kind: "subscribe", topic: "exam:e1:staff" });
-    expect(snapshots).toEqual(["exam:e1:staff"]);
+    expect(last().frames()).toContainEqual(subscribe);
+    expect(log).toEqual([]);
+    last().receive({ kind: "subscribed", topic: TOPIC });
+    // Urutan seq dimulai lagi: snapshot dari `subscribed` sudah mencakup celahnya.
+    last().receive({ kind: "event", topic: TOPIC, seq: 20, event: "b" });
+    expect(log).toEqual(["live", "snapshot", "b"]);
     client.stop();
   });
 
-  it("kode 4008: langsung sambung ulang lalu snapshot", async () => {
-    const { client, sockets, last, snapshots } = setup();
+  it("kode 4008: langsung sambung ulang", async () => {
+    const { client, sockets, last } = setup();
     client.start();
     await vi.advanceTimersByTimeAsync(0);
     last().open();
-    client.subscribe("exam:e1:staff");
     last().drop(CLOSE_QUEUE_FULL);
     await vi.advanceTimersByTimeAsync(0);
     expect(sockets).toHaveLength(2);
+    client.stop();
+  });
+
+  it("izin dicabut: snapshot sekali; retry hanya mengirim langganan yang belum aktif", async () => {
+    const { client, last, log, sink } = setup();
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
     last().open();
-    expect(snapshots).toEqual(["exam:e1:staff"]);
+    client.subscribe(TOPIC, sink);
+    last().receive({ kind: "rejected", topic: TOPIC });
+    expect(log).toEqual([]);
+    client.retry(TOPIC);
+    last().receive({ kind: "subscribed", topic: TOPIC });
+    client.retry(TOPIC);
+    expect(last().frames()).toEqual([{ kind: "ping" }, subscribe, subscribe]);
+    log.length = 0;
+    last().receive({ kind: "rejected", topic: TOPIC });
+    last().receive({ kind: "rejected", topic: TOPIC });
+    expect(log).toEqual(["mati", "snapshot"]);
+    client.stop();
+  });
+
+  it("berhenti berlangganan: server diberi tahu dan penerima tidak dipanggil lagi", async () => {
+    const { client, last, log, sink } = setup();
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    last().open();
+    const leave = client.subscribe(TOPIC, sink);
+    const next = { ...sink };
+    client.subscribe(TOPIC, next);
+    // Penerima lama tidak melepas langganan penerima penggantinya.
+    leave();
+    expect(last().frames()).toEqual([{ kind: "ping" }, subscribe, subscribe]);
+    client.subscribe(TOPIC, sink)();
+    expect(last().frames().at(-1)).toEqual({ kind: "unsubscribe", topic: TOPIC });
+    last().receive({ kind: "subscribed", topic: TOPIC });
+    last().receive({ kind: "event", topic: TOPIC, seq: 1, event: "a" });
+    client.retry(TOPIC);
+    expect(last().frames()).toHaveLength(5);
+    expect(log).toEqual([]);
+    client.stop();
+  });
+
+  it("stop lalu start selagi tiket diminta hanya membuka satu soket", async () => {
+    const { client, sockets } = setup();
+    client.start();
+    client.stop();
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
     client.stop();
   });
 
