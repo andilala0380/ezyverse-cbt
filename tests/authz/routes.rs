@@ -348,6 +348,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("questions:update"),
     ),
     (
+        Verb::Get,
+        "/api/v1/admin/question-packages/{id}/share-recipients",
+        Expect::Perm("questions:update"),
+    ),
+    (
         Verb::Post,
         "/api/v1/admin/question-packages/{id}/copy",
         Expect::Perm("questions:create"),
@@ -1069,6 +1074,15 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 ),
                 &json!({ "shares": [] }),
             ))
+            .await
+        }
+        (Verb::Get, "/api/v1/admin/question-packages/{id}/share-recipients") => {
+            let id = insert_package(env, who).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/question-packages/{id}/share-recipients"),
+                access,
+            )))
             .await
         }
         (Verb::Post, "/api/v1/admin/question-packages/{id}/copy") => {

@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id, sp.name AS \"name?\", u.username\n                 FROM users u\n                 CROSS JOIN LATERAL (\n                     SELECT (SELECT p.name FROM staff_profiles p\n                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id\n                                AND p.deleted_at IS NULL) AS name\n                 ) sp\n                WHERE u.tenant_id = $1 AND u.role = 'guru' AND u.status = 'active' AND u.id <> $2\n                  AND ($3::text IS NULL\n                       OR (sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,\n                           u.username COLLATE \"C\")\n                          > ($4::text IS NULL, COALESCE($4, '') COLLATE natural_sort,\n                             $3 COLLATE \"C\"))\n                ORDER BY sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,\n                         u.username COLLATE \"C\"\n                LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "4cc252779fe87dfc95ad9c99ef16e1ded584e8aa89c749a1461656788ad7ade5"
+}

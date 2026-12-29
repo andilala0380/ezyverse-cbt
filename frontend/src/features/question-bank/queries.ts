@@ -20,12 +20,15 @@ import {
   listPackages,
   listPassages,
   listQuestions,
+  listShareRecipients,
   listSubjects,
+  type PackageShare,
   type PackageBody,
   type PassageBody,
   type QuestionBody,
   type QuestionPackage,
   renamePackage,
+  setShares,
   updatePassage,
   updateQuestion,
 } from "./api";
@@ -37,6 +40,7 @@ export const bankKeys = {
   question: (id: string, questionId: string) =>
     ["question-bank", "question", id, questionId] as const,
   passages: (id: string) => ["question-bank", "passages", id] as const,
+  sharing: (id: string) => ["question-bank", "sharing", id] as const,
   options: (kind: string) => ["question-bank", "options", kind] as const,
 };
 
@@ -119,6 +123,31 @@ export const useRenamePackage = (id: string) =>
 export const useDeletePackage = () => useBankMutation(deletePackage, [bankKeys.packages]);
 
 export const useCopyPackage = () => useBankMutation(copyPackage, [bankKeys.packages]);
+
+/**
+ * Daftar berbagi dan guru yang dapat dipilih (ADR-0020). Selalu dimuat baru saat dialog dibuka,
+ * karena menyimpan mengganti seluruh daftar.
+ */
+export function useSharing(id: string) {
+  return useQuery({
+    queryKey: bankKeys.sharing(id),
+    queryFn: async () => {
+      const [pkg, recipients] = await Promise.all([
+        getPackage(id),
+        collectAll((cursor) => listShareRecipients(id, { cursor, limit: MAX_LIMIT })),
+      ]);
+      return { shares: pkg.shares, recipients };
+    },
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
+export const useSetShares = (id: string) =>
+  useBankMutation(
+    (shares: PackageShare[]) => setShares(id, shares),
+    [bankKeys.packages, bankKeys.package(id)],
+  );
 
 export type QuestionFilter = { type?: string; missingKey: boolean };
 

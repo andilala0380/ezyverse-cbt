@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use application::ports::audit::AuditEntry;
 use application::ports::question_packages::{
     CreatePackageOutcome, NewPackage, PackageDeleted, PackageQuery, PackageShare, QuestionPackage,
-    QuestionPackagePortError, QuestionPackageStore,
+    QuestionPackagePortError, QuestionPackageStore, RecipientQuery, ShareRecipient,
 };
 use domain::identity::UserId;
 use domain::master::{ExamTypeId, SubjectId};
@@ -436,6 +436,51 @@ impl QuestionPackageStore for PgQuestionPackages {
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(rows.into_iter().map(UserId::from_uuid).collect())
+    }
+
+    async fn list_recipients(
+        &self,
+        tenant: TenantId,
+        query: &RecipientQuery,
+    ) -> Result<Vec<ShareRecipient>, QuestionPackagePortError> {
+        let after = query.after.as_ref();
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        // Syarat akunnya sama dengan `eligible_recipients`; urutannya sama dengan daftar staf.
+        let rows = sqlx::query!(
+            r#"SELECT u.id, sp.name AS "name?", u.username
+                 FROM users u
+                 CROSS JOIN LATERAL (
+                     SELECT (SELECT p.name FROM staff_profiles p
+                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id
+                                AND p.deleted_at IS NULL) AS name
+                 ) sp
+                WHERE u.tenant_id = $1 AND u.role = 'guru' AND u.status = 'active' AND u.id <> $2
+                  AND ($3::text IS NULL
+                       OR (sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,
+                           u.username COLLATE "C")
+                          > ($4::text IS NULL, COALESCE($4, '') COLLATE natural_sort,
+                             $3 COLLATE "C"))
+                ORDER BY sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,
+                         u.username COLLATE "C"
+                LIMIT $5"#,
+            tenant.as_uuid(),
+            query.owner.as_uuid(),
+            after.map(|key| key.username.as_str()),
+            after.and_then(|key| key.name.as_deref()),
+            i64::from(query.fetch)
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ShareRecipient {
+                user_id: UserId::from_uuid(row.id),
+                name: row.name,
+                username: row.username,
+            })
+            .collect())
     }
 
     async fn replace_shares(
