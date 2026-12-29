@@ -39,16 +39,16 @@ use crate::passages::insert_media;
 use crate::question_packages::{PACKAGES, Users, bing_psat, call, create, id, prepared, tenant};
 use crate::support::{A, Env, HOST_A, Reply, media_url};
 
-const STUDENT_EXAMS: &str = "/api/v1/student/exams";
+pub(crate) const STUDENT_EXAMS: &str = "/api/v1/student/exams";
 
-fn at(offset: time::Duration) -> String {
+pub(crate) fn at(offset: time::Duration) -> String {
     (OffsetDateTime::now_utc() + offset)
         .format(&Rfc3339)
         .expect("rfc3339")
 }
 
 /// Siswa aktif di kelas dan sesi itu, ditulis langsung agar dapat masuk dengan kata sandi uji.
-async fn student(env: &Env, username: &str, class: &str, slot: &str) -> Login {
+pub(crate) async fn student(env: &Env, username: &str, class: &str, slot: &str) -> Login {
     let user = env
         .add_user_as(A, username, PASSWORD, "siswa", "active")
         .await;
@@ -74,12 +74,12 @@ async fn student(env: &Env, username: &str, class: &str, slot: &str) -> Login {
 }
 
 /// Dua soal uraian.
-fn essays() -> Vec<Value> {
+pub(crate) fn essays() -> Vec<Value> {
     vec![json!({ "type": "essay", "content": "Jelaskan." }); 2]
 }
 
 /// Ujian milik guru berisi `questions` (body `POST …/questions`), untuk kelas dan sesi itu.
-async fn exam(
+pub(crate) async fn exam(
     users: &Users,
     master: &(String, String),
     title: &str,
@@ -123,7 +123,7 @@ async fn exam(
     reply.body
 }
 
-async fn start(env: &Env, who: &Login, exam: &str, token: &str) -> Reply {
+pub(crate) async fn start(env: &Env, who: &Login, exam: &str, token: &str) -> Reply {
     call(
         env,
         Method::POST,

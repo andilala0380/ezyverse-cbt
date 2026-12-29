@@ -77,11 +77,11 @@ async fn ttl(client: &Client, key: String) -> i64 {
 async fn claim_tiga_mode_presence_dan_isolasi_tenant() {
     let (_container, _, client) = dragonfly().await;
     let registry = DragonflySessionRegistry::new(client.clone(), SESSION_TTL);
-    let claim = |session, device, mode, in_exam| {
+    let claim = |session, device, mode| {
         let registry = registry.clone();
         async move {
             registry
-                .claim(A, USER, session, device, mode, in_exam)
+                .claim(A, USER, session, device, mode)
                 .await
                 .expect("claim")
         }
@@ -89,7 +89,7 @@ async fn claim_tiga_mode_presence_dan_isolasi_tenant() {
 
     // Belum ada sesi.
     assert_eq!(
-        claim(sid(1), "perangkat-a", ClaimMode::Login, false).await,
+        claim(sid(1), "perangkat-a", ClaimMode::Login).await,
         Claimed::Ok
     );
     assert_eq!(
@@ -101,7 +101,7 @@ async fn claim_tiga_mode_presence_dan_isolasi_tenant() {
 
     // Tanpa presence: perangkat lain mengambil alih.
     assert_eq!(
-        claim(sid(2), "perangkat-b", ClaimMode::Login, false).await,
+        claim(sid(2), "perangkat-b", ClaimMode::Login).await,
         Claimed::Ok
     );
     registry
@@ -113,17 +113,13 @@ async fn claim_tiga_mode_presence_dan_isolasi_tenant() {
 
     // Perangkat b terhubung: perangkat lain ditolak, kunci tidak berubah.
     assert_eq!(
-        claim(sid(3), "perangkat-c", ClaimMode::Login, false).await,
+        claim(sid(3), "perangkat-c", ClaimMode::Login).await,
         Claimed::AccountInUse
-    );
-    assert_eq!(
-        claim(sid(3), "perangkat-c", ClaimMode::Login, true).await,
-        Claimed::DeviceApprovalPending
     );
     assert_eq!(session_key(&client, A).await.0, Some(sid(2).to_string()));
     // Perangkat yang sama boleh login lagi.
     assert_eq!(
-        claim(sid(4), "perangkat-b", ClaimMode::Login, false).await,
+        claim(sid(4), "perangkat-b", ClaimMode::Login).await,
         Claimed::Ok
     );
     // Izin pengawas dan Reset Login melewati pemeriksaan presence.
@@ -131,7 +127,7 @@ async fn claim_tiga_mode_presence_dan_isolasi_tenant() {
         (5, ClaimMode::ApprovedChange),
         (6, ClaimMode::ApprovedReset),
     ] {
-        assert_eq!(claim(sid(n), "perangkat-c", mode, true).await, Claimed::Ok);
+        assert_eq!(claim(sid(n), "perangkat-c", mode).await, Claimed::Ok);
         assert_eq!(session_key(&client, A).await.0, Some(sid(n).to_string()));
     }
 
@@ -139,7 +135,7 @@ async fn claim_tiga_mode_presence_dan_isolasi_tenant() {
     assert_eq!(session_key(&client, B).await, (None, None));
     assert_eq!(
         registry
-            .claim(B, USER, sid(9), "perangkat-z", ClaimMode::Login, false)
+            .claim(B, USER, sid(9), "perangkat-z", ClaimMode::Login)
             .await
             .expect("claim"),
         Claimed::Ok
@@ -158,7 +154,7 @@ async fn release_if_hanya_untuk_sesi_pemilik_kunci() {
     };
 
     registry
-        .claim(A, USER, sid(1), "perangkat-a", ClaimMode::Login, false)
+        .claim(A, USER, sid(1), "perangkat-a", ClaimMode::Login)
         .await
         .expect("claim");
     registry
@@ -177,7 +173,7 @@ async fn release_if_hanya_untuk_sesi_pemilik_kunci() {
 
     // Presence perangkat lain tidak ikut dihapus.
     registry
-        .claim(A, USER, sid(2), "perangkat-a", ClaimMode::Login, false)
+        .claim(A, USER, sid(2), "perangkat-a", ClaimMode::Login)
         .await
         .expect("claim");
     registry
@@ -189,7 +185,7 @@ async fn release_if_hanya_untuk_sesi_pemilik_kunci() {
 
     // `release` menghapus keduanya.
     registry
-        .claim(A, USER, sid(3), "perangkat-a", ClaimMode::Login, false)
+        .claim(A, USER, sid(3), "perangkat-a", ClaimMode::Login)
         .await
         .expect("claim");
     registry.release(A, USER).await.expect("release");
@@ -203,11 +199,11 @@ async fn release_if_hanya_untuk_sesi_pemilik_kunci() {
 async fn claim_memakai_presence_bila_kunci_session_hilang() {
     let (_container, _, client) = dragonfly().await;
     let registry = DragonflySessionRegistry::new(client.clone(), SESSION_TTL);
-    let claim = |session, device, in_exam| {
+    let claim = |session, device| {
         let registry = registry.clone();
         async move {
             registry
-                .claim(A, USER, session, device, ClaimMode::Login, in_exam)
+                .claim(A, USER, session, device, ClaimMode::Login)
                 .await
                 .expect("claim")
         }
@@ -218,14 +214,7 @@ async fn claim_memakai_presence_bila_kunci_session_hilang() {
         .await
         .expect("presence");
     assert_eq!(session_key(&client, A).await, (None, None));
-    assert_eq!(
-        claim(sid(1), "perangkat-b", false).await,
-        Claimed::AccountInUse
-    );
-    assert_eq!(
-        claim(sid(1), "perangkat-b", true).await,
-        Claimed::DeviceApprovalPending
-    );
+    assert_eq!(claim(sid(1), "perangkat-b").await, Claimed::AccountInUse);
     assert_eq!(
         session_key(&client, A).await,
         (None, None),
@@ -233,7 +222,7 @@ async fn claim_memakai_presence_bila_kunci_session_hilang() {
     );
 
     // Perangkat yang masih terhubung boleh login lagi.
-    assert_eq!(claim(sid(2), "perangkat-a", false).await, Claimed::Ok);
+    assert_eq!(claim(sid(2), "perangkat-a").await, Claimed::Ok);
     assert_eq!(
         session_key(&client, A).await,
         (Some(sid(2).to_string()), Some("perangkat-a".to_owned()))
@@ -241,7 +230,7 @@ async fn claim_memakai_presence_bila_kunci_session_hilang() {
 
     // Tanpa presence: perangkat lain boleh login.
     registry.release(A, USER).await.expect("release");
-    assert_eq!(claim(sid(3), "perangkat-b", false).await, Claimed::Ok);
+    assert_eq!(claim(sid(3), "perangkat-b").await, Claimed::Ok);
 }
 
 #[tokio::test]
@@ -261,7 +250,7 @@ async fn extend_menghitung_ulang_ttl_hanya_untuk_sesi_pemilik_kunci() {
     };
 
     registry
-        .claim(A, USER, sid(1), "perangkat-a", ClaimMode::Login, false)
+        .claim(A, USER, sid(1), "perangkat-a", ClaimMode::Login)
         .await
         .expect("claim");
     expire(100).await;
@@ -288,7 +277,7 @@ async fn skrip_dimuat_ulang_setelah_cache_skrip_kosong() {
     for n in 1..=2 {
         assert_eq!(
             registry
-                .claim(A, USER, sid(n), "perangkat-a", ClaimMode::Login, false)
+                .claim(A, USER, sid(n), "perangkat-a", ClaimMode::Login)
                 .await
                 .expect("claim"),
             Claimed::Ok
@@ -306,7 +295,7 @@ async fn dragonfly_mati_claim_gagal() {
     container.stop().await.expect("hentikan dragonfly");
     let result = tokio::time::timeout(
         Duration::from_secs(30),
-        registry.claim(A, USER, sid(1), "perangkat-a", ClaimMode::Login, false),
+        registry.claim(A, USER, sid(1), "perangkat-a", ClaimMode::Login),
     )
     .await
     .expect("tidak menggantung");
