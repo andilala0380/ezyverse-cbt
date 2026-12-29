@@ -36,4 +36,4 @@ Klien staf menganggap `seq` yang melompat sebagai event yang hilang, lalu memuat
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-29.
