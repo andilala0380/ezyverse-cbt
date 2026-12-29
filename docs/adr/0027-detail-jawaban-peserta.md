@@ -44,4 +44,4 @@ Pengawas membuka jawaban peserta selama ujian berlangsung. PRC-02 meminta status
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-29.
