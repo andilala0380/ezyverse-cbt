@@ -6,6 +6,7 @@ mod answers;
 pub mod audit;
 pub mod authz;
 pub mod authz_review;
+pub mod device_requests;
 mod devices;
 pub mod exams;
 mod idempotency;
@@ -36,6 +37,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 pub use audit::{PgAuditLog, PgPlatformAuditLog};
 pub use authz::{PgAuthzEpochs, PgPolicyModeStore};
+pub use device_requests::PgDeviceRequests;
 pub use exams::PgExams;
 pub use identity::{LocalPasswordProvider, PgLoginAttempts, PgSessionStore};
 pub use job_runs::PgTenantJobs;

@@ -14,6 +14,7 @@ use domain::student_import::ImportLookups;
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
+use super::audit::AuditEntry;
 use crate::ports::storage::NewMediaAsset;
 
 /// Galat adapter siswa; detailnya hanya untuk log.
@@ -311,11 +312,14 @@ pub trait CardCredentials: Send + Sync {
     ) -> impl Future<Output = Result<Vec<u8>, StudentPortError>> + Send;
 }
 
-/// Mencabut semua sesi akun siswa (BE §8.4) setelah akun dinonaktifkan atau dihapus.
+/// Mencabut semua sesi akun siswa (BE §8.4): akun dinonaktifkan atau dihapus, atau staf memilih
+/// *Keluarkan sesi lama* (AUTH-07).
 pub trait StudentSessions: Send + Sync {
+    /// `audit` ditulis bersama pencabutannya.
     fn end(
         &self,
         tenant: TenantId,
         user: UserId,
+        audit: Option<&AuditEntry>,
     ) -> impl Future<Output = Result<(), shared::error::AppError>> + Send;
 }

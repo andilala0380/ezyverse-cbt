@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_change_requests r\n                      SET status = $3, decided_by = $4, decided_at = t.at, reason = $5,\n                          expires_at = t.at + make_interval(secs => $6)\n                     FROM (SELECT clock_timestamp() AS at) t\n                    WHERE r.tenant_id = $1 AND r.id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Text",
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4370804b17297846ad00058ab97492880910f44bd3eadb40baaf9911bcd092e5"
+}

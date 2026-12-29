@@ -10,6 +10,7 @@ mod authz;
 mod bootstrap;
 mod classes;
 mod coded_master;
+mod device_decisions;
 mod device_requests;
 mod exams;
 mod media;

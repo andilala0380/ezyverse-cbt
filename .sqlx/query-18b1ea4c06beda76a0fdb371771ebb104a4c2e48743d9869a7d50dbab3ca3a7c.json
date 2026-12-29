@@ -1,0 +1,210 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.kind, r.status, r.student_id, s.name AS student_name, s.nisn,\n                      c.class_code, r.device_label, r.previous_device_label,\n                      host(r.ip) AS ip, r.requested_at, r.decided_at,\n                      (SELECT COALESCE(p.name, u.username)\n                         FROM users u\n                         LEFT JOIN staff_profiles p\n                           ON p.tenant_id = u.tenant_id AND p.user_id = u.id\n                        WHERE u.tenant_id = r.tenant_id AND u.id = r.decided_by) AS decided_by_name,\n                      r.reason, r.expires_at, r.used_at, now() AS \"now!\"\n                 FROM device_change_requests r\n                 JOIN students s ON s.tenant_id = r.tenant_id AND s.id = r.student_id\n                 JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id\n                WHERE r.tenant_id = $1 AND r.exam_id = $2\n                  AND ($3::boolean IS NULL\n                       OR (r.status <> 'pending', r.requested_at, r.id)\n                          > ($3, $4::timestamptz, $5::uuid))\n                ORDER BY r.status <> 'pending', r.requested_at, r.id\n                LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "student_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "student_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "student_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "students",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "nisn",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "students",
+            "name": "nisn"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "class_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "classes",
+            "name": "class_code"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "device_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "device_label"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "previous_device_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "previous_device_label"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "ip",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "requested_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "requested_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "decided_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "decided_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "decided_by_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "used_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "device_change_requests",
+            "name": "used_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "now!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      null,
+      false,
+      true,
+      null,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "18b1ea4c06beda76a0fdb371771ebb104a4c2e48743d9869a7d50dbab3ca3a7c"
+}

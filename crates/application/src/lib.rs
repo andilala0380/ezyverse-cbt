@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod authz;
+pub mod devices;
 pub mod exams;
 pub mod identity;
 pub mod job_runs;

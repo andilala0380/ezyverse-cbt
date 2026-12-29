@@ -352,7 +352,7 @@ async fn revoke_student_sessions_hanya_siswa_dan_batal_bila_release_gagal() {
         (B, student),
     ] {
         let result = store
-            .revoke_student_sessions(tenant, user, || async {
+            .revoke_student_sessions(tenant, user, None, || async {
                 Err::<(), PortError>(PortError::new("tidak boleh dipanggil"))
             })
             .await
@@ -362,7 +362,7 @@ async fn revoke_student_sessions_hanya_siswa_dan_batal_bila_release_gagal() {
 
     // `release` gagal: transaksi dibatalkan.
     let failed = store
-        .revoke_student_sessions(A, student, || async {
+        .revoke_student_sessions(A, student, None, || async {
             Err::<(), PortError>(PortError::new("dragonfly"))
         })
         .await;
@@ -370,7 +370,7 @@ async fn revoke_student_sessions_hanya_siswa_dan_batal_bila_release_gagal() {
     assert_eq!(active(&db).await.len(), 3);
 
     let mut revoked = store
-        .revoke_student_sessions(A, student, ok)
+        .revoke_student_sessions(A, student, None, ok)
         .await
         .expect("revoke")
         .expect("siswa");
@@ -413,7 +413,7 @@ async fn perangkat_terakhir_hanya_dilepas_staf() {
     assert_eq!(last("perangkat-b").await.as_deref(), Some("perangkat-b"));
 
     store
-        .revoke_student_sessions(A, student, || async { Ok::<(), PortError>(()) })
+        .revoke_student_sessions(A, student, None, || async { Ok::<(), PortError>(()) })
         .await
         .expect("keluarkan")
         .expect("siswa");

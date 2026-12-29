@@ -261,12 +261,14 @@ pub trait SessionStore: Send + Sync {
         Fut: Future<Output = Result<(SessionAdmission, T), E>> + Send;
 
     /// *Keluarkan sesi lama* (PRD AUTH-07): mengunci baris pengguna, mencabut semua sesi aktifnya,
-    /// melepas perangkat ujiannya (ADR-0021), lalu menjalankan `release` dalam transaksi yang sama. `None` bila pengguna tidak ada atau
-    /// bukan siswa; `release` tidak dijalankan.
+    /// melepas perangkat ujiannya (ADR-0021), mencatat `audit`, lalu menjalankan `release` dalam
+    /// transaksi yang sama. `None` bila pengguna tidak ada atau bukan siswa: tidak ada yang
+    /// ditulis, dan `release` tidak dijalankan.
     fn revoke_student_sessions<E, F, Fut>(
         &self,
         tenant: TenantId,
         user: UserId,
+        audit: Option<&AuditEntry>,
         release: F,
     ) -> impl Future<Output = Result<Option<Vec<SessionId>>, E>> + Send
     where

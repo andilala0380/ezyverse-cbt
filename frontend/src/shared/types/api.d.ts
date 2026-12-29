@@ -354,6 +354,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/device-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Permintaan pindah perangkat dan reset login satu ujian (PRC-09). */
+        get: operations["list_device_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exams/{id}/device-requests/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Menyetujui atau menolak satu atau banyak permintaan (AUTH-04, AUTH-05, PRC-09). Izin berlaku 15
+         *     menit dan sekali pakai. Permintaan yang menunggu lebih dari 15 menit hanya bisa disetujui bila
+         *     dikirim sendirian.
+         */
+        post: operations["decide_device_requests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/media": {
         parameters: {
             query?: never;
@@ -687,6 +725,26 @@ export interface paths {
         head?: never;
         /** Mengubah data siswa atau status akunnya. */
         patch: operations["update_student"];
+        trace?: never;
+    };
+    "/api/v1/admin/students/{id}/end-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * *Keluarkan sesi lama* (AUTH-07): semua perangkat siswa diputus dan ia dapat masuk dari perangkat
+         *     mana pun. Status ujiannya tidak berubah.
+         */
+        post: operations["end_student_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/subjects": {
@@ -1558,6 +1616,71 @@ export interface components {
         CreateTenantResponse: {
             admin: components["schemas"]["FirstAdminResponse"];
             tenant: components["schemas"]["TenantResponse"];
+        };
+        /** @description Body `POST /admin/exams/{id}/device-requests/decide`. */
+        DecideDeviceRequestsRequest: {
+            /** @description Wajib: `true` menyetujui, `false` menolak. */
+            approve?: boolean | null;
+            /**
+             * @description Alasan penolakan untuk siswa, paling banyak 200 karakter setelah dipangkas. Hanya bila
+             *     `approve` = `false`.
+             */
+            reason?: string | null;
+            /** @description Wajib, 1 s.d. 200 ID. ID ganda dihitung sekali. */
+            request_ids?: string[];
+        };
+        DecideDeviceRequestsResponse: {
+            /** @description ID yang diputuskan. */
+            processed: string[];
+            skipped: components["schemas"]["SkippedDeviceRequest"][];
+        };
+        /** @description Satu permintaan pindah perangkat atau reset login. */
+        DeviceRequestResponse: {
+            /** @description Kode kelas. */
+            class_name: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** @description Nama staf yang memutuskan; username bila profilnya belum bernama. */
+            decided_by_name?: string | null;
+            /** @description Perangkat yang meminta izin. */
+            device_label?: string | null;
+            /**
+             * Format: date-time
+             * @description Batas pemakaian izin: 15 menit sejak disetujui.
+             */
+            expires_at?: string | null;
+            id: string;
+            ip?: string | null;
+            /**
+             * @description `device_change` (pindah perangkat saat ujian) atau `login_reset` (siswa minta reset login).
+             * @example device_change
+             */
+            kind: string;
+            nisn?: string | null;
+            /** @description Perangkat yang sedang memegang akun. */
+            previous_device_label?: string | null;
+            /** @description Alasan penolakan. */
+            reason?: string | null;
+            /** Format: date-time */
+            requested_at: string;
+            /** @description Menunggu lebih dari 15 menit; dilewati setujui massal. */
+            stale: boolean;
+            /**
+             * @description `pending`, `approved`, atau `rejected`. Izin yang sudah dipakai tetap `approved` dengan
+             *     `used_at` terisi.
+             * @example pending
+             */
+            status: string;
+            student_id: string;
+            student_name: string;
+            /** Format: date-time */
+            used_at?: string | null;
+        };
+        DeviceRequestsResponse: {
+            /** @description Yang menunggu lebih dulu, lalu urut waktu permintaan. */
+            items: components["schemas"]["DeviceRequestResponse"][];
+            /** @description `null` bila tidak ada halaman berikutnya. */
+            next_cursor?: string | null;
         };
         /** @description Satu divergensi enforce ↔ shadow (Q-083). */
         DivergenceResponse: {
@@ -2537,6 +2660,16 @@ export interface components {
             policy_ids: string[];
             rbac_granted: boolean;
             /** @description `allowed`, `no_grant`, atau `policy_forbid`. */
+            reason: string;
+        };
+        /** @description Permintaan yang tidak diputuskan. */
+        SkippedDeviceRequest: {
+            id: string;
+            /**
+             * @description `not_found`, `not_pending` (sudah diputuskan), atau `stale` (menunggu lebih dari 15 menit
+             *     dan disetujui bersama permintaan lain).
+             * @example not_pending
+             */
             reason: string;
         };
         /** @description Satu sesi atau ruang ujian. */
@@ -4033,6 +4166,82 @@ export interface operations {
             };
         };
     };
+    list_device_requests: {
+        parameters: {
+            query?: {
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Satu halaman permintaan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceRequestsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `devices:decide` pada ujian ini, `not_found` (`exam`), `validation_failed` (`cursor`, `limit`: `invalid`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decide_device_requests: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan isi yang sama dalam 24 jam mengembalikan hasil pertama tanpa mengubah apa pun. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideDeviceRequestsRequest"];
+            };
+        };
+        responses: {
+            /** @description Hasil per permintaan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecideDeviceRequestsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `devices:decide` pada ujian ini, `not_found` (`exam`), `validation_failed` (`request_ids`, `approve`, `Idempotency-Key`: `required` atau `invalid`; `reason`: `invalid`), `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     upload_media: {
         parameters: {
             query?: never;
@@ -5184,6 +5393,36 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`), `validation_failed` (kode sama dengan `POST`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    end_student_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID siswa. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sesi siswa diakhiri, atau memang tidak ada. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `students:end_session`, `not_found` (`student`). */
             default: {
                 headers: {
                     [name: string]: unknown;

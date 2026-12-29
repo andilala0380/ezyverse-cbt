@@ -52,8 +52,8 @@ pub const PROCTORING: &[ScopeType] = &[Tenant, Exam, ExamSession, ExamRoom];
 /// dan dipakai juga di [`PERMISSIONS`], sehingga kunci tidak tersalin dan tidak dicari saat runtime.
 pub mod perm {
     use super::{
-        AUTHORING, EXAM_OWNED, EXAM_READ, ExamRes, Locked, Normal, Participant, PermissionDef,
-        QuestionPackage, Sensitive, TENANT, TenantRes, p,
+        AUTHORING, EXAM_OWNED, EXAM_READ, ExamRes, Locked, Normal, PROCTORING, Participant,
+        PermissionDef, QuestionPackage, Sensitive, TENANT, TenantRes, User, p,
     };
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, TenantRes);
@@ -80,6 +80,10 @@ pub mod perm {
     pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ExamRes);
     pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, Participant);
     pub const EXAMS_SUBMIT: &PermissionDef = &p("exams:submit", Normal, TENANT, Participant);
+    /// Sumber dayanya ujian: reset login dapat diminta sebelum baris peserta ada (ADR-0022).
+    pub const DEVICES_DECIDE: &PermissionDef = &p("devices:decide", Normal, PROCTORING, ExamRes);
+    pub const STUDENTS_END_SESSION: &PermissionDef =
+        &p("students:end_session", Normal, PROCTORING, User);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -102,8 +106,8 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("administration:update", Normal, PROCTORING, ExamRes),
     p("violations:view", Normal, PROCTORING, ExamRes),
     // Tindakan proktor.
-    p("devices:decide", Normal, PROCTORING, Participant),
-    p("students:end_session", Normal, PROCTORING, User),
+    *perm::DEVICES_DECIDE,
+    *perm::STUDENTS_END_SESSION,
     p("participants:unblock", Normal, PROCTORING, Participant),
     p("participants:reopen", Normal, PROCTORING, Participant),
     p("participants:kick", Normal, PROCTORING, Participant),

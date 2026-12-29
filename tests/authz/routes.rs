@@ -435,6 +435,21 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/exams/{id}/device-requests",
+        Expect::Perm("devices:decide"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/device-requests/decide",
+        Expect::Perm("devices:decide"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/students/{id}/end-session",
+        Expect::Perm("students:end_session"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
     ),
@@ -1246,6 +1261,40 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 request(route.verb, &format!("/api/v1/admin/exams/{exam}"), access),
                 &exam_body(env, &id).await,
             ))
+            .await
+        }
+        (Verb::Get, "/api/v1/admin/exams/{id}/device-requests") => {
+            let id = insert_package(env, who).await;
+            let exam = insert_exam(env, &id).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exams/{exam}/device-requests"),
+                access,
+            )))
+            .await
+        }
+        // Permintaan yang tidak ada dilewati, bukan galat.
+        (Verb::Post, "/api/v1/admin/exams/{id}/device-requests/decide") => {
+            let id = insert_package(env, who).await;
+            let exam = insert_exam(env, &id).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/exams/{exam}/device-requests/decide"),
+                    access,
+                )
+                .header("Idempotency-Key", Uuid::now_v7().to_string()),
+                &json!({ "request_ids": [Uuid::now_v7().to_string()], "approve": true }),
+            ))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/students/{id}/end-session") => {
+            let id = insert_student(env).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/students/{id}/end-session"),
+                access,
+            )))
             .await
         }
         (Verb::Post, "/api/v1/student/exams/{id}/start") => {

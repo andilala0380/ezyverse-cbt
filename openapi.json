@@ -1423,6 +1423,137 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/device-requests": {
+      "get": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Permintaan pindah perangkat dan reset login satu ujian (PRC-09).",
+        "operationId": "list_device_requests",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Satu halaman permintaan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRequestsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `devices:decide` pada ujian ini, `not_found` (`exam`), `validation_failed` (`cursor`, `limit`: `invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}/device-requests/decide": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Menyetujui atau menolak satu atau banyak permintaan (AUTH-04, AUTH-05, PRC-09). Izin berlaku 15\nmenit dan sekali pakai. Permintaan yang menunggu lebih dari 15 menit hanya bisa disetujui bila\ndikirim sendirian.",
+        "operationId": "decide_device_requests",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan isi yang sama dalam 24 jam mengembalikan hasil pertama tanpa mengubah apa pun.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDeviceRequestsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Hasil per permintaan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecideDeviceRequestsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `devices:decide` pada ujian ini, `not_found` (`exam`), `validation_failed` (`request_ids`, `approve`, `Idempotency-Key`: `required` atau `invalid`; `reason`: `invalid`), `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/media": {
       "post": {
         "tags": [
@@ -3180,6 +3311,46 @@
           },
           "default": {
             "description": "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`), `validation_failed` (kode sama dengan `POST`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/students/{id}/end-session": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "*Keluarkan sesi lama* (AUTH-07): semua perangkat siswa diputus dan ia dapat masuk dari perangkat\nmana pun. Status ujiannya tidak berubah.",
+        "operationId": "end_student_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID siswa.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Sesi siswa diakhiri, atau memang tidak ada."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `students:end_session`, `not_found` (`student`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5562,6 +5733,186 @@
           },
           "tenant": {
             "$ref": "#/components/schemas/TenantResponse"
+          }
+        }
+      },
+      "DecideDeviceRequestsRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/exams/{id}/device-requests/decide`.",
+        "properties": {
+          "approve": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Wajib: `true` menyetujui, `false` menolak."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Alasan penolakan untuk siswa, paling banyak 200 karakter setelah dipangkas. Hanya bila\n`approve` = `false`."
+          },
+          "request_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Wajib, 1 s.d. 200 ID. ID ganda dihitung sekali."
+          }
+        }
+      },
+      "DecideDeviceRequestsResponse": {
+        "type": "object",
+        "required": [
+          "processed",
+          "skipped"
+        ],
+        "properties": {
+          "processed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ID yang diputuskan."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedDeviceRequest"
+            }
+          }
+        }
+      },
+      "DeviceRequestResponse": {
+        "type": "object",
+        "description": "Satu permintaan pindah perangkat atau reset login.",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "student_id",
+          "student_name",
+          "class_name",
+          "requested_at",
+          "stale"
+        ],
+        "properties": {
+          "class_name": {
+            "type": "string",
+            "description": "Kode kelas."
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nama staf yang memutuskan; username bila profilnya belum bernama."
+          },
+          "device_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Perangkat yang meminta izin."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Batas pemakaian izin: 15 menit sejak disetujui."
+          },
+          "id": {
+            "type": "string"
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`device_change` (pindah perangkat saat ujian) atau `login_reset` (siswa minta reset login).",
+            "example": "device_change"
+          },
+          "nisn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "previous_device_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Perangkat yang sedang memegang akun."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Alasan penolakan."
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "Menunggu lebih dari 15 menit; dilewati setujui massal."
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `approved`, atau `rejected`. Izin yang sudah dipakai tetap `approved` dengan\n`used_at` terisi.",
+            "example": "pending"
+          },
+          "student_id": {
+            "type": "string"
+          },
+          "student_name": {
+            "type": "string"
+          },
+          "used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceRequestsResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceRequestResponse"
+            },
+            "description": "Yang menunggu lebih dulu, lalu urut waktu permintaan."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` bila tidak ada halaman berikutnya."
           }
         }
       },
@@ -8060,6 +8411,24 @@
           "reason": {
             "type": "string",
             "description": "`allowed`, `no_grant`, atau `policy_forbid`."
+          }
+        }
+      },
+      "SkippedDeviceRequest": {
+        "type": "object",
+        "description": "Permintaan yang tidak diputuskan.",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`not_found`, `not_pending` (sudah diputuskan), atau `stale` (menunggu lebih dari 15 menit\ndan disetujui bersama permintaan lain).",
+            "example": "not_pending"
           }
         }
       },

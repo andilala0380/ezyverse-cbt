@@ -245,6 +245,7 @@ mod tests {
             &self,
             _: TenantId,
             _: UserId,
+            _: Option<&AuditEntry>,
             _: F,
         ) -> Result<Option<Vec<SessionId>>, E>
         where

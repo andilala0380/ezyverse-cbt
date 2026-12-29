@@ -123,6 +123,9 @@ pub enum Event {
         exam: Option<ExamId>,
         notice: DeviceNotice,
     },
+    /// Permintaan perangkat di `exam` diputuskan (ADR-0022): layar pengawas ujian itu memuat ulang
+    /// daftarnya. Tidak dikirim ke kanal staf tenant, sehingga lonceng tidak berbunyi.
+    DeviceDecided { exam: ExamId },
 }
 
 impl Event {
@@ -135,7 +138,7 @@ impl Event {
             Self::ParticipantStatus { .. } => "participant_status",
             Self::Violation { .. } => "violation",
             Self::FocusIndicator { .. } => "focus_indicator",
-            Self::Device { .. } => "device_event",
+            Self::Device { .. } | Self::DeviceDecided { .. } => "device_event",
         }
     }
 
@@ -156,7 +159,8 @@ impl Event {
             | Self::FocusIndicator { exam, .. }
             | Self::Device {
                 exam: Some(exam), ..
-            } => format!("exam:{exam}:staff"),
+            }
+            | Self::DeviceDecided { exam } => format!("exam:{exam}:staff"),
             Self::Violation {
                 audience: ViolationAudience::Staff,
                 ..
@@ -233,6 +237,10 @@ impl Event {
                 "participant_id": notice.participant.map(|id| id.to_string()),
                 "device_label": notice.device_label,
                 "previous_device_label": notice.previous_device_label,
+            }),
+            Self::DeviceDecided { exam } => json!({
+                "kind": DeviceEventKind::Decided.as_str(),
+                "exam_id": exam.to_string(),
             }),
         }
     }

@@ -1,6 +1,6 @@
 //! F2-11.1: izin pindah perangkat dan reset login di sisi login (PRD AUTH-04..06, 7.3; BE §8.1,
 //! §8.4; Q-157 opsi a, ADR-0021) di 3 node yang berbagi PostgreSQL dan Dragonfly. Keputusan
-//! pengawas ditulis langsung ke database; rutenya ada di F2-11.2. Kombinasi aturannya diuji rinci
+//! pengawas ditulis langsung ke database; rutenya diuji di `device_decisions.rs`. Kombinasi aturannya diuji rinci
 //! di `crates/domain/src/device.rs` dan `crates/application/src/identity.rs`.
 
 use std::time::Duration;
@@ -21,17 +21,17 @@ use crate::support::{A, Env, HOST_A, NODES, Reply};
 
 const SISWA: &str = "siswa-perangkat";
 /// Perangkat login pertama siswa (`crate::authz::login`).
-const FIRST: &str = "perangkat-authz";
+pub(crate) const FIRST: &str = "perangkat-authz";
 
 /// Ujian yang jendelanya sedang terbuka dan satu siswa pesertanya, sudah masuk di [`FIRST`].
-struct Room {
-    users: Users,
-    exam: String,
+pub(crate) struct Room {
+    pub(crate) users: Users,
+    pub(crate) exam: String,
     token: String,
-    student: crate::authz::Login,
+    pub(crate) student: crate::authz::Login,
 }
 
-async fn room() -> Room {
+pub(crate) async fn room() -> Room {
     let users = prepared().await;
     let env = &users.env;
     let master = bing_psat(&users).await;
@@ -58,16 +58,16 @@ async fn room() -> Room {
 }
 
 impl Room {
-    fn env(&self) -> &Env {
+    pub(crate) fn env(&self) -> &Env {
         &self.users.env
     }
 
-    async fn start(&self) {
+    pub(crate) async fn start(&self) {
         let reply = start(self.env(), &self.student, &self.exam, &self.token).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     }
 
-    async fn login(&self, node: usize, device: &str, flags: Value) -> Reply {
+    pub(crate) async fn login(&self, node: usize, device: &str, flags: Value) -> Reply {
         let mut body = json!({
             "username": SISWA,
             "password": PASSWORD,
@@ -89,19 +89,19 @@ impl Room {
     }
 
     /// Login yang harus ditolak dengan `code`; mengembalikan `details`.
-    async fn refused(&self, device: &str, flags: Value, code: &str) -> Value {
+    pub(crate) async fn refused(&self, device: &str, flags: Value, code: &str) -> Value {
         let reply = self.login(0, device, flags).await;
         assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
         assert_eq!(reply.body["code"], code, "{}", reply.body);
         reply.body["details"].clone()
     }
 
-    async fn enters(&self, device: &str, flags: Value) {
+    pub(crate) async fn enters(&self, device: &str, flags: Value) {
         let reply = self.login(1, device, flags).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     }
 
-    async fn connected(&self, device: &str) {
+    pub(crate) async fn connected(&self, device: &str) {
         let key = format!("t:{A}:presence:{}", self.student.user);
         let () = self
             .env()
@@ -116,14 +116,14 @@ impl Room {
         let _: i64 = self.env().redis.del(key).await.expect("presence");
     }
 
-    async fn exec(&self, sql: &'static str) {
+    pub(crate) async fn exec(&self, sql: &'static str) {
         sqlx::raw_sql(sql)
             .execute(&mut self.env().superuser().await)
             .await
             .expect("sql");
     }
 
-    async fn rows(&self, sql: &'static str) -> Vec<String> {
+    pub(crate) async fn rows(&self, sql: &'static str) -> Vec<String> {
         sqlx::query_scalar(sql)
             .fetch_all(&mut self.env().superuser().await)
             .await
@@ -131,7 +131,7 @@ impl Room {
     }
 
     /// `kind|status|perangkat|terpakai`, urut waktu.
-    async fn requests(&self) -> Vec<String> {
+    pub(crate) async fn requests(&self) -> Vec<String> {
         self.rows(
             "SELECT concat_ws('|', kind, status, device_id, used_at IS NOT NULL)
                FROM device_change_requests ORDER BY requested_at",
@@ -139,7 +139,7 @@ impl Room {
         .await
     }
 
-    async fn active_devices(&self) -> Vec<String> {
+    pub(crate) async fn active_devices(&self) -> Vec<String> {
         self.rows(
             "SELECT s.device_id FROM sessions s JOIN users u ON u.id = s.user_id
               WHERE u.username = 'siswa-perangkat' AND s.revoked_at IS NULL",
@@ -159,15 +159,15 @@ impl Room {
     }
 }
 
-fn manual() -> Value {
+pub(crate) fn manual() -> Value {
     json!({})
 }
 
-fn reset() -> Value {
+pub(crate) fn reset() -> Value {
     json!({ "request_reset": true })
 }
 
-fn retry() -> Value {
+pub(crate) fn retry() -> Value {
     json!({ "auto_retry": true })
 }
 
