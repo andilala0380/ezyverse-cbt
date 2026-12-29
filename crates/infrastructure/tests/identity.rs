@@ -6,7 +6,8 @@
 use std::time::Duration;
 
 use application::ports::identity::{
-    Account, ClientInfo, IdentityProvider, NewSession, PortError, SessionStore, Verified,
+    Account, ClientInfo, IdentityProvider, LoginDevices, NewSession, PortError, SessionAdmission,
+    SessionStore, Verified,
 };
 use domain::identity::{SessionId, UserId, UserRole, UserStatus};
 use domain::tenant::TenantId;
@@ -258,7 +259,6 @@ async fn create_exclusive_menyisakan_tepat_satu_sesi_aktif() {
     let user = add_user(&db, A, "siswa-a", "siswa").await;
     let other = add_user(&db, A, "siswa-b", "siswa").await;
     let store = PgSessionStore::new(db.app().await);
-    let admit = || async { Ok::<(), PortError>(()) };
 
     let unrelated = new_session(other);
     store.create(A, &unrelated).await.expect("sesi lain");
@@ -286,16 +286,31 @@ async fn create_exclusive_menyisakan_tepat_satu_sesi_aktif() {
 
     // `admit` menolak: tidak ada sesi baru, tidak ada yang dicabut.
     let refused = store
-        .create_exclusive(A, &new_session(user), || async {
-            Err::<(), PortError>(PortError::new("ditolak"))
+        .create_exclusive(A, &new_session(user), |_| async {
+            Err::<(SessionAdmission, ()), PortError>(PortError::new("ditolak"))
         })
         .await;
     assert!(refused.is_err());
     assert_eq!(active(&db).await, still_active);
 
+    // Penolakan tanpa galat juga tidak membuat sesi dan tidak mencabut apa pun.
+    let (none, ()) = store
+        .create_exclusive(A, &new_session(user), |_| async {
+            Ok::<_, PortError>((SessionAdmission::Refuse { request: None }, ()))
+        })
+        .await
+        .expect("ditolak");
+    assert_eq!(none, vec![]);
+    assert_eq!(active(&db).await, still_active);
+
     // Tenant lain tidak melihat pengguna ini.
-    let cross = store.create_exclusive(B, &new_session(user), admit).await;
+    let cross = store.create_exclusive(B, &new_session(user), enter).await;
     assert!(cross.is_err());
+}
+
+/// `admit` yang selalu menerima.
+async fn enter(_: LoginDevices) -> Result<(SessionAdmission, ()), PortError> {
+    Ok((SessionAdmission::Enter { used: None }, ()))
 }
 
 /// Semua percobaan `create_exclusive` dijalankan serentak.
@@ -305,9 +320,10 @@ async fn create_all(store: &PgSessionStore, attempts: Vec<NewSession>) -> Vec<Ve
         let store = store.clone();
         tasks.spawn(async move {
             store
-                .create_exclusive(A, &session, || async { Ok::<(), PortError>(()) })
+                .create_exclusive(A, &session, enter)
                 .await
                 .expect("create_exclusive")
+                .0
         });
     }
     tasks.join_all().await
@@ -364,4 +380,43 @@ async fn revoke_student_sessions_hanya_siswa_dan_batal_bila_release_gagal() {
     assert_eq!(revoked, expected);
     assert_eq!(active(&db).await, vec![t1.id.as_uuid()]);
     assert!(store.is_revoked(A, s1.id).await.expect("cek"));
+}
+
+/// ADR-0021: perangkat ujian = perangkat sesi terakhir. Keluar akun tidak melepasnya, *Keluarkan
+/// sesi lama* melepasnya, dan login berikutnya menetapkan perangkat baru.
+#[tokio::test]
+async fn perangkat_terakhir_hanya_dilepas_staf() {
+    let db = postgres().await;
+    let student = add_user(&db, A, "siswa-a", "siswa").await;
+    let store = PgSessionStore::new(db.app().await);
+    let last = |device: &'static str| {
+        let store = store.clone();
+        async move {
+            let session = NewSession {
+                device_id: Some(device.to_owned()),
+                ..new_session(student)
+            };
+            let (_, seen) = store
+                .create_exclusive(A, &session, |devices: LoginDevices| async move {
+                    let seen = devices.last.map(|last| last.id);
+                    Ok::<_, PortError>((SessionAdmission::Enter { used: None }, seen))
+                })
+                .await
+                .expect("login");
+            seen
+        }
+    };
+    assert_eq!(last("perangkat-a").await, None, "login pertama");
+    assert_eq!(last("perangkat-b").await.as_deref(), Some("perangkat-a"));
+    // Keluar akun: sesinya dicabut, perangkatnya tetap diingat.
+    db.exec("UPDATE sessions SET revoked_at = now()").await;
+    assert_eq!(last("perangkat-b").await.as_deref(), Some("perangkat-b"));
+
+    store
+        .revoke_student_sessions(A, student, || async { Ok::<(), PortError>(()) })
+        .await
+        .expect("keluarkan")
+        .expect("siswa");
+    assert_eq!(last("perangkat-c").await, None, "dilepas staf");
+    assert_eq!(last("perangkat-c").await.as_deref(), Some("perangkat-c"));
 }

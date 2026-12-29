@@ -2,7 +2,16 @@
 // dev nyata. Alur 1 penuh (reset login disetujui pengawas) menjadi kriteria F2-11.
 import { expect, test } from "@playwright/test";
 
-import { DEVICE_A, DEVICE_B, deviceContext, expectAccessible, login, SISWA, STAF } from "./support";
+import {
+  DEVICE_A,
+  DEVICE_B,
+  deviceContext,
+  expectAccessible,
+  login,
+  SISWA,
+  SISWA_B,
+  STAF,
+} from "./support";
 
 test("login siswa berhasil masuk ke area ujian", async ({ browser }) => {
   const context = await deviceContext(browser, DEVICE_A);
@@ -20,13 +29,13 @@ test("perangkat lain saat akun terhubung → ResetLoginModal", async ({ browser 
   const firstPage = await first.newPage();
   // Menunggu WebSocket tersambung: ping pertama mencatat presence perangkat A.
   const connected = firstPage.waitForEvent("websocket");
-  await login(firstPage, SISWA);
+  await login(firstPage, SISWA_B);
   await expect(firstPage).toHaveURL(/\/exam$/);
   await (await connected).waitForEvent("framesent");
 
   const second = await deviceContext(browser, DEVICE_B);
   const page = await second.newPage();
-  await login(page, SISWA);
+  await login(page, SISWA_B);
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Akun sedang dipakai");
   await expect(dialog.getByRole("button", { name: "Ajukan Reset Login" })).toBeVisible();

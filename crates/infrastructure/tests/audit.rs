@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use application::ports::audit::{AuditEntry, AuditLog, PlatformAuditEntry, PlatformAuditLog};
 use application::ports::identity::{
-    ClientInfo, LoginLogs, LoginRecord, NewSession, PortError, SessionStore,
+    ClientInfo, LoginLogs, LoginRecord, NewSession, PortError, SessionAdmission, SessionStore,
 };
 use domain::audit::{Actor, AuditAction, LoginOutcome};
 use domain::identity::{SessionId, UserId};
@@ -164,7 +164,9 @@ async fn login_berhasil_dicatat_bersama_sesi_di_partisi_bulan_berjalan() {
     store.create(A, &staff_session).await.expect("sesi staf");
     let student_session = new_session(student, None);
     store
-        .create_exclusive(A, &student_session, || async { Ok::<(), PortError>(()) })
+        .create_exclusive(A, &student_session, |_| async {
+            Ok::<_, PortError>((SessionAdmission::Enter { used: None }, ()))
+        })
         .await
         .expect("sesi siswa");
 
@@ -196,29 +198,39 @@ async fn sesi_yang_ditolak_tidak_meninggalkan_catatan_berhasil() {
     let student = add_user(&db, "siswa-a", "siswa").await;
 
     let rejected = store
-        .create_exclusive(A, &new_session(student, None), || async {
-            Err::<(), PortError>(PortError::new("ditolak"))
+        .create_exclusive(A, &new_session(student, None), |_| async {
+            Err::<(SessionAdmission, ()), PortError>(PortError::new("ditolak"))
         })
         .await;
     assert!(rejected.is_err());
     assert!(db.rows(LOGIN_LOGS).await.is_empty());
 
-    // Penolakan dicatat lewat LoginLogs, tanpa sesi.
-    let record = LoginRecord {
-        user_id: student,
-        session_id: None,
-        outcome: LoginOutcome::AccountInUse,
-        client: client(),
-        device_id: Some("perangkat-uji".to_owned()),
-        device_label: None,
-    };
-    store.record_failure(A, &record).await;
+    // Penolakan dicatat lewat LoginLogs, tanpa sesi; setiap kode perangkat diterima database.
+    let outcomes = [
+        LoginOutcome::AccountInUse,
+        LoginOutcome::DeviceApprovalPending,
+        LoginOutcome::LoginResetPending,
+        LoginOutcome::LoginResetUnavailable,
+        LoginOutcome::DeviceRequestRejected,
+    ];
+    for outcome in outcomes {
+        let record = LoginRecord {
+            user_id: student,
+            session_id: None,
+            outcome,
+            client: client(),
+            device_id: Some("perangkat-uji".to_owned()),
+            device_label: None,
+        };
+        store.record_failure(A, &record).await;
+    }
     let logs = current_partition(&db, "login_logs").await;
     assert_eq!(
         db.rows(LOGIN_LOGS).await,
-        vec![format!(
-            "{logs}|{student}|account_in_use|{IP}|UA-uji|perangkat-uji"
-        )]
+        outcomes.map(|outcome| format!(
+            "{logs}|{student}|{}|{IP}|UA-uji|perangkat-uji",
+            outcome.as_str()
+        ))
     );
 }
 

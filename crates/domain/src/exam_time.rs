@@ -42,6 +42,11 @@ impl ExamTime {
         self.starts_at <= now && now <= self.window_ends_at()
     }
 
+    /// Jendela sesi sudah berakhir, termasuk tambahan waktunya.
+    pub fn is_over(&self, now: OffsetDateTime) -> bool {
+        now > self.window_ends_at()
+    }
+
     /// Tenggat peserta. Durasi efektif tidak pernah negatif, sehingga tenggat tidak pernah
     /// mendahului `started_at`.
     pub fn deadline(&self, started_at: OffsetDateTime) -> OffsetDateTime {

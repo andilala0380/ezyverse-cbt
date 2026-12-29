@@ -1,24 +1,28 @@
 //! Login, refresh, logout, dan pemeriksaan sesi (BE §8.1, §8.3, §8.5; PRD AUTH-01, 02, 09).
 //!
 //! Token tidak dibuat di sini: lapisan `api` menerbitkan token dan memberikan hash refresh token
-//! kepada use case. Langkah 5 hanya untuk mode `login` tanpa status ujian (Q-041): izin pindah
-//! perangkat dan Reset Login ada di F2-11, status ujian di F1-10. Aktivasi peran (F0-16) belum ada.
+//! kepada use case. Aktivasi peran dijalankan lapisan `api` sesudah sesi dibuat (F0-16).
+//!
+//! Langkah 5 siswa (BE §8.4; PRD AUTH-03..06; ADR-0021): selama ujiannya berjalan, siswa terkunci
+//! ke perangkat sesi terakhirnya dan butuh izin pengawas untuk pindah. Di luar itu, login hanya
+//! ditolak selama perangkat lain terhubung, dan siswa dapat meminta reset login.
 
 use std::time::Duration;
 
 use domain::audit::{Actor, AuditAction, LoginOutcome};
+use domain::device::{DEVICE_LABEL_MAX_CHARS, DeviceEventKind, DeviceRequestKind, Permit, permit};
 use domain::identity::{SessionId, UserId, UserRole, UserStatus, looks_like_password_hash};
 use domain::tenant::TenantId;
-use serde_json::Value;
+use serde_json::{Value, json};
 use shared::error::{AppError, DenyReason, FieldError, UnauthorizedCode};
 
 use crate::ports::audit::AuditEntry;
 use crate::ports::identity::{
-    Account, ClaimMode, Claimed, ClientInfo, IdentityProvider, LoginLogs, LoginRateLimiter,
-    LoginRecord, NewSession, PortError, RevocationCache, SessionRegistry, SessionStore,
-    SessionUpdate, Verified,
+    Account, ClaimMode, Claimed, ClientInfo, IdentityProvider, LoginDevices, LoginLogs,
+    LoginRateLimiter, LoginRecord, NewDeviceRequest, NewSession, PortError, RevocationCache,
+    SessionAdmission, SessionRegistry, SessionStore, SessionUpdate, Verified,
 };
-use crate::ports::realtime::{Event, EventPublisher};
+use crate::ports::realtime::{DeviceNotice, Event, EventPublisher};
 
 impl From<PortError> for AppError {
     fn from(err: PortError) -> Self {
@@ -73,6 +77,19 @@ impl<R: RevocationCache, P: EventPublisher> RevocationNotice<R, P> {
         }
     }
 
+    /// `device_event` ke staf tenant dan, bila ada ujiannya, staf ujian itu (PRD 7.3).
+    async fn device_event(&self, tenant: TenantId, notice: DeviceNotice) {
+        if notice.exam.is_some() {
+            let event = Event::Device {
+                exam: notice.exam,
+                notice: notice.clone(),
+            };
+            self.publisher.publish(tenant, &event).await;
+        }
+        let event = Event::Device { exam: None, notice };
+        self.publisher.publish(tenant, &event).await;
+    }
+
     /// Upaya terbaik; `sessions.revoked_at` tetap menjadi sumber kebenaran.
     pub async fn send(&self, tenant: TenantId, user: UserId, sessions: &[SessionId]) {
         for &session in sessions {
@@ -95,7 +112,17 @@ pub struct LoginCmd {
     pub password: String,
     pub device_id: Option<String>,
     pub device_label: Option<String>,
+    /// *Ajukan Reset Login* (PRD AUTH-05).
+    pub request_reset: bool,
+    /// Percobaan ulang otomatis halaman tunggu (PRD AUTH-06): tidak pernah membuat permintaan.
+    pub auto_retry: bool,
     pub client: ClientInfo,
+}
+
+/// Keputusan langkah 5 yang dijalankan sesudah transaksinya selesai.
+struct DeviceVerdict {
+    refused: Option<AppError>,
+    notice: Option<DeviceNotice>,
 }
 
 /// `POST /auth/login` (BE §8.1).
@@ -185,6 +212,7 @@ where
         let result = self.admit(tenant, &cmd, account, issue).await;
         if let Err(err) = &result
             && let Some(outcome) = failure_outcome(err)
+            && !(cmd.auto_retry && is_waiting(outcome))
         {
             self.log_failure(tenant, &cmd, user, outcome).await;
         }
@@ -239,34 +267,148 @@ where
             None => self.sessions.create(tenant, &session).await?,
             Some(device) => {
                 // Langkah 5 (BE §8.4). Dragonfly tidak tersedia → galat, login ditolak (Q-040).
-                let admit = || async {
-                    let claimed = self
-                        .registry
-                        .claim(
-                            tenant,
-                            account.id,
-                            session.id,
-                            &device,
-                            ClaimMode::Login,
-                            false,
-                        )
-                        .await?;
-                    match claimed {
-                        Claimed::Ok => Ok(()),
-                        Claimed::AccountInUse => Err(deny(DenyReason::AccountInUse)),
-                        Claimed::DeviceApprovalPending => {
-                            Err(deny(DenyReason::DeviceApprovalPending))
-                        }
-                    }
-                };
-                let revoked = self
+                let admit = |devices| self.check_device(tenant, cmd, &session, &device, devices);
+                let (revoked, verdict) = self
                     .sessions
-                    .create_exclusive::<AppError, _, _>(tenant, &session, admit)
+                    .create_exclusive::<_, AppError, _, _>(tenant, &session, admit)
                     .await?;
                 self.notice.send(tenant, account.id, &revoked).await;
+                if let Some(notice) = verdict.notice
+                    && (notice.kind != DeviceEventKind::AccountInUse
+                        || self.registry.in_use_notice_due(tenant, account.id).await)
+                {
+                    self.notice.device_event(tenant, notice).await;
+                }
+                if let Some(refused) = verdict.refused {
+                    return Err(refused);
+                }
             }
         }
         Ok((account, issued))
+    }
+
+    /// Langkah 5 siswa: masuk, atau ditolak dengan permintaan izin bila perlu (ADR-0021).
+    async fn check_device(
+        &self,
+        tenant: TenantId,
+        cmd: &LoginCmd,
+        session: &NewSession,
+        device: &str,
+        devices: LoginDevices,
+    ) -> Result<(SessionAdmission, DeviceVerdict), AppError> {
+        let claim = |mode| {
+            self.registry
+                .claim(tenant, session.user_id, session.id, device, mode)
+        };
+        let LoginDevices { last, student } = devices;
+        let (student, exam) = match student {
+            Some(mut student) => {
+                let exam = student.exam.take();
+                (Some(student), exam)
+            }
+            None => (None, None),
+        };
+        let locked = exam.as_ref().is_some_and(|exam| exam.in_progress)
+            && last.as_ref().is_some_and(|last| last.id != device);
+        if !locked && claim(ClaimMode::Login).await? == Claimed::Ok {
+            let verdict = DeviceVerdict {
+                refused: None,
+                notice: None,
+            };
+            return Ok((SessionAdmission::Enter { used: None }, verdict));
+        }
+
+        // Perangkat lain memegang akun ini: hanya izin pengawas yang meneruskan login.
+        let device_label: Option<String> = cmd
+            .device_label
+            .as_ref()
+            .map(|label| label.chars().take(DEVICE_LABEL_MAX_CHARS).collect());
+        let previous_device_label = last.and_then(|last| last.label);
+        let notice = |kind| {
+            student.as_ref().map(|student| DeviceNotice {
+                kind,
+                student: student.id,
+                student_name: student.name.clone(),
+                class_name: student.class_name.clone(),
+                exam: exam.as_ref().map(|exam| exam.id),
+                participant: exam.as_ref().and_then(|exam| exam.participant),
+                device_label: device_label.clone(),
+                previous_device_label: previous_device_label.clone(),
+            })
+        };
+        let refuse = |refused, request, notice| {
+            let verdict = DeviceVerdict {
+                refused: Some(refused),
+                notice,
+            };
+            Ok((SessionAdmission::Refuse { request }, verdict))
+        };
+        let in_use = || {
+            refuse(
+                deny(DenyReason::AccountInUse),
+                None,
+                notice(DeviceEventKind::AccountInUse),
+            )
+        };
+
+        let (Some(student), Some(exam)) = (&student, &exam) else {
+            return if cmd.request_reset {
+                refuse(deny(DenyReason::LoginResetUnavailable), None, None)
+            } else {
+                in_use()
+            };
+        };
+        let (kind, mode, waiting, asked) = if locked {
+            (
+                DeviceRequestKind::DeviceChange,
+                ClaimMode::ApprovedChange,
+                DenyReason::DeviceApprovalPending,
+                DeviceEventKind::ApprovalRequested,
+            )
+        } else {
+            (
+                DeviceRequestKind::LoginReset,
+                ClaimMode::ApprovedReset,
+                DenyReason::LoginResetPending,
+                DeviceEventKind::ResetRequested,
+            )
+        };
+        // Pindah perangkat saat ujian selalu meminta izin; reset login hanya bila siswa memintanya.
+        let wants = locked || cmd.request_reset;
+        match permit(exam.request.as_ref(), wants, cmd.auto_retry) {
+            Permit::Granted(id) => {
+                if claim(mode).await? != Claimed::Ok {
+                    return in_use();
+                }
+                let verdict = DeviceVerdict {
+                    refused: None,
+                    notice: notice(DeviceEventKind::Switched),
+                };
+                Ok((SessionAdmission::Enter { used: Some(id) }, verdict))
+            }
+            Permit::Waiting => refuse(deny(waiting), None, None),
+            Permit::Ask => {
+                let request = NewDeviceRequest {
+                    exam: exam.id,
+                    student: student.id,
+                    kind,
+                    device_id: device.to_owned(),
+                    device_label: device_label.clone(),
+                    previous_device_label: previous_device_label.clone(),
+                    ip: cmd.client.ip,
+                };
+                refuse(deny(waiting), Some(request), notice(asked))
+            }
+            Permit::Rejected { reason } => refuse(
+                AppError::Forbidden {
+                    reason: DenyReason::DeviceRequestRejected,
+                    details: json!({ "reason": reason.unwrap_or_default() }),
+                },
+                None,
+                None,
+            ),
+            Permit::NotAsked => in_use(),
+        }
     }
 
     async fn log_failure(
@@ -299,14 +441,26 @@ fn failure_outcome(err: &AppError) -> Option<LoginOutcome> {
             DenyReason::AccountBlockedViolation => Some(LoginOutcome::AccountBlockedViolation),
             DenyReason::AccountInUse => Some(LoginOutcome::AccountInUse),
             DenyReason::DeviceApprovalPending => Some(LoginOutcome::DeviceApprovalPending),
+            DenyReason::LoginResetPending => Some(LoginOutcome::LoginResetPending),
+            DenyReason::LoginResetUnavailable => Some(LoginOutcome::LoginResetUnavailable),
+            DenyReason::DeviceRequestRejected => Some(LoginOutcome::DeviceRequestRejected),
             _ => None,
         },
         _ => None,
     }
 }
 
-/// *Keluarkan sesi lama* (BE §8.4, PRD AUTH-07): mencabut semua sesi siswa tanpa mengubah status
-/// ujian. Otorisasi dan rutenya ada di F2-11 (Q-041).
+/// Masih menunggu pengawas. Halaman tunggu mencoba lagi tiap 5 detik; percobaan ulang itu tidak
+/// dicatat di `login_logs` (Q-157).
+fn is_waiting(outcome: LoginOutcome) -> bool {
+    matches!(
+        outcome,
+        LoginOutcome::DeviceApprovalPending | LoginOutcome::LoginResetPending
+    )
+}
+
+/// *Keluarkan sesi lama* (BE §8.4, PRD AUTH-07): mencabut semua sesi siswa dan melepas perangkat
+/// ujiannya tanpa mengubah status ujian. Otorisasi dan rutenya ada di F2-11.2.
 #[derive(Clone)]
 pub struct EndStudentSessions<S, G, R, P> {
     sessions: S,
@@ -512,11 +666,15 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, PoisonError};
 
+    use domain::device::{DeviceRequest, DeviceRequestId, DeviceRequestStatus};
+    use domain::exam::ExamId;
+    use domain::participant::ParticipantId;
+    use domain::student::StudentId;
     use shared::error::ErrorCode;
     use uuid::Uuid;
 
     use super::*;
-    use crate::ports::identity::SessionState;
+    use crate::ports::identity::{LastDevice, LoginExam, LoginStudent, SessionState};
 
     const IP: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 7));
 
@@ -559,6 +717,11 @@ mod tests {
         created: Arc<Mutex<Vec<NewSession>>>,
         /// `LoginLogs::record_failure`.
         login_failures: Arc<Mutex<Vec<LoginRecord>>>,
+        /// Yang dibaca `create_exclusive` sebelum `admit`.
+        devices: Arc<Mutex<LoginDevices>>,
+        admissions: Arc<Mutex<Vec<SessionAdmission>>>,
+        /// Penolakan `account_in_use` pertama dalam satu menit.
+        notice_due: Arc<Mutex<bool>>,
     }
 
     impl Fake {
@@ -580,6 +743,9 @@ mod tests {
                 published: Arc::default(),
                 created: Arc::default(),
                 login_failures: Arc::default(),
+                devices: Arc::default(),
+                admissions: Arc::default(),
+                notice_due: Arc::new(Mutex::new(true)),
             }
         }
 
@@ -705,22 +871,28 @@ mod tests {
             Ok(self.state(id).is_none_or(|s| s.revoked))
         }
 
-        async fn create_exclusive<E, F, Fut>(
+        async fn create_exclusive<T, E, F, Fut>(
             &self,
             _: TenantId,
             session: &NewSession,
             admit: F,
-        ) -> Result<Vec<SessionId>, E>
+        ) -> Result<(Vec<SessionId>, T), E>
         where
+            T: Send,
             E: From<PortError> + Send,
-            F: FnOnce() -> Fut + Send,
-            Fut: std::future::Future<Output = Result<(), E>> + Send,
+            F: FnOnce(LoginDevices) -> Fut + Send,
+            Fut: std::future::Future<Output = Result<(SessionAdmission, T), E>> + Send,
         {
-            admit().await?;
+            let devices = lock(&self.devices).clone();
+            let (admission, out) = admit(devices).await?;
+            lock(&self.admissions).push(admission.clone());
+            if matches!(admission, SessionAdmission::Refuse { .. }) {
+                return Ok((Vec::new(), out));
+            }
             let entry = self.new_state(session);
             lock(&self.sessions).push(entry);
             lock(&self.created).push(session.clone());
-            Ok(self.revoke_others(Some(session.id)))
+            Ok((self.revoke_others(Some(session.id)), out))
         }
 
         async fn revoke_student_sessions<E, F, Fut>(
@@ -756,10 +928,16 @@ mod tests {
             session: SessionId,
             device: &str,
             mode: ClaimMode,
-            in_exam: bool,
         ) -> Result<Claimed, PortError> {
-            lock(&self.registry).push(format!("claim {session} {device} {mode:?} {in_exam}"));
-            (*lock(&self.claim)).ok_or_else(|| PortError::new("dragonfly tidak tersedia"))
+            lock(&self.registry).push(format!("claim {session} {device} {mode:?}"));
+            let claimed =
+                (*lock(&self.claim)).ok_or_else(|| PortError::new("dragonfly tidak tersedia"))?;
+            // Izin pengawas melewati pemeriksaan perangkat yang terhubung.
+            Ok(if mode == ClaimMode::Login {
+                claimed
+            } else {
+                Claimed::Ok
+            })
         }
 
         async fn extend(&self, _: TenantId, _: UserId, session: SessionId) {
@@ -768,6 +946,10 @@ mod tests {
 
         async fn touch_presence(&self, _: TenantId, _: UserId, _: &str) -> Result<(), PortError> {
             Ok(())
+        }
+
+        async fn in_use_notice_due(&self, _: TenantId, _: UserId) -> bool {
+            *lock(&self.notice_due)
         }
 
         async fn release(&self, _: TenantId, _: UserId) -> Result<(), PortError> {
@@ -825,6 +1007,18 @@ mod tests {
         device: Option<&str>,
         sid: SessionId,
     ) -> Result<Account, AppError> {
+        login_flags(fake, username, password, device, sid, (false, false)).await
+    }
+
+    /// `flags` = (`request_reset`, `auto_retry`).
+    async fn login_flags(
+        fake: &Fake,
+        username: &str,
+        password: &str,
+        device: Option<&str>,
+        sid: SessionId,
+        flags: (bool, bool),
+    ) -> Result<Account, AppError> {
         Login::new(
             fake.clone(),
             fake.clone(),
@@ -839,6 +1033,8 @@ mod tests {
                 password: password.to_owned(),
                 device_id: device.map(str::to_owned),
                 device_label: None,
+                request_reset: flags.0,
+                auto_retry: flags.1,
                 client: client(),
             },
             |_| {
@@ -877,10 +1073,7 @@ mod tests {
         assert_eq!(account.username, "siswa-a");
         assert_eq!(fake.failures("siswa-a"), 0);
         assert_eq!(fake.active(), vec![SID]);
-        assert_eq!(
-            fake.calls(),
-            vec![format!("claim {SID} perangkat-a Login false")]
-        );
+        assert_eq!(fake.calls(), vec![format!("claim {SID} perangkat-a Login")]);
     }
 
     #[tokio::test]
@@ -1007,10 +1200,6 @@ mod tests {
     async fn klaim_ditolak_tidak_membuat_sesi() {
         for (claimed, expected) in [
             (Some(Claimed::AccountInUse), ErrorCode::AccountInUse),
-            (
-                Some(Claimed::DeviceApprovalPending),
-                ErrorCode::DeviceApprovalPending,
-            ),
             // Dragonfly tidak tersedia: login siswa ditolak (Q-040).
             (None, ErrorCode::InternalError),
         ] {
@@ -1106,25 +1295,296 @@ mod tests {
             );
         }
 
-        for (claimed, outcome) in [
-            (Claimed::AccountInUse, LoginOutcome::AccountInUse),
-            (
-                Claimed::DeviceApprovalPending,
-                LoginOutcome::DeviceApprovalPending,
-            ),
+        let fake = Fake::new(UserStatus::Active);
+        login(&fake, "siswa-a", PASSWORD).await.expect("login 1");
+        *lock(&fake.claim) = Some(Claimed::AccountInUse);
+        login_with(&fake, "siswa-a", PASSWORD, Some("perangkat-b"), SID2)
+            .await
+            .expect_err("ditolak");
+        assert_eq!(
+            *lock(&fake.login_failures),
+            vec![failure(LoginOutcome::AccountInUse, "perangkat-b")]
+        );
+        assert_eq!(lock(&fake.created).len(), 1, "sesi kedua tidak dibuat");
+    }
+
+    const EXAM: ExamId = ExamId::from_uuid(Uuid::from_u128(31));
+    const STUDENT: StudentId = StudentId::from_uuid(Uuid::from_u128(32));
+    const PARTICIPANT: ParticipantId = ParticipantId::from_uuid(Uuid::from_u128(33));
+    const REQUEST: DeviceRequestId = DeviceRequestId::from_uuid(Uuid::from_u128(34));
+    /// (`request_reset`, `auto_retry`).
+    const MANUAL: (bool, bool) = (false, false);
+    const RESET: (bool, bool) = (true, false);
+    const RETRY: (bool, bool) = (false, true);
+
+    fn request(status: DeviceRequestStatus) -> DeviceRequest {
+        DeviceRequest {
+            id: REQUEST,
+            status,
+            expired: false,
+            used: false,
+            reason: None,
+        }
+    }
+
+    /// Siswa dengan sesi terakhir di perangkat-a. `in_progress`: `None` = tanpa ujian hari itu.
+    fn student(in_progress: Option<bool>, latest: Option<DeviceRequest>) -> Fake {
+        let fake = Fake::new(UserStatus::Active);
+        *lock(&fake.devices) = LoginDevices {
+            last: Some(LastDevice {
+                id: "perangkat-a".to_owned(),
+                label: Some("Chrome · Windows".to_owned()),
+            }),
+            student: Some(LoginStudent {
+                id: STUDENT,
+                name: "Siswa Sintetis".to_owned(),
+                class_name: "X-1".to_owned(),
+                exam: in_progress.map(|in_progress| LoginExam {
+                    id: EXAM,
+                    participant: in_progress.then_some(PARTICIPANT),
+                    in_progress,
+                    request: latest,
+                }),
+            }),
+        };
+        fake
+    }
+
+    /// Login dari perangkat-b; mengembalikan kode galat, atau `None` bila masuk.
+    async fn from_b(fake: &Fake, flags: (bool, bool)) -> Option<ErrorCode> {
+        login_flags(fake, "siswa-a", PASSWORD, Some("perangkat-b"), SID2, flags)
+            .await
+            .err()
+            .map(|err| err.code())
+    }
+
+    /// Jenis permintaan yang dibuat.
+    fn requested(fake: &Fake) -> Vec<DeviceRequestKind> {
+        lock(&fake.admissions)
+            .iter()
+            .filter_map(|admission| match admission {
+                SessionAdmission::Refuse {
+                    request: Some(request),
+                } => {
+                    assert_eq!(request.exam, EXAM);
+                    assert_eq!(request.student, STUDENT);
+                    assert_eq!(request.device_id, "perangkat-b");
+                    assert_eq!(
+                        request.previous_device_label.as_deref(),
+                        Some("Chrome · Windows")
+                    );
+                    assert_eq!(request.ip, Some(IP));
+                    Some(request.kind)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `device_event` yang dikirim: jenis dan ujian kanalnya.
+    fn notices(fake: &Fake) -> Vec<(DeviceEventKind, Option<ExamId>)> {
+        lock(&fake.published)
+            .iter()
+            .filter_map(|event| match event {
+                Event::Device { exam, notice } => Some((notice.kind, *exam)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn pindah_perangkat_saat_ujian_meminta_izin_walau_perangkat_lama_offline() {
+        // Klaim akan berhasil: perangkat lama tidak terhubung. Kunci ujian tetap berlaku.
+        let fake = student(Some(true), None);
+        assert_eq!(
+            from_b(&fake, MANUAL).await,
+            Some(ErrorCode::DeviceApprovalPending)
+        );
+        assert_eq!(requested(&fake), vec![DeviceRequestKind::DeviceChange]);
+        assert_eq!(
+            notices(&fake),
+            vec![
+                (DeviceEventKind::ApprovalRequested, Some(EXAM)),
+                (DeviceEventKind::ApprovalRequested, None)
+            ]
+        );
+        assert!(fake.active().is_empty());
+        assert!(fake.calls().is_empty(), "tidak ada klaim tanpa izin");
+        assert_eq!(
+            *lock(&fake.login_failures),
+            vec![failure(LoginOutcome::DeviceApprovalPending, "perangkat-b")]
+        );
+    }
+
+    #[tokio::test]
+    async fn perangkat_ujian_yang_sama_atau_dilepas_staf_tidak_butuh_izin() {
+        let fake = student(Some(true), None);
+        login(&fake, "siswa-a", PASSWORD)
+            .await
+            .expect("perangkat ujian");
+        assert!(notices(&fake).is_empty());
+
+        let released = student(Some(true), None);
+        lock(&released.devices).last = None;
+        assert_eq!(from_b(&released, MANUAL).await, None);
+
+        // Di luar ujian, perangkat lain boleh selama yang lama tidak terhubung.
+        for in_progress in [None, Some(false)] {
+            assert_eq!(from_b(&student(in_progress, None), MANUAL).await, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn menunggu_tidak_membuat_permintaan_kedua_dan_percobaan_ulang_tidak_dicatat() {
+        let pending = Some(request(DeviceRequestStatus::Pending));
+        for (in_progress, claim, expected) in [
+            (true, Claimed::Ok, ErrorCode::DeviceApprovalPending),
+            (false, Claimed::AccountInUse, ErrorCode::LoginResetPending),
         ] {
-            let fake = Fake::new(UserStatus::Active);
-            login(&fake, "siswa-a", PASSWORD).await.expect("login 1");
-            *lock(&fake.claim) = Some(claimed);
-            login_with(&fake, "siswa-a", PASSWORD, Some("perangkat-b"), SID2)
+            let fake = student(Some(in_progress), pending.clone());
+            *lock(&fake.claim) = Some(claim);
+            for flags in [RETRY, RETRY, RESET] {
+                assert_eq!(from_b(&fake, flags).await, Some(expected));
+            }
+            assert!(requested(&fake).is_empty());
+            assert!(notices(&fake).is_empty());
+            assert_eq!(lock(&fake.login_failures).len(), 1, "hanya login manual");
+        }
+    }
+
+    #[tokio::test]
+    async fn izin_disetujui_dipakai_dan_mengabarkan_staf() {
+        for (in_progress, claim, mode) in [
+            (true, Claimed::Ok, "ApprovedChange"),
+            (false, Claimed::AccountInUse, "ApprovedReset"),
+        ] {
+            let approved = Some(request(DeviceRequestStatus::Approved));
+            let fake = student(Some(in_progress), approved);
+            *lock(&fake.claim) = Some(claim);
+            assert_eq!(from_b(&fake, RETRY).await, None);
+            assert_eq!(
+                *lock(&fake.admissions),
+                vec![SessionAdmission::Enter {
+                    used: Some(REQUEST)
+                }]
+            );
+            assert_eq!(
+                fake.calls().last(),
+                Some(&format!("claim {SID2} perangkat-b {mode}"))
+            );
+            assert_eq!(
+                notices(&fake),
+                vec![
+                    (DeviceEventKind::Switched, Some(EXAM)),
+                    (DeviceEventKind::Switched, None)
+                ]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn izin_terpakai_atau_kedaluwarsa_tidak_menghalangi_permintaan_berikutnya() {
+        let approved = request(DeviceRequestStatus::Approved);
+        for spent in [
+            DeviceRequest {
+                used: true,
+                ..approved.clone()
+            },
+            DeviceRequest {
+                expired: true,
+                ..approved
+            },
+        ] {
+            let fake = student(Some(true), Some(spent));
+            // Percobaan ulang otomatis tidak pernah meminta; halaman menawarkan reset login.
+            assert_eq!(from_b(&fake, RETRY).await, Some(ErrorCode::AccountInUse));
+            assert!(requested(&fake).is_empty());
+            assert_eq!(
+                from_b(&fake, RESET).await,
+                Some(ErrorCode::DeviceApprovalPending)
+            );
+            assert_eq!(requested(&fake), vec![DeviceRequestKind::DeviceChange]);
+        }
+    }
+
+    #[tokio::test]
+    async fn penolakan_pengawas_sampai_ke_halaman_yang_menunggu() {
+        for (reason, expected) in [
+            (Some("Kembali ke komputer 12"), "Kembali ke komputer 12"),
+            (None, ""),
+        ] {
+            let rejected = DeviceRequest {
+                reason: reason.map(str::to_owned),
+                ..request(DeviceRequestStatus::Rejected)
+            };
+            let fake = student(Some(true), Some(rejected));
+            let err = login_flags(&fake, "siswa-a", PASSWORD, Some("perangkat-b"), SID2, RETRY)
                 .await
                 .expect_err("ditolak");
+            assert_eq!(err.code(), ErrorCode::DeviceRequestRejected);
+            assert_eq!(err.public_details(), json!({ "reason": expected }));
+            assert!(requested(&fake).is_empty());
+            // Login manual sesudahnya boleh meminta lagi.
             assert_eq!(
-                *lock(&fake.login_failures),
-                vec![failure(outcome, "perangkat-b")]
+                from_b(&fake, MANUAL).await,
+                Some(ErrorCode::DeviceApprovalPending)
             );
-            assert_eq!(lock(&fake.created).len(), 1, "sesi kedua tidak dibuat");
+            assert_eq!(requested(&fake), vec![DeviceRequestKind::DeviceChange]);
         }
+    }
+
+    #[tokio::test]
+    async fn reset_login_hanya_bila_diminta_dan_ada_ujian_hari_itu() {
+        let fake = student(Some(false), None);
+        *lock(&fake.claim) = Some(Claimed::AccountInUse);
+        assert_eq!(from_b(&fake, MANUAL).await, Some(ErrorCode::AccountInUse));
+        assert!(requested(&fake).is_empty());
+        assert_eq!(
+            from_b(&fake, RESET).await,
+            Some(ErrorCode::LoginResetPending)
+        );
+        assert_eq!(requested(&fake), vec![DeviceRequestKind::LoginReset]);
+        assert_eq!(
+            notices(&fake),
+            vec![
+                (DeviceEventKind::AccountInUse, Some(EXAM)),
+                (DeviceEventKind::AccountInUse, None),
+                (DeviceEventKind::ResetRequested, Some(EXAM)),
+                (DeviceEventKind::ResetRequested, None),
+            ]
+        );
+
+        let without_exam = student(None, None);
+        *lock(&without_exam.claim) = Some(Claimed::AccountInUse);
+        assert_eq!(
+            from_b(&without_exam, RESET).await,
+            Some(ErrorCode::LoginResetUnavailable)
+        );
+        assert!(notices(&without_exam).is_empty());
+        assert_eq!(
+            from_b(&without_exam, MANUAL).await,
+            Some(ErrorCode::AccountInUse)
+        );
+        assert_eq!(
+            notices(&without_exam),
+            vec![(DeviceEventKind::AccountInUse, None)],
+            "tanpa ujian hanya ke kanal staf"
+        );
+        // Percobaan berulang dalam semenit tidak dikabarkan lagi.
+        *lock(&without_exam.notice_due) = false;
+        from_b(&without_exam, MANUAL).await;
+        assert_eq!(notices(&without_exam).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn password_salah_tidak_membuka_status_permintaan() {
+        let fake = student(Some(true), None);
+        assert_eq!(
+            code(login_flags(&fake, "siswa-a", "salah", Some("perangkat-b"), SID2, RESET).await),
+            ErrorCode::InvalidCredentials
+        );
+        assert!(lock(&fake.admissions).is_empty());
+        assert!(notices(&fake).is_empty());
     }
 
     #[tokio::test]

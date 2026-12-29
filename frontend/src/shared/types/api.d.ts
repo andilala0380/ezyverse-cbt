@@ -1790,7 +1790,8 @@ export interface components {
         /** @description Body `POST /auth/login` (PRD 9, Q-036). Field yang tidak dikirim dianggap kosong. */
         LoginRequest: {
             /**
-             * @description Dipakai di F2-11 (PRD AUTH-06, Q-041).
+             * @description Percobaan ulang otomatis selama menunggu pengawas (PRD AUTH-06); tidak pernah membuat
+             *     permintaan baru.
              * @default false
              */
             auto_retry?: boolean;
@@ -1807,7 +1808,7 @@ export interface components {
             /** @default  */
             password?: string;
             /**
-             * @description Dipakai di F2-11 (PRD AUTH-05, Q-041).
+             * @description *Ajukan Reset Login* saat akun aktif di perangkat lain (PRD AUTH-05).
              * @default false
              */
             request_reset?: boolean;

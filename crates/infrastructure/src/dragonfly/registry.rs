@@ -7,15 +7,16 @@ use domain::identity::{PRESENCE_TTL, SessionId, UserId};
 use domain::tenant::TenantId;
 use fred::clients::Client;
 use fred::interfaces::{ClientLike, KeysInterface};
-use fred::types::Expiration;
+use fred::types::{Expiration, SetOptions};
 
 use super::script::LuaScript;
 use super::{DragonflyError, fail_fast, seconds};
 
 /// KEYS[1] = `t:{tid}:session:{uid}` (hash `sid`, `device_id`), KEYS[2] = `t:{tid}:presence:{uid}`.
 /// ARGV = sid baru, perangkat baru, mode (`login` | `approved_change` | `approved_reset`),
-/// sedang ujian (`1`/`0`), TTL kunci `session` (detik). Pola yang diuji di spike S-02. Perangkat aktif
-/// = perangkat di kunci `session`, atau isi `presence` bila kunci itu hilang (ADR-0008).
+/// TTL kunci `session` (detik). Pola yang diuji di spike S-02. Perangkat aktif = perangkat di kunci
+/// `session`, atau isi `presence` bila kunci itu hilang (ADR-0008). Kunci perangkat ujian tidak
+/// diperiksa di sini (ADR-0021).
 const CLAIM: &str = r"
 local cur_dev
 if redis.call('EXISTS', KEYS[1]) == 1 then
@@ -25,11 +26,10 @@ else
 end
 if ARGV[3] == 'login' and cur_dev and cur_dev ~= ARGV[2]
    and redis.call('EXISTS', KEYS[2]) == 1 then
-  if ARGV[4] == '1' then return 'DEVICE_APPROVAL_PENDING' end
   return 'ACCOUNT_IN_USE'
 end
 redis.call('HSET', KEYS[1], 'sid', ARGV[1], 'device_id', ARGV[2])
-redis.call('EXPIRE', KEYS[1], ARGV[5])
+redis.call('EXPIRE', KEYS[1], ARGV[4])
 return 'OK'
 ";
 
@@ -52,6 +52,9 @@ if redis.call('HGET', KEYS[1], 'sid') == ARGV[1] then
 end
 return 0
 ";
+
+/// Jarak antar pemberitahuan `account_in_use` satu siswa (Q-157, sama dengan v1.6).
+const IN_USE_NOTICE_INTERVAL: Duration = Duration::from_secs(60);
 
 static CLAIM_SCRIPT: LuaScript = LuaScript::new(CLAIM);
 static RELEASE_IF_SCRIPT: LuaScript = LuaScript::new(RELEASE_IF);
@@ -101,7 +104,6 @@ impl SessionRegistry for DragonflySessionRegistry {
         session: SessionId,
         device: &str,
         mode: ClaimMode,
-        in_exam: bool,
     ) -> Result<Claimed, PortError> {
         let mode = match mode {
             ClaimMode::Login => "login",
@@ -112,7 +114,6 @@ impl SessionRegistry for DragonflySessionRegistry {
             session.to_string(),
             device.to_owned(),
             mode.to_owned(),
-            if in_exam { "1" } else { "0" }.to_owned(),
             seconds(self.session_ttl).to_string(),
         ];
         let status: String = CLAIM_SCRIPT
@@ -122,7 +123,6 @@ impl SessionRegistry for DragonflySessionRegistry {
         match status.as_str() {
             "OK" => Ok(Claimed::Ok),
             "ACCOUNT_IN_USE" => Ok(Claimed::AccountInUse),
-            "DEVICE_APPROVAL_PENDING" => Ok(Claimed::DeviceApprovalPending),
             other => Err(PortError::new(format!(
                 "jawaban skrip claim tidak dikenal: {other}"
             ))),
@@ -159,6 +159,25 @@ impl SessionRegistry for DragonflySessionRegistry {
             )
             .await
             .map_err(port)
+    }
+
+    async fn in_use_notice_due(&self, tenant: TenantId, user: UserId) -> bool {
+        let first: Result<Option<String>, _> = self
+            .client
+            .with_options(&fail_fast())
+            .set(
+                format!("t:{tenant}:notice:in_use:{user}"),
+                1,
+                Some(Expiration::EX(seconds(IN_USE_NOTICE_INTERVAL))),
+                Some(SetOptions::NX),
+                false,
+            )
+            .await;
+        first
+            .inspect_err(|error| {
+                tracing::warn!(%error, "pembatas pemberitahuan account_in_use gagal; staf tidak diberi tahu");
+            })
+            .is_ok_and(|set| set.is_some())
     }
 
     async fn release(&self, tenant: TenantId, user: UserId) -> Result<(), PortError> {

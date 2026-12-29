@@ -62,6 +62,9 @@ text_enum!(AuditError;
         AccountBlockedViolation => "account_blocked_violation",
         AccountInUse => "account_in_use",
         DeviceApprovalPending => "device_approval_pending",
+        LoginResetPending => "login_reset_pending",
+        LoginResetUnavailable => "login_reset_unavailable",
+        DeviceRequestRejected => "device_request_rejected",
     }
 );
 

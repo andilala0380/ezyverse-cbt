@@ -165,7 +165,8 @@ mod tests {
     use crate::ports::audit::AuditEntry;
     use crate::ports::authz::{AuthzPortError, SessionRole, SetRolesOutcome};
     use crate::ports::identity::{
-        Account, ClaimMode, Claimed, NewSession, PortError, SessionState, SessionUpdate,
+        Account, ClaimMode, Claimed, LoginDevices, NewSession, PortError, SessionAdmission,
+        SessionState, SessionUpdate,
     };
 
     #[derive(Default)]
@@ -225,16 +226,17 @@ mod tests {
             unreachable!()
         }
 
-        async fn create_exclusive<E, F, Fut>(
+        async fn create_exclusive<T, E, F, Fut>(
             &self,
             _: TenantId,
             _: &NewSession,
             _: F,
-        ) -> Result<Vec<SessionId>, E>
+        ) -> Result<(Vec<SessionId>, T), E>
         where
+            T: Send,
             E: From<PortError> + Send,
-            F: FnOnce() -> Fut + Send,
-            Fut: Future<Output = Result<(), E>> + Send,
+            F: FnOnce(LoginDevices) -> Fut + Send,
+            Fut: Future<Output = Result<(SessionAdmission, T), E>> + Send,
         {
             unreachable!()
         }
@@ -262,7 +264,6 @@ mod tests {
             _: SessionId,
             _: &str,
             _: ClaimMode,
-            _: bool,
         ) -> Result<Claimed, PortError> {
             unreachable!()
         }
@@ -280,6 +281,10 @@ mod tests {
                 .unwrap()
                 .push((user, device.to_owned()));
             Ok(())
+        }
+
+        async fn in_use_notice_due(&self, _: TenantId, _: UserId) -> bool {
+            unreachable!()
         }
 
         async fn release(&self, _: TenantId, _: UserId) -> Result<(), PortError> {

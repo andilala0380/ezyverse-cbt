@@ -6,7 +6,11 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use domain::audit::LoginOutcome;
+use domain::device::{DeviceRequest, DeviceRequestId, DeviceRequestKind};
+use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId, UserRole, UserStatus};
+use domain::participant::ParticipantId;
+use domain::student::StudentId;
 use domain::tenant::TenantId;
 
 use crate::ports::audit::AuditEntry;
@@ -143,6 +147,64 @@ pub enum SessionUpdate {
     Rotate { refresh_hash: String, ttl: Duration },
 }
 
+/// Keadaan perangkat siswa yang login, dibaca di bawah kunci baris penggunanya (BE §8.4,
+/// ADR-0021).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoginDevices {
+    /// Perangkat sesi terakhir, juga bila siswa sudah keluar akun. `None` bila belum ada sesi
+    /// berperangkat atau staf sudah melepasnya (*Keluarkan sesi lama*).
+    pub last: Option<LastDevice>,
+    /// `None` bila akun tidak punya data siswa.
+    pub student: Option<LoginStudent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastDevice {
+    pub id: String,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginStudent {
+    pub id: StudentId,
+    pub name: String,
+    pub class_name: String,
+    /// Ujian yang sedang dikerjakan; bila tidak ada, ujian hari itu yang belum berakhir (Q-157).
+    pub exam: Option<LoginExam>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginExam {
+    pub id: ExamId,
+    /// `None` bila siswa belum mulai.
+    pub participant: Option<ParticipantId>,
+    /// `berlangsung` atau `diblokir` dan masih menerima pengumpulan: perangkatnya terkunci.
+    pub in_progress: bool,
+    /// Permintaan terakhir siswa di ujian ini untuk perangkat yang sedang login.
+    pub request: Option<DeviceRequest>,
+}
+
+/// Permintaan izin yang disimpan bersama penolakan login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDeviceRequest {
+    pub exam: ExamId,
+    pub student: StudentId,
+    pub kind: DeviceRequestKind,
+    pub device_id: String,
+    pub device_label: Option<String>,
+    pub previous_device_label: Option<String>,
+    pub ip: Option<IpAddr>,
+}
+
+/// Keputusan langkah 5 login siswa, diterapkan dalam transaksi yang sama.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionAdmission {
+    /// Sesi dibuat dan sesi lain dicabut; izin `used` ditandai terpakai.
+    Enter { used: Option<DeviceRequestId> },
+    /// Tanpa sesi; permintaan izin disimpan bila ada.
+    Refuse { request: Option<NewDeviceRequest> },
+}
+
 /// Perangkat sesi (`sessions.device_id`), untuk presence (BE §11.7).
 pub trait SessionDevices: Send + Sync {
     /// `None` bila sesi tidak ada atau tanpa perangkat.
@@ -181,23 +243,25 @@ pub trait SessionStore: Send + Sync {
         id: SessionId,
     ) -> impl Future<Output = Result<bool, PortError>> + Send;
 
-    /// Sesi siswa (BE §8.4): mengunci baris pengguna `session.user_id`, menjalankan `admit`, lalu
-    /// membuat sesi dan mencabut semua sesi aktif lain pengguna itu dalam satu transaksi. Kunci
-    /// baris membuat `admit` (klaim Dragonfly) dan penulisan PostgreSQL berurutan sama di semua
-    /// node. `admit` gagal → transaksi dibatalkan. Mengembalikan ID sesi yang dicabut.
-    fn create_exclusive<E, F, Fut>(
+    /// Sesi siswa (BE §8.4): mengunci baris pengguna `session.user_id`, membaca keadaan
+    /// perangkatnya, menjalankan `admit`, lalu menerapkan [`SessionAdmission`] dalam satu
+    /// transaksi. Kunci baris membuat keputusan, klaim Dragonfly, dan penulisan PostgreSQL
+    /// berurutan sama di semua node, sehingga satu izin hanya dipakai sekali. `admit` gagal →
+    /// transaksi dibatalkan. Mengembalikan ID sesi yang dicabut dan hasil `admit`.
+    fn create_exclusive<T, E, F, Fut>(
         &self,
         tenant: TenantId,
         session: &NewSession,
         admit: F,
-    ) -> impl Future<Output = Result<Vec<SessionId>, E>> + Send
+    ) -> impl Future<Output = Result<(Vec<SessionId>, T), E>> + Send
     where
+        T: Send,
         E: From<PortError> + Send,
-        F: FnOnce() -> Fut + Send,
-        Fut: Future<Output = Result<(), E>> + Send;
+        F: FnOnce(LoginDevices) -> Fut + Send,
+        Fut: Future<Output = Result<(SessionAdmission, T), E>> + Send;
 
     /// *Keluarkan sesi lama* (PRD AUTH-07): mengunci baris pengguna, mencabut semua sesi aktifnya,
-    /// lalu menjalankan `release` dalam transaksi yang sama. `None` bila pengguna tidak ada atau
+    /// melepas perangkat ujiannya (ADR-0021), lalu menjalankan `release` dalam transaksi yang sama. `None` bila pengguna tidak ada atau
     /// bukan siswa; `release` tidak dijalankan.
     fn revoke_student_sessions<E, F, Fut>(
         &self,
@@ -215,9 +279,9 @@ pub trait SessionStore: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimMode {
     Login,
-    /// Izin pindah perangkat dari pengawas (PRD AUTH-04, F2-11).
+    /// Izin pindah perangkat dari pengawas (PRD AUTH-04).
     ApprovedChange,
-    /// Reset Login yang disetujui (PRD AUTH-05, F2-11).
+    /// Reset Login yang disetujui (PRD AUTH-05).
     ApprovedReset,
 }
 
@@ -227,16 +291,14 @@ pub enum Claimed {
     Ok,
     /// Perangkat lain masih terhubung.
     AccountInUse,
-    /// Perangkat lain masih terhubung dan peserta sedang ujian.
-    DeviceApprovalPending,
 }
 
 /// Satu perangkat aktif per siswa di Dragonfly (BE §8.4): kunci `t:{tid}:session:{uid}` dan
 /// `t:{tid}:presence:{uid}`. Setiap operasi atomik di semua node.
 pub trait SessionRegistry: Send + Sync {
     /// Skrip `claim` BE §8.4: perangkat aktif = perangkat di kunci `session`, atau isi kunci
-    /// `presence` bila kunci `session` tidak ada (ADR-0008). `in_exam` (status
-    /// berlangsung/diblokir) dibaca pemanggil dari PostgreSQL.
+    /// `presence` bila kunci `session` tidak ada (ADR-0008). Kunci perangkat ujian diputuskan
+    /// pemanggil dari [`LoginDevices`] (ADR-0021).
     fn claim(
         &self,
         tenant: TenantId,
@@ -244,7 +306,6 @@ pub trait SessionRegistry: Send + Sync {
         session: SessionId,
         device: &str,
         mode: ClaimMode,
-        in_exam: bool,
     ) -> impl Future<Output = Result<Claimed, PortError>> + Send;
 
     /// Menghitung ulang TTL kunci `session` menjadi umur refresh token bila kunci itu milik sesi
@@ -264,6 +325,14 @@ pub trait SessionRegistry: Send + Sync {
         user: UserId,
         device: &str,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
+
+    /// `true` untuk penolakan `account_in_use` pertama pengguna itu dalam satu menit, agar
+    /// percobaan berulang tidak membanjiri staf (Q-157). Upaya terbaik: `false` bila gagal.
+    fn in_use_notice_due(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+    ) -> impl Future<Output = bool> + Send;
 
     /// Menghapus kunci `session` dan `presence` pengguna.
     fn release(

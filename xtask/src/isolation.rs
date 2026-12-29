@@ -297,6 +297,7 @@ mod tests {
                 "authz_divergences",
                 "authz_policies",
                 "classes",
+                "device_change_requests",
                 "exam_classes",
                 "exam_focus_indicators",
                 "exam_participants",
