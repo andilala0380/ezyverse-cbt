@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions SET device_released_at = now()\n            WHERE tenant_id = $1\n              AND id = (SELECT id FROM sessions\n                         WHERE tenant_id = $1 AND user_id = $2 AND device_id IS NOT NULL\n                         ORDER BY created_at DESC LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0216a0be3d78d0a9427d5b93729fb9d75ef86f8da3e6e0289ba528d2c8a02849"
+}

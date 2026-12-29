@@ -221,9 +221,10 @@ pub struct LoginRequest {
     pub device_id: Option<String>,
     /// Misalnya "Chrome · Android".
     pub device_label: Option<String>,
-    /// Dipakai di F2-11 (PRD AUTH-05, Q-041).
+    /// *Ajukan Reset Login* saat akun aktif di perangkat lain (PRD AUTH-05).
     pub request_reset: bool,
-    /// Dipakai di F2-11 (PRD AUTH-06, Q-041).
+    /// Percobaan ulang otomatis selama menunggu pengawas (PRD AUTH-06); tidak pernah membuat
+    /// permintaan baru.
     pub auto_retry: bool,
 }
 
@@ -336,6 +337,8 @@ where
                 password: body.password,
                 device_id: body.device_id,
                 device_label: body.device_label,
+                request_reset: body.request_reset,
+                auto_retry: body.auto_retry,
                 client,
             },
             |account| {

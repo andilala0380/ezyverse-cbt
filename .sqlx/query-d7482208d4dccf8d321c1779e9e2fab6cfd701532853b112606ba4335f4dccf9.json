@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,\n                  p.id AS \"participant_id?\", COALESCE(p.status, 'terjadwal') AS \"status!\",\n                  (w.starts_at AT TIME ZONE t.timezone)::date\n                      <= (now() AT TIME ZONE t.timezone)::date AS \"starts_by_today!\",\n                  now() AS \"now!\"\n             FROM students s\n             JOIN tenants t ON t.id = s.tenant_id\n             JOIN exam_classes ec ON ec.tenant_id = s.tenant_id AND ec.class_id = s.class_id\n             JOIN exams e ON e.tenant_id = ec.tenant_id AND e.id = ec.exam_id\n             JOIN exam_session_windows w\n               ON w.tenant_id = e.tenant_id AND w.exam_id = e.id\n              AND w.session_slot_id = s.session_slot_id\n             LEFT JOIN exam_participants p\n               ON p.tenant_id = e.tenant_id AND p.exam_id = e.id AND p.student_id = s.id\n            WHERE s.tenant_id = $1 AND s.id = $2 AND e.deleted_at IS NULL\n              AND (e.religion_filter IS NULL OR e.religion_filter = s.religion)\n              AND COALESCE(p.status, 'terjadwal') <> 'selesai'\n            ORDER BY p.started_at DESC NULLS LAST, w.starts_at, e.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "duration_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "duration_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "late_cut",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "late_cut"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "participant_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "starts_by_today!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "now!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d7482208d4dccf8d321c1779e9e2fab6cfd701532853b112606ba4335f4dccf9"
+}

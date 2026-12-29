@@ -6,6 +6,7 @@ mod answers;
 pub mod audit;
 pub mod authz;
 pub mod authz_review;
+mod devices;
 pub mod exams;
 mod idempotency;
 pub mod identity;

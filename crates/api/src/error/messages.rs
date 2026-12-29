@@ -74,8 +74,8 @@ fn texts(code: ErrorCode) -> (&'static str, &'static str) {
             "You have no exam today. Please contact your proctor.",
         ),
         C::DeviceRequestRejected => (
-            "Permintaan pindah perangkat ditolak pengawas.",
-            "Your device change request was rejected by the proctor.",
+            "Permintaan Anda ditolak pengawas.",
+            "Your request was rejected by the proctor.",
         ),
         C::TokenInvalid => ("Token ujian salah.", "The exam token is incorrect."),
         C::TokenRateLimited => (

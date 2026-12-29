@@ -5,8 +5,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use application::ports::identity::{
-    Account, IdentityProvider, LoginLogs, LoginRecord, NewSession, PortError, SessionDevices,
-    SessionState, SessionStore, SessionUpdate, Verified,
+    Account, IdentityProvider, LoginDevices, LoginLogs, LoginRecord, NewSession, PortError,
+    SessionAdmission, SessionDevices, SessionState, SessionStore, SessionUpdate, Verified,
 };
 use domain::audit::LoginOutcome;
 use domain::identity::{
@@ -16,7 +16,7 @@ use domain::tenant::TenantId;
 use sqlx::PgPool;
 
 use super::audit::{insert_audit_entry, insert_login_record};
-use super::{PgTenantUnitOfWork, TenantTx};
+use super::{PgTenantUnitOfWork, TenantTx, devices};
 use crate::password::{PasswordHasher, Verification};
 
 fn port(err: impl std::error::Error + Send + Sync + 'static) -> PortError {
@@ -126,12 +126,14 @@ impl PgSessionStore {
 }
 
 /// Menulis sesi baru beserta baris `login_logs` `success` dan entri audit login (BE §8.1 langkah 6
-/// dan 7) di transaksi `tx`.
+/// dan 7) di transaksi `tx`. `clock_timestamp()`: urutan sesi satu siswa mengikuti kunci baris
+/// penggunanya, bukan awal transaksi, sehingga sesi terakhir selalu yang aktif (ADR-0021).
 async fn insert_session(tx: &mut TenantTx<'_>, session: &NewSession) -> Result<(), PortError> {
     sqlx::query!(
         r#"INSERT INTO sessions (tenant_id, id, user_id, refresh_token_hash, device_id,
-                                 device_label, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))"#,
+                                 device_label, created_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp(),
+                   now() + make_interval(secs => $7))"#,
         tx.tenant_id().as_uuid(),
         session.id.as_uuid(),
         session.user_id.as_uuid(),
@@ -254,16 +256,17 @@ impl SessionStore for PgSessionStore {
         Ok(active != Some(true))
     }
 
-    async fn create_exclusive<E, F, Fut>(
+    async fn create_exclusive<T, E, F, Fut>(
         &self,
         tenant: TenantId,
         session: &NewSession,
         admit: F,
-    ) -> Result<Vec<SessionId>, E>
+    ) -> Result<(Vec<SessionId>, T), E>
     where
+        T: Send,
         E: From<PortError> + Send,
-        F: FnOnce() -> Fut + Send,
-        Fut: Future<Output = Result<(), E>> + Send,
+        F: FnOnce(LoginDevices) -> Fut + Send,
+        Fut: Future<Output = Result<(SessionAdmission, T), E>> + Send,
     {
         let mut tx = self.begin(tenant).await?;
         // Login serentak akun yang sama mengantre di sini, di semua node.
@@ -275,8 +278,23 @@ impl SessionStore for PgSessionStore {
         .fetch_one(tx.conn())
         .await
         .map_err(port)?;
-        // Ditolak → transaksi dibatalkan saat `tx` dilepas.
-        admit().await?;
+        let state =
+            devices::login_devices(&mut tx, session.user_id, session.device_id.as_deref()).await?;
+        // Galat → transaksi dibatalkan saat `tx` dilepas.
+        let (admission, out) = admit(state).await?;
+        let used = match admission {
+            SessionAdmission::Enter { used } => used,
+            SessionAdmission::Refuse { request } => {
+                if let Some(request) = request {
+                    devices::insert_request(&mut tx, &request).await?;
+                    tx.commit().await.map_err(port)?;
+                }
+                return Ok((Vec::new(), out));
+            }
+        };
+        if let Some(request) = used {
+            devices::use_request(&mut tx, request).await?;
+        }
         insert_session(&mut tx, session).await?;
         let revoked = sqlx::query_scalar!(
             r#"UPDATE sessions SET revoked_at = now()
@@ -291,7 +309,8 @@ impl SessionStore for PgSessionStore {
         .await
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
-        Ok(revoked.into_iter().map(SessionId::from_uuid).collect())
+        let revoked = revoked.into_iter().map(SessionId::from_uuid).collect();
+        Ok((revoked, out))
     }
 
     async fn revoke_student_sessions<E, F, Fut>(
@@ -318,6 +337,7 @@ impl SessionStore for PgSessionStore {
             return Ok(None);
         }
         let revoked = revoke_all(&mut tx, user).await.map_err(port)?;
+        devices::release_device(&mut tx, user).await?;
         // Di bawah kunci baris yang sama dengan login, agar login yang mengantre melihat kunci
         // `session` yang sudah dilepas.
         release().await?;

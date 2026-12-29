@@ -5,6 +5,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use domain::anticheat::{IndicatorKind, ViolationKind};
+use domain::device::DeviceEventKind;
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
 use domain::participant::{ParticipantId, ParticipantStatus};
@@ -59,6 +60,22 @@ pub enum ViolationAudience {
     Staff,
 }
 
+/// Isi `device_event` (PRD 7.3; Q-157): login siswa yang menyangkut perangkat lain. Memuat nama
+/// karena kartunya tampil di semua halaman staf, tanpa daftar peserta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceNotice {
+    pub kind: DeviceEventKind,
+    pub student: StudentId,
+    pub student_name: String,
+    pub class_name: String,
+    /// Ujian siswa hari itu.
+    pub exam: Option<ExamId>,
+    /// `None` bila siswa belum mulai.
+    pub participant: Option<ParticipantId>,
+    pub device_label: Option<String>,
+    pub previous_device_label: Option<String>,
+}
+
 /// Event katalog PRD 7.3 yang sudah dipakai.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -101,6 +118,11 @@ pub enum Event {
         kind: IndicatorKind,
         count: i64,
     },
+    /// Login siswa yang menyangkut perangkat lain, ke kanal staf tenant atau staf ujian `exam`.
+    Device {
+        exam: Option<ExamId>,
+        notice: DeviceNotice,
+    },
 }
 
 impl Event {
@@ -113,6 +135,7 @@ impl Event {
             Self::ParticipantStatus { .. } => "participant_status",
             Self::Violation { .. } => "violation",
             Self::FocusIndicator { .. } => "focus_indicator",
+            Self::Device { .. } => "device_event",
         }
     }
 
@@ -130,11 +153,15 @@ impl Event {
                 exam,
                 ..
             }
-            | Self::FocusIndicator { exam, .. } => format!("exam:{exam}:staff"),
+            | Self::FocusIndicator { exam, .. }
+            | Self::Device {
+                exam: Some(exam), ..
+            } => format!("exam:{exam}:staff"),
             Self::Violation {
                 audience: ViolationAudience::Staff,
                 ..
-            } => "staff".to_owned(),
+            }
+            | Self::Device { exam: None, .. } => "staff".to_owned(),
         }
     }
 
@@ -196,6 +223,16 @@ impl Event {
                 "student_id": student.to_string(),
                 "type": kind.as_str(),
                 "count": count,
+            }),
+            Self::Device { notice, .. } => json!({
+                "kind": notice.kind.as_str(),
+                "student_id": notice.student.to_string(),
+                "student_name": notice.student_name,
+                "class_name": notice.class_name,
+                "exam_id": notice.exam.map(|id| id.to_string()),
+                "participant_id": notice.participant.map(|id| id.to_string()),
+                "device_label": notice.device_label,
+                "previous_device_label": notice.previous_device_label,
             }),
         }
     }
