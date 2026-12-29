@@ -1720,7 +1720,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi alasan wajib saat menolak, agar siswa selalu tahu sebabnya. Menolak banyak permintaan sekaligus jadi lebih lambat.
 - Jawaban: (a) — pemilik produk, 2026-12-29.
 
-## Q-159 · OPEN · 2026-12-29
+## Q-159 · ANSWERED · 2026-12-29
 - Tugas: F2-01.1; memengaruhi F2-01.4 (klien staf), F2-03.3 (Buka Kembali), F2-04.2 dan F3 (tambah waktu untuk semua)
 - Dokumen: PRD 7.1 (`subscribe` hanya untuk staf), 7.2 (`exam:{eid}:students` untuk semua peserta ujian itu), 7.3; BE §9.8 (langganan yang tidak lagi diizinkan diputus), §11.3 (`exam:{eid}:students` diikuti otomatis saat peserta memulai ujian, syarat peserta terdaftar); FE §10.3 (snapshot saat `seq` melompat atau setelah reconnect); Q-084, Q-088
 - Pertanyaan: (1) Siswa menekan *Mulai* lewat REST di satu node, sedangkan soketnya bisa berada di node lain. Bagaimana node itu tahu harus mengikutkan soketnya, dan kanal ujian mana yang diikuti saat siswa menyambung ulang? (2) `subscribe` yang ditolak dibalas `error` (Q-088), tetapi yang berhasil belum punya balasan. Bagaimana klien tahu langganannya sudah aktif sebelum mengambil snapshot, dan bagaimana ia tahu langganannya diputus karena izinnya dicabut?
@@ -1729,4 +1729,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (a) **Siswa:** setelah *Mulai* berhasil disimpan, server mengirim event antar node `exam_joined` `{ user_id, exam_id }` ke `t:{tid}:internal`, yang tidak pernah diteruskan ke klien; node pemegang soketnya mengikutkannya. Saat menyambung, siswa langsung ikut semua ujian yang sudah ia mulai dan jendela pengumpulannya masih terbuka, termasuk yang sudah dikumpulkan, agar *Buka Kembali* tidak butuh sambung ulang. Keanggotaan berakhir saat koneksi ditutup. **Staf:** langganan yang berhasil dibalas `{ "type": "subscribed", "topic", "at", "data": {} }` setelah kanalnya aktif, lalu klien mengambil snapshot; langganan yang dicabut diberi tahu dengan `error` `forbidden` untuk topik itu. Perlu ADR karena menambah satu event dan satu balasan.
   - (b) Seperti (a), tetapi tanpa balasan `subscribed`. Klien mengambil snapshot segera setelah mengirim `subscribe`; event yang terbit di celah itu bisa hilang sampai event berikutnya datang.
   - (c) Tanpa event antar node: saat menyambung, siswa ikut semua ujian yang mendaftarkannya, sudah dimulai atau belum. Lebih sederhana, tetapi berbeda dari BE §11.3 dan peserta yang didaftarkan setelah tersambung tidak ikut sampai menyambung ulang. Untuk staf sama seperti (a).
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-29.
