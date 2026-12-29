@@ -1688,7 +1688,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), dan wacana dibuat lagi sebagai wacana saat diimpor. Import harus membuat wacana lewat `POST /admin/passages` sebelum mengirim soal, sehingga wacana bisa tersisa bila import dibatalkan atau gagal, dan duplikat wacana perlu aturan sendiri.
 - Jawaban: (a) — pemilik produk, 2026-12-28.
 
-## Q-157 · OPEN · 2026-12-29
+## Q-157 · ANSWERED · 2026-12-29
 - Tugas: F2-11.1; memengaruhi F2-11.2 (keputusan pengawas), F2-05.1 (panel), F2-07 (notifikasi), F2-08.1 (linimasa)
 - Dokumen: PRD AUTH-04 (pindah perangkat saat `berlangsung`/`diblokir` butuh izin, "dicatat sebagai indikasi bukan strike"), AUTH-05 ("ujian siswa hari itu"), AUTH-06, 7.3 (`device_event`), 8 (`device_change_requests.kind`, `status`, `expires_at`, `used_at`; tabel `devices`); BE §8.1, §8.4 (skrip `claim`); Q-054, Q-092; v1.6 `auth_device.go`
 - Pertanyaan: (1) PRD dan v1.6 meminta izin setiap kali siswa pindah perangkat saat ujian, sedangkan skrip BE §8.4 hanya bila perangkat lama masih terhubung (`presence` ada). Mana yang berlaku saat perangkat lama mati atau offline? (2) Perangkat mana yang dianggap perangkat ujian, dan apa yang melepasnya? (3) Kapan permintaan pindah perangkat dibuat? (4) Apa arti "ujian hari itu"? (5) Kolom tabel dan nilai `status` selain yang tertulis di PRD 8? (6) Isi `device_event`? (7) Apakah tiga kode galat baru masuk `login_logs`, padahal halaman login mencoba ulang tiap 5 detik?
@@ -1706,4 +1706,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **`login_logs`**: ketiga kode baru dicatat. Percobaan ulang `auto_retry` yang hasilnya masih menunggu tidak dicatat.
   - (b) Seperti (a), tetapi izin hanya diperlukan selama perangkat lama masih terhubung, persis skrip BE §8.4. Siswa yang perangkatnya mati langsung bisa pindah, tetapi siswa juga bisa memutus jaringan, menunggu 45 detik, lalu pindah tanpa izin.
   - (c) Seperti (a), tetapi "ujian hari itu" hanya ujian yang jendela sesinya sedang terbuka, persis v1.6. Siswa yang tertahan sebelum ujian mulai dijawab `login_reset_unavailable`.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-29.
