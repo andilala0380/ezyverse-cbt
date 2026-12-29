@@ -5,6 +5,8 @@ import { ADMIN, devPassword, login, SISWA } from "./support";
 
 const id = (tail: string) => `0193a000-0000-7000-8000-000000e2e${tail}`;
 export const TOTAL = 10;
+/** Nama `e2e-siswa` di daftar peserta. */
+export const SISWA_NAME = "Siswa E2E";
 
 export type Exam = { id: string; title: string; token: string };
 
@@ -38,6 +40,7 @@ export async function createExam(
   request: APIRequestContext,
   title: string,
   packageId = id("056"),
+  shuffle = false,
 ): Promise<Exam> {
   const post = await asAdmin(request);
   const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -50,6 +53,8 @@ export async function createExam(
       duration_minutes: 60,
       kkm: 75,
       hide_token: false,
+      shuffle_questions: shuffle,
+      shuffle_options: shuffle,
       session_windows: [{ session_slot_id: id("052"), starts_at: at(-5), ends_at: at(90) }],
       class_ids: [id("051")],
     },
@@ -88,6 +93,26 @@ export async function answerAll(page: Page, option: number): Promise<void> {
     await page.getByRole("radio").nth(option).click();
     if (number < TOTAL) await page.getByRole("button", { name: "Berikutnya" }).click();
   }
+}
+
+/** Staf masuk lalu kembali ke Live Monitoring. Mengembalikan jumlah pemuatan penuh sesudahnya. */
+export async function openMonitoring(
+  page: Page,
+  exam: Exam,
+  username: string,
+): Promise<() => number> {
+  await page.goto(`/admin/exams/${exam.id}/monitoring`);
+  await expect(page).toHaveURL(/\/login/);
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(devPassword());
+  await page.getByRole("button", { name: "Masuk" }).click();
+  await expect(page.getByText(exam.title)).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Live Monitoring" }).getByRole("listitem"),
+  ).toContainText(SISWA_NAME);
+  let loads = 0;
+  page.on("load", () => (loads += 1));
+  return () => loads;
 }
 
 /** Setelah halaman dimuat ulang, soal tertutup sampai siswa masuk layar penuh lagi (Q-152 a). */

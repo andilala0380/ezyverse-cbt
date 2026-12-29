@@ -2,21 +2,19 @@
 // kali, lalu angka kartu mengikuti siswa di browser lain tanpa muat ulang.
 import { expect, test, type Page } from "@playwright/test";
 
-import { answerAll, createExam, enterExam, TOTAL, type Exam } from "./exam-support";
 import {
-  ADMIN,
-  DEVICE_A,
-  deviceContext,
-  devPassword,
-  expectAccessible,
-  login,
-  SISWA,
-} from "./support";
+  answerAll,
+  createExam,
+  enterExam,
+  openMonitoring,
+  SISWA_NAME,
+  TOTAL,
+} from "./exam-support";
+import { ADMIN, DEVICE_A, deviceContext, expectAccessible, login, SISWA } from "./support";
 
 // Tindakan yang macet gagal dengan sebabnya, bukan karena batas waktu tes.
 test.use({ actionTimeout: 15_000 });
 
-const NAME = "Siswa E2E";
 const cards = (page: Page) => page.getByRole("group", { name: "Saring status" });
 const card = (page: Page, status: string) =>
   cards(page).getByRole("button", { name: new RegExp(`^${status}`) });
@@ -32,20 +30,6 @@ async function expectStatus(page: Page, status: string, timeout = 20_000): Promi
   await expect(card(page, "Total Peserta")).toHaveText("Total Peserta1");
 }
 
-/** Pengawas masuk lalu kembali ke halaman ujian ini. Mengembalikan jumlah pemuatan penuh sesudahnya. */
-async function openMonitoring(page: Page, exam: Exam): Promise<() => number> {
-  await page.goto(`/admin/exams/${exam.id}/monitoring`);
-  await expect(page).toHaveURL(/\/login/);
-  await page.getByLabel("Username").fill(ADMIN);
-  await page.getByLabel("Password", { exact: true }).fill(devPassword());
-  await page.getByRole("button", { name: "Masuk" }).click();
-  await expect(page.getByText(exam.title)).toBeVisible();
-  await expect(participant(page)).toContainText(NAME);
-  let loads = 0;
-  page.on("load", () => (loads += 1));
-  return () => loads;
-}
-
 test("masuk, mulai, menjawab, dan selesai tampil di halaman pengawas tanpa muat ulang", async ({
   browser,
   page,
@@ -53,7 +37,7 @@ test("masuk, mulai, menjawab, dan selesai tampil di halaman pengawas tanpa muat 
 }, info) => {
   test.setTimeout(180_000);
   const exam = await createExam(request, `E2E pantau ${info.project.name} ${Date.now()}`);
-  const loads = await openMonitoring(page, exam);
+  const loads = await openMonitoring(page, exam, ADMIN);
   // Siswa dari tes sebelumnya masih tercatat masuk sampai sekitar 55 detik (ADR-0024).
   await expectStatus(page, "Belum Masuk", 70_000);
   await expect(page.getByText(/^Realtime terputus/)).toBeHidden();
@@ -97,7 +81,7 @@ test("pelanggaran dan pemblokiran tampil di halaman pengawas; kartu menyaring", 
 }, info) => {
   test.setTimeout(120_000);
   const exam = await createExam(request, `E2E pantau blokir ${info.project.name} ${Date.now()}`);
-  const loads = await openMonitoring(page, exam);
+  const loads = await openMonitoring(page, exam, ADMIN);
   const context = await deviceContext(browser, DEVICE_A);
   const student = await context.newPage();
   await login(student, SISWA);
@@ -121,7 +105,7 @@ test("pelanggaran dan pemblokiran tampil di halaman pengawas; kartu menyaring", 
   await card(page, "Sedang Ujian").click();
   await expect(page.getByText("Tidak ada peserta yang cocok dengan saringan.")).toBeVisible();
   await card(page, "Diblokir").click();
-  await expect(participant(page)).toContainText(NAME);
+  await expect(participant(page)).toContainText(SISWA_NAME);
   expect(loads()).toBe(0);
   await context.close();
 });

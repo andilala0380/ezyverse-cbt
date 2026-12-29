@@ -149,6 +149,7 @@ async fn akun_e2e_dibuat_dan_aman_diulang() {
         [
             ("e2e-admin", "admin_sekolah"),
             ("e2e-guru", "guru"),
+            ("e2e-pengawas", "pengawas"),
             ("e2e-siswa", "siswa"),
             ("e2e-siswa-b", "siswa"),
             ("e2e-staf", "guru")

@@ -10,6 +10,8 @@ export const SISWA_B = "e2e-siswa-b";
 export const STAF = "e2e-staf";
 export const ADMIN = "e2e-admin";
 export const GURU = "e2e-guru";
+/** Memantau ujian tanpa melihat bank soal, sehingga tanpa kunci (ADR-0027). */
+export const PENGAWAS = "e2e-pengawas";
 
 /** Dua ID perangkat sintetis (format `gocbt_device_id`, FE §8). */
 export const DEVICE_A = "e2e0000000000000000000000000000a";
