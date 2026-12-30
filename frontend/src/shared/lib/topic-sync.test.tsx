@@ -48,7 +48,8 @@ function setup() {
     return event.type === "started" ? "reload" : undefined;
   };
   function Page({ topic }: { topic: string }) {
-    return <p>{useTopic(topic, snapshot, onEvent) ? "polling" : "realtime"}</p>;
+    const { disconnected, reload } = useTopic(topic, snapshot, onEvent);
+    return <button onClick={reload}>{disconnected ? "polling" : "realtime"}</button>;
   }
   const tree = (topic: string | null, shared: WsClient | null = client) => (
     <RealtimeContext value={shared}>{topic ? <Page topic={topic} /> : null}</RealtimeContext>
@@ -229,6 +230,22 @@ describe("useTopic (FE §10.2–§10.4)", () => {
     render(t.tree(TOPIC, null));
     await t.wait(DEGRADED_AFTER_MS);
     expect([mode(), t.state.snapshots]).toEqual(["polling", 1]);
+  });
+
+  it("muat ulang yang diminta pengguna tidak menunggu jeda dan tidak menghilangkan event", async () => {
+    const t = setup();
+    t.client.start();
+    render(t.tree(TOPIC));
+    await t.wait(0);
+    await t.connect();
+    expect(t.state.snapshots).toBe(1);
+    t.state.delay = 100;
+    act(() => screen.getByRole("button").click());
+    expect(t.state.snapshots).toBe(2);
+    await act(async () => t.event(1, "mulai"));
+    await t.wait(100);
+    expect(t.state.shown).toEqual(["mulai"]);
+    t.client.stop();
   });
 
   it("pindah ujian mengganti langganan; keluar halaman menghentikan semuanya", async () => {

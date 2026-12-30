@@ -1,11 +1,19 @@
 // Sambungan realtime aplikasi (FE §10) di atas `ws-client`: format kabel Q-044 (frame klien
 // `{type, topic}`, event server `{type, tenant_id, topic, seq, at, data}`, BE §11.4) dan tiket
 // `POST /api/v1/ws/ticket` (Q-087).
-import { createContext, use, useEffect, useEffectEvent, useState } from "react";
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 
 import { api } from "@/shared/lib/api-client";
 import type { EndedReason } from "@/shared/lib/session";
-import { syncTopic, type Applied } from "@/shared/lib/topic-sync";
+import { syncTopic, type Applied, type TopicSyncHandle } from "@/shared/lib/topic-sync";
 import { WsClient, type WsCodec } from "@/shared/lib/ws-client";
 
 /** Event server yang diteruskan ke aplikasi. */
@@ -93,27 +101,32 @@ export const RealtimeContext = createContext<WsClient | null>(null);
  * Melanggani `topic` selama halaman terbuka (FE §10.2–§10.4). `snapshot` memuat ulang data topik
  * itu lewat REST dan gagal (reject) bila tidak termuat; `onEvent` menerapkan event ke data itu, atau
  * mengembalikan `"reload"` bila isinya tidak cukup. Snapshot itu dibatasi satu per 10 detik.
- * Hasilnya `true` selama realtime terputus dan data dimuat ulang tiap 10 detik.
+ *
+ * `disconnected` bernilai `true` selama realtime terputus dan data dimuat ulang tiap 10 detik.
+ * `reload` meminta snapshot sekarang, setelah tindakan pengguna yang hasilnya tidak dikirim sebagai
+ * event; event yang tiba selama snapshot itu dimuat tidak hilang.
  */
 export function useTopic(
   topic: string,
   snapshot: () => Promise<unknown>,
   onEvent: (event: ServerEvent) => Applied,
-): boolean {
+): { disconnected: boolean; reload: () => void } {
   const client = use(RealtimeContext);
-  const [degraded, setDegraded] = useState(false);
+  const [disconnected, setDisconnected] = useState(false);
+  const sync = useRef<TopicSyncHandle | null>(null);
   const load = useEffectEvent(snapshot);
   const apply = useEffectEvent((event: unknown) => onEvent(event as ServerEvent));
-  useEffect(
-    () =>
-      syncTopic(client, topic, {
-        snapshot: () => load(),
-        onEvent: (event) => apply(event),
-        onDegraded: setDegraded,
-      }),
-    [client, topic],
-  );
-  return degraded;
+  useEffect(() => {
+    const handle = syncTopic(client, topic, {
+      snapshot: () => load(),
+      onEvent: (event) => apply(event),
+      onDegraded: setDisconnected,
+    });
+    sync.current = handle;
+    return () => handle.stop();
+  }, [client, topic]);
+  const reload = useCallback(() => sync.current?.reload(), []);
+  return { disconnected, reload };
 }
 
 /** Topik layar pengawas satu ujian (BE §11.3). */

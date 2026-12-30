@@ -20,13 +20,23 @@ export type TopicSync = {
   onDegraded: (degraded: boolean) => void;
 };
 
+export type TopicSyncHandle = {
+  stop: () => void;
+  /** Snapshot sekarang juga, tanpa menunggu jeda, misalnya setelah tindakan pengguna sendiri. */
+  reload: () => void;
+};
+
 /**
- * Mengembalikan fungsi berhenti. `client` null (tanpa sambungan realtime) berakhir di polling.
+ * `client` null (tanpa sambungan realtime) berakhir di polling.
  *
  * Data dianggap segar bila langganannya aktif dan snapshot sesudahnya berhasil. Snapshot yang gagal
  * karena itu juga berujung pada polling, yang mengulanginya.
  */
-export function syncTopic(client: WsClient | null, topic: string, sync: TopicSync): () => void {
+export function syncTopic(
+  client: WsClient | null,
+  topic: string,
+  sync: TopicSync,
+): TopicSyncHandle {
   let live = false;
   let synced = false;
   let stopped = false;
@@ -114,14 +124,17 @@ export function syncTopic(client: WsClient | null, topic: string, sync: TopicSyn
   });
   update();
 
-  return () => {
-    stopped = true;
-    if (grace) clearTimeout(grace);
-    if (cooldown) clearTimeout(cooldown);
-    if (poll) {
-      clearInterval(poll);
-      sync.onDegraded(false);
-    }
-    unsubscribe?.();
+  return {
+    stop: () => {
+      stopped = true;
+      if (grace) clearTimeout(grace);
+      if (cooldown) clearTimeout(cooldown);
+      if (poll) {
+        clearInterval(poll);
+        sync.onDegraded(false);
+      }
+      unsubscribe?.();
+    },
+    reload: () => void load(),
   };
 }
