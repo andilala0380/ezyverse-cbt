@@ -166,16 +166,25 @@ describe("status dari pengawas (AC-05; Q-169 a)", () => {
 
   it("paksa kumpul → halaman hasil dengan penjelasan", async () => {
     const { emit } = await open("/exam/e1/kerjakan");
-    await emit("force_submitted", { exam_id: "e1" });
+    await emit("force_submitted", { exam_id: "e1", reason: null });
     expect(path()).toBe("/exam/e1/hasil");
     expect(screen.getByRole("alertdialog", { name: collected })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Tutup" }));
     await waitFor(() => expect(dialog()).toBeNull());
   });
 
+  it("dikumpulkan sistem → dialog menyebut waktunya habis, bukan pengawas (Q-171)", async () => {
+    const { emit } = await open("/exam/e1/kerjakan");
+    await emit("force_submitted", { exam_id: "e1", reason: "time_over" });
+    expect(path()).toBe("/exam/e1/hasil");
+    const shown = screen.getByRole("alertdialog", { name: "Waktu ujian habis" });
+    expect(shown.textContent).toContain("dikumpulkan otomatis oleh sistem");
+    expect(shown.textContent).not.toContain("pengawas");
+  });
+
   it("siswa yang mengerjakan ujian lain tidak dipindahkan", async () => {
     const { emit } = await open("/exam/e2/kerjakan");
-    await emit("force_submitted", { exam_id: "e1" });
+    await emit("force_submitted", { exam_id: "e1", reason: null });
     expect(path()).toBe("/exam/e2/kerjakan");
     expect(screen.getByRole("alertdialog", { name: collected })).toBeTruthy();
     await emit("unblocked", { exam_id: "e3" });
@@ -195,7 +204,7 @@ describe("status dari pengawas (AC-05; Q-169 a)", () => {
   it("status terbaru menggantikan pemberitahuan lama; Nanti menutupnya", async () => {
     const { emit } = await open();
     await emit("unblocked", { exam_id: "e1" });
-    await emit("force_submitted", { exam_id: "e1" });
+    await emit("force_submitted", { exam_id: "e1", reason: null });
     expect(dialog()?.textContent).toContain(collected);
     await emit("reopened", { exam_id: "e1" });
     expect(dialog()?.textContent).toContain("Pengawas membuka kembali ujian Anda");

@@ -6,7 +6,9 @@ export type ProctorWarning = { id: string; message: string; sent_at: string };
 export type ProctorEvent =
   | { type: "proctor_warning"; examId: string; warning: ProctorWarning }
   | { type: "time_extension"; examId: string; minutes: number; reason: string }
-  | { type: "force_submitted" | "unblocked" | "reopened"; examId: string };
+  /** `timeOver`: dikumpulkan sistem karena waktunya habis (Q-171). */
+  | { type: "force_submitted"; examId: string; timeOver: boolean }
+  | { type: "unblocked" | "reopened"; examId: string };
 
 /** `null` untuk event lain atau data yang tidak dikenali. */
 export function proctorEvent({ type, data }: ServerEvent): ProctorEvent | null {
@@ -30,6 +32,7 @@ export function proctorEvent({ type, data }: ServerEvent): ProctorEvent | null {
         ? { type, examId, minutes, reason: typeof reason === "string" ? reason : "" }
         : null;
     case "force_submitted":
+      return { type, examId, timeOver: reason === "time_over" };
     case "unblocked":
     case "reopened":
       return { type, examId };

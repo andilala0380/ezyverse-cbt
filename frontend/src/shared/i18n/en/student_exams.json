@@ -56,6 +56,8 @@
     "collected": {
       "close": "Close",
       "description": "Your saved answers are graded, and you can no longer continue this exam.",
+      "time_over_description": "Your saved answers were submitted automatically and graded.",
+      "time_over_title": "Your exam time is up",
       "title": "Your proctor collected this exam"
     },
     "later": "Later",
