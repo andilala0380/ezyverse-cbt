@@ -40,6 +40,16 @@ export type TopicSink = {
   onSnapshot: () => void;
 };
 
+/** Penerima semua event, termasuk dari kanal yang diikutkan server. */
+type Listener = {
+  onEvent: (event: unknown) => void;
+  /**
+   * Event kanal yang diikutkan server mungkin terlewat: koneksi terbuka (`reconnected` bernilai
+   * `false` untuk yang pertama) atau `seq` melompat (FE §10.3).
+   */
+  onResync?: (reconnected: boolean) => void;
+};
+
 export type WsClientOptions = {
   codec: WsCodec;
   /** `POST /api/v1/ws/ticket` lalu URL `wss://<host>/ws?ticket=…` (FE §10.1 langkah 1–2). */
@@ -71,7 +81,9 @@ export class WsClient {
   /** Naik setiap `start`; tiket yang diminta sebelum `stop` tidak lagi dipakai. */
   private run = 0;
   private readonly lastSeq = new Map<string, number>();
-  private readonly listeners = new Set<(event: unknown) => void>();
+  /** Sudah pernah tersambung sejak `start`. */
+  private opened = false;
+  private readonly listeners = new Set<Listener>();
   private readonly subscriptions = new Map<string, TopicSink>();
   private readonly live = new Set<string>();
 
@@ -84,6 +96,7 @@ export class WsClient {
     if (!this.stopped) return;
     this.stopped = false;
     this.attempt = 0;
+    this.opened = false;
     this.run += 1;
     void this.connect();
   }
@@ -93,8 +106,9 @@ export class WsClient {
     this.detach()?.close();
   }
 
-  /** Semua event, termasuk dari kanal yang diikutkan server. Mengembalikan fungsi berhenti. */
-  listen(listener: (event: unknown) => void): () => void {
+  /** Mengembalikan fungsi berhenti. */
+  listen(onEvent: Listener["onEvent"], onResync?: Listener["onResync"]): () => void {
+    const listener = { onEvent, onResync };
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -151,6 +165,13 @@ export class WsClient {
     this.heartbeat = setInterval(() => this.send({ kind: "ping" }), HEARTBEAT_MS);
     this.lastSeq.clear();
     for (const topic of this.subscriptions.keys()) this.send({ kind: "subscribe", topic });
+    const reconnected = this.opened;
+    this.opened = true;
+    this.resync(reconnected);
+  }
+
+  private resync(reconnected: boolean): void {
+    for (const listener of this.listeners) listener.onResync?.(reconnected);
   }
 
   private handleMessage(raw: string): void {
@@ -181,10 +202,13 @@ export class WsClient {
     if (msg.seq !== null) {
       const last = this.lastSeq.get(msg.topic);
       this.lastSeq.set(msg.topic, msg.seq);
-      if (last !== undefined && msg.seq !== last + 1) sink?.onSnapshot();
+      if (last !== undefined && msg.seq !== last + 1) {
+        if (sink) sink.onSnapshot();
+        else this.resync(true);
+      }
     }
     sink?.onEvent(msg.event);
-    for (const listener of this.listeners) listener(msg.event);
+    for (const listener of this.listeners) listener.onEvent(msg.event);
   }
 
   private handleClose(socket: SocketLike, code: number): void {

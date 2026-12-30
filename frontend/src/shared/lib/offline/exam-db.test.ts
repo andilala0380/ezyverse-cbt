@@ -9,7 +9,14 @@ import { signIn } from "../../../test/session";
 
 import { WAIT_MS } from "./in-time";
 
-import { hasLocalExam, openLocalExam, tidyLocalExams } from ".";
+import {
+  dropWarningAck,
+  hasLocalExam,
+  openLocalExam,
+  pendingWarningAcks,
+  queueWarningAck,
+  tidyLocalExams,
+} from ".";
 
 const answer = { question: "q1", value: "a", doubtful: true, version: 3 };
 
@@ -54,6 +61,24 @@ describe("database ujian di perangkat (FE §11.3; Q-150 a)", () => {
     expect(again.submitKey).toBe("kunci");
     await again.cancelSubmit();
     expect((await open()).reports).toHaveLength(2);
+  });
+
+  it("konfirmasi teguran bertahan sampai dikirim, terpisah dari submit dan laporan (ADR-0028)", async () => {
+    const ack = { id: "w1", examId: "e1" };
+    await queueWarningAck(ack);
+    // Tanpa ujian di perangkat ini tidak ada yang dicatat, dan database tidak dibuat.
+    expect(await Dexie.getDatabaseNames()).toEqual([]);
+    await open();
+    await queueWarningAck(ack);
+    await queueWarningAck(ack);
+    expect(await pendingWarningAcks()).toEqual([ack]);
+    expect(await tidyLocalExams(() => false)).toEqual([]);
+    expect(await open()).toMatchObject({ reports: [], submitKey: null });
+    await dropWarningAck("w1");
+    expect(await pendingWarningAcks()).toEqual([]);
+    await tidyLocalExams(() => true);
+    await dropWarningAck("w1");
+    expect(await Dexie.getDatabaseNames()).toEqual([]);
   });
 
   it("terpisah per siswa", async () => {

@@ -98,6 +98,28 @@ export function useRealtime(onEvent: (event: ServerEvent) => void, active: boole
 export const RealtimeContext = createContext<WsClient | null>(null);
 
 /**
+ * Event dari kanal yang diikutkan server (FE §10.2), misalnya kanal pribadi siswa. `onResync`: event
+ * mungkin terlewat, jadi data yang tampil perlu dimuat ulang (FE §10.3); `reconnected` bernilai
+ * `false` untuk sambungan pertama.
+ */
+export function useServerEvents(
+  onEvent: (event: ServerEvent) => void,
+  onResync: (reconnected: boolean) => void,
+): void {
+  const client = use(RealtimeContext);
+  const handle = useEffectEvent((event: unknown) => onEvent(event as ServerEvent));
+  const resync = useEffectEvent(onResync);
+  useEffect(
+    () =>
+      client?.listen(
+        (event) => handle(event),
+        (reconnected) => resync(reconnected),
+      ),
+    [client],
+  );
+}
+
+/**
  * Melanggani `topic` selama halaman terbuka (FE §10.2–§10.4). `snapshot` memuat ulang data topik
  * itu lewat REST dan gagal (reject) bila tidak termuat; `onEvent` menerapkan event ke data itu, atau
  * mengembalikan `"reload"` bila isinya tidak cukup. Snapshot itu dibatasi satu per 10 detik.

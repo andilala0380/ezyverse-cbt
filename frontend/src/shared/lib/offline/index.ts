@@ -3,10 +3,10 @@
 // selesai paling lama `WAIT_MS` dan tidak pernah gagal.
 import { claimOf, useSession } from "@/shared/lib/session";
 
-import type { LocalExam } from "./exam-db";
+import type { LocalAck, LocalExam } from "./exam-db";
 import { inTime } from "./in-time";
 
-export type { LocalAnswer, LocalExam, LocalReport } from "./exam-db";
+export type { LocalAck, LocalAnswer, LocalExam, LocalReport } from "./exam-db";
 export { dropExamImages, keepExamImages } from "./exam-images";
 
 /** `ezcbt-exam-<tenantId>-<userId>`, atau `null` tanpa sesi siswa. */
@@ -50,6 +50,16 @@ export const openLocalExam = (participant: string, exam: string): Promise<LocalE
 /** Membuang ujian yang sudah berakhir; hasilnya ID ujian yang submit-nya masih menunggu. */
 export const tidyLocalExams = (isOver: (exam: string) => boolean): Promise<string[]> =>
   withDb<string[]>([], (lib, name) => lib.tidyExams(name, isOver));
+
+export const queueWarningAck = (ack: LocalAck): Promise<void> =>
+  withDb(undefined, (lib, name) => lib.queueAck(name, ack));
+
+export const dropWarningAck = (id: string): Promise<void> =>
+  withDb(undefined, (lib, name) => lib.dropAck(name, id));
+
+/** Konfirmasi teguran yang belum diterima server. */
+export const pendingWarningAcks = (): Promise<LocalAck[]> =>
+  withDb<LocalAck[]>([], (lib, name) => lib.pendingAcks(name));
 
 /** Masih ada ujian yang dikerjakan di perangkat ini (FE §12: pembaruan aplikasi ditunda). */
 export const hasLocalExam = (): Promise<boolean> =>
