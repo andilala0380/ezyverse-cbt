@@ -10,7 +10,15 @@ import {
   SISWA_NAME,
   TOTAL,
 } from "./exam-support";
-import { ADMIN, DEVICE_A, deviceContext, expectAccessible, login, SISWA } from "./support";
+import {
+  ADMIN,
+  DEVICE_A,
+  deviceContext,
+  expectAccessible,
+  login,
+  PENGAWAS,
+  SISWA,
+} from "./support";
 
 // Tindakan yang macet gagal dengan sebabnya, bukan karena batas waktu tes.
 test.use({ actionTimeout: 15_000 });
@@ -107,5 +115,110 @@ test("pelanggaran dan pemblokiran tampil di halaman pengawas; kartu menyaring", 
   await card(page, "Diblokir").click();
   await expect(participant(page)).toContainText(SISWA_NAME);
   expect(loads()).toBe(0);
+  await context.close();
+});
+
+/** Membuka `action` dari menu satu-satunya peserta. */
+async function choose(page: Page, action: string): Promise<void> {
+  await page.getByRole("button", { name: `Aksi ${SISWA_NAME}` }).click();
+  await page.getByRole("menuitem", { name: action }).click();
+}
+
+const menuItems = async (page: Page) => {
+  await page.getByRole("button", { name: `Aksi ${SISWA_NAME}` }).click();
+  // Fokus pindah ke menu sesaat setelah terbuka; sebelum itu `Esc` tidak sampai ke menu.
+  await expect(page.getByRole("menu")).toBeFocused();
+  const items = await page.getByRole("menuitem").allTextContents();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  return items;
+};
+
+test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka kembali, keluarkan (F2-03.5)", async ({
+  browser,
+  page,
+  request,
+}, info) => {
+  test.setTimeout(180_000);
+  const exam = await createExam(request, `E2E aksi ${info.project.name} ${Date.now()}`);
+  const loads = await openMonitoring(page, exam, ADMIN);
+  const context = await deviceContext(browser, DEVICE_A);
+  const student = await context.newPage();
+  await login(student, SISWA);
+  await enterExam(student, exam, "Mulai");
+  await expectStatus(page, "Sedang Ujian");
+  await expect(participant(page)).toContainText(/(59|60) menit/, { timeout: 20_000 });
+
+  await choose(page, "Peringatkan");
+  const warn = page.getByRole("dialog", { name: `Peringatkan ${SISWA_NAME}` });
+  await expect(warn).toBeVisible();
+  await expectAccessible(page);
+  await warn.getByRole("button", { name: "Fokus pada layar ujian Anda." }).click();
+  await warn.getByRole("button", { name: "Kirim" }).click();
+  await expect(page.getByText(`Peringatan dikirim ke ${SISWA_NAME}.`)).toBeVisible();
+  // Fokus kembali ke menu peserta (FE §15).
+  await expect(page.getByRole("button", { name: `Aksi ${SISWA_NAME}` })).toBeFocused();
+
+  await choose(page, "Tambah Waktu");
+  const extend = page.getByRole("dialog", { name: `Tambah waktu ${SISWA_NAME}` });
+  await extend.getByRole("button", { name: "+15" }).click();
+  await extend.getByLabel("Alasan (opsional)").fill("Listrik padam");
+  await expectAccessible(page);
+  await extend.getByRole("button", { name: "Tambah Waktu" }).click();
+  await expect(participant(page)).toContainText(/7[45] menit/);
+
+  // Diblokir oleh lima pelanggaran, lalu dibuka: hitungannya mulai lagi dari 0.
+  const warning = student.getByRole("alertdialog", { name: "Peringatan pelanggaran" });
+  for (let strike = 1; strike <= 5; strike++) {
+    await expect(student.getByText(`Soal 1 dari ${TOTAL}`)).toBeVisible();
+    await student.evaluate("window.dispatchEvent(new Event('blur'))");
+    await expect(participant(page)).toContainText(`${strike} dari 5 pelanggaran`, {
+      timeout: 20_000,
+    });
+    if (strike === 5) break;
+    await student.getByRole("button", { name: "Kembali" }).click();
+    await expect(warning).toBeHidden();
+  }
+  await expectStatus(page, "Diblokir");
+  await choose(page, "Buka Blokir");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Buka Blokir" }).click();
+  await expectStatus(page, "Sedang Ujian");
+  await expect(participant(page)).not.toContainText("pelanggaran");
+
+  await choose(page, "Paksa Kumpul");
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("alertdialog").getByRole("button", { name: "Paksa Kumpul" }).click();
+  await expectStatus(page, "Selesai");
+  expect(await menuItems(page)).toEqual(["Buka Kembali"]);
+
+  await choose(page, "Buka Kembali");
+  const reopen = page.getByRole("dialog", { name: `Buka kembali ujian ${SISWA_NAME}` });
+  await reopen.getByRole("button", { name: "+5", exact: true }).click();
+  await reopen.getByRole("button", { name: "Buka Kembali" }).click();
+  await expectStatus(page, "Sedang Ujian");
+  await expect(participant(page)).toContainText(/(79|80) menit/);
+
+  await choose(page, "Keluarkan");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Keluarkan" }).click();
+  await expectStatus(page, "Belum Masuk", 70_000);
+  expect(await menuItems(page)).toEqual(["Tambah Waktu"]);
+  expect(loads()).toBe(0);
+  await context.close();
+});
+
+test("Pengawas hanya melihat aksi yang diizinkan baginya (F2-03.5)", async ({
+  browser,
+  page,
+  request,
+}, info) => {
+  const exam = await createExam(request, `E2E aksi pengawas ${info.project.name} ${Date.now()}`);
+  await openMonitoring(page, exam, PENGAWAS);
+  const context = await deviceContext(browser, DEVICE_A);
+  const student = await context.newPage();
+  await login(student, SISWA);
+  await enterExam(student, exam, "Mulai");
+  await expectStatus(page, "Sedang Ujian");
+  expect(await menuItems(page)).toEqual(["Peringatkan", "Tambah Waktu"]);
   await context.close();
 });
