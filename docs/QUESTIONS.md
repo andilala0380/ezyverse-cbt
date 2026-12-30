@@ -1846,3 +1846,15 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Tanpa kelonggaran untuk keduanya, seperti v1.6. STU-06 dan FE §8 diubah lewat ADR.
 - Catatan: di semua opsi, keduanya hanya untuk peserta `berlangsung` atau `diblokir` (Q-130); selain itu `invalid_transition`. Siswa yang dikeluarkan sebelum mulai memakai *Keluarkan sesi lama* (AUTH-07). *Keluarkan* tidak menghentikan waktu dan tidak mengembalikan strike ke 0, seperti v1.6; siswa masuk lagi lewat *Mulai* dan melanjutkan jawabannya. *Paksa Kumpul* staf dicatat di `exam_force_submits` tanpa alasan, dan setiap pemakaiannya masuk log keputusan izin sensitif (PRD 3.3).
 - Jawaban: (a) — pemilik produk, 2026-12-30.
+
+## Q-169 · OPEN · 2026-12-30
+- Tugas: F2-03.6; memengaruhi F2-04.1 (`force-submit-all`), F2-06.1 (kumpul otomatis), yang mengirim `force_submitted` yang sama
+- Dokumen: FE §10.4 ("`force_submitted`, `kick`, `force_logout` | Siswa: alur §8") berbeda dengan FE §8, yang hanya menyebut `force_logout`/`kick` dan berakhir di `/login`; PRD STU-13 (ke halaman login hanya untuk siswa yang dikeluarkan); FE §11.1 (selesai → halaman hasil); ADR-0031 (*Paksa Kumpul* tidak mencabut sesi). FE §10.4 ("`unblocked`, `reopened` | Siswa: lanjutkan ujian") berbeda dengan FE §11.5 (siswa yang diblokir sudah keluar ke daftar ujian) dan STU-02 (token diisi sebelum mulai)
+- Pertanyaan: (1) Ke mana siswa dibawa sesudah *Paksa Kumpul*: halaman login, atau halaman hasil? (2) Sesudah *Buka Blokir* dan *Buka Kembali*, apakah siswa langsung melanjutkan, atau mengisi token lagi dari daftar ujian?
+- Fakta v1.6: *Paksa Kumpul* menutup ujian, lalu menampilkan dialog "Ujian Dikumpulkan oleh Pengawas"; siswa tetap masuk. *Buka Blokir* membuka lagi halaman ujian dengan tombol *Lanjutkan Ujian*, tanpa token.
+- Dampak bila salah: siswa yang dipaksa kumpul harus login ulang tanpa alasan dan tidak melihat hasilnya; atau siswa yang blokirnya dibuka kehilangan waktu ujian karena menunggu token dari pengawas.
+- Opsi yang terlihat:
+  - (a) Seperti v1.6. **Paksa Kumpul**: keluar layar penuh, ke halaman hasil, dengan dialog penjelasan; siswa tetap masuk. **Buka Blokir dan Buka Kembali**: dialog dengan tombol *Lanjutkan Ujian* yang langsung membuka halaman pengerjaan tanpa token, karena pengawas baru saja mengizinkannya. Bila dialog ditutup, tombol *Lanjutkan* di daftar ujian tetap meminta token.
+  - (b) **Paksa Kumpul** seperti (a). **Buka Blokir dan Buka Kembali** hanya memperbarui daftar ujian dengan pemberitahuan; siswa menekan *Lanjutkan* dan mengisi token.
+  - (c) Menurut bunyi FE §10.4: **Paksa Kumpul** berakhir di halaman login, sehingga sesi siswa juga diakhiri dan ADR-0031 perlu diubah. **Buka Blokir dan Buka Kembali** seperti (a).
+- Jawaban: (diisi pemilik produk)
