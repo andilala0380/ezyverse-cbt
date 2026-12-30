@@ -71,7 +71,10 @@ async fn paksa_kumpul_menutup_ujian_siswa_sekali() {
     let event = ws.recv().await.json();
     assert_eq!(event["type"], "force_submitted", "{event}");
     assert_eq!(event["topic"], format!("user:{}", room.student.user));
-    assert_eq!(event["data"], json!({ "exam_id": room.exam }));
+    assert_eq!(
+        event["data"],
+        json!({ "exam_id": room.exam, "reason": null })
+    );
     assert_eq!(room.status().await, "selesai");
 
     not_running(&room.sync(&question, 2).await, "selesai");

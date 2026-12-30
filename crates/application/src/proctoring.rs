@@ -378,6 +378,7 @@ where
         let event = Event::ForceSubmitted {
             user: proctored.user,
             exam,
+            time_over: false,
         };
         self.publisher.publish(who.tenant, &event).await;
         Ok(status)
@@ -448,7 +449,11 @@ where
             let user = one.user;
             let event = match action {
                 BulkAction::Unblock => Event::Unblocked { user, exam },
-                BulkAction::ForceSubmit => Event::ForceSubmitted { user, exam },
+                BulkAction::ForceSubmit => Event::ForceSubmitted {
+                    user,
+                    exam,
+                    time_over: false,
+                },
             };
             self.publisher.publish(who.tenant, &event).await;
         }
@@ -1403,7 +1408,13 @@ mod tests {
             assert_eq!(published[0].topic(), format!("exam:{EXAM}:staff"));
             assert_eq!(published[0].data()["status"], status.as_str());
             assert_eq!(published[1].topic(), format!("user:{STUDENT_USER}"));
-            assert_eq!(published[1].data(), json!({ "exam_id": EXAM.to_string() }));
+            let data = if kicked {
+                json!({ "exam_id": EXAM.to_string() })
+            } else {
+                // Oleh pengawas, bukan sistem (Q-171).
+                json!({ "exam_id": EXAM.to_string(), "reason": null })
+            };
+            assert_eq!(published[1].data(), data);
         }
     }
 

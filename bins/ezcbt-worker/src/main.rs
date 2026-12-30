@@ -19,13 +19,14 @@ use infrastructure::dragonfly::{
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    PgAuthzEpochs, PgCardCredentials, PgJobQueue, PgLoginRosters, PgPartitionMaintenance,
-    PgQuestions, PgStaff, PgStudents, PgTenantJobs, connect_pool,
+    PgAuthzEpochs, PgCardCredentials, PgExpiredExams, PgJobQueue, PgLoginRosters,
+    PgPartitionMaintenance, PgQuestions, PgStaff, PgStudents, PgTenantJobs, connect_pool,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
 use shared::config::WorkerConfig;
 use worker::assignment_expiry::AssignmentExpiryJob;
+use worker::auto_submit::AutoSubmitJob;
 use worker::import_photos::ImportPhotosJob;
 use worker::import_questions::ImportQuestionsJob;
 use worker::import_staff::ImportStaffJob;
@@ -147,7 +148,11 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
             pool.clone(),
         ))),
         Arc::new(AssignmentExpiryJob::new(
-            PgAuthzEpochs::new(app_pool),
+            PgAuthzEpochs::new(app_pool.clone()),
+            DragonflyPublisher::new(dragonfly.clone()),
+        )),
+        Arc::new(AutoSubmitJob::new(
+            PgExpiredExams::new(app_pool),
             DragonflyPublisher::new(dragonfly),
         )),
         Arc::new(ImportStudentsJob::new(import_students)),

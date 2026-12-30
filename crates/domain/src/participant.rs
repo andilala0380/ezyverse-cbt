@@ -72,6 +72,10 @@ impl MonitorStatus {
     }
 }
 
+/// `exam_force_submits.reason` dan `reason` di `force_submitted`: dikumpulkan sistem karena waktunya
+/// habis (ADR-0031, Q-171).
+pub const TIME_OVER: &str = "time_over";
+
 /// Pelaku perpindahan status (`participant_status_history.actor_type`/`actor_id`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParticipantActor {

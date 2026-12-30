@@ -1,5 +1,5 @@
 // Tindakan pengawas di semua halaman siswa (PRD STU-11, AC-05, 7.3; FE §10.4; Q-169 a): teguran, ujian
-// dikumpulkan, blokir dibuka, dan ujian dibuka kembali. Dialognya tampil satu per satu menurut urutan
+// dikumpulkan (juga oleh sistem, Q-171 a), blokir dibuka, dan ujian dibuka kembali. Dialognya tampil satu per satu menurut urutan
 // kedatangan. Tambahan waktu ditangani halaman pengerjaan, yang memegang tenggatnya.
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +19,8 @@ import { useAcknowledgeWarning } from "./use-acknowledge";
 
 type Notice =
   | { kind: "warning"; examId: string; warning: ProctorWarning }
-  | { kind: "collected" | "unblocked" | "reopened"; examId: string };
+  | { kind: "collected"; examId: string; timeOver: boolean }
+  | { kind: "unblocked" | "reopened"; examId: string };
 
 export function ProctorNotices({ timeZone, children }: { timeZone?: string; children: ReactNode }) {
   const [queue, setQueue] = useState<Notice[]>([]);
@@ -72,22 +73,22 @@ export function ProctorNotices({ timeZone, children }: { timeZone?: string; chil
     (raw) => {
       const event = proctorEvent(raw);
       if (!event) return;
-      const { type, examId } = event;
-      if (type === "proctor_warning") {
+      const { examId } = event;
+      if (event.type === "proctor_warning") {
         receive(examId, [event.warning]);
         return;
       }
       refreshList();
-      if (type === "time_extension") return;
+      if (event.type === "time_extension") return;
       const working = matchPath("/exam/:id/kerjakan", pathname)?.params.id;
-      if (type === "force_submitted") {
-        announce({ kind: "collected", examId });
+      if (event.type === "force_submitted") {
+        announce({ kind: "collected", examId, timeOver: event.timeOver });
         // Siswa yang sedang mengerjakan ujian lain tidak dipindahkan.
         if (working === undefined || working === examId) {
           void navigate(`/exam/${examId}/hasil`, { replace: true });
         }
       } else if (working === undefined) {
-        announce({ kind: type, examId });
+        announce({ kind: event.type, examId });
       }
     },
     // Event yang terlewat selama terputus; sambungan pertama tidak perlu, daftarnya baru dimuat.
@@ -121,7 +122,12 @@ export function ProctorNotices({ timeZone, children }: { timeZone?: string; chil
         />
       ) : null}
       {current?.kind === "collected" ? (
-        <CollectedDialog key={current.examId} title={title} onClose={close} />
+        <CollectedDialog
+          key={current.examId}
+          title={title}
+          timeOver={current.timeOver}
+          onClose={close}
+        />
       ) : null}
       {current?.kind === "unblocked" || current?.kind === "reopened" ? (
         <ResumeDialog

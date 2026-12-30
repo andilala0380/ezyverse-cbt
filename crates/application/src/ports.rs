@@ -4,6 +4,7 @@ pub mod access;
 pub mod archive;
 pub mod audit;
 pub mod authz;
+pub mod auto_submit;
 pub mod devices;
 pub mod exams;
 pub mod identity;

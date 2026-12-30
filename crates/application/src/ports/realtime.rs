@@ -8,7 +8,7 @@ use domain::anticheat::{IndicatorKind, ViolationKind};
 use domain::device::DeviceEventKind;
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
-use domain::participant::{MonitorStatus, ParticipantId};
+use domain::participant::{MonitorStatus, ParticipantId, TIME_OVER};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use domain::warning::WarningId;
@@ -55,9 +55,9 @@ pub enum AuthzAudience {
     User(UserId),
 }
 
-/// Penerima `violation` (PRD 7.3): staf ujian dan staf tenant.
+/// Penerima `violation` dan `system_notice` (PRD 7.3): staf ujian dan staf tenant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViolationAudience {
+pub enum StaffAudience {
     ExamStaff,
     Staff,
 }
@@ -111,7 +111,7 @@ pub enum Event {
     /// Pelanggaran tercatat beserta strike sesudahnya (PRD 7.3; Q-134), dikirim sekali per
     /// penerima.
     Violation {
-        audience: ViolationAudience,
+        audience: StaffAudience,
         exam: ExamId,
         participant: ParticipantId,
         student: StudentId,
@@ -156,7 +156,20 @@ pub enum Event {
     /// Ujian siswa `user` dibuka kembali (PRC-06; ADR-0030).
     Reopened { user: UserId, exam: ExamId },
     /// Ujian siswa `user` dikumpulkan staf atau sistem (PRC-07, PRC-10; ADR-0031).
-    ForceSubmitted { user: UserId, exam: ExamId },
+    ForceSubmitted {
+        user: UserId,
+        exam: ExamId,
+        /// Oleh sistem karena waktunya habis (Q-171).
+        time_over: bool,
+    },
+    /// `count` peserta `exam` dikumpulkan otomatis dalam satu putaran (PRC-10, NTF-04; Q-171),
+    /// dikirim sekali per penerima.
+    AutoSubmitted {
+        audience: StaffAudience,
+        exam: ExamId,
+        exam_title: String,
+        count: u32,
+    },
     /// Siswa `user` dikeluarkan dari ujian (PRC-08; ADR-0031). Diterbitkan sebelum
     /// [`Self::ForceLogout`], yang menutup koneksinya.
     Kicked { user: UserId, exam: ExamId },
@@ -198,6 +211,7 @@ impl Event {
             Self::Unblocked { .. } => "unblocked",
             Self::Reopened { .. } => "reopened",
             Self::ForceSubmitted { .. } => "force_submitted",
+            Self::AutoSubmitted { .. } => "system_notice",
             Self::Kicked { .. } => "kick",
             Self::ExamJoined { .. } => "exam_joined",
         }
@@ -227,7 +241,12 @@ impl Event {
             Self::ParticipantStatus { exam, .. }
             | Self::ParticipantProgress { exam, .. }
             | Self::Violation {
-                audience: ViolationAudience::ExamStaff,
+                audience: StaffAudience::ExamStaff,
+                exam,
+                ..
+            }
+            | Self::AutoSubmitted {
+                audience: StaffAudience::ExamStaff,
                 exam,
                 ..
             }
@@ -237,7 +256,11 @@ impl Event {
             }
             | Self::DeviceDecided { exam } => format!("exam:{exam}:staff"),
             Self::Violation {
-                audience: ViolationAudience::Staff,
+                audience: StaffAudience::Staff,
+                ..
+            }
+            | Self::AutoSubmitted {
+                audience: StaffAudience::Staff,
                 ..
             }
             | Self::Device { exam: None, .. } => "staff".to_owned(),
@@ -351,9 +374,25 @@ impl Event {
                 "minutes": minutes,
                 "reason": reason,
             }),
+            Self::ForceSubmitted {
+                exam, time_over, ..
+            } => json!({
+                "exam_id": exam.to_string(),
+                "reason": time_over.then_some(TIME_OVER),
+            }),
+            Self::AutoSubmitted {
+                exam,
+                exam_title,
+                count,
+                ..
+            } => json!({
+                "kind": "auto_submit",
+                "exam_id": exam.to_string(),
+                "exam_title": exam_title,
+                "count": count,
+            }),
             Self::Unblocked { exam, .. }
             | Self::Reopened { exam, .. }
-            | Self::ForceSubmitted { exam, .. }
             | Self::Kicked { exam, .. } => {
                 json!({ "exam_id": exam.to_string() })
             }

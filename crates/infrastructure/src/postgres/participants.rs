@@ -40,7 +40,7 @@ use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::participant::{
     Begin, OrderSource, ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus,
-    begin, build_order, transition,
+    TIME_OVER, begin, build_order, transition,
 };
 use domain::question_bank::{QuestionId, QuestionPartId, QuestionType};
 use domain::student::StudentId;
@@ -502,7 +502,7 @@ pub(super) async fn apply(
             Uuid::now_v7(),
             actor_id,
             from.as_str(),
-            (event == ParticipantEvent::AutoSubmit).then_some("time_over"),
+            (event == ParticipantEvent::AutoSubmit).then_some(TIME_OVER),
         )
         .execute(&mut *conn)
         .await

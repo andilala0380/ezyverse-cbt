@@ -54,6 +54,8 @@
     "collected": {
       "close": "Tutup",
       "description": "Jawaban yang sudah tersimpan dinilai, dan ujian ini tidak dapat dilanjutkan.",
+      "time_over_description": "Jawaban yang sudah tersimpan dikumpulkan otomatis oleh sistem dan dinilai.",
+      "time_over_title": "Waktu ujian habis",
       "title": "Ujian dikumpulkan oleh pengawas"
     },
     "later": "Nanti",

@@ -76,17 +76,33 @@ export function ProctorWarningModal({
   );
 }
 
-/** Ujian dikumpulkan pengawas; halaman hasil sudah terbuka di belakangnya. */
-export function CollectedDialog({ title, onClose }: { title?: string; onClose: () => void }) {
+/** Ujian dikumpulkan pengawas, atau sistem bila `timeOver`; halaman hasil sudah terbuka di belakangnya. */
+export function CollectedDialog({
+  title,
+  timeOver,
+  onClose,
+}: {
+  title?: string;
+  timeOver: boolean;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   useEffect(() => playChime(CHIMES), []);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent role="alertdialog" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{t("student_exams.proctor.collected.title")}</DialogTitle>
+          <DialogTitle>
+            {timeOver
+              ? t("student_exams.proctor.collected.time_over_title")
+              : t("student_exams.proctor.collected.title")}
+          </DialogTitle>
           {title ? <p className="font-semibold">{title}</p> : null}
-          <DialogDescription>{t("student_exams.proctor.collected.description")}</DialogDescription>
+          <DialogDescription>
+            {timeOver
+              ? t("student_exams.proctor.collected.time_over_description")
+              : t("student_exams.proctor.collected.description")}
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button onClick={onClose}>{t("student_exams.proctor.collected.close")}</Button>
