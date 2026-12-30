@@ -443,6 +443,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/participants/{pid}/force-submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Paksa Kumpul* (PRC-07): ujian ditutup dan dinilai dari jawaban yang sudah tersimpan di server. */
+        post: operations["force_submit_participant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exams/{id}/participants/{pid}/kick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Keluarkan* (PRC-08): semua perangkat siswa diputus. Waktu, jawaban, dan strike tidak berubah. */
+        post: operations["kick_participant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/exams/{id}/participants/{pid}/reopen": {
         parameters: {
             query?: never;
@@ -2216,6 +2250,11 @@ export interface components {
             student_id: string;
             username: string;
         };
+        MovedParticipant: {
+            participant_id: string;
+            /** @description Status sesudah tindakan: `berlangsung`, `selesai`, atau `terjadwal`. */
+            status: string;
+        };
         /** @description Satu paket soal. */
         PackageResponse: {
             /**
@@ -2714,11 +2753,6 @@ export interface components {
              * @default 0
              */
             minutes?: number;
-        };
-        ResumedParticipant: {
-            participant_id: string;
-            /** @description Selalu `berlangsung`. */
-            status: string;
         };
         /** @description Satu soal seperti di paper peserta, ditambah jawaban dan hasilnya. */
         ReviewedQuestionResponse: components["schemas"]["PaperQuestionResponse"] & {
@@ -4681,6 +4715,74 @@ export interface operations {
             };
         };
     };
+    force_submit_participant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description ID peserta (`participant_id`). */
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Peserta `selesai`, dicatat dengan pelakunya; siswanya menerima `force_submitted`. Jawaban yang belum terkirim dari perangkatnya tidak ikut dinilai. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedParticipant"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:force_submit` atas peserta ini; `not_found` (`exam`, `participant`); `invalid_transition` (`details.status`) bila peserta tidak `berlangsung` atau `diblokir`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    kick_participant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description ID peserta (`participant_id`). */
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Peserta kembali `terjadwal`; siswanya menerima `kick`, lalu `force_logout` untuk tiap sesinya. Jawaban yang tertunda di perangkatnya masih diterima selama 5 detik. Ia melanjutkan lewat `POST /student/exams/{id}/start` dengan waktu yang terus berjalan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedParticipant"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:kick` atas peserta ini; `not_found` (`exam`, `participant`); `invalid_transition` (`details.status`) bila peserta tidak `berlangsung` atau `diblokir`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     reopen_participant: {
         parameters: {
             query?: never;
@@ -4705,7 +4807,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ResumedParticipant"];
+                    "application/json": components["schemas"]["MovedParticipant"];
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `participants:reopen` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`minutes`: `invalid`); `invalid_transition` (`details.status`) bila peserta belum `selesai`; `no_time_left` bila sisa waktu sesudah ditambah tidak lebih dari 30 detik, dengan `details.needed_minutes` = `minutes` terkecil yang cukup (bisa melebihi 120); `exam_not_open` bila siswa tidak punya sesi di ujian ini. */
@@ -4739,7 +4841,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ResumedParticipant"];
+                    "application/json": components["schemas"]["MovedParticipant"];
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `participants:unblock` atas peserta ini; `not_found` (`exam`, `participant`); `invalid_transition` (`details.status`) bila peserta tidak `diblokir`. */

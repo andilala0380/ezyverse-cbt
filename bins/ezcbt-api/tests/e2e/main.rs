@@ -16,6 +16,7 @@ mod device_requests;
 mod exam_channels;
 mod exams;
 mod extend_time;
+mod force_submit_kick;
 mod media;
 mod media_download;
 mod monitoring;

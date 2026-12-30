@@ -377,7 +377,7 @@ pub fn app(deps: Deps<'_>) -> App {
         ManageDevices::new(
             PgExams::new(pool.clone()),
             PgDeviceRequests::new(pool.clone()),
-            student_sessions,
+            student_sessions.clone(),
             DragonflyPublisher::new(dragonfly.clone()),
             Arc::clone(&authorizer),
         ),
@@ -396,6 +396,7 @@ pub fn app(deps: Deps<'_>) -> App {
         ProctorParticipants::new(
             PgExams::new(pool.clone()),
             PgProctoring::new(pool.clone()),
+            student_sessions,
             DragonflyPublisher::new(dragonfly.clone()),
             Arc::clone(&authorizer),
         ),

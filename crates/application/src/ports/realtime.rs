@@ -155,6 +155,11 @@ pub enum Event {
     Unblocked { user: UserId, exam: ExamId },
     /// Ujian siswa `user` dibuka kembali (PRC-06; ADR-0030).
     Reopened { user: UserId, exam: ExamId },
+    /// Ujian siswa `user` dikumpulkan staf atau sistem (PRC-07, PRC-10; ADR-0031).
+    ForceSubmitted { user: UserId, exam: ExamId },
+    /// Siswa `user` dikeluarkan dari ujian (PRC-08; ADR-0031). Diterbitkan sebelum
+    /// [`Self::ForceLogout`], yang menutup koneksinya.
+    Kicked { user: UserId, exam: ExamId },
     /// `user` memulai atau melanjutkan `exam` (ADR-0023): node pemegang soketnya mengikutkannya ke
     /// `exam:{eid}:students`. Hanya antar node, tidak pernah diteruskan ke klien.
     ExamJoined { user: UserId, exam: ExamId },
@@ -192,6 +197,8 @@ impl Event {
             Self::TimeExtension { .. } => "time_extension",
             Self::Unblocked { .. } => "unblocked",
             Self::Reopened { .. } => "reopened",
+            Self::ForceSubmitted { .. } => "force_submitted",
+            Self::Kicked { .. } => "kick",
             Self::ExamJoined { .. } => "exam_joined",
         }
     }
@@ -209,6 +216,8 @@ impl Event {
             | Self::ProctorWarning { user, .. }
             | Self::Unblocked { user, .. }
             | Self::Reopened { user, .. }
+            | Self::ForceSubmitted { user, .. }
+            | Self::Kicked { user, .. }
             | Self::TimeExtension {
                 user: Some(user), ..
             } => format!("user:{user}"),
@@ -342,7 +351,10 @@ impl Event {
                 "minutes": minutes,
                 "reason": reason,
             }),
-            Self::Unblocked { exam, .. } | Self::Reopened { exam, .. } => {
+            Self::Unblocked { exam, .. }
+            | Self::Reopened { exam, .. }
+            | Self::ForceSubmitted { exam, .. }
+            | Self::Kicked { exam, .. } => {
                 json!({ "exam_id": exam.to_string() })
             }
             Self::ExamJoined { user, exam } => json!({

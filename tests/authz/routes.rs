@@ -479,6 +479,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("participants:reopen"),
     ),
     (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/participants/{pid}/force-submit",
+        Expect::Perm("participants:force_submit"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/participants/{pid}/kick",
+        Expect::Perm("participants:kick"),
+    ),
+    (
         Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
@@ -1380,6 +1390,27 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        (Verb::Post, "/api/v1/admin/exams/{id}/participants/{pid}/force-submit") => {
+            let exam = running_exam(env, who).await;
+            let participant = running_participant(env, &exam).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exams/{exam}/participants/{participant}/force-submit"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/exams/{id}/participants/{pid}/kick") => {
+            let package = insert_package(env, None).await;
+            let exam = insert_exam(env, &package).await;
+            let participant = other_participant(env, &exam).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exams/{exam}/participants/{participant}/kick"),
+                access,
+            )))
+            .await
+        }
         // Permintaan yang tidak ada dilewati, bukan galat.
         (Verb::Post, "/api/v1/admin/exams/{id}/device-requests/decide") => {
             let id = insert_package(env, who).await;
@@ -1774,6 +1805,22 @@ async fn running_participant(env: &Env, exam: &str) -> String {
     .await
     .expect("peserta");
     participant.unwrap_or_default()
+}
+
+/// Peserta `berlangsung` milik siswa lain, karena Keluarkan mencabut semua sesi pesertanya.
+async fn other_participant(env: &Env, exam: &str) -> String {
+    let student = insert_student(env).await;
+    sqlx::query_scalar(
+        "INSERT INTO exam_participants (tenant_id, id, exam_id, student_id, status, started_at)
+         VALUES ($1::uuid, gen_random_uuid(), $2::uuid, $3::uuid, 'berlangsung', now())
+         RETURNING id::text",
+    )
+    .bind(A)
+    .bind(exam)
+    .bind(student)
+    .fetch_one(&mut env.superuser().await)
+    .await
+    .expect("peserta lain")
 }
 
 /// Soal uraian di paket ujian itu dan di paper semua pesertanya.
