@@ -17,6 +17,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 
 import { permitted, type Action } from "../actions";
 import type { Participant } from "../api";
+import { BulkActions, type BulkChoice } from "../components/BulkActions";
 import { ParticipantCards } from "../components/ParticipantCards";
 import { ParticipantTable } from "../components/ParticipantTable";
 import { StatusCards } from "../components/StatusCards";
@@ -26,6 +27,10 @@ import { classOptions, select, type Filters, type Roster } from "../roster";
 // Dimuat saat dialog pertama kali dibuka.
 const AnswersDialog = lazy(() => import("../components/AnswersDialog"));
 const ActionDialog = lazy(() => import("../components/ActionDialog"));
+const BulkDialog = lazy(() => import("../components/BulkDialog"));
+const ExtendAllDialog = lazy(() =>
+  import("../components/ActionDialog").then((module) => ({ default: module.ExtendAllDialog })),
+);
 
 const NO_FILTERS: Filters = { status: null, classId: null, search: "" };
 const VIEWS = ["cards", "table"] as const;
@@ -89,6 +94,17 @@ function Participants({
       document.querySelector<HTMLElement>(`[data-actions-of="${student}"]`)?.focus(),
     );
   };
+  const [bulk, setBulk] = useState<BulkChoice | null>(null);
+  const closeBulk = () => {
+    setBulk(null);
+    // *Buka Semua Blokir* hilang bila tidak ada lagi yang diblokir; fokus ke kartu yang dipilih.
+    requestAnimationFrame(() =>
+      (
+        document.querySelector<HTMLElement>(`[data-bulk="${bulk}"]`) ??
+        document.querySelector<HTMLElement>("[data-status-cards] [aria-pressed=true]")
+      )?.focus(),
+    );
+  };
   const pager = useCursorPager();
   const { rows, summary } = select(roster.participants, filters);
   const page = pageLocally(rows, pager);
@@ -125,6 +141,12 @@ function Participants({
         summary={summary}
         selected={filters.status}
         onSelect={(status) => filter({ status })}
+      />
+      <BulkActions
+        allowed={allowed}
+        blocked={roster.participants.filter((row) => row.status === "diblokir").length}
+        status={filters.status}
+        onChoose={setBulk}
       />
       <div className="flex flex-wrap items-center gap-3">
         <Input
@@ -184,6 +206,27 @@ function Participants({
             onClose={closeAction}
             onChanged={reload}
           />
+        </Suspense>
+      ) : null}
+      {bulk ? (
+        <Suspense fallback={null}>
+          {bulk === "extend_time" ? (
+            <ExtendAllDialog
+              exam={exam}
+              participants={roster.participants}
+              onClose={closeBulk}
+              onChanged={reload}
+            />
+          ) : (
+            <BulkDialog
+              exam={exam}
+              action={bulk}
+              participants={roster.participants}
+              strikeLimit={roster.strikeLimit}
+              onClose={closeBulk}
+              onChanged={reload}
+            />
+          )}
         </Suspense>
       ) : null}
     </>

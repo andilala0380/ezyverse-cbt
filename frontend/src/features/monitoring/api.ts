@@ -44,16 +44,22 @@ export async function warn(exam: string, participant: string, message: string): 
   });
 }
 
+/** Peserta yang ditindak dan yang dilewati beserta alasannya (PRD 9). */
+export type Outcome = components["schemas"]["BulkParticipantsResponse"];
+
+/** `participant` `null` = semua siswa di sesi yang sedang berjalan. */
 export async function extendTime(
   exam: string,
-  participant: string,
+  participant: string | null,
   body: { minutes: number; reason: string | null },
   key: string,
-): Promise<void> {
-  await api.POST("/api/v1/admin/exams/{id}/extend-time", {
+): Promise<Outcome> {
+  const { data } = await api.POST("/api/v1/admin/exams/{id}/extend-time", {
     params: { path: { id: exam }, header: { "Idempotency-Key": key } },
-    body: { participant_id: participant, ...body },
+    body: { ...(participant === null ? { all: true } : { participant_id: participant }), ...body },
   });
+  if (!data) throw new Error("respons kosong");
+  return data;
 }
 
 export async function reopen(exam: string, participant: string, minutes: number): Promise<void> {
@@ -73,6 +79,24 @@ export async function forceSubmit(exam: string, participant: string): Promise<vo
   await api.POST("/api/v1/admin/exams/{id}/participants/{pid}/force-submit", {
     params: at(exam, participant),
   });
+}
+
+export async function unblockAll(exam: string, ids: string[], key: string): Promise<Outcome> {
+  const { data } = await api.POST("/api/v1/admin/exams/{id}/participants/unblock-all", {
+    params: { path: { id: exam }, header: { "Idempotency-Key": key } },
+    body: { participant_ids: ids },
+  });
+  if (!data) throw new Error("respons kosong");
+  return data;
+}
+
+export async function forceSubmitAll(exam: string, ids: string[], key: string): Promise<Outcome> {
+  const { data } = await api.POST("/api/v1/admin/exams/{id}/participants/force-submit-all", {
+    params: { path: { id: exam }, header: { "Idempotency-Key": key } },
+    body: { participant_ids: ids },
+  });
+  if (!data) throw new Error("respons kosong");
+  return data;
 }
 
 export async function kick(exam: string, participant: string): Promise<void> {

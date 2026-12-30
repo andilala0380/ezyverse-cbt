@@ -31,6 +31,7 @@ export function StatusCards({
     <div
       role="group"
       aria-label={t("monitoring.status_group")}
+      data-status-cards
       className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6"
     >
       {CARDS.map((name) => {

@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   unblock: vi.fn(),
   forceSubmit: vi.fn(),
   kick: vi.fn(),
+  unblockAll: vi.fn(),
+  forceSubmitAll: vi.fn(),
 }));
 vi.mock("../api", () => api);
 
@@ -237,6 +239,50 @@ describe("MonitoringPage (PRD PRC-01)", () => {
         screen.getByRole("button", { name: "Aksi Budi Santoso" }),
       ),
     );
+    page.socket.stop();
+  });
+
+  it("tindakan massal mengikuti izin, kartu, dan peserta yang diblokir", async () => {
+    const bulk = () =>
+      screen
+        .queryByRole("group", { name: "Tindakan untuk banyak siswa" })
+        ?.textContent?.replace(/\)(?=\S)/g, ") ");
+    const blocked = { ...BUDI, status: "diblokir", strikes: 5 };
+    api.listParticipants.mockResolvedValue(sampleResponse([ANI, blocked]));
+    api.unblockAll.mockResolvedValue({ processed: ["p2"], skipped: [] });
+    const page = setup();
+    await waitFor(() => expect(names()).toHaveLength(2));
+    expect(bulk()).toBeUndefined();
+    act(() =>
+      useSession
+        .getState()
+        .setPermissions([
+          "participants:extend_time",
+          "participants:unblock",
+          "participants:force_submit",
+        ]),
+    );
+    expect(bulk()).toBe("Tambah Waktu SemuaBuka Semua Blokir (1)");
+    await page.subscribe();
+
+    fireEvent.click(screen.getByRole("button", { name: "Buka Semua Blokir (1)" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Buka semua blokir" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Saya yakin/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Buka Blokir" }));
+    await screen.findByText("Blokir 1 siswa dibuka.");
+    await page.emit("participant_status", {
+      student_id: "s2",
+      participant_id: "p2",
+      status: "berlangsung",
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Tutup" }).at(-1) as HTMLElement);
+    // Tombolnya sudah tidak ada: fokus ke kartu yang sedang dipilih.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Total Peserta/ })),
+    );
+    expect(bulk()).toBe("Tambah Waktu Semua");
+    fireEvent.click(screen.getByRole("button", { name: /^Sedang Ujian/ }));
+    expect(bulk()).toBe("Tambah Waktu SemuaPaksa Kumpul Massal");
     page.socket.stop();
   });
 

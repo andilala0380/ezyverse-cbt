@@ -30,6 +30,45 @@ export type BulkActionTexts = {
   resultSummary: (result: { processed: number; skipped: number }) => string;
 };
 
+/** Isi dialog sesudah aksi massal: ringkasan, lalu yang dilewati beserta alasannya (PRD 9). */
+export function BulkResultView({
+  title,
+  summary,
+  skipped,
+  onClose,
+}: {
+  title: string;
+  summary: string;
+  skipped: readonly { id: string; label: string; message: string }[];
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{summary}</DialogDescription>
+      </DialogHeader>
+      {skipped.length ? (
+        <ul
+          aria-label={t("common.bulk.skipped_list")}
+          className="max-h-60 overflow-y-auto rounded-md border border-border text-sm"
+        >
+          {skipped.map((skip) => (
+            <li key={skip.id} className="border-b border-border px-3 py-2 last:border-0">
+              <span className="font-medium text-foreground">{skip.label}</span>
+              <span className="block text-xs text-destructive">{skip.message}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <DialogFooter>
+        <Button onClick={onClose}>{t("common.actions.close")}</Button>
+      </DialogFooter>
+    </>
+  );
+}
+
 export function BulkActionDialog({
   items,
   texts,
@@ -75,33 +114,15 @@ export function BulkActionDialog({
     <Dialog open onOpenChange={(next) => !next && !running && onClose()}>
       <DialogContent role="alertdialog">
         {result ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>{texts.resultTitle}</DialogTitle>
-              <DialogDescription>
-                {texts.resultSummary({
-                  processed: result.processed.length,
-                  skipped: result.skipped.length,
-                })}
-              </DialogDescription>
-            </DialogHeader>
-            {result.skipped.length ? (
-              <ul
-                aria-label={t("common.bulk.skipped_list")}
-                className="max-h-60 overflow-y-auto rounded-md border border-border text-sm"
-              >
-                {result.skipped.map((skip) => (
-                  <li key={skip.id} className="border-b border-border px-3 py-2 last:border-0">
-                    <span className="font-medium text-foreground">{labels.get(skip.id)}</span>
-                    <span className="block text-xs text-destructive">{skip.message}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <DialogFooter>
-              <Button onClick={onClose}>{t("common.actions.close")}</Button>
-            </DialogFooter>
-          </>
+          <BulkResultView
+            title={texts.resultTitle}
+            summary={texts.resultSummary({
+              processed: result.processed.length,
+              skipped: result.skipped.length,
+            })}
+            skipped={result.skipped.map((skip) => ({ ...skip, label: labels.get(skip.id) ?? "" }))}
+            onClose={onClose}
+          />
         ) : (
           <>
             <DialogHeader>
