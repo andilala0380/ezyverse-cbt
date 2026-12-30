@@ -1833,3 +1833,16 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (b), tetapi strike juga dihitung ulang bila siswa dikumpulkan saat sedang diblokir. Siswa yang mengumpulkan sendiri dengan 3 dari 5 strike melanjutkan dengan 3 strike.
 - Catatan: di semua opsi, `reopen` menerima `{minutes?}` 0–120 (pilihan +5/+10/+15/+30 hanya tombol bantu); waktu dianggap cukup bila sisa menurut tenggat peserta **dan** jendela sesi, setelah ditambah, lebih dari 30 detik; `no_time_left` menyertakan `details.needed_minutes`. Tambahan dan perpindahan status dicatat dalam satu transaksi. Buka Blokir tidak memeriksa sisa waktu, seperti v1.6. Izinnya `participants:unblock` dan `participants:reopen` pada peserta, yang dipegang Proktor dan peran di atasnya.
 - Jawaban: (a) — pemilik produk, 2026-12-30.
+
+## Q-168 · ANSWERED · 2026-12-30
+- Tugas: F2-03.4; memengaruhi F2-03.6 (layar siswa), F2-04.1 (`force-submit-all`), F2-06.1 (kumpul otomatis)
+- Dokumen: PRD STU-06 ("perangkat yang dikeluarkan mengirim dulu (maks. 3 detik)"), PRC-07, PRC-08, PRC-12, 7.3; FE §8 (`kick`: "kirim antrean jawaban tertunda (maks. 3 detik)"); ADR-0016; Q-130 (`kick` mengembalikan status ke `terjadwal`), Q-145 (jawaban hanya diterima saat `berlangsung`), Q-146
+- Pertanyaan: Apa yang terjadi pada jawaban yang belum terkirim dari perangkat siswa saat pengawas menekan *Keluarkan* atau *Paksa Kumpul*? STU-06 dan FE §8 meminta perangkat yang dikeluarkan mengirimnya dulu, tetapi pada saat itu statusnya sudah `terjadwal`, sehingga Q-145 menolak kirimannya. Untuk *Paksa Kumpul* tidak ada dokumen yang mengaturnya.
+- Fakta v1.6: *Keluarkan* langsung menutup halaman ujian; jawaban yang belum terkirim hilang. *Paksa Kumpul* menilai jawaban yang sudah tersimpan di server.
+- Dampak bila salah: jawaban terakhir siswa hilang tanpa pemberitahuan; atau jawaban masih berubah sesudah nilainya dihitung.
+- Opsi yang terlihat:
+  - (a) **Keluarkan** memberi kelonggaran 5 detik, sama dengan ADR-0016: kiriman terakhir dari perangkat yang baru dikeluarkan tetap disimpan walaupun statusnya sudah `terjadwal`. **Paksa Kumpul** langsung menutup ujian dan menilai jawaban yang sudah tersimpan di server, seperti v1.6.
+  - (b) Seperti (a), dan *Paksa Kumpul* juga menerima kiriman terakhir selama 5 detik, lalu nilainya dihitung ulang.
+  - (c) Tanpa kelonggaran untuk keduanya, seperti v1.6. STU-06 dan FE §8 diubah lewat ADR.
+- Catatan: di semua opsi, keduanya hanya untuk peserta `berlangsung` atau `diblokir` (Q-130); selain itu `invalid_transition`. Siswa yang dikeluarkan sebelum mulai memakai *Keluarkan sesi lama* (AUTH-07). *Keluarkan* tidak menghentikan waktu dan tidak mengembalikan strike ke 0, seperti v1.6; siswa masuk lagi lewat *Mulai* dan melanjutkan jawabannya. *Paksa Kumpul* staf dicatat di `exam_force_submits` tanpa alasan, dan setiap pemakaiannya masuk log keputusan izin sensitif (PRD 3.3).
+- Jawaban: (a) — pemilik produk, 2026-12-30.
