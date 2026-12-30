@@ -23,6 +23,8 @@
 //!   peserta harus `berlangsung`. `created_at` diisi `clock_timestamp()` sesudah kunci didapat,
 //!   sehingga laporan yang menunggu di belakang Buka blokir tercatat sesudah `strike_reset_at`.
 //!   Strike mencapai batas tenant → `block` oleh sistem dalam transaksi yang sama.
+//! - **Buka blokir dan Buka Kembali** (Q-167, ADR-0030) menghitung strike ulang dari 0 dan menandai
+//!   pelanggarannya: penyebab blokir `unblocked_at/by`, atau semua yang tersisa `resolved_at/by`.
 
 use application::ports::job_runs::{IdempotentRequest, Replay};
 use application::ports::participants::{
@@ -376,14 +378,14 @@ impl ParticipantStore for PgParticipants {
 }
 
 /// Baris peserta yang dikunci `FOR UPDATE`.
-struct Locked {
-    status: ParticipantStatus,
-    started_at: Option<OffsetDateTime>,
+pub(super) struct Locked {
+    pub(super) status: ParticipantStatus,
+    pub(super) started_at: Option<OffsetDateTime>,
     strike_reset_at: Option<OffsetDateTime>,
-    exam: Uuid,
+    pub(super) exam: Uuid,
 }
 
-async fn lock(
+pub(super) async fn lock(
     conn: &mut PgConnection,
     tenant: TenantId,
     participant: ParticipantId,
@@ -432,14 +434,15 @@ fn stored_submission(response: &Value) -> Result<Submission, ParticipantPortErro
 }
 
 /// Kolom peserta sesudah perpindahan.
-struct Applied {
+pub(super) struct Applied {
     started_at: Option<OffsetDateTime>,
     finished_at: Option<OffsetDateTime>,
     final_score: Option<f64>,
 }
 
-/// Menulis perpindahan `from` → `to` beserta kolom waktu, nilai bila `selesai`, dan jejaknya.
-async fn apply(
+/// Menulis perpindahan `from` → `to` beserta kolom waktu, nilai bila `selesai`, penanda
+/// pelanggaran, dan jejaknya.
+pub(super) async fn apply(
     conn: &mut PgConnection,
     tenant: TenantId,
     participant: ParticipantId,
@@ -463,7 +466,7 @@ async fn apply(
                 started_at = CASE WHEN $4 = 'start' THEN COALESCE(started_at, now())
                                   ELSE started_at END,
                 finished_at = CASE WHEN $3 = 'selesai' THEN now() END,
-                strike_reset_at = CASE WHEN $4 = 'unblock' THEN now()
+                strike_reset_at = CASE WHEN $4 IN ('unblock', 'reopen') THEN clock_timestamp()
                                        ELSE strike_reset_at END,
                 final_score = $5,
                 updated_at = now()
@@ -482,6 +485,9 @@ async fn apply(
         ParticipantActor::User(user) => ("user", Some(user.as_uuid())),
         ParticipantActor::System => ("system", None),
     };
+    if let Some(by) = actor_id {
+        mark_violations(&mut *conn, tenant, participant, event, by).await?;
+    }
     sqlx::query!(
         "INSERT INTO participant_status_history
              (tenant_id, id, participant_id, from_status, to_status, event, actor_type, actor_id)
@@ -499,6 +505,44 @@ async fn apply(
     .await
     .map_err(port)?;
     Ok(applied)
+}
+
+/// Menandai pelanggaran yang diampuni `by` lewat `event` (AC-03, ADR-0030).
+async fn mark_violations(
+    conn: &mut PgConnection,
+    tenant: TenantId,
+    participant: ParticipantId,
+    event: ParticipantEvent,
+    by: Uuid,
+) -> Result<(), ParticipantPortError> {
+    let marked = match event {
+        // Penyebab blokir = pelanggaran terakhir: peserta yang diblokir tidak bisa mencatat lagi.
+        ParticipantEvent::Unblock => sqlx::query!(
+            "UPDATE exam_violations
+                SET unblocked_at = clock_timestamp(), unblocked_by = $3
+              WHERE tenant_id = $1
+                AND (created_at, id) = (
+                    SELECT v.created_at, v.id FROM exam_violations v
+                     WHERE v.tenant_id = $1 AND v.participant_id = $2
+                       AND v.unblocked_at IS NULL AND v.resolved_at IS NULL
+                     ORDER BY v.created_at DESC, v.id DESC
+                     LIMIT 1)",
+            tenant.as_uuid(),
+            participant.as_uuid(),
+            by,
+        ),
+        ParticipantEvent::Reopen => sqlx::query!(
+            "UPDATE exam_violations
+                SET resolved_at = clock_timestamp(), resolved_by = $3
+              WHERE tenant_id = $1 AND participant_id = $2 AND resolved_at IS NULL",
+            tenant.as_uuid(),
+            participant.as_uuid(),
+            by,
+        ),
+        _ => return Ok(()),
+    };
+    marked.execute(conn).await.map_err(port)?;
+    Ok(())
 }
 
 /// Urutan soal dan opsi peserta, bila belum ada (Q-131). Dipanggil dengan baris peserta terkunci,

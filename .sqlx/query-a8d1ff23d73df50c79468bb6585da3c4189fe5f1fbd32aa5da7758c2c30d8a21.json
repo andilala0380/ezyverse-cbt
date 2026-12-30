@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exam_violations\n                SET unblocked_at = clock_timestamp(), unblocked_by = $3\n              WHERE tenant_id = $1\n                AND (created_at, id) = (\n                    SELECT v.created_at, v.id FROM exam_violations v\n                     WHERE v.tenant_id = $1 AND v.participant_id = $2\n                       AND v.unblocked_at IS NULL AND v.resolved_at IS NULL\n                     ORDER BY v.created_at DESC, v.id DESC\n                     LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a8d1ff23d73df50c79468bb6585da3c4189fe5f1fbd32aa5da7758c2c30d8a21"
+}

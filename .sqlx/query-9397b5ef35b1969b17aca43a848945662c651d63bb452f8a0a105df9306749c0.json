@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE exam_participants\n            SET status = $3,\n                started_at = CASE WHEN $4 = 'start' THEN COALESCE(started_at, now())\n                                  ELSE started_at END,\n                finished_at = CASE WHEN $3 = 'selesai' THEN now() END,\n                strike_reset_at = CASE WHEN $4 = 'unblock' THEN now()\n                                       ELSE strike_reset_at END,\n                final_score = $5,\n                updated_at = now()\n          WHERE tenant_id = $1 AND id = $2\n         RETURNING started_at, finished_at, final_score",
+  "query": "UPDATE exam_participants\n            SET status = $3,\n                started_at = CASE WHEN $4 = 'start' THEN COALESCE(started_at, now())\n                                  ELSE started_at END,\n                finished_at = CASE WHEN $3 = 'selesai' THEN now() END,\n                strike_reset_at = CASE WHEN $4 IN ('unblock', 'reopen') THEN clock_timestamp()\n                                       ELSE strike_reset_at END,\n                final_score = $5,\n                updated_at = now()\n          WHERE tenant_id = $1 AND id = $2\n         RETURNING started_at, finished_at, final_score",
   "describe": {
     "columns": [
       {
@@ -52,5 +52,5 @@
       true
     ]
   },
-  "hash": "73a587375b8a5db7e3bf37de62e1c2dc0540ce466da36c8e0d12f22f1291c5a6"
+  "hash": "9397b5ef35b1969b17aca43a848945662c651d63bb452f8a0a105df9306749c0"
 }

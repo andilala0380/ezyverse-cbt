@@ -1,22 +1,27 @@
-//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12; ADR-0028, ADR-0029) lewat
-//! [`TenantTx`](super::TenantTx).
+//! Tindakan pengawas pada peserta (PRD PRC-03..06, PRC-12; ADR-0028, ADR-0029, ADR-0030) lewat
+//! [`TenantTx`](super::TenantTx). Perpindahan statusnya milik [`super::participants`].
 
 use application::ports::job_runs::{IdempotentRequest, Replay};
+use application::ports::participants::TransitionOutcome;
 use application::ports::proctoring::{
     ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorPortError,
-    ProctorStore, ProctoredParticipant, SentWarning, WarnOutcome,
+    ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening, SentWarning, WarnOutcome,
 };
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
-use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::participant::{
+    ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus, transition,
+};
+use domain::student::StudentId;
 use domain::tenant::TenantId;
 use domain::warning::{WarningId, can_be_warned};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{PgTenantUnitOfWork, TenantTx, idempotency};
+use super::{PgTenantUnitOfWork, TenantTx, idempotency, participants};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> ProctorPortError {
     ProctorPortError::new(err)
@@ -99,6 +104,43 @@ async fn running_slots(tx: &mut TenantTx<'_>, exam: ExamId) -> Result<Vec<Uuid>,
     Ok(slots)
 }
 
+/// Batas waktu `participant` sekarang dan jam database; `None` bila sesinya tidak punya jendela di
+/// ujian itu.
+async fn time_of(
+    tx: &mut TenantTx<'_>,
+    participant: ParticipantId,
+) -> Result<Option<(ExamTime, OffsetDateTime)>, ProctorPortError> {
+    let row = sqlx::query!(
+        r#"SELECT w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,
+                  exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, p.id)
+                      AS "extension_minutes!",
+                  clock_timestamp() AS "now!"
+             FROM exam_participants p
+             JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id
+             JOIN exams e ON e.tenant_id = p.tenant_id AND e.id = p.exam_id
+             JOIN exam_session_windows w
+               ON w.tenant_id = p.tenant_id AND w.exam_id = p.exam_id
+              AND w.session_slot_id = s.session_slot_id
+            WHERE p.tenant_id = $1 AND p.id = $2 AND e.deleted_at IS NULL"#,
+        tx.tenant_id().as_uuid(),
+        participant.as_uuid(),
+    )
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(port)?;
+    row.map(|row| {
+        let time = ExamTime {
+            starts_at: row.starts_at,
+            ends_at: row.ends_at,
+            duration_minutes: row.duration_minutes,
+            late_cut: row.late_cut,
+            extension_minutes: u32::try_from(row.extension_minutes).map_err(port)?,
+        };
+        Ok((time, row.now))
+    })
+    .transpose()
+}
+
 /// Peserta `exam` yang siswanya di salah satu `slots`.
 async fn extended_in(
     tx: &mut TenantTx<'_>,
@@ -138,7 +180,7 @@ impl ProctorStore for PgProctoring {
     ) -> Result<Option<ProctoredParticipant>, ProctorPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let row = sqlx::query!(
-            "SELECT s.user_id, s.session_slot_id, s.room_id, s.class_id
+            "SELECT p.student_id, s.user_id, s.session_slot_id, s.room_id, s.class_id
                FROM exam_participants p
                JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id
               WHERE p.tenant_id = $1 AND p.exam_id = $2 AND p.id = $3",
@@ -151,6 +193,7 @@ impl ProctorStore for PgProctoring {
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(row.map(|row| ProctoredParticipant {
+            student: StudentId::from_uuid(row.student_id),
             user: UserId::from_uuid(row.user_id),
             session_slot: row.session_slot_id,
             room: row.room_id,
@@ -287,5 +330,84 @@ impl ProctorStore for PgProctoring {
         }
         tx.commit().await.map_err(port)?;
         Ok(ExtendOutcome::Extended(extended))
+    }
+
+    async fn unblock(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+        by: UserId,
+    ) -> Result<TransitionOutcome, ProctorPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let locked = participants::lock(tx.conn(), tenant, participant)
+            .await
+            .map_err(port)?
+            .filter(|locked| locked.exam == exam.as_uuid());
+        let Some(locked) = locked else {
+            return Ok(TransitionOutcome::NotFound);
+        };
+        let (from, event) = (locked.status, ParticipantEvent::Unblock);
+        let Ok(to) = transition(from, event) else {
+            return Ok(TransitionOutcome::Invalid { from });
+        };
+        let actor = ParticipantActor::User(by);
+        participants::apply(tx.conn(), tenant, participant, from, to, event, actor)
+            .await
+            .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(TransitionOutcome::Changed { from, to })
+    }
+
+    async fn reopen(
+        &self,
+        tenant: TenantId,
+        reopening: &Reopening,
+    ) -> Result<ReopenOutcome, ProctorPortError> {
+        let participant = reopening.participant;
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let locked = participants::lock(tx.conn(), tenant, participant)
+            .await
+            .map_err(port)?
+            .filter(|locked| locked.exam == reopening.exam.as_uuid());
+        let Some(locked) = locked else {
+            return Ok(ReopenOutcome::NotFound);
+        };
+        let (from, event) = (locked.status, ParticipantEvent::Reopen);
+        let Ok(to) = transition(from, event) else {
+            return Ok(ReopenOutcome::Invalid { from });
+        };
+        let started_at = locked
+            .started_at
+            .ok_or_else(|| port("peserta selesai tanpa started_at"))?;
+        let Some((time, now)) = time_of(&mut tx, participant).await? else {
+            return Ok(ReopenOutcome::NotOpen);
+        };
+        let needed_minutes = time.minutes_to_reopen(started_at, now);
+        if i64::from(reopening.minutes) < needed_minutes {
+            return Ok(ReopenOutcome::NoTimeLeft { needed_minutes });
+        }
+        if reopening.minutes > 0 {
+            sqlx::query!(
+                "INSERT INTO exam_time_extensions
+                     (tenant_id, id, created_at, exam_id, participant_id, minutes, created_by)
+                 VALUES ($1, $2, clock_timestamp(), $3, $4, $5, $6)",
+                tenant.as_uuid(),
+                Uuid::now_v7(),
+                reopening.exam.as_uuid(),
+                participant.as_uuid(),
+                reopening.minutes,
+                reopening.by.as_uuid(),
+            )
+            .execute(tx.conn())
+            .await
+            .map_err(port)?;
+        }
+        let actor = ParticipantActor::User(reopening.by);
+        participants::apply(tx.conn(), tenant, participant, from, to, event, actor)
+            .await
+            .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(ReopenOutcome::Reopened)
     }
 }

@@ -1,4 +1,5 @@
-//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12; ADR-0028, ADR-0029). Implementasi di `infrastructure`.
+//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-05, PRC-06, PRC-12; ADR-0028,
+//! ADR-0029, ADR-0030). Implementasi di `infrastructure`.
 
 use std::error::Error as StdError;
 use std::future::Future;
@@ -6,12 +7,14 @@ use std::future::Future;
 use domain::exam::ExamId;
 use domain::identity::UserId;
 use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::student::StudentId;
 use domain::tenant::TenantId;
 use domain::warning::WarningId;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::job_runs::IdempotentRequest;
+use super::participants::TransitionOutcome;
 
 /// Galat adapter; isinya hanya untuk log.
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +30,7 @@ impl ProctorPortError {
 /// Peserta yang ditindak: akunnya dan cakupan penugasan pengawasnya.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProctoredParticipant {
+    pub student: StudentId,
     pub user: UserId,
     pub session_slot: Option<Uuid>,
     pub room: Option<Uuid>,
@@ -102,6 +106,33 @@ pub enum ExtendOutcome {
     NotFound,
 }
 
+/// *Buka Kembali* yang sudah divalidasi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reopening {
+    pub exam: ExamId,
+    pub participant: ParticipantId,
+    /// Tambahan waktu; boleh 0.
+    pub minutes: i32,
+    pub by: UserId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReopenOutcome {
+    Reopened,
+    /// Belum `selesai`.
+    Invalid {
+        from: ParticipantStatus,
+    },
+    /// Sisa waktu tidak cukup ([`domain::exam_time::ExamTime::minutes_to_reopen`]).
+    NoTimeLeft {
+        needed_minutes: i64,
+    },
+    /// Siswanya tidak punya jendela sesi di ujian ini.
+    NotOpen,
+    /// Peserta tidak ada di ujian ini.
+    NotFound,
+}
+
 pub trait ProctorStore: Send + Sync {
     /// `None` bila `participant` bukan peserta `exam`.
     fn participant(
@@ -127,4 +158,21 @@ pub trait ProctorStore: Send + Sync {
         extension: &NewExtension,
         request: &IdempotentRequest,
     ) -> impl Future<Output = Result<ExtendOutcome, ProctorPortError>> + Send;
+
+    /// `diblokir` → `berlangsung` oleh `by`; strike dihitung ulang dari 0.
+    fn unblock(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+        by: UserId,
+    ) -> impl Future<Output = Result<TransitionOutcome, ProctorPortError>> + Send;
+
+    /// `selesai` → `berlangsung` beserta tambahan waktunya dalam satu transaksi; strike dihitung
+    /// ulang dari 0. Sisa waktu diperiksa menurut jam database.
+    fn reopen(
+        &self,
+        tenant: TenantId,
+        reopening: &Reopening,
+    ) -> impl Future<Output = Result<ReopenOutcome, ProctorPortError>> + Send;
 }
