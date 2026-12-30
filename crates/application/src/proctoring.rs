@@ -1,4 +1,4 @@
-//! Tindakan pengawas pada peserta (PRD PRC-03..06, PRC-12; ADR-0028, ADR-0029, ADR-0030).
+//! Tindakan pengawas pada peserta (PRD PRC-03..08, PRC-12; ADR-0028..0031).
 //!
 //! - **Izin** diperiksa pada `Participant` lengkap dengan sesi, ruang, dan kelasnya, sehingga
 //!   penugasan bercakupan berlaku. Peserta dari ujian lain dijawab `not_found` (`participant`).
@@ -12,6 +12,8 @@
 //! - **Buka Blokir** hanya dari `diblokir` dan tidak memeriksa sisa waktu. **Buka Kembali** hanya
 //!   dari `selesai`, bersama 0–120 menit tambahan, bila sisa waktunya cukup. Keduanya menghitung
 //!   strike ulang dari 0. Klik kedua ditolak statusnya, sehingga tidak perlu kunci idempoten.
+//! - **Paksa Kumpul** dan **Keluarkan** hanya dari `berlangsung` atau `diblokir`. Keluarkan ikut
+//!   mencabut semua sesi siswanya.
 
 use domain::authz::catalog::perm;
 use domain::exam::ExamId;
@@ -29,8 +31,9 @@ use crate::ports::exams::{Exam, ExamStore};
 use crate::ports::job_runs::IdempotentRequest;
 use crate::ports::participants::TransitionOutcome;
 use crate::ports::proctoring::{
-    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorPortError,
-    ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening, SentWarning, WarnOutcome,
+    ExtendOutcome, Extended, ExtensionTarget, KickOutcome, KickedSessions, NewExtension,
+    NewWarning, ProctorPortError, ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening,
+    SentWarning, WarnOutcome,
 };
 use crate::ports::realtime::{Event, EventPublisher};
 use crate::student_exams::not_running;
@@ -130,24 +133,27 @@ fn extension(
 }
 
 #[derive(Clone)]
-pub struct ProctorParticipants<E, S, P, A> {
+pub struct ProctorParticipants<E, S, X, P, A> {
     exams: E,
     store: S,
+    sessions: X,
     publisher: P,
     authorizer: A,
 }
 
-impl<E, S, P, A> ProctorParticipants<E, S, P, A>
+impl<E, S, X, P, A> ProctorParticipants<E, S, X, P, A>
 where
     E: ExamStore,
     S: ProctorStore,
+    X: KickedSessions,
     P: EventPublisher,
     A: Authorizer,
 {
-    pub fn new(exams: E, store: S, publisher: P, authorizer: A) -> Self {
+    pub fn new(exams: E, store: S, sessions: X, publisher: P, authorizer: A) -> Self {
         Self {
             exams,
             store,
+            sessions,
             publisher,
             authorizer,
         }
@@ -295,12 +301,70 @@ where
             TransitionOutcome::Invalid { from } => return Err(not_running(from)),
             TransitionOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
         };
-        self.resumed(who, exam, participant, &proctored).await;
+        self.moved(who, exam, participant, &proctored, status).await;
         let event = Event::Unblocked {
             user: proctored.user,
             exam,
         };
         self.publisher.publish(who.tenant, &event).await;
+        Ok(status)
+    }
+
+    /// *Paksa Kumpul* (PRC-07).
+    pub async fn force_submit(
+        &self,
+        who: &Principal,
+        exam: ExamId,
+        participant: ParticipantId,
+    ) -> Result<ParticipantStatus, AppError> {
+        let proctored = self
+            .permit(who, exam, participant, perm::PARTICIPANTS_FORCE_SUBMIT)
+            .await?;
+        let status = match self
+            .store
+            .force_submit(who.tenant, exam, participant, who.user)
+            .await?
+        {
+            TransitionOutcome::Changed { to, .. } => to,
+            TransitionOutcome::Invalid { from } => return Err(not_running(from)),
+            TransitionOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        };
+        self.moved(who, exam, participant, &proctored, status).await;
+        let event = Event::ForceSubmitted {
+            user: proctored.user,
+            exam,
+        };
+        self.publisher.publish(who.tenant, &event).await;
+        Ok(status)
+    }
+
+    /// *Keluarkan* (PRC-08).
+    pub async fn kick(
+        &self,
+        who: &Principal,
+        exam: ExamId,
+        participant: ParticipantId,
+    ) -> Result<ParticipantStatus, AppError> {
+        let proctored = self
+            .permit(who, exam, participant, perm::PARTICIPANTS_KICK)
+            .await?;
+        let user = proctored.user;
+        let release = |user| self.sessions.release(who.tenant, user);
+        let ended = match self
+            .store
+            .kick(who.tenant, exam, participant, who.user, release)
+            .await?
+        {
+            KickOutcome::Kicked(ended) => ended,
+            KickOutcome::Invalid { from } => return Err(not_running(from)),
+            KickOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        };
+        let status = ParticipantStatus::Terjadwal;
+        self.moved(who, exam, participant, &proctored, status).await;
+        // Sebelum `force_logout`: sesudahnya koneksi siswa ditutup.
+        let event = Event::Kicked { user, exam };
+        self.publisher.publish(who.tenant, &event).await;
+        self.sessions.ended(who.tenant, user, &ended).await;
         Ok(status)
     }
 
@@ -338,7 +402,8 @@ where
             ReopenOutcome::NotOpen => return Err(conflict(ConflictCode::ExamNotOpen)),
             ReopenOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
         }
-        self.resumed(who, exam, participant, &proctored).await;
+        let status = ParticipantStatus::Berlangsung;
+        self.moved(who, exam, participant, &proctored, status).await;
         let user = proctored.user;
         // Jendela pengumpulannya mungkin sempat berakhir, sehingga soketnya sudah keluar dari kanal
         // ujian ini (ADR-0023).
@@ -357,22 +422,24 @@ where
         for event in &events {
             self.publisher.publish(who.tenant, event).await;
         }
-        Ok(ParticipantStatus::Berlangsung)
+        Ok(status)
     }
 
-    /// Memberi tahu staf ujian bahwa peserta mengerjakan lagi.
-    async fn resumed(
+    /// Memberi tahu staf ujian status baru peserta.
+    async fn moved(
         &self,
         who: &Principal,
         exam: ExamId,
         participant: ParticipantId,
         proctored: &ProctoredParticipant,
+        status: ParticipantStatus,
     ) {
         let event = Event::ParticipantStatus {
             exam,
             participant: Some(participant),
             student: proctored.student,
-            status: MonitorStatus::Berlangsung,
+            // Sesinya sudah dicabut bila `terjadwal`, jadi ia tidak sedang terhubung.
+            status: MonitorStatus::of(status, false),
         };
         self.publisher.publish(who.tenant, &event).await;
     }
@@ -414,6 +481,7 @@ mod tests {
     const WARNING: WarningId = WarningId::from_uuid(Uuid::from_u128(10));
     const KEY: Uuid = Uuid::from_u128(12);
     const STUDENT: StudentId = StudentId::from_uuid(Uuid::from_u128(13));
+    const STUDENT_SESSION: SessionId = SessionId::from_uuid(Uuid::from_u128(14));
     const SENT: SentWarning = SentWarning {
         id: WARNING,
         sent_at: OffsetDateTime::UNIX_EPOCH,
@@ -461,6 +529,10 @@ mod tests {
         reopen_outcome: Option<ReopenOutcome>,
         /// Menit Buka Kembali; `None` untuk Buka Blokir.
         resumed: Mutex<Vec<Option<i32>>>,
+        kick_outcome: Option<KickOutcome>,
+        /// Paksa Kumpul atau Keluarkan yang tersimpan.
+        closed: Mutex<Vec<&'static str>>,
+        released: Mutex<Vec<UserId>>,
         extended: Mutex<Vec<(NewExtension, IdempotentRequest)>>,
         authorized: Mutex<Vec<(&'static str, Target)>>,
         warned: Mutex<Vec<NewWarning>>,
@@ -478,25 +550,37 @@ mod tests {
             participant: ParticipantId,
             message: &str,
         ) -> Result<SentWarning, AppError> {
-            ProctorParticipants::new(self, self, self, self)
+            ProctorParticipants::new(self, self, self, self, self)
                 .warn(&who(), exam, participant, message)
                 .await
         }
 
         async fn extend(&self, input: &ExtendInput) -> Result<Extended, AppError> {
-            ProctorParticipants::new(self, self, self, self)
+            ProctorParticipants::new(self, self, self, self, self)
                 .extend(&who(), EXAM, KEY, input)
                 .await
         }
 
         async fn unblock(&self) -> Result<ParticipantStatus, AppError> {
-            ProctorParticipants::new(self, self, self, self)
+            ProctorParticipants::new(self, self, self, self, self)
                 .unblock(&who(), EXAM, PARTICIPANT)
                 .await
         }
 
+        async fn force_submit(&self) -> Result<ParticipantStatus, AppError> {
+            ProctorParticipants::new(self, self, self, self, self)
+                .force_submit(&who(), EXAM, PARTICIPANT)
+                .await
+        }
+
+        async fn kick(&self) -> Result<ParticipantStatus, AppError> {
+            ProctorParticipants::new(self, self, self, self, self)
+                .kick(&who(), EXAM, PARTICIPANT)
+                .await
+        }
+
         async fn reopen(&self, minutes: i32) -> Result<ParticipantStatus, AppError> {
-            ProctorParticipants::new(self, self, self, self)
+            ProctorParticipants::new(self, self, self, self, self)
                 .reopen(&who(), EXAM, PARTICIPANT, minutes)
                 .await
         }
@@ -504,6 +588,8 @@ mod tests {
         /// Tidak ada yang tercatat atau terkirim.
         fn untouched(&self) {
             assert!(self.resumed.lock().unwrap().is_empty());
+            assert!(self.closed.lock().unwrap().is_empty());
+            assert!(self.released.lock().unwrap().is_empty());
             assert!(self.warned.lock().unwrap().is_empty());
             assert!(self.extended.lock().unwrap().is_empty());
             assert!(self.published.lock().unwrap().is_empty());
@@ -594,6 +680,66 @@ mod tests {
             }
             self.resumed.lock().unwrap().push(Some(reopening.minutes));
             Ok(ReopenOutcome::Reopened)
+        }
+
+        async fn force_submit(
+            &self,
+            tenant: TenantId,
+            exam: ExamId,
+            participant: ParticipantId,
+            by: UserId,
+        ) -> Result<TransitionOutcome, ProctorPortError> {
+            assert_eq!(
+                (tenant, exam, participant, by),
+                (TENANT, EXAM, PARTICIPANT, PROCTOR)
+            );
+            if let Some(outcome) = self.unblock_outcome {
+                return Ok(outcome);
+            }
+            self.closed.lock().unwrap().push("force_submit");
+            Ok(TransitionOutcome::Changed {
+                from: ParticipantStatus::Berlangsung,
+                to: ParticipantStatus::Selesai,
+            })
+        }
+
+        async fn kick<F, Fut>(
+            &self,
+            tenant: TenantId,
+            exam: ExamId,
+            participant: ParticipantId,
+            by: UserId,
+            release: F,
+        ) -> Result<KickOutcome, AppError>
+        where
+            F: FnOnce(UserId) -> Fut + Send,
+            Fut: Future<Output = Result<(), AppError>> + Send,
+        {
+            assert_eq!(
+                (tenant, exam, participant, by),
+                (TENANT, EXAM, PARTICIPANT, PROCTOR)
+            );
+            if let Some(outcome) = &self.kick_outcome {
+                return Ok(outcome.clone());
+            }
+            release(STUDENT_USER).await?;
+            self.closed.lock().unwrap().push("kick");
+            Ok(KickOutcome::Kicked(vec![STUDENT_SESSION]))
+        }
+    }
+
+    impl KickedSessions for &Fake {
+        async fn release(&self, tenant: TenantId, user: UserId) -> Result<(), AppError> {
+            assert_eq!(tenant, TENANT);
+            self.released.lock().unwrap().push(user);
+            Ok(())
+        }
+
+        async fn ended(&self, tenant: TenantId, user: UserId, sessions: &[SessionId]) {
+            for &session in sessions {
+                self.publish(tenant, &Event::ForceLogout { user, session })
+                    .await;
+            }
         }
     }
 
@@ -1050,6 +1196,82 @@ mod tests {
             };
             let err = fake.reopen(5).await.expect_err("ditolak");
             assert_eq!((err.code(), err.public_details()), (code, details));
+            fake.untouched();
+        }
+    }
+
+    #[tokio::test]
+    async fn paksa_kumpul_dan_keluarkan_diperiksa_pada_peserta_lalu_dikirim() {
+        for (kicked, status, permission, kinds) in [
+            (
+                false,
+                ParticipantStatus::Selesai,
+                "participants:force_submit",
+                vec!["participant_status", "force_submitted"],
+            ),
+            (
+                true,
+                ParticipantStatus::Terjadwal,
+                "participants:kick",
+                // `force_logout` menutup koneksi siswa, jadi harus terakhir.
+                vec!["participant_status", "kick", "force_logout"],
+            ),
+        ] {
+            let fake = Fake::default();
+            let result = if kicked {
+                fake.kick().await
+            } else {
+                fake.force_submit().await
+            };
+            assert_eq!(result.expect("berhasil"), status);
+            let released = fake.released.lock().unwrap().clone();
+            assert_eq!(released, if kicked { vec![STUDENT_USER] } else { vec![] });
+            let authorized = fake.authorized.lock().unwrap();
+            let [(action, Target::Participant(target))] = authorized.as_slice() else {
+                panic!("diperiksa pada peserta: {authorized:?}");
+            };
+            assert_eq!((*action, target.id), (permission, PARTICIPANT.as_uuid()));
+            let published = fake.published.lock().unwrap();
+            let sent: Vec<_> = published.iter().map(Event::kind).collect();
+            assert_eq!(sent, kinds);
+            assert_eq!(published[0].topic(), format!("exam:{EXAM}:staff"));
+            assert_eq!(published[0].data()["status"], status.as_str());
+            assert_eq!(published[1].topic(), format!("user:{STUDENT_USER}"));
+            assert_eq!(published[1].data(), json!({ "exam_id": EXAM.to_string() }));
+        }
+    }
+
+    #[tokio::test]
+    async fn paksa_kumpul_dan_keluarkan_ditolak_tanpa_event() {
+        let denied = Fake {
+            denied: true,
+            ..Fake::default()
+        };
+        for result in [denied.force_submit().await, denied.kick().await] {
+            assert_eq!(result.expect_err("403").code(), ErrorCode::Forbidden);
+        }
+        denied.untouched();
+        let from = ParticipantStatus::Selesai;
+        for (submit, kick, code) in [
+            (
+                TransitionOutcome::Invalid { from },
+                KickOutcome::Invalid { from },
+                ErrorCode::InvalidTransition,
+            ),
+            (
+                TransitionOutcome::NotFound,
+                KickOutcome::NotFound,
+                ErrorCode::NotFound,
+            ),
+        ] {
+            let fake = Fake {
+                unblock_outcome: Some(submit),
+                kick_outcome: Some(kick),
+                ..Fake::default()
+            };
+            for result in [fake.force_submit().await, fake.kick().await] {
+                assert_eq!(result.expect_err("ditolak").code(), code);
+            }
             fake.untouched();
         }
     }

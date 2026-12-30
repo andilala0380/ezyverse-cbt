@@ -25,6 +25,7 @@
 //!   Strike mencapai batas tenant → `block` oleh sistem dalam transaksi yang sama.
 //! - **Buka blokir dan Buka Kembali** (Q-167, ADR-0030) menghitung strike ulang dari 0 dan menandai
 //!   pelanggarannya: penyebab blokir `unblocked_at/by`, atau semua yang tersisa `resolved_at/by`.
+//! - **Paksa Kumpul dan kumpul otomatis** (ADR-0031) dicatat juga di `exam_force_submits`.
 
 use application::ports::job_runs::{IdempotentRequest, Replay};
 use application::ports::participants::{
@@ -441,7 +442,7 @@ pub(super) struct Applied {
 }
 
 /// Menulis perpindahan `from` → `to` beserta kolom waktu, nilai bila `selesai`, penanda
-/// pelanggaran, dan jejaknya.
+/// pelanggaran, catatan paksa kumpul, dan jejaknya.
 pub(super) async fn apply(
     conn: &mut PgConnection,
     tenant: TenantId,
@@ -487,6 +488,25 @@ pub(super) async fn apply(
     };
     if let Some(by) = actor_id {
         mark_violations(&mut *conn, tenant, participant, event, by).await?;
+    }
+    if let ParticipantEvent::ForceSubmit | ParticipantEvent::AutoSubmit = event {
+        sqlx::query!(
+            "INSERT INTO exam_force_submits
+                 (tenant_id, id, created_at, exam_id, participant_id, actor_type, actor_id,
+                  previous_status, reason)
+             SELECT tenant_id, $3, clock_timestamp(), exam_id, id,
+                    CASE WHEN $4::uuid IS NULL THEN 'system' ELSE 'staff' END, $4, $5, $6
+               FROM exam_participants WHERE tenant_id = $1 AND id = $2",
+            tenant.as_uuid(),
+            participant.as_uuid(),
+            Uuid::now_v7(),
+            actor_id,
+            from.as_str(),
+            (event == ParticipantEvent::AutoSubmit).then_some("time_over"),
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(port)?;
     }
     sqlx::query!(
         "INSERT INTO participant_status_history

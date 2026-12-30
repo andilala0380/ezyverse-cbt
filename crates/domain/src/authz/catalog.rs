@@ -95,6 +95,14 @@ pub mod perm {
         &p("participants:unblock", Normal, PROCTORING, ON_PARTICIPANT);
     pub const PARTICIPANTS_REOPEN: &PermissionDef =
         &p("participants:reopen", Normal, PROCTORING, ON_PARTICIPANT);
+    pub const PARTICIPANTS_KICK: &PermissionDef =
+        &p("participants:kick", Normal, PROCTORING, ON_PARTICIPANT);
+    pub const PARTICIPANTS_FORCE_SUBMIT: &PermissionDef = &p(
+        "participants:force_submit",
+        Sensitive,
+        PROCTORING,
+        ON_PARTICIPANT,
+    );
     /// Siswa mengikuti ujian (daftar dan mulai).
     pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ON_EXAM);
     pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, ON_PARTICIPANT);
@@ -127,15 +135,10 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     // Tindakan proktor.
     *perm::DEVICES_DECIDE,
     *perm::STUDENTS_END_SESSION,
-    p("participants:unblock", Normal, PROCTORING, ON_PARTICIPANT),
-    p("participants:reopen", Normal, PROCTORING, ON_PARTICIPANT),
-    p("participants:kick", Normal, PROCTORING, ON_PARTICIPANT),
-    p(
-        "participants:force_submit",
-        Sensitive,
-        PROCTORING,
-        ON_PARTICIPANT,
-    ),
+    *perm::PARTICIPANTS_UNBLOCK,
+    *perm::PARTICIPANTS_REOPEN,
+    *perm::PARTICIPANTS_KICK,
+    *perm::PARTICIPANTS_FORCE_SUBMIT,
     // Hasil.
     p("results:view", Normal, EXAM_READ, ON_EXAM),
     p("results:grade", Normal, EXAM_OWNED, ON_EXAM),

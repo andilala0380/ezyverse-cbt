@@ -1,11 +1,12 @@
-//! Tindakan pengawas pada peserta (PRD PRC-03..06, PRC-12; ADR-0028, ADR-0029, ADR-0030) lewat
+//! Tindakan pengawas pada peserta (PRD PRC-03..08, PRC-12; ADR-0028..0031) lewat
 //! [`TenantTx`](super::TenantTx). Perpindahan statusnya milik [`super::participants`].
 
 use application::ports::job_runs::{IdempotentRequest, Replay};
 use application::ports::participants::TransitionOutcome;
 use application::ports::proctoring::{
-    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorPortError,
-    ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening, SentWarning, WarnOutcome,
+    ExtendOutcome, Extended, ExtensionTarget, KickOutcome, NewExtension, NewWarning,
+    ProctorPortError, ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening, SentWarning,
+    WarnOutcome,
 };
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
@@ -17,11 +18,12 @@ use domain::student::StudentId;
 use domain::tenant::TenantId;
 use domain::warning::{WarningId, can_be_warned};
 use serde_json::{Value, json};
+use shared::error::AppError;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{PgTenantUnitOfWork, TenantTx, idempotency, participants};
+use super::{PgTenantUnitOfWork, TenantTx, idempotency, identity, participants};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> ProctorPortError {
     ProctorPortError::new(err)
@@ -139,6 +141,34 @@ async fn time_of(
         Ok((time, row.now))
     })
     .transpose()
+}
+
+/// Perpindahan `event` oleh `by` bila `participant` peserta `exam`; baris pesertanya terkunci
+/// sampai transaksi selesai.
+async fn move_to(
+    tx: &mut TenantTx<'_>,
+    exam: ExamId,
+    participant: ParticipantId,
+    event: ParticipantEvent,
+    by: UserId,
+) -> Result<TransitionOutcome, ProctorPortError> {
+    let tenant = tx.tenant_id();
+    let locked = participants::lock(tx.conn(), tenant, participant)
+        .await
+        .map_err(port)?
+        .filter(|locked| locked.exam == exam.as_uuid());
+    let Some(locked) = locked else {
+        return Ok(TransitionOutcome::NotFound);
+    };
+    let from = locked.status;
+    let Ok(to) = transition(from, event) else {
+        return Ok(TransitionOutcome::Invalid { from });
+    };
+    let actor = ParticipantActor::User(by);
+    participants::apply(tx.conn(), tenant, participant, from, to, event, actor)
+        .await
+        .map_err(port)?;
+    Ok(TransitionOutcome::Changed { from, to })
 }
 
 /// Peserta `exam` yang siswanya di salah satu `slots`.
@@ -340,23 +370,64 @@ impl ProctorStore for PgProctoring {
         by: UserId,
     ) -> Result<TransitionOutcome, ProctorPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let locked = participants::lock(tx.conn(), tenant, participant)
-            .await
-            .map_err(port)?
-            .filter(|locked| locked.exam == exam.as_uuid());
-        let Some(locked) = locked else {
-            return Ok(TransitionOutcome::NotFound);
-        };
-        let (from, event) = (locked.status, ParticipantEvent::Unblock);
-        let Ok(to) = transition(from, event) else {
-            return Ok(TransitionOutcome::Invalid { from });
-        };
-        let actor = ParticipantActor::User(by);
-        participants::apply(tx.conn(), tenant, participant, from, to, event, actor)
-            .await
-            .map_err(port)?;
+        let event = ParticipantEvent::Unblock;
+        let outcome = move_to(&mut tx, exam, participant, event, by).await?;
         tx.commit().await.map_err(port)?;
-        Ok(TransitionOutcome::Changed { from, to })
+        Ok(outcome)
+    }
+
+    async fn force_submit(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+        by: UserId,
+    ) -> Result<TransitionOutcome, ProctorPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let event = ParticipantEvent::ForceSubmit;
+        let outcome = move_to(&mut tx, exam, participant, event, by).await?;
+        tx.commit().await.map_err(port)?;
+        Ok(outcome)
+    }
+
+    async fn kick<F, Fut>(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+        by: UserId,
+        release: F,
+    ) -> Result<KickOutcome, AppError>
+    where
+        F: FnOnce(UserId) -> Fut + Send,
+        Fut: Future<Output = Result<(), AppError>> + Send,
+    {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        match move_to(&mut tx, exam, participant, ParticipantEvent::Kick, by).await? {
+            TransitionOutcome::Changed { .. } => {}
+            TransitionOutcome::Invalid { from } => return Ok(KickOutcome::Invalid { from }),
+            TransitionOutcome::NotFound => return Ok(KickOutcome::NotFound),
+        }
+        // Baris peserta dikunci lebih dulu daripada akunnya, urutan yang sama dengan submit
+        // (jejaknya merujuk akun siswa). Login mengunci akun yang sama, sehingga yang mengantre
+        // melihat perangkat yang sudah dilepas.
+        let user = sqlx::query_scalar!(
+            "SELECT u.id FROM users u
+               JOIN students s ON s.tenant_id = u.tenant_id AND s.user_id = u.id
+               JOIN exam_participants p ON p.tenant_id = s.tenant_id AND p.student_id = s.id
+              WHERE p.tenant_id = $1 AND p.id = $2
+                FOR UPDATE OF u",
+            tenant.as_uuid(),
+            participant.as_uuid(),
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        let user = UserId::from_uuid(user);
+        let sessions = identity::revoke_all(&mut tx, user).await.map_err(port)?;
+        release(user).await?;
+        tx.commit().await.map_err(port)?;
+        Ok(KickOutcome::Kicked(sessions))
     }
 
     async fn reopen(

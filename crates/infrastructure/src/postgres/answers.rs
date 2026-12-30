@@ -3,6 +3,8 @@
 //! - **Kunci:** baris peserta dikunci `FOR SHARE`, sehingga jawaban beberapa soal dapat disimpan
 //!   bersamaan, sedangkan submit, blokir, dan perpindahan lain (`FOR UPDATE`) saling menunggu
 //!   dengannya. Status dan batas waktu diperiksa sesudah kunci didapat.
+//! - **Status:** hanya `berlangsung`, atau baru dikeluarkan dari `berlangsung`: perangkatnya mengirim
+//!   jawaban yang tertunda dulu (STU-06; ADR-0031).
 //! - **Versi:** upsert hanya menggantikan versi yang lebih lama. Soal yang sama lebih dari sekali
 //!   dalam satu kiriman diwakili versi tertingginya. Baris ditulis urut soal agar dua kiriman yang
 //!   bersamaan tidak saling mengunci (deadlock).
@@ -11,6 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use application::identity::LAST_ANSWERS_WINDOW;
 use application::ports::student_exams::{
     AnswerDraft, AnswerResult, SaveOutcome, SavedAnswer, StudentExamPortError,
 };
@@ -24,6 +27,28 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::student_exams::port;
+
+/// Peserta `terjadwal` yang dikeluarkan dari `berlangsung` kurang dari [`LAST_ANSWERS_WINDOW`] lalu.
+async fn just_kicked(
+    conn: &mut PgConnection,
+    tenant: TenantId,
+    participant: ParticipantId,
+) -> Result<bool, StudentExamPortError> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM participant_status_history
+                WHERE tenant_id = $1 AND participant_id = $2
+                  AND event = 'kick' AND from_status = 'berlangsung'
+                  AND created_at > clock_timestamp() - make_interval(secs => $3)
+           ) AS "kicked!""#,
+        tenant.as_uuid(),
+        participant.as_uuid(),
+        LAST_ANSWERS_WINDOW.as_secs_f64(),
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(port)
+}
 
 pub(super) async fn save(
     conn: &mut PgConnection,
@@ -47,9 +72,17 @@ pub(super) async fn save(
         return Ok(SaveOutcome::NotFound);
     };
     let status = ParticipantStatus::parse(&row.status).map_err(port)?;
-    let (ParticipantStatus::Berlangsung, Some(started_at)) = (status, row.started_at) else {
+    let Some(started_at) = row.started_at else {
         return Ok(SaveOutcome::Invalid { from: status });
     };
+    let writable = match status {
+        ParticipantStatus::Berlangsung => true,
+        ParticipantStatus::Terjadwal => just_kicked(conn, tenant, participant).await?,
+        ParticipantStatus::Diblokir | ParticipantStatus::Selesai => false,
+    };
+    if !writable {
+        return Ok(SaveOutcome::Invalid { from: status });
+    }
     let grace = sqlx::query_scalar!(
         "SELECT answer_grace_minutes FROM tenant_settings WHERE tenant_id = $1",
         tenant.as_uuid(),

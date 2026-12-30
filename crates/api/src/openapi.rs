@@ -160,6 +160,8 @@ impl Modify for BearerAuth {
         crate::proctoring::extend_time,
         crate::proctoring::unblock_participant,
         crate::proctoring::reopen_participant,
+        crate::proctoring::force_submit_participant,
+        crate::proctoring::kick_participant,
         crate::student::list_student_exams,
         crate::student::start_exam,
         crate::student::exam_paper,

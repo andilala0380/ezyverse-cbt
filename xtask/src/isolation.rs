@@ -300,6 +300,7 @@ mod tests {
                 "device_change_requests",
                 "exam_classes",
                 "exam_focus_indicators",
+                "exam_force_submits",
                 "exam_participants",
                 "exam_questions",
                 "exam_session_slots",
