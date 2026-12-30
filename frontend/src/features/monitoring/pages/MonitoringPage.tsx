@@ -1,11 +1,12 @@
-// Halaman Live Monitoring (PRD PRC-01, 7.4; FE §10.4; ADR-0025): kartu status, saringan kelas,
+// Halaman Live Monitoring (PRD PRC-01..08, 7.4; FE §10.4; ADR-0025): kartu status, saringan kelas,
 // pencarian, serta tampilan kartu dan tabel, diperbarui event tanpa muat ulang.
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
 import { ApiError, errorMessage } from "@/shared/lib/api-client";
 import { pageLocally, useCursorPager } from "@/shared/lib/cursor";
+import { useSession } from "@/shared/lib/session";
 import { Button, buttonVariants } from "@/shared/ui/button";
 import { Pager } from "@/shared/ui/data-table";
 import { LayoutGridIcon, TableIcon } from "@/shared/ui/icons";
@@ -14,6 +15,7 @@ import { RealtimeStatus } from "@/shared/ui/realtime-status";
 import { SearchableSelect } from "@/shared/ui/searchable-select";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+import { permitted, type Action } from "../actions";
 import type { Participant } from "../api";
 import { ParticipantCards } from "../components/ParticipantCards";
 import { ParticipantTable } from "../components/ParticipantTable";
@@ -23,6 +25,7 @@ import { classOptions, select, type Filters, type Roster } from "../roster";
 
 // Dimuat saat dialog pertama kali dibuka.
 const AnswersDialog = lazy(() => import("../components/AnswersDialog"));
+const ActionDialog = lazy(() => import("../components/ActionDialog"));
 
 const NO_FILTERS: Filters = { status: null, classId: null, search: "" };
 const VIEWS = ["cards", "table"] as const;
@@ -57,12 +60,35 @@ function ViewToggle({ view, onChange }: { view: View; onChange: (view: View) => 
   );
 }
 
-function Participants({ exam, roster }: { exam: string; roster: Roster }) {
+function Participants({
+  exam,
+  roster,
+  reload,
+}: {
+  exam: string;
+  roster: Roster;
+  reload: () => void;
+}) {
   const { t } = useTranslation();
   const [filters, setFilters] = useState(NO_FILTERS);
   const [view, setView] = useState<View>("cards");
   const [reviewed, setReviewed] = useState<Participant | null>(null);
   const closeReview = useCallback(() => setReviewed(null), []);
+  const permissions = useSession((session) => session.permissions);
+  const allowed = useMemo(() => permitted(permissions), [permissions]);
+  const [acting, setActing] = useState<{ participant: Participant; action: Action } | null>(null);
+  const act = useCallback(
+    (participant: Participant, action: Action) => setActing({ participant, action }),
+    [],
+  );
+  const closeAction = () => {
+    setActing(null);
+    // Menunya terpasang ulang bila peserta pindah status, jadi dicari lagi, bukan disimpan.
+    const student = acting?.participant.student_id;
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-actions-of="${student}"]`)?.focus(),
+    );
+  };
   const pager = useCursorPager();
   const { rows, summary } = select(roster.participants, filters);
   const page = pageLocally(rows, pager);
@@ -83,6 +109,8 @@ function Participants({ exam, roster }: { exam: string; roster: Roster }) {
     limit: roster.strikeLimit,
     clock: roster.clock,
     onReview: setReviewed,
+    allowed,
+    onAction: act,
   };
   const pagination = { pager, nextCursor: page.nextCursor };
 
@@ -143,6 +171,21 @@ function Participants({ exam, roster }: { exam: string; roster: Roster }) {
           />
         </Suspense>
       ) : null}
+      {acting?.participant.participant_id ? (
+        <Suspense fallback={null}>
+          <ActionDialog
+            action={acting.action}
+            target={{
+              exam,
+              id: acting.participant.participant_id,
+              name: acting.participant.name,
+            }}
+            presets={roster.warningPresets}
+            onClose={closeAction}
+            onChanged={reload}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }
@@ -151,7 +194,7 @@ export default function MonitoringPage() {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const title = useExamTitle(id);
-  const { data: roster, error, load, disconnected } = useRoster(id);
+  const { data: roster, error, load, reload, disconnected } = useRoster(id);
   const blocked = error !== null && (roster === undefined || isFinal(error));
 
   return (
@@ -178,7 +221,7 @@ export default function MonitoringPage() {
           </Button>
         </div>
       ) : roster ? (
-        <Participants key={id} exam={id} roster={roster} />
+        <Participants key={id} exam={id} roster={roster} reload={reload} />
       ) : (
         <div role="status">
           <span className="sr-only">{t("common.status.loading")}</span>

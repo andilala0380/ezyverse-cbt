@@ -58,7 +58,7 @@ export function useRoster(exam: string) {
     load().catch(() => undefined);
   }, [load]);
 
-  const disconnected = useTopic(examStaffTopic(exam), load, (event: ServerEvent) => {
+  const { disconnected, reload } = useTopic(examStaffTopic(exam), load, (event: ServerEvent) => {
     const current = client.getQueryData<Roster>(queryKey);
     if (!current) return "reload";
     const { roster, applied } = applyEvent(current, event);
@@ -66,5 +66,5 @@ export function useRoster(exam: string) {
     return applied;
   });
 
-  return { ...query, load, disconnected };
+  return { ...query, load, reload, disconnected };
 }
