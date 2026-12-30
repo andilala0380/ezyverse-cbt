@@ -469,6 +469,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("participants:extend_time"),
     ),
     (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/participants/{pid}/unblock",
+        Expect::Perm("participants:unblock"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/participants/{pid}/reopen",
+        Expect::Perm("participants:reopen"),
+    ),
+    (
         Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
@@ -1345,6 +1355,31 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        (Verb::Post, "/api/v1/admin/exams/{id}/participants/{pid}/unblock") => {
+            let exam = running_exam(env, who).await;
+            set_participants(env, &exam, "diblokir").await;
+            let participant = running_participant(env, &exam).await;
+            env.send(empty(request(
+                route.verb,
+                &format!("/api/v1/admin/exams/{exam}/participants/{participant}/unblock"),
+                access,
+            )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/exams/{id}/participants/{pid}/reopen") => {
+            let exam = running_exam(env, who).await;
+            set_participants(env, &exam, "selesai").await;
+            let participant = running_participant(env, &exam).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/exams/{exam}/participants/{participant}/reopen"),
+                    access,
+                ),
+                &json!({}),
+            ))
+            .await
+        }
         // Permintaan yang tidak ada dilewati, bukan galat.
         (Verb::Post, "/api/v1/admin/exams/{id}/device-requests/decide") => {
             let id = insert_package(env, who).await;
@@ -1710,6 +1745,21 @@ async fn running_exam(env: &Env, who: Option<&Login>) -> String {
         .expect("peserta berlangsung");
     }
     exam
+}
+
+/// Mengubah status peserta [`running_exam`] secara langsung.
+async fn set_participants(env: &Env, exam: &str, status: &str) {
+    sqlx::query(
+        "UPDATE exam_participants
+            SET status = $3, finished_at = CASE WHEN $3 = 'selesai' THEN now() END
+          WHERE tenant_id = $1::uuid AND exam_id = $2::uuid",
+    )
+    .bind(A)
+    .bind(exam)
+    .bind(status)
+    .execute(&mut env.superuser().await)
+    .await
+    .expect("status peserta");
 }
 
 /// Peserta [`running_exam`]; kosong bila ujiannya tanpa peserta.

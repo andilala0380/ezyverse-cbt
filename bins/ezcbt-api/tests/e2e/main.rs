@@ -27,6 +27,7 @@ mod question_import;
 mod question_packages;
 mod questions;
 mod realtime;
+mod reopen;
 mod session_registry;
 mod session_roles;
 mod session_slots_rooms;
