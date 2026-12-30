@@ -443,6 +443,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/participants/{pid}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Buka Kembali* mode *Lanjutkan* (PRC-06): jawaban dipertahankan dan strike dihitung ulang dari 0. */
+        post: operations["reopen_participant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exams/{id}/participants/{pid}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Buka Blokir* (PRC-05). Strike siswa dihitung ulang dari 0. */
+        post: operations["unblock_participant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/exams/{id}/participants/{pid}/warn": {
         parameters: {
             query?: never;
@@ -2673,6 +2707,19 @@ export interface components {
             /** @description Jumlah seluruh soal paket yang belum dihapus, tanpa saringan dan halaman. */
             summary: components["schemas"]["QuestionSummaryResponse"];
         };
+        ReopenRequest: {
+            /**
+             * Format: int32
+             * @description Tambahan waktu dalam menit.
+             * @default 0
+             */
+            minutes?: number;
+        };
+        ResumedParticipant: {
+            participant_id: string;
+            /** @description Selalu `berlangsung`. */
+            status: string;
+        };
         /** @description Satu soal seperti di paper peserta, ditambah jawaban dan hasilnya. */
         ReviewedQuestionResponse: components["schemas"]["PaperQuestionResponse"] & {
             /** @description Persis seperti dikirim siswa; `null` bila belum dijawab atau dikosongkan. */
@@ -4624,6 +4671,78 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:monitor` pada ujian ini, `not_found` (`exam`, `participant`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reopen_participant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description ID peserta (`participant_id`). */
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReopenRequest"];
+            };
+        };
+        responses: {
+            /** @description Peserta mengerjakan lagi; siswanya menerima `reopened`, dan `time_extension` bila ada tambahan waktu. Nilai dan waktu selesainya dikosongkan sampai dikumpulkan lagi. Semua pelanggarannya ditandai dengan pelaku dan waktunya. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumedParticipant"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:reopen` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`minutes`: `invalid`); `invalid_transition` (`details.status`) bila peserta belum `selesai`; `no_time_left` bila sisa waktu sesudah ditambah tidak lebih dari 30 detik, dengan `details.needed_minutes` = `minutes` terkecil yang cukup (bisa melebihi 120); `exam_not_open` bila siswa tidak punya sesi di ujian ini. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    unblock_participant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+                /** @description ID peserta (`participant_id`). */
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Peserta mengerjakan lagi; siswanya menerima `unblocked`. Pelanggaran penyebab blokirnya ditandai dengan pelaku dan waktunya. Sisa waktu tidak diperiksa. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumedParticipant"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:unblock` atas peserta ini; `not_found` (`exam`, `participant`); `invalid_transition` (`details.status`) bila peserta tidak `diblokir`. */
             default: {
                 headers: {
                     [name: string]: unknown;

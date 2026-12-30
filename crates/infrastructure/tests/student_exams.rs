@@ -7,20 +7,23 @@
 //! kiriman sync, dan isolasi tenant. Submit (Q-146 opsi a): nilai, idempotensi, balapan dengan simpan
 //! jawaban, kegagalan memuat data penilaian, dan batas waktu. Teguran pengawas (Q-165 opsi a):
 //! pelaku, urutan, konfirmasi pertama, status, dan isolasi tenant. Tambah waktu (Q-166 opsi a): sesi
-//! yang mendapatnya, kunci idempoten, status, dan isolasi tenant. Data sintetis.
+//! yang mendapatnya, kunci idempoten, status, dan isolasi tenant. Buka blokir dan Buka Kembali
+//! (Q-167 opsi a): sisa waktu, tambahan, strike, penanda pelanggaran, klik ganda, dan isolasi tenant.
+//! Data sintetis.
 
 use std::collections::BTreeSet;
 
 use application::ports::job_runs::IdempotentRequest;
 use application::ports::participants::{
-    ParticipantStore, StartOutcome, SubmitOutcome, TransitionOutcome,
+    ParticipantStore, Report, StartOutcome, SubmitOutcome, TransitionOutcome, ViolationOutcome,
 };
 use application::ports::proctoring::{
-    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorStore, SentWarning,
-    WarnOutcome,
+    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorStore,
+    ReopenOutcome, Reopening, SentWarning, WarnOutcome,
 };
 use application::ports::student_exams::{AnswerDraft, AnswerResult, SaveOutcome, StudentExamStore};
 use domain::answer::AnswerValue;
+use domain::anticheat::ViolationKind;
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
@@ -1646,4 +1649,261 @@ async fn tambah_waktu_peserta_sekali_per_kunci_dan_menurut_status() {
         let err = sqlx::query(sql).execute(&pool).await.expect_err("ditolak");
         assert!(err.to_string().contains("permission denied"), "{err}");
     }
+}
+
+fn reopening(participant: ParticipantId, minutes: i32) -> Reopening {
+    Reopening {
+        exam: ExamId::from_uuid(UJIAN_1),
+        participant,
+        minutes,
+        by: UserId::from_uuid(GURU),
+    }
+}
+
+impl Running {
+    /// Durasi 90 menit yang dimulai `minutes` menit lalu, tanpa potong keterlambatan.
+    async fn started_ago(&self, minutes: i32) {
+        self.db
+            .exec(&format!(
+                "UPDATE exams SET duration_minutes = 90, late_cut = false WHERE id = '{UJIAN_1}';
+                 UPDATE exam_participants SET started_at = now() - interval '{minutes} minutes'"
+            ))
+            .await;
+    }
+
+    /// Pelanggaran ke-n; mengembalikan strike dan status sesudahnya.
+    async fn violate(&self, n: u128) -> (i64, ParticipantStatus) {
+        let report = Report {
+            client_event_id: id(9700 + n),
+            kind: ViolationKind::TabHidden,
+            occurred_at: self.started_at,
+        };
+        match self
+            .participants
+            .record_violation(A, self.participant, report)
+            .await
+            .expect("pelanggaran")
+        {
+            ViolationOutcome::Done {
+                strikes, status, ..
+            } => (strikes, status),
+            other => panic!("tercatat: {other:?}"),
+        }
+    }
+
+    async fn strike_limit(&self, limit: i32) {
+        self.db
+            .exec(&format!(
+                "INSERT INTO tenant_settings (tenant_id, strike_limit) VALUES ('{}', {limit})
+                 ON CONFLICT (tenant_id) DO UPDATE SET strike_limit = excluded.strike_limit",
+                A.as_uuid()
+            ))
+            .await;
+    }
+
+    /// (pembuka blokir, penanda selesai) tiap pelanggaran, terlama lebih dulu.
+    async fn marks(&self) -> Vec<(Option<Uuid>, Option<Uuid>)> {
+        sqlx::query_as(
+            "SELECT unblocked_by, resolved_by FROM exam_violations
+              WHERE participant_id = $1 ORDER BY created_at",
+        )
+        .bind(self.participant.as_uuid())
+        .fetch_all(&mut self.db.su().await)
+        .await
+        .expect("penanda")
+    }
+}
+
+async fn unblocked(proctor: &PgProctoring, participant: ParticipantId) -> TransitionOutcome {
+    proctor
+        .unblock(
+            A,
+            ExamId::from_uuid(UJIAN_1),
+            participant,
+            UserId::from_uuid(GURU),
+        )
+        .await
+        .expect("buka blokir")
+}
+
+#[tokio::test]
+async fn buka_kembali_menurut_sisa_waktu_dan_sekali_walau_diklik_dua_kali() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let reopen = async |minutes| {
+        proctor
+            .reopen(A, &reopening(run.participant, minutes))
+            .await
+            .expect("buka kembali")
+    };
+    run.windows(60).await;
+    assert_eq!(
+        reopen(0).await,
+        ReopenOutcome::Invalid {
+            from: ParticipantStatus::Berlangsung
+        }
+    );
+
+    // Durasinya habis 10 menit lalu, sedangkan jendelanya masih terbuka.
+    run.submit(1).await;
+    run.started_ago(100).await;
+    for minutes in [0, 10] {
+        assert_eq!(
+            reopen(minutes).await,
+            ReopenOutcome::NoTimeLeft { needed_minutes: 11 }
+        );
+    }
+    let (status, finished, score) = run.result().await;
+    assert_eq!((status.as_str(), finished), ("selesai", true));
+    assert!(score.is_some());
+    assert_eq!(run.extension_of(1).await, 0, "yang ditolak tidak tercatat");
+
+    let (left, right) = tokio::join!(reopen(11), reopen(11));
+    let outcomes = [left, right];
+    assert!(outcomes.contains(&ReopenOutcome::Reopened), "{outcomes:?}");
+    assert!(
+        outcomes.contains(&ReopenOutcome::Invalid {
+            from: ParticipantStatus::Berlangsung
+        }),
+        "{outcomes:?}"
+    );
+    assert_eq!(run.result().await, ("berlangsung".to_owned(), false, None));
+    let extensions: Vec<(Option<Uuid>, i16, Option<String>, Uuid)> = sqlx::query_as(
+        "SELECT participant_id, minutes::int2, reason, created_by FROM exam_time_extensions",
+    )
+    .fetch_all(&mut run.db.su().await)
+    .await
+    .expect("tambahan");
+    assert_eq!(
+        extensions,
+        [(Some(run.participant.as_uuid()), 11, None, GURU)]
+    );
+
+    // Jendela tutup 20 menit lalu + 11 menit tambahan, walaupun durasinya masih panjang.
+    run.submit(2).await;
+    run.started_ago(30).await;
+    run.windows(-20).await;
+    assert_eq!(
+        reopen(0).await,
+        ReopenOutcome::NoTimeLeft { needed_minutes: 10 }
+    );
+    run.windows(60).await;
+    assert_eq!(reopen(0).await, ReopenOutcome::Reopened);
+    assert_eq!(run.extension_of(1).await, 11, "tanpa tambahan baru");
+
+    run.submit(3).await;
+    for (tenant, exam) in [(B, UJIAN_1), (A, UJIAN_2)] {
+        let elsewhere = Reopening {
+            exam: ExamId::from_uuid(exam),
+            ..reopening(run.participant, 0)
+        };
+        assert_eq!(
+            proctor.reopen(tenant, &elsewhere).await.expect("-"),
+            ReopenOutcome::NotFound
+        );
+    }
+    run.db.exec("DELETE FROM exam_session_windows").await;
+    assert_eq!(reopen(120).await, ReopenOutcome::NotOpen);
+    assert_eq!(run.result().await.0, "selesai");
+}
+
+#[tokio::test]
+async fn strike_dihitung_ulang_dan_pelanggaran_ditandai_tanpa_dihapus() {
+    use ParticipantStatus::{Berlangsung, Diblokir};
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    run.windows(60).await;
+    run.strike_limit(2).await;
+    let exam = ExamId::from_uuid(UJIAN_1);
+    let guru = UserId::from_uuid(GURU);
+    assert_eq!(
+        unblocked(&proctor, run.participant).await,
+        TransitionOutcome::Invalid { from: Berlangsung }
+    );
+
+    assert_eq!(run.violate(1).await, (1, Berlangsung));
+    assert_eq!(run.violate(2).await, (2, Diblokir));
+    for (tenant, exam) in [(B, exam), (A, ExamId::from_uuid(UJIAN_2))] {
+        assert_eq!(
+            proctor
+                .unblock(tenant, exam, run.participant, guru)
+                .await
+                .expect("-"),
+            TransitionOutcome::NotFound
+        );
+    }
+    assert_eq!(
+        unblocked(&proctor, run.participant).await,
+        TransitionOutcome::Changed {
+            from: Diblokir,
+            to: Berlangsung
+        }
+    );
+    // Hanya penyebab blokirnya yang ditandai.
+    assert_eq!(run.marks().await, [(None, None), (Some(GURU), None)]);
+
+    // Diblokir lagi, lalu dikumpulkan paksa: Buka Kembali menandai sisanya dan strike mulai dari 0.
+    assert_eq!(run.violate(3).await, (1, Berlangsung));
+    assert_eq!(run.violate(4).await, (2, Diblokir));
+    run.event(ParticipantEvent::ForceSubmit).await;
+    assert_eq!(
+        proctor
+            .reopen(A, &reopening(run.participant, 0))
+            .await
+            .expect("buka kembali"),
+        ReopenOutcome::Reopened
+    );
+    let resolved = Some(GURU);
+    assert_eq!(
+        run.marks().await,
+        [
+            (None, resolved),
+            (Some(GURU), resolved),
+            (None, resolved),
+            (None, resolved),
+        ]
+    );
+    assert_eq!(run.violate(5).await, (1, Berlangsung));
+    assert_eq!(run.marks().await[4], (None, None));
+}
+
+/// Pelanggaran yang memblokir tercatat sesudah transaksi buka blokir dimulai, tetapi sebelum ia
+/// mendapat kunci peserta.
+#[tokio::test]
+async fn buka_blokir_yang_menunggu_pelanggaran_tetap_mulai_dari_nol() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let mut su = run.db.su().await;
+    let mut tx = su.begin().await.expect("tx");
+    sqlx::query("SELECT 1 FROM exam_participants WHERE id = $1 FOR UPDATE")
+        .bind(run.participant.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .expect("kunci");
+    let participant = run.participant;
+    let waiting = tokio::spawn(async move { unblocked(&proctor, participant).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "menunggu kunci peserta");
+    sqlx::query(
+        "INSERT INTO exam_violations (tenant_id, id, created_at, exam_id, participant_id,
+                                      client_event_id, type, occurred_at)
+         SELECT tenant_id, $2, clock_timestamp(), exam_id, id, $2, 'tab_hidden', now()
+           FROM exam_participants WHERE id = $1",
+    )
+    .bind(participant.as_uuid())
+    .bind(id(9799))
+    .execute(&mut *tx)
+    .await
+    .expect("pelanggaran");
+    sqlx::query("UPDATE exam_participants SET status = 'diblokir' WHERE id = $1")
+        .bind(participant.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .expect("blokir");
+    tx.commit().await.expect("commit");
+    assert!(matches!(
+        waiting.await.expect("tugas"),
+        TransitionOutcome::Changed { .. }
+    ));
+    assert_eq!(run.violate(1).await.0, 1);
 }

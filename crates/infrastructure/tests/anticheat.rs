@@ -1,7 +1,8 @@
 //! Anti-cheat server (PRD AC-02, AC-03, AC-04, AC-06; BE §13.6; Q-134 opsi a) dengan PostgreSQL
 //! asli: strike dihitung sejak `strike_reset_at`, mencapai batas tenant memblokir dalam transaksi
 //! yang sama dengan jejak pelaku sistem, `client_event_id` idempoten, indikasi fokus berhenti di
-//! 100, laporan hanya dari peserta `berlangsung`, riwayat append-only, dan isolasi tenant.
+//! 100, laporan hanya dari peserta `berlangsung`, isi riwayat tidak bisa diubah atau dihapus, dan
+//! isolasi tenant. Penanda pelanggaran diuji di `student_exams.rs` (F2-03.3).
 
 use application::ports::participants::{
     IndicatorOutcome, ParticipantStore, Report, ViolationOutcome,
@@ -496,7 +497,8 @@ async fn riwayat_append_only_di_partisi_bulan_berjalan() {
         assert_eq!(rows, 1, "{partition}");
     }
     for sql in [
-        "UPDATE exam_violations SET resolved_at = now() WHERE tenant_id = $1 AND participant_id = $2",
+        "UPDATE exam_violations SET type = 'window_blur' WHERE tenant_id = $1 AND participant_id = $2",
+        "UPDATE exam_violations SET created_at = now() WHERE tenant_id = $1 AND participant_id = $2",
         "DELETE FROM exam_violations WHERE tenant_id = $1 AND participant_id = $2",
         "UPDATE exam_focus_indicators SET type = 'render_stalled'
           WHERE tenant_id = $1 AND participant_id = $2",

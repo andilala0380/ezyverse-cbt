@@ -151,6 +151,10 @@ pub enum Event {
         minutes: i32,
         reason: Option<String>,
     },
+    /// Blokir siswa `user` dibuka (PRC-05; ADR-0030).
+    Unblocked { user: UserId, exam: ExamId },
+    /// Ujian siswa `user` dibuka kembali (PRC-06; ADR-0030).
+    Reopened { user: UserId, exam: ExamId },
     /// `user` memulai atau melanjutkan `exam` (ADR-0023): node pemegang soketnya mengikutkannya ke
     /// `exam:{eid}:students`. Hanya antar node, tidak pernah diteruskan ke klien.
     ExamJoined { user: UserId, exam: ExamId },
@@ -186,6 +190,8 @@ impl Event {
             Self::Device { .. } | Self::DeviceDecided { .. } => "device_event",
             Self::ProctorWarning { .. } => "proctor_warning",
             Self::TimeExtension { .. } => "time_extension",
+            Self::Unblocked { .. } => "unblocked",
+            Self::Reopened { .. } => "reopened",
             Self::ExamJoined { .. } => "exam_joined",
         }
     }
@@ -201,6 +207,8 @@ impl Event {
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
             Self::JobProgress { user, .. }
             | Self::ProctorWarning { user, .. }
+            | Self::Unblocked { user, .. }
+            | Self::Reopened { user, .. }
             | Self::TimeExtension {
                 user: Some(user), ..
             } => format!("user:{user}"),
@@ -334,6 +342,9 @@ impl Event {
                 "minutes": minutes,
                 "reason": reason,
             }),
+            Self::Unblocked { exam, .. } | Self::Reopened { exam, .. } => {
+                json!({ "exam_id": exam.to_string() })
+            }
             Self::ExamJoined { user, exam } => json!({
                 "user_id": user.to_string(),
                 "exam_id": exam.to_string(),
