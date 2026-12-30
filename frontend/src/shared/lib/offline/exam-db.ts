@@ -22,12 +22,18 @@ export type LocalReport = {
   type: string;
   occurredAt: string;
 };
+/** *Saya Mengerti* yang menunggu dikirim; `id` = ID teguran. */
+export type LocalAck = { id: string; examId: string };
 type OutboxRow = {
   /** Juga menjadi `Idempotency-Key` submit. */
   clientEventId: string;
   participantId: string;
   createdAt: number;
-} & ({ kind: "submit" } | Pick<LocalReport, "kind" | "type" | "occurredAt">);
+} & (
+  | { kind: "submit" }
+  | { kind: "warning_ack"; examId: string }
+  | Pick<LocalReport, "kind" | "type" | "occurredAt">
+);
 
 export type LocalAnswer = { question: string; value: unknown; doubtful: boolean; version: number };
 
@@ -139,7 +145,7 @@ async function open(name: string, participantId: string, examId: string): Promis
         .delete();
     },
     reports: queued.flatMap((row) =>
-      row.kind === "submit"
+      row.kind === "submit" || row.kind === "warning_ack"
         ? []
         : [
             {
@@ -176,6 +182,37 @@ async function tidy(name: string, isOver: (examId: string) => boolean): Promise<
     .filter((paper) => !over.includes(paper) && waiting.has(paper.participantId))
     .map((paper) => paper.examId);
 }
+
+/** Tidak dicatat bila ujiannya tidak ada di perangkat ini. */
+export const queueAck = (name: string, { id, examId }: LocalAck): Promise<void> =>
+  inTurn(async () => {
+    if (!(await Dexie.exists(name))) return;
+    const db = connect(name);
+    const paper = (await db.papers.toArray()).find((row) => row.examId === examId);
+    if (!paper) return;
+    const { participantId } = paper;
+    await db.outbox.put({
+      clientEventId: id,
+      participantId,
+      kind: "warning_ack",
+      examId,
+      createdAt: Date.now(),
+    });
+  });
+
+export const dropAck = (name: string, id: string): Promise<void> =>
+  inTurn(async () => {
+    if (await Dexie.exists(name)) await connect(name).outbox.delete(id);
+  });
+
+export const pendingAcks = (name: string): Promise<LocalAck[]> =>
+  inTurn(async () => {
+    if (!(await Dexie.exists(name))) return [];
+    const rows = await connect(name).outbox.orderBy("clientEventId").toArray();
+    return rows.flatMap((row) =>
+      row.kind === "warning_ack" ? [{ id: row.clientEventId, examId: row.examId }] : [],
+    );
+  });
 
 export async function countExams(name: string): Promise<number> {
   return (await Dexie.exists(name)) ? connect(name).papers.count() : 0;

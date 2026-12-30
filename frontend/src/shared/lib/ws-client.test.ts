@@ -111,6 +111,35 @@ describe("WsClient", () => {
     client.stop();
   });
 
+  it("listen diberi tahu saat event mungkin terlewat: tersambung dan seq melompat (FE §10.3)", async () => {
+    const { client, last, sink } = setup();
+    const resyncs: boolean[] = [];
+    const stop = client.listen(
+      () => undefined,
+      (reconnected) => resyncs.push(reconnected),
+    );
+    client.subscribe(TOPIC, sink);
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    last().open();
+    expect(resyncs.splice(0)).toEqual([false]);
+    last().receive({ kind: "event", topic: "user:u1", seq: 1, event: "a" });
+    last().receive({ kind: "event", topic: "user:u1", seq: 2, event: "b" });
+    expect(resyncs).toEqual([]);
+    last().receive({ kind: "event", topic: "user:u1", seq: 4, event: "c" });
+    expect(resyncs.splice(0)).toEqual([true]);
+    // Topik yang dilanggani punya snapshot sendiri.
+    last().receive({ kind: "event", topic: TOPIC, seq: 1, event: "d" });
+    last().receive({ kind: "event", topic: TOPIC, seq: 5, event: "e" });
+    expect(resyncs).toEqual([]);
+    last().drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    last().open();
+    expect(resyncs.splice(0)).toEqual([true]);
+    stop();
+    client.stop();
+  });
+
   it("putus: reconnect dengan backoff, langganan dikirim ulang, snapshot setelah aktif", async () => {
     const { client, sockets, last, log, sink } = setup();
     client.start();

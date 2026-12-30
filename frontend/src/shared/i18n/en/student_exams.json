@@ -28,6 +28,11 @@
     "finished": "No finished exams yet.",
     "ongoing": "No exams in progress."
   },
+  "extension": {
+    "close": "Close",
+    "reason": "Reason: {reason}",
+    "title": "{minutes, plural, one {Your proctor added # minute to your exam.} other {Your proctor added # minutes to your exam.}}"
+  },
   "finish": {
     "closed": "The submission period has ended. Contact the proctor.",
     "confirm": "Yes, submit",
@@ -46,6 +51,22 @@
   "list": {
     "retry": "Try again",
     "title": "Exams"
+  },
+  "proctor": {
+    "collected": {
+      "close": "Close",
+      "description": "Your saved answers are graded, and you can no longer continue this exam.",
+      "title": "Your proctor collected this exam"
+    },
+    "later": "Later",
+    "reopened": "Your proctor reopened your exam",
+    "unblocked": "Your proctor unblocked your exam",
+    "warning": {
+      "acknowledge": "I Understand",
+      "sent_at": "Sent at {time}",
+      "title": "Warning from your proctor",
+      "waiting": "{total, plural, one {# more warning waiting} other {# more warnings waiting}}"
+    }
   },
   "result": {
     "hidden": "The score is not shown. Ask your teacher.",

@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/shared/lib/api-client";
 import { openLocalExam } from "@/shared/lib/offline";
+import { RealtimeContext } from "@/shared/lib/realtime";
 import { useSession } from "@/shared/lib/session";
 import { finishSessionTasks } from "@/shared/lib/session-ending";
 
+import { openRealtime } from "../../../test/realtime";
 import { renderWithProviders } from "../../../test/render";
 import { signIn } from "../../../test/session";
 import {
@@ -25,6 +27,7 @@ import {
   type Paper,
   type PaperQuestion,
 } from "../api";
+import { ProctorNotices } from "../proctor/ProctorNotices";
 import { useStudentExams } from "../queries";
 
 import WorkPage from "./WorkPage";
@@ -37,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   submitExam: vi.fn(),
   reportViolation: vi.fn(),
   reportIndicator: vi.fn(),
+  acknowledgeWarning: vi.fn(),
 }));
 vi.mock("../api", () => ({ ...mocks, listStudentExams: vi.fn(), startExam: vi.fn() }));
 // Isi soal polos: chunk Markdown dan KaTeX diuji sendiri di `markdown-renderer.test.tsx`.
@@ -836,5 +840,120 @@ describe("anti-cheat (AC-01, 02, 04, 05; FE §11.5; Q-152 a)", () => {
     });
     await advance(2_000);
     expect(reported()).toEqual([]);
+  });
+});
+
+describe("tindakan pengawas (STU-10, 11; AC-05; ADR-0028, ADR-0029)", () => {
+  const TEXT = "Fokus pada layar ujian Anda.";
+  const warnings = [{ id: "w1", message: TEXT, sent_at: "2026-12-30T01:05:00Z" }];
+
+  async function openLive() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const realtime = await openRealtime();
+    renderWithProviders(
+      <RealtimeContext value={realtime.ws}>
+        <ProctorNotices timeZone={ZONE}>
+          <Routes>
+            <Route
+              path="/exam/:id/kerjakan"
+              element={<WorkPage title={SCHOOL} timeZone={ZONE} />}
+            />
+            <Route path="/exam/:id/hasil" element={<p data-testid="result" />} />
+            <Route path="/exam" element={<p data-testid="list" />} />
+          </Routes>
+        </ProctorNotices>
+      </RealtimeContext>,
+      { route: "/exam/e1/kerjakan" },
+    );
+    await settle();
+    return realtime;
+  }
+  const minutesLeft = () => {
+    const timer = screen.getByRole("timer", { hidden: true });
+    const [seconds = 0, minutes = 0, hours = 0] = (timer.textContent ?? "")
+      .split(":")
+      .reverse()
+      .map(Number);
+    return Math.round(hours * 60 + minutes + seconds / 60);
+  };
+  const extend = (minutes: number) => {
+    const deadline = new Date(Date.now() + (90 + minutes) * MINUTE).toISOString();
+    mocks.getExamState.mockImplementation(async () => state({ deadline }));
+  };
+  const data = (over: object = {}) => ({ exam_id: "e1", minutes: 15, reason: "", ...over });
+
+  it("tambah waktu: sisa waktu berubah tanpa muat ulang, dengan alasannya", async () => {
+    const { emit } = await openLive();
+    expect(minutesLeft()).toBe(90);
+    extend(15);
+    await emit("time_extension", data({ reason: "Listrik padam" }));
+    await settle();
+    expect(minutesLeft()).toBe(105);
+    const notice = screen.getByText("Waktu ujian Anda ditambah 15 menit oleh pengawas.")
+      .parentElement?.parentElement as HTMLElement;
+    expect(notice.textContent).toContain("Alasan: Listrik padam");
+    fireEvent.click(within(notice).getByRole("button", { name: "Tutup" }));
+    expect(screen.queryByText(/ditambah 15 menit/)).toBeNull();
+    expect(mocks.getPaper).toHaveBeenCalledTimes(1);
+  });
+
+  it("tenggat tidak berubah, atau ujian lain: tanpa pemberitahuan", async () => {
+    const fixed = state();
+    mocks.getExamState.mockResolvedValue(fixed);
+    const { emit } = await openLive();
+    const loads = mocks.getExamState.mock.calls.length;
+    await emit("time_extension", data({ exam_id: "e2" }));
+    await settle();
+    expect(mocks.getExamState).toHaveBeenCalledTimes(loads);
+    await emit("time_extension", data());
+    await settle();
+    expect(mocks.getExamState).toHaveBeenCalledTimes(loads + 1);
+    expect(screen.queryByText(/ditambah/)).toBeNull();
+  });
+
+  it("realtime sempat putus: tenggat dan teguran yang terlewat tetap sampai", async () => {
+    const { last, sockets } = await openLive();
+    const deadline = new Date(Date.now() + 100 * MINUTE).toISOString();
+    mocks.getExamState.mockImplementation(async () => state({ deadline, warnings }));
+    last().drop();
+    await advance(1_000);
+    expect(sockets).toHaveLength(2);
+    await act(async () => last().open());
+    await settle();
+    expect(minutesLeft()).toBe(100);
+    expect(screen.getByRole("alertdialog").textContent).toContain(TEXT);
+  });
+
+  it("teguran tampil lebih dulu, lalu peringatan pelanggaran; pintasan soal tertahan", async () => {
+    mockWindow();
+    mocks.reportViolation.mockResolvedValue({
+      strikes: 1,
+      strike_limit: 5,
+      status: "berlangsung",
+    });
+    const { emit } = await openLive();
+    leaveTab();
+    await advance(1_500);
+    returnToTab();
+    await advance(10);
+    expect(screen.getByRole("alertdialog").textContent).toContain("Peringatan pelanggaran");
+    await emit("proctor_warning", { exam_id: "e1", ...warnings[0] });
+    await advance(500);
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    expect(screen.getByRole("alertdialog").textContent).toContain(TEXT);
+    press("ArrowRight");
+    expect(position()).toBe("Soal 1 dari 5");
+    fireEvent.click(screen.getByRole("button", { name: "Saya Mengerti" }));
+    await advance(500);
+    expect(screen.getByRole("alertdialog").textContent).toContain("Peringatan pelanggaran");
+  });
+
+  it("paksa kumpul: halaman hasil, dan jawaban berikutnya tidak dikirim", async () => {
+    const { emit } = await openLive();
+    await emit("force_submitted", { exam_id: "e1" });
+    await advance(10);
+    expect(screen.getByTestId("result")).toBeTruthy();
+    expect(mocks.submitExam).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog").textContent).toContain("Ujian dikumpulkan");
   });
 });

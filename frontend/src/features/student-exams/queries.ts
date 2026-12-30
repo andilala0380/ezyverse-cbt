@@ -19,7 +19,7 @@ import {
 } from "./api";
 import { isMissed, nextBoundary } from "./tabs";
 
-/** Menunggu pengawas membuka blokir: server tidak mengirim event ke siswa (Q-152 a). */
+/** Cadangan bila event `unblocked` tidak sampai, misalnya saat realtime terputus (Q-152 a). */
 const BLOCKED_REFETCH_MS = 15_000;
 
 export const studentExamKeys = {

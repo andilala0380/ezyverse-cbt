@@ -26,6 +26,11 @@
     "finished": "Belum ada ujian yang selesai.",
     "ongoing": "Tidak ada ujian yang sedang berlangsung."
   },
+  "extension": {
+    "close": "Tutup",
+    "reason": "Alasan: {reason}",
+    "title": "{minutes, plural, other {Waktu ujian Anda ditambah # menit oleh pengawas.}}"
+  },
   "finish": {
     "closed": "Batas waktu pengumpulan sudah lewat. Hubungi pengawas.",
     "confirm": "Ya, Kumpulkan",
@@ -44,6 +49,22 @@
   "list": {
     "retry": "Coba lagi",
     "title": "Daftar ujian"
+  },
+  "proctor": {
+    "collected": {
+      "close": "Tutup",
+      "description": "Jawaban yang sudah tersimpan dinilai, dan ujian ini tidak dapat dilanjutkan.",
+      "title": "Ujian dikumpulkan oleh pengawas"
+    },
+    "later": "Nanti",
+    "reopened": "Pengawas membuka kembali ujian Anda",
+    "unblocked": "Pengawas membuka blokir ujian Anda",
+    "warning": {
+      "acknowledge": "Saya Mengerti",
+      "sent_at": "Dikirim pukul {time}",
+      "title": "Peringatan dari pengawas",
+      "waiting": "{total, plural, other {# peringatan lain menunggu}}"
+    }
   },
   "result": {
     "hidden": "Nilai tidak ditampilkan. Tanyakan kepada guru.",

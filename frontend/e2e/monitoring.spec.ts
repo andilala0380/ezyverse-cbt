@@ -7,6 +7,7 @@ import {
   createExam,
   enterExam,
   openMonitoring,
+  resumeExam,
   SISWA_NAME,
   TOTAL,
 } from "./exam-support";
@@ -158,6 +159,17 @@ test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka 
   await expect(page.getByText(`Peringatan dikirim ke ${SISWA_NAME}.`)).toBeVisible();
   // Fokus kembali ke menu peserta (FE §15).
   await expect(page.getByRole("button", { name: `Aksi ${SISWA_NAME}` })).toBeFocused();
+  // Sisi siswa (F2-03.6): hanya *Saya Mengerti* yang menutup teguran (STU-11, FE §15).
+  const reprimand = student.getByRole("alertdialog", { name: "Peringatan dari pengawas" });
+  await expect(reprimand).toContainText("Fokus pada layar ujian Anda.");
+  // Dikirim ke dialognya saja: `Esc` sungguhan juga mengeluarkan WebKit dari layar penuh.
+  await reprimand.dispatchEvent("keydown", { key: "Escape", code: "Escape" });
+  await expectAccessible(student);
+  await expect(reprimand).toBeVisible();
+  const acknowledged = student.waitForResponse(/\/warnings\/[^/]+\/ack$/);
+  await reprimand.getByRole("button", { name: "Saya Mengerti" }).click();
+  expect((await acknowledged).status()).toBe(200);
+  await expect(reprimand).toBeHidden();
 
   await choose(page, "Tambah Waktu");
   const extend = page.getByRole("dialog", { name: `Tambah waktu ${SISWA_NAME}` });
@@ -166,6 +178,13 @@ test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka 
   await expectAccessible(page);
   await extend.getByRole("button", { name: "Tambah Waktu" }).click();
   await expect(participant(page)).toContainText(/7[45] menit/);
+  // Alur 3 (FE §19): timer siswa berubah tanpa muat ulang.
+  await expect(student.getByRole("timer")).toHaveText(/^1:1[34]:/);
+  await expect(
+    student.getByText("Waktu ujian Anda ditambah 15 menit oleh pengawas."),
+  ).toBeVisible();
+  await expect(student.getByText("Alasan: Listrik padam")).toBeVisible();
+  await expectAccessible(student);
 
   // Diblokir oleh lima pelanggaran, lalu dibuka: hitungannya mulai lagi dari 0.
   const warning = student.getByRole("alertdialog", { name: "Peringatan pelanggaran" });
@@ -184,6 +203,11 @@ test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka 
   await page.getByRole("alertdialog").getByRole("button", { name: "Buka Blokir" }).click();
   await expectStatus(page, "Sedang Ujian");
   await expect(participant(page)).not.toContainText("pelanggaran");
+  await expect(
+    student.getByRole("alertdialog", { name: "Pengawas membuka blokir ujian Anda" }),
+  ).toBeVisible();
+  await expectAccessible(student);
+  await resumeExam(student);
 
   await choose(page, "Paksa Kumpul");
   await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -191,6 +215,11 @@ test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka 
   await page.getByRole("alertdialog").getByRole("button", { name: "Paksa Kumpul" }).click();
   await expectStatus(page, "Selesai");
   expect(await menuItems(page)).toEqual(["Buka Kembali"]);
+  await expect(student).toHaveURL(new RegExp(`/exam/${exam.id}/hasil$`));
+  await expect(
+    student.getByRole("alertdialog", { name: "Ujian dikumpulkan oleh pengawas" }),
+  ).toBeVisible();
+  await expectAccessible(student);
 
   await choose(page, "Buka Kembali");
   const reopen = page.getByRole("dialog", { name: `Buka kembali ujian ${SISWA_NAME}` });
@@ -198,9 +227,28 @@ test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka 
   await reopen.getByRole("button", { name: "Buka Kembali" }).click();
   await expectStatus(page, "Sedang Ujian");
   await expect(participant(page)).toContainText(/(79|80) menit/);
+  await expect(
+    student.getByRole("alertdialog", { name: "Pengawas membuka kembali ujian Anda" }),
+  ).toBeVisible();
+  await resumeExam(student);
+  await expect(student.getByRole("timer")).toHaveText(/^1:1[789]:/);
+
+  // Jawaban yang belum sampai di server dikirim sebelum siswa dikeluarkan (STU-06, STU-13).
+  const saving = /\/answers\/.+$/;
+  await student.route(saving, (route) => route.abort());
+  await student.getByRole("radio").nth(1).click();
+  await expect(student.getByText("Menyimpan…")).toBeVisible();
+  await student.unroute(saving);
+  const sent = student.waitForResponse(/\/answers\/sync$/);
 
   await choose(page, "Keluarkan");
   await page.getByRole("alertdialog").getByRole("button", { name: "Keluarkan" }).click();
+  expect((await sent).status()).toBe(200);
+  await expect(student.getByRole("alertdialog", { name: "Sesi berakhir" })).toContainText(
+    "Anda dikeluarkan oleh pengawas.",
+  );
+  await student.getByRole("button", { name: "Masuk kembali" }).click();
+  await expect(student).toHaveURL(/\/login$/);
   await expectStatus(page, "Belum Masuk", 70_000);
   expect(await menuItems(page)).toEqual(["Tambah Waktu"]);
   expect(loads()).toBe(0);
