@@ -38,6 +38,13 @@ pub trait ExpiredExams: Send + Sync {
         tenant: TenantId,
     ) -> impl Future<Output = Result<Vec<ExpiredExam>, PortError>> + Send;
 
+    /// [`Self::expired`] tanpa melihat `auto_submit_expired`: yang dikumpulkan pada putaran pertama
+    /// bila setelan itu dinyalakan sekarang (PRC-11).
+    fn preview(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<ExpiredExam>, PortError>> + Send;
+
     /// Mengumpulkan `participant` atas nama sistem dengan jawaban yang tersimpan. `false`, tanpa
     /// mengubah apa pun, bila ia sudah dikumpulkan, dikeluarkan, atau baru mendapat tambahan waktu.
     fn collect(

@@ -34,14 +34,13 @@ impl PgExpiredExams {
             pool,
         }
     }
-}
 
-impl ExpiredExams for PgExpiredExams {
-    async fn tenants(&self) -> Result<Vec<TenantId>, PortError> {
-        live_tenants(&self.pool).await.map_err(port)
-    }
-
-    async fn expired(&self, tenant: TenantId) -> Result<Vec<ExpiredExam>, PortError> {
+    /// Tanpa `even_if_off`, kosong bila tenant tidak menyalakan `auto_submit_expired`.
+    async fn due(
+        &self,
+        tenant: TenantId,
+        even_if_off: bool,
+    ) -> Result<Vec<ExpiredExam>, PortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let rows = sqlx::query!(
             r#"SELECT p.exam_id, e.title, p.id, p.student_id, s.user_id,
@@ -57,11 +56,12 @@ impl ExpiredExams for PgExpiredExams {
                  JOIN exam_session_windows w
                    ON w.tenant_id = p.tenant_id AND w.exam_id = p.exam_id
                   AND w.session_slot_id = s.session_slot_id
-                WHERE t.tenant_id = $1 AND t.auto_submit_expired
+                WHERE t.tenant_id = $1 AND (t.auto_submit_expired OR $2)
                   AND p.status IN ('berlangsung', 'diblokir')
                   AND e.deleted_at IS NULL
                 ORDER BY p.exam_id, p.id"#,
             tenant.as_uuid(),
+            even_if_off,
         )
         .fetch_all(tx.conn())
         .await
@@ -96,6 +96,20 @@ impl ExpiredExams for PgExpiredExams {
             }
         }
         Ok(expired)
+    }
+}
+
+impl ExpiredExams for PgExpiredExams {
+    async fn tenants(&self) -> Result<Vec<TenantId>, PortError> {
+        live_tenants(&self.pool).await.map_err(port)
+    }
+
+    async fn expired(&self, tenant: TenantId) -> Result<Vec<ExpiredExam>, PortError> {
+        self.due(tenant, false).await
+    }
+
+    async fn preview(&self, tenant: TenantId) -> Result<Vec<ExpiredExam>, PortError> {
+        self.due(tenant, true).await
     }
 
     async fn collect(

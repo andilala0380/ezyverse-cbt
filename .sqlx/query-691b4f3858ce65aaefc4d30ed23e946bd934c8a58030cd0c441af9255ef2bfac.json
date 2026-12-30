@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.exam_id, e.title, p.id, p.student_id, s.user_id,\n                      p.started_at AS \"started_at!\",\n                      w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,\n                      exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, p.id)\n                          AS \"extension_minutes!\",\n                      now() AS \"now!\"\n                 FROM tenant_settings t\n                 JOIN exam_participants p ON p.tenant_id = t.tenant_id\n                 JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id\n                 JOIN exams e ON e.tenant_id = p.tenant_id AND e.id = p.exam_id\n                 JOIN exam_session_windows w\n                   ON w.tenant_id = p.tenant_id AND w.exam_id = p.exam_id\n                  AND w.session_slot_id = s.session_slot_id\n                WHERE t.tenant_id = $1 AND t.auto_submit_expired\n                  AND p.status IN ('berlangsung', 'diblokir')\n                  AND e.deleted_at IS NULL\n                ORDER BY p.exam_id, p.id",
+  "query": "SELECT p.exam_id, e.title, p.id, p.student_id, s.user_id,\n                      p.started_at AS \"started_at!\",\n                      w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,\n                      exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, p.id)\n                          AS \"extension_minutes!\",\n                      now() AS \"now!\"\n                 FROM tenant_settings t\n                 JOIN exam_participants p ON p.tenant_id = t.tenant_id\n                 JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id\n                 JOIN exams e ON e.tenant_id = p.tenant_id AND e.id = p.exam_id\n                 JOIN exam_session_windows w\n                   ON w.tenant_id = p.tenant_id AND w.exam_id = p.exam_id\n                  AND w.session_slot_id = s.session_slot_id\n                WHERE t.tenant_id = $1 AND (t.auto_submit_expired OR $2)\n                  AND p.status IN ('berlangsung', 'diblokir')\n                  AND e.deleted_at IS NULL\n                ORDER BY p.exam_id, p.id",
   "describe": {
     "columns": [
       {
@@ -128,7 +128,8 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Bool"
       ]
     },
     "nullable": [
@@ -146,5 +147,5 @@
       null
     ]
   },
-  "hash": "6e3d4c247fafc950292b40a404f09e6f44668953c44777b497c02c1c501dd134"
+  "hash": "691b4f3858ce65aaefc4d30ed23e946bd934c8a58030cd0c441af9255ef2bfac"
 }

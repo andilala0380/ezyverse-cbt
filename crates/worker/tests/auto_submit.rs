@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use application::auto_submit::CollectExpired;
+use application::ports::auto_submit::ExpiredExams as _;
 use application::ports::jobs::{JobQueue, NewJob};
 use application::ports::realtime::{Event, EventPublisher};
 use domain::tenant::TenantId;
@@ -376,13 +377,32 @@ async fn hanya_yang_lewat_dua_menit_di_tenant_yang_menyalakannya() {
     db.exec(&seed).await;
 
     let events = Recorder::default();
-    let round = CollectExpired::new(
-        PgExpiredExams::new(db.pool("ezcbt_app").await),
-        events.clone(),
-    );
+    let store = PgExpiredExams::new(db.pool("ezcbt_app").await);
+    let round = CollectExpired::new(store.clone(), events.clone());
     // Bawaan tenant: mati.
     assert_eq!(round.execute().await.expect("putaran"), 0);
     assert_eq!(db.status(A, 1).await, "berlangsung");
+
+    // Pratinjau sebelum dinyalakan menyebut persis yang dikumpulkan putaran pertama (PRC-11).
+    let preview = store
+        .preview(TenantId::from_uuid(A))
+        .await
+        .expect("pratinjau");
+    let previewed: Vec<(&str, Vec<Uuid>)> = preview
+        .iter()
+        .map(|exam| {
+            let who = exam.participants.iter();
+            let who = who.map(|one| one.participant.as_uuid()).collect();
+            (exam.title.as_str(), who)
+        })
+        .collect();
+    assert_eq!(
+        previewed,
+        [
+            ("PAS Matematika", vec![participant(1)]),
+            ("PAS Susulan", vec![participant(4)]),
+        ]
+    );
 
     let turn_on = |tenant: Uuid| {
         format!(

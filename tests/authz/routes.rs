@@ -435,6 +435,21 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/settings",
+        Expect::Perm("settings:view"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/settings",
+        Expect::Perm("settings:security"),
+    ),
+    (
+        Verb::Get,
+        "/api/v1/admin/settings/auto-submit-preview",
+        Expect::Perm("settings:security"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/admin/exams/{id}/device-requests",
         Expect::Perm("devices:decide"),
     ),
@@ -821,6 +836,13 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                     access,
                 ),
                 &json!({ "mode": "shadow" }),
+            ))
+            .await
+        }
+        (Verb::Put, "/api/v1/admin/settings") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "auto_submit_expired": false }),
             ))
             .await
         }

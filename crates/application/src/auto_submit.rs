@@ -178,6 +178,10 @@ mod tests {
             }
         }
 
+        async fn preview(&self, tenant: TenantId) -> Result<Vec<ExpiredExam>, PortError> {
+            self.expired(tenant).await
+        }
+
         async fn collect(&self, _: TenantId, one: ParticipantId) -> Result<bool, PortError> {
             let n = one.as_uuid().as_u128();
             if self.failing.contains(&n) {

@@ -33,6 +33,7 @@ mod reopen;
 mod session_registry;
 mod session_roles;
 mod session_slots_rooms;
+mod settings;
 mod staff_import;
 mod student_exams;
 mod student_import;
