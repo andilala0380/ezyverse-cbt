@@ -255,6 +255,102 @@ test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka 
   await context.close();
 });
 
+// Alur 4 (FE §19).
+test("tindakan massal: tambah waktu semua, buka semua blokir, paksa kumpul dari kartu Sedang Ujian (F2-04.2)", async ({
+  browser,
+  page,
+  request,
+}, info) => {
+  test.setTimeout(180_000);
+  const exam = await createExam(request, `E2E massal ${info.project.name} ${Date.now()}`);
+  const loads = await openMonitoring(page, exam, ADMIN);
+  const context = await deviceContext(browser, DEVICE_A);
+  const student = await context.newPage();
+  await login(student, SISWA);
+  await enterExam(student, exam, "Mulai");
+  await expectStatus(page, "Sedang Ujian");
+  await expect(participant(page)).toContainText(/(59|60) menit/, { timeout: 20_000 });
+  const bulk = page.getByRole("group", { name: "Tindakan untuk banyak siswa" });
+  await expect(bulk.getByRole("button")).toHaveText(["Tambah Waktu Semua"]);
+
+  await bulk.getByRole("button", { name: "Tambah Waktu Semua" }).click();
+  const extend = page.getByRole("dialog", { name: "Tambah waktu semua siswa" });
+  await extend.getByRole("button", { name: "+15" }).click();
+  await expectAccessible(page);
+  await extend.getByRole("button", { name: "Tambah Waktu" }).click();
+  await expect(participant(page)).toContainText(/7[45] menit/);
+  await expect(bulk.getByRole("button", { name: "Tambah Waktu Semua" })).toBeFocused();
+  await expect(student.getByRole("timer")).toHaveText(/^1:1[34]:/);
+  await expect(
+    student.getByText("Waktu ujian Anda ditambah 15 menit oleh pengawas."),
+  ).toBeVisible();
+
+  const warning = student.getByRole("alertdialog", { name: "Peringatan pelanggaran" });
+  for (let strike = 1; strike <= 5; strike++) {
+    await expect(student.getByText(`Soal 1 dari ${TOTAL}`)).toBeVisible();
+    await student.evaluate("window.dispatchEvent(new Event('blur'))");
+    await expect(participant(page)).toContainText(`${strike} dari 5 pelanggaran`, {
+      timeout: 20_000,
+    });
+    if (strike === 5) break;
+    await student.getByRole("button", { name: "Kembali" }).click();
+    await expect(warning).toBeHidden();
+  }
+  await expectStatus(page, "Diblokir");
+  await bulk.getByRole("button", { name: "Buka Semua Blokir (1)" }).click();
+  const unblock = page.getByRole("alertdialog", { name: "Buka semua blokir" });
+  await expect(unblock.getByRole("listitem")).toContainText("5 dari 5 pelanggaran");
+  await expect(unblock.getByText("1 dari 1 terpilih")).toBeVisible();
+  await unblock.getByRole("checkbox", { name: /^Saya yakin/ }).click();
+  await expectAccessible(page);
+  await unblock.getByRole("button", { name: "Buka Blokir" }).click();
+  await expect(unblock.getByText("Blokir 1 siswa dibuka.")).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await expect(unblock).toBeHidden();
+  await expectStatus(page, "Sedang Ujian");
+  await expect(card(page, "Total Peserta")).toBeFocused();
+  await expect(
+    student.getByRole("alertdialog", { name: "Pengawas membuka blokir ujian Anda" }),
+  ).toBeVisible();
+  await resumeExam(student);
+
+  await card(page, "Sedang Ujian").click();
+  await bulk.getByRole("button", { name: "Paksa Kumpul Massal" }).click();
+  const submit = page.getByRole("alertdialog", { name: "Paksa kumpul banyak siswa" });
+  await expect(submit.getByRole("listitem")).toContainText("0% terjawab");
+  const confirm = submit.getByRole("button", { name: "Paksa Kumpul" });
+  await expect(confirm).toBeDisabled();
+  await submit.getByRole("searchbox").fill(SISWA_NAME);
+  await submit.getByRole("checkbox", { name: "Pilih semua hasil (1)" }).click();
+  await expect(confirm).toBeDisabled();
+  await submit
+    .getByRole("checkbox", { name: /^Saya yakin ingin mengakhiri ujian 1 siswa/ })
+    .click();
+  await expectAccessible(page);
+  await confirm.click();
+  await expect(submit.getByText("Ujian 1 siswa dikumpulkan.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expectStatus(page, "Selesai");
+  await expect(student).toHaveURL(new RegExp(`/exam/${exam.id}/hasil$`));
+  await expect(
+    student.getByRole("alertdialog", { name: "Ujian dikumpulkan oleh pengawas" }),
+  ).toBeVisible();
+
+  // Yang tidak dapat ditindak disebut namanya beserta alasannya.
+  await bulk.getByRole("button", { name: "Tambah Waktu Semua" }).click();
+  await extend.getByRole("button", { name: "+5", exact: true }).click();
+  await extend.getByRole("button", { name: "Tambah Waktu" }).click();
+  const skipped = page
+    .getByRole("alertdialog", { name: "Tambah waktu semua siswa" })
+    .getByRole("list", { name: "Data yang dilewati" });
+  await expect(skipped).toContainText(SISWA_NAME);
+  await expect(skipped).toContainText("Sudah selesai.");
+  await expectAccessible(page);
+  expect(loads()).toBe(0);
+  await context.close();
+});
+
 test("Pengawas hanya melihat aksi yang diizinkan baginya (F2-03.5)", async ({
   browser,
   page,
@@ -268,5 +364,10 @@ test("Pengawas hanya melihat aksi yang diizinkan baginya (F2-03.5)", async ({
   await enterExam(student, exam, "Mulai");
   await expectStatus(page, "Sedang Ujian");
   expect(await menuItems(page)).toEqual(["Peringatkan", "Tambah Waktu"]);
+  // Tanpa Buka Blokir dan Paksa Kumpul, juga di kartu *Sedang Ujian* (F2-04.2).
+  await card(page, "Sedang Ujian").click();
+  await expect(
+    page.getByRole("group", { name: "Tindakan untuk banyak siswa" }).getByRole("button"),
+  ).toHaveText(["Tambah Waktu Semua"]);
   await context.close();
 });
