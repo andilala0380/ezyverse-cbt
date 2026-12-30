@@ -7,6 +7,7 @@ import { Loading } from "@/app/guards/Loading";
 import { NotFoundPage } from "@/areas/public/StatusPages";
 import { AppLayout } from "@/layouts/tailadmin/AppLayout";
 import type { NavItem } from "@/layouts/tailadmin/nav";
+import "@/shared/i18n/staff";
 import { LayoutGridIcon } from "@/shared/ui/icons";
 
 const TenantsPage = lazy(() => import("@/features/tenants/pages/TenantsPage"));

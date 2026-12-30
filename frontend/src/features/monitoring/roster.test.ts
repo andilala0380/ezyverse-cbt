@@ -54,6 +54,18 @@ describe("applyEvent (PRD 7.3, ADR-0024..0026)", () => {
     expect(done.roster.participants[0]).toMatchObject({ status: "selesai", deadline: null });
   });
 
+  it.each(["diblokir", "selesai"])("%s lalu mengerjakan lagi: strike mulai dari 0", (from) => {
+    const row = sampleParticipant({ participant_id: "p1", status: from, strikes: 5 });
+    const { roster } = applyEvent(rosterOf(row), status("s1", "berlangsung"));
+    expect(roster.participants[0]?.strikes).toBe(0);
+    // Siswa yang dikeluarkan lalu melanjutkan tetap membawa strike-nya (ADR-0031).
+    const kicked = applyEvent(
+      rosterOf({ ...row, status: "terjadwal" }),
+      status("s1", "berlangsung"),
+    );
+    expect(kicked.roster.participants[0]?.strikes).toBe(5);
+  });
+
   it("progres, pelanggaran, dan indikasi fokus memakai angka mutlak dari event", () => {
     let roster = rosterOf(waiting, working);
     const apply = (type: string, data: object) => {

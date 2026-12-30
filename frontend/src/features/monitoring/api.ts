@@ -1,4 +1,4 @@
-// API Live Monitoring (PRD PRC-01; F2-02.1, ADR-0025). Judul ujian diambil di sini karena fitur lain
+// API Live Monitoring (PRD PRC-01..08; F2-02.1, ADR-0025, ADR-0028..0031). Judul ujian diambil di sini karena fitur lain
 // tidak boleh diimpor dari fitur ini (FE §20).
 import { api } from "@/shared/lib/api-client";
 import type { components } from "@/shared/types/api";
@@ -33,6 +33,52 @@ export async function getAnswers(exam: string, participant: string): Promise<Par
   });
   if (!data) throw new Error("respons kosong");
   return data as ParticipantAnswers;
+}
+
+const at = (exam: string, participant: string) => ({ path: { id: exam, pid: participant } });
+
+export async function warn(exam: string, participant: string, message: string): Promise<void> {
+  await api.POST("/api/v1/admin/exams/{id}/participants/{pid}/warn", {
+    params: at(exam, participant),
+    body: { message },
+  });
+}
+
+export async function extendTime(
+  exam: string,
+  participant: string,
+  body: { minutes: number; reason: string | null },
+  key: string,
+): Promise<void> {
+  await api.POST("/api/v1/admin/exams/{id}/extend-time", {
+    params: { path: { id: exam }, header: { "Idempotency-Key": key } },
+    body: { participant_id: participant, ...body },
+  });
+}
+
+export async function reopen(exam: string, participant: string, minutes: number): Promise<void> {
+  await api.POST("/api/v1/admin/exams/{id}/participants/{pid}/reopen", {
+    params: at(exam, participant),
+    body: { minutes },
+  });
+}
+
+export async function unblock(exam: string, participant: string): Promise<void> {
+  await api.POST("/api/v1/admin/exams/{id}/participants/{pid}/unblock", {
+    params: at(exam, participant),
+  });
+}
+
+export async function forceSubmit(exam: string, participant: string): Promise<void> {
+  await api.POST("/api/v1/admin/exams/{id}/participants/{pid}/force-submit", {
+    params: at(exam, participant),
+  });
+}
+
+export async function kick(exam: string, participant: string): Promise<void> {
+  await api.POST("/api/v1/admin/exams/{id}/participants/{pid}/kick", {
+    params: at(exam, participant),
+  });
 }
 
 export async function getExamTitle(exam: string): Promise<string> {

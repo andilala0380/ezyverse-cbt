@@ -9,6 +9,8 @@ import type { Participant, ParticipantsResponse } from "./api";
 export type Roster = {
   participants: Participant[];
   strikeLimit: number;
+  /** Preset pesan teguran sekolah (Q-165). */
+  warningPresets: string[];
   /** `false`: siswa yang belum mulai tampil `terjadwal` karena presence tidak diketahui. */
   presenceAvailable: boolean;
   clock: ServerClock;
@@ -18,6 +20,7 @@ export function toRoster(response: ParticipantsResponse): Roster {
   return {
     participants: response.participants,
     strikeLimit: response.strike_limit,
+    warningPresets: response.warning_presets,
     presenceAvailable: response.presence_available,
     clock: syncClock(response.server_now),
   };
@@ -69,6 +72,10 @@ function changes({ type, data }: ServerEvent): Change[] {
 
 function patched(row: Participant, patch: Partial<Participant>): Participant {
   const next = { ...row, ...defined(patch) };
+  // Buka Blokir dan Buka Kembali menghitung ulang strike dari 0 (ADR-0030).
+  if (next.status === "berlangsung" && (row.status === "diblokir" || row.status === "selesai")) {
+    next.strikes = 0;
+  }
   // Tenggat hanya untuk peserta yang mengerjakan, seperti di server (ADR-0025).
   return isRunning(next.status) ? next : { ...next, deadline: null };
 }

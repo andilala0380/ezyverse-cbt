@@ -8,6 +8,7 @@ import { RequirePermission } from "@/app/guards/RequirePermission";
 import { NotFoundPage, UnderConstruction } from "@/areas/public/StatusPages";
 import { AppLayout } from "@/layouts/tailadmin/AppLayout";
 import type { NavItem } from "@/layouts/tailadmin/nav";
+import "@/shared/i18n/staff";
 import {
   FileTextIcon,
   KeyIcon,

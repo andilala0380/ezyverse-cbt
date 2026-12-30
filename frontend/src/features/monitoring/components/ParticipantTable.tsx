@@ -5,7 +5,9 @@ import { useTranslation } from "react-i18next";
 import type { ServerClock } from "@/shared/lib/server-clock";
 import { DataTable, dataColumns, type DataTablePager } from "@/shared/ui/data-table";
 
+import type { Action } from "../actions";
 import type { Participant } from "../api";
+import { ActionsMenu, type OnAction } from "./ActionsMenu";
 import { AnswersButton, Flags, Progress, StatusBadge, TimeLeft } from "./cells";
 
 export function ParticipantTable({
@@ -13,12 +15,16 @@ export function ParticipantTable({
   limit,
   clock,
   onReview,
+  allowed,
+  onAction,
   pagination,
 }: {
   participants: readonly Participant[];
   limit: number;
   clock: ServerClock;
   onReview: (participant: Participant) => void;
+  allowed: readonly Action[];
+  onAction: OnAction;
   pagination: DataTablePager;
 }) {
   const { t } = useTranslation();
@@ -63,12 +69,17 @@ export function ParticipantTable({
         cell: ({ row }) => <Flags participant={row.original} limit={limit} />,
       }),
       col.display({
-        id: "answers",
-        header: () => <span className="sr-only">{t("monitoring.answers.open")}</span>,
-        cell: ({ row }) => <AnswersButton participant={row.original} onReview={onReview} />,
+        id: "actions",
+        header: () => <span className="sr-only">{t("monitoring.actions.column")}</span>,
+        cell: ({ row }) => (
+          <span className="flex items-center justify-end gap-1.5">
+            <AnswersButton participant={row.original} onReview={onReview} />
+            <ActionsMenu participant={row.original} allowed={allowed} onAction={onAction} />
+          </span>
+        ),
       }),
     ]);
-  }, [t, limit, clock, onReview]);
+  }, [t, limit, clock, onReview, allowed, onAction]);
   return (
     <DataTable
       caption={t("monitoring.title")}

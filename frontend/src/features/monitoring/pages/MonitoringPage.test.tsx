@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/shared/i18n";
 import { ApiError } from "@/shared/lib/api-client";
 import { examStaffTopic, RealtimeContext, wsCodec } from "@/shared/lib/realtime";
+import { useSession } from "@/shared/lib/session";
 import { WsClient } from "@/shared/lib/ws-client";
 
 import { FakeSocket } from "../../../test/fake-socket";
@@ -17,6 +18,12 @@ const api = vi.hoisted(() => ({
   listParticipants: vi.fn(),
   getExamTitle: vi.fn(),
   getAnswers: vi.fn(),
+  extendTime: vi.fn(),
+  warn: vi.fn(),
+  reopen: vi.fn(),
+  unblock: vi.fn(),
+  forceSubmit: vi.fn(),
+  kick: vi.fn(),
 }));
 vi.mock("../api", () => api);
 
@@ -95,7 +102,15 @@ const names = () =>
     .getAllByRole("listitem")
     .map((item) => item.querySelector("p")?.textContent);
 
-afterEach(() => vi.clearAllMocks());
+const openMenu = async (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `Aksi ${name}` }));
+  return await screen.findByRole("menu");
+};
+
+afterEach(() => {
+  vi.clearAllMocks();
+  useSession.getState().setPermissions([]);
+});
 
 describe("MonitoringPage (PRD PRC-01)", () => {
   it("menampilkan kartu dan peserta, lalu mengikuti event tanpa muat ulang", async () => {
@@ -188,6 +203,40 @@ describe("MonitoringPage (PRD PRC-01)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Tutup" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(open));
+    page.socket.stop();
+  });
+
+  it("menu aksi mengikuti izin dan status, dan daftar dimuat ulang sesudah berhasil", async () => {
+    useSession.getState().setPermissions(["participants:warn", "participants:extend_time"]);
+    api.listParticipants.mockResolvedValue(sampleResponse([ANI, BUDI]));
+    api.extendTime.mockResolvedValue(undefined);
+    const page = setup();
+    await waitFor(() => expect(names()).toHaveLength(2));
+    // Ani belum pernah mulai, sehingga belum punya ID peserta.
+    expect(screen.queryByRole("button", { name: "Aksi Ani Lestari" })).toBeNull();
+    const menu = await openMenu("Budi Santoso");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Peringatkan", "Tambah Waktu"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Tambah Waktu" }));
+    const dialog = await screen.findByRole("dialog", { name: "Tambah waktu Budi Santoso" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "+10" }));
+    const loads = api.listParticipants.mock.calls.length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Tambah Waktu" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.extendTime.mock.calls[0]?.slice(0, 3)).toEqual([
+      "e1",
+      "p2",
+      { minutes: 10, reason: null },
+    ]);
+    expect(api.listParticipants).toHaveBeenCalledTimes(loads + 1);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Aksi Budi Santoso" }),
+      ),
+    );
     page.socket.stop();
   });
 
