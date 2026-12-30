@@ -14,6 +14,9 @@ const SUBMIT_GRACE: Duration = Duration::minutes(15);
 /// Jeda sesudah tenggat peserta sebelum server mengumpulkan sendiri (PRC-10).
 const AUTO_SUBMIT_GRACE: Duration = Duration::minutes(2);
 
+/// Sisa waktu yang harus dilampaui agar ujian bisa dibuka kembali (PRC-06, ADR-0030).
+const REOPEN_MARGIN: Duration = Duration::seconds(30);
+
 /// Tambahan waktu terbanyak dalam satu tindakan, dalam menit (PRC-04).
 pub const EXTENSION_MAX_MINUTES: i32 = 120;
 
@@ -57,16 +60,33 @@ impl ExamTime {
         now > self.window_ends_at()
     }
 
-    /// Tenggat peserta. Durasi efektif tidak pernah negatif, sehingga tenggat tidak pernah
-    /// mendahului `started_at`.
-    pub fn deadline(&self, started_at: OffsetDateTime) -> OffsetDateTime {
+    /// Durasi peserta setelah dipotong keterlambatan dan ditambah; negatif bila ia terlambat
+    /// melebihi durasinya.
+    fn allowance(&self, started_at: OffsetDateTime) -> Duration {
         let late = if self.late_cut {
             (started_at - self.starts_at).max(Duration::ZERO)
         } else {
             Duration::ZERO
         };
-        let duration = Duration::minutes(i64::from(self.duration_minutes));
-        started_at + (duration - late + self.extension()).max(Duration::ZERO)
+        Duration::minutes(i64::from(self.duration_minutes)) - late + self.extension()
+    }
+
+    /// Tenggat peserta. Durasi efektif tidak pernah negatif, sehingga tenggat tidak pernah
+    /// mendahului `started_at`.
+    pub fn deadline(&self, started_at: OffsetDateTime) -> OffsetDateTime {
+        started_at + self.allowance(started_at).max(Duration::ZERO)
+    }
+
+    /// Tambahan menit terkecil agar ujian yang sudah dikumpulkan bisa dibuka kembali: sisa waktu
+    /// menurut tenggat peserta dan jendela sesi lebih dari 30 detik (ADR-0030). 0 bila sudah cukup.
+    pub fn minutes_to_reopen(&self, started_at: OffsetDateTime, now: OffsetDateTime) -> i64 {
+        let ends_at = (started_at + self.allowance(started_at)).min(self.window_ends_at());
+        let short = REOPEN_MARGIN - (ends_at - now);
+        if short.is_negative() {
+            0
+        } else {
+            short.whole_minutes() + 1
+        }
     }
 
     /// Jawaban diterima sejak sesi mulai sampai tenggat peserta atau akhir jendela, mana yang
@@ -173,6 +193,23 @@ mod tests {
     fn kumpul_otomatis_sesudah_lewat_2_menit() {
         assert!(!exam(false, 0).auto_submit_due(at(0), at(92)));
         assert!(exam(false, 0).auto_submit_due(at(0), at(92) + SECOND));
+    }
+
+    #[test]
+    fn buka_kembali_perlu_sisa_lebih_dari_30_detik() {
+        let half = Duration::seconds(30);
+        // Tenggat peserta (menit 90) lebih dulu.
+        let needed = |now| exam(false, 0).minutes_to_reopen(at(0), now);
+        assert_eq!(needed(at(90) - half - SECOND), 0);
+        assert_eq!(needed(at(90) - half), 1);
+        assert_eq!(needed(at(90)), 1);
+        assert_eq!(needed(at(90) + half - SECOND), 1);
+        assert_eq!(needed(at(90) + half), 2);
+        assert_eq!(exam(false, 5).minutes_to_reopen(at(0), at(94)), 0);
+        // Akhir jendela (menit 120) lebih dulu, walaupun durasinya masih 60 menit.
+        assert_eq!(exam(false, 0).minutes_to_reopen(at(60), at(120)), 1);
+        // Terlambat 100 menit dari durasi 90: kekurangan 10 menit itu ikut dihitung.
+        assert_eq!(exam(true, 0).minutes_to_reopen(at(100), at(100)), 11);
     }
 
     /// Aturan acuan v1.6, disalin dari `exam_time.go` dan `student_exam_usecase.go`.

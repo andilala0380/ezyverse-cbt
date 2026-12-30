@@ -91,6 +91,10 @@ pub mod perm {
         PROCTORING,
         ON_PARTICIPANT_OR_EXAM,
     );
+    pub const PARTICIPANTS_UNBLOCK: &PermissionDef =
+        &p("participants:unblock", Normal, PROCTORING, ON_PARTICIPANT);
+    pub const PARTICIPANTS_REOPEN: &PermissionDef =
+        &p("participants:reopen", Normal, PROCTORING, ON_PARTICIPANT);
     /// Siswa mengikuti ujian (daftar dan mulai).
     pub const EXAMS_TAKE: &PermissionDef = &p("exams:take", Normal, TENANT, ON_EXAM);
     pub const ANSWERS_SAVE: &PermissionDef = &p("answers:save", Normal, TENANT, ON_PARTICIPANT);
