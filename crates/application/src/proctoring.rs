@@ -14,14 +14,21 @@
 //!   strike ulang dari 0. Klik kedua ditolak statusnya, sehingga tidak perlu kunci idempoten.
 //! - **Paksa Kumpul** dan **Keluarkan** hanya dari `berlangsung` atau `diblokir`. Keluarkan ikut
 //!   mencabut semua sesi siswanya.
+//! - **Tindakan massal** (*Buka Semua Blokir*, *Paksa Kumpul* massal; Q-170) memakai izin dan aturan
+//!   satuannya untuk tiap peserta yang dipilih. Yang tidak dapat ditindak dilaporkan dengan
+//!   alasannya tanpa membatalkan yang lain. Kiriman ulang dengan kunci yang sama mendapat hasil
+//!   pertama dan tidak mengirim event lagi.
+
+use std::collections::BTreeSet;
 
 use domain::authz::catalog::perm;
 use domain::exam::ExamId;
 use domain::exam_time::{EXTENSION_MAX_MINUTES, EXTENSION_REASON_MAX_CHARS};
-use domain::participant::{MonitorStatus, ParticipantId, ParticipantStatus};
+use domain::participant::{BulkAction, BulkSkip, MonitorStatus, ParticipantId, ParticipantStatus};
 use domain::warning::WARNING_MAX_CHARS;
 use serde_json::json;
-use shared::error::{AppError, ConflictCode};
+use shared::error::{AppError, ConflictCode, DenyReason};
+use shared::pagination::MAX_LIMIT;
 use uuid::Uuid;
 
 use crate::exams;
@@ -31,9 +38,9 @@ use crate::ports::exams::{Exam, ExamStore};
 use crate::ports::job_runs::IdempotentRequest;
 use crate::ports::participants::TransitionOutcome;
 use crate::ports::proctoring::{
-    ExtendOutcome, Extended, ExtensionTarget, KickOutcome, KickedSessions, NewExtension,
-    NewWarning, ProctorPortError, ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening,
-    SentWarning, WarnOutcome,
+    BulkDone, BulkOutcome, BulkRequest, ExtendOutcome, Extended, ExtensionTarget, KickOutcome,
+    KickedSessions, NewExtension, NewWarning, ProctorPortError, ProctorStore, ProctoredParticipant,
+    ReopenOutcome, Reopening, SentWarning, WarnOutcome,
 };
 use crate::ports::realtime::{Event, EventPublisher};
 use crate::student_exams::not_running;
@@ -44,6 +51,13 @@ const ENTITY: &str = "participant";
 
 /// Rute yang ikut di-hash bersama isinya (`request_hash`, ADR-0011).
 const EXTEND_ROUTE: &str = "POST /api/v1/admin/exams/{id}/extend-time";
+
+const fn bulk_route(action: BulkAction) -> &'static str {
+    match action {
+        BulkAction::Unblock => "POST /api/v1/admin/exams/{id}/participants/unblock-all",
+        BulkAction::ForceSubmit => "POST /api/v1/admin/exams/{id}/participants/force-submit-all",
+    }
+}
 
 /// Permintaan *Tambah Waktu*, belum divalidasi. Sasarannya tepat satu dari `participant` dan `all`.
 #[derive(Debug, Clone, Default)]
@@ -132,6 +146,24 @@ fn extension(
     })
 }
 
+/// Peserta yang dipilih, tanpa ganda dan urut ID: pilihan yang sama selalu ber-hash sama.
+fn selected(texts: &[String]) -> Result<BTreeSet<ParticipantId>, AppError> {
+    let ids: Option<BTreeSet<_>> = texts
+        .iter()
+        .map(|text| Uuid::parse_str(text.trim()).ok())
+        .map(|id| id.map(ParticipantId::from_uuid))
+        .collect();
+    let most = usize::try_from(MAX_LIMIT).unwrap_or(usize::MAX);
+    let mut fields = Fields::default();
+    match ids {
+        Some(ids) if (1..=most).contains(&ids.len()) => return Ok(ids),
+        Some(ids) if ids.is_empty() => fields.push("participant_ids", "required"),
+        _ => fields.push("participant_ids", "invalid"),
+    }
+    fields.finish()?;
+    Err(AppError::internal("pilihan peserta lolos tanpa isi"))
+}
+
 #[derive(Clone)]
 pub struct ProctorParticipants<E, S, X, P, A> {
     exams: E,
@@ -177,21 +209,34 @@ where
         let found = self.exam(who, exam).await?;
         let proctored = self
             .store
-            .participant(who.tenant, exam, participant)
+            .participants(who.tenant, exam, &[participant])
             .await?
+            .remove(&participant)
             .ok_or_else(|| AppError::not_found(ENTITY))?;
+        self.authorize(who, &found, participant, &proctored, action)
+            .await?;
+        Ok(proctored)
+    }
+
+    async fn authorize(
+        &self,
+        who: &Principal,
+        exam: &Exam,
+        participant: ParticipantId,
+        proctored: &ProctoredParticipant,
+        action: Action,
+    ) -> Result<(), AppError> {
         let resource = Resource {
             tenant: who.tenant,
             target: Target::Participant(ParticipantRef {
                 id: participant.as_uuid(),
-                exam: exams::exam_ref(&found),
+                exam: exams::exam_ref(exam),
                 session_slot_id: proctored.session_slot,
                 room_id: proctored.room,
                 class_id: Some(proctored.class),
             }),
         };
-        self.authorizer.authorize(who, action, &resource).await?;
-        Ok(proctored)
+        self.authorizer.authorize(who, action, &resource).await
     }
 
     /// *Peringatkan* (PRC-03).
@@ -338,6 +383,78 @@ where
         Ok(status)
     }
 
+    /// *Buka Semua Blokir* (PRC-05) atau *Paksa Kumpul* massal (PRC-07) untuk peserta yang dipilih.
+    pub async fn bulk(
+        &self,
+        who: &Principal,
+        exam: ExamId,
+        key: Uuid,
+        action: BulkAction,
+        participant_ids: &[String],
+    ) -> Result<BulkDone, AppError> {
+        let found = self.exam(who, exam).await?;
+        let ids: Vec<_> = selected(participant_ids)?.into_iter().collect();
+        let proctored = self.store.participants(who.tenant, exam, &ids).await?;
+        let (permission, status) = match action {
+            BulkAction::Unblock => (perm::PARTICIPANTS_UNBLOCK, ParticipantStatus::Berlangsung),
+            BulkAction::ForceSubmit => {
+                (perm::PARTICIPANTS_FORCE_SUBMIT, ParticipantStatus::Selesai)
+            }
+        };
+        let route = bulk_route(action);
+        let body = json!([
+            exam.to_string(),
+            ids.iter().map(ToString::to_string).collect::<Vec<_>>()
+        ]);
+        let request = IdempotentRequest {
+            key,
+            user: who.user,
+            route,
+            request_hash: request_hash(route, body.to_string().as_bytes()),
+        };
+        let mut bulk = BulkRequest {
+            exam,
+            action,
+            participants: Vec::new(),
+            skipped: Vec::new(),
+        };
+        for id in ids {
+            let Some(one) = proctored.get(&id) else {
+                bulk.skipped.push((id, BulkSkip::NotFound));
+                continue;
+            };
+            match self.authorize(who, &found, id, one, permission).await {
+                Ok(()) => bulk.participants.push(id),
+                // Alasan lain (tenant ditangguhkan) berlaku untuk seluruh permintaan.
+                Err(AppError::Forbidden {
+                    reason: DenyReason::Forbidden,
+                    ..
+                }) => bulk.skipped.push((id, BulkSkip::Forbidden)),
+                Err(err) => return Err(err),
+            }
+        }
+        let done = match self.store.bulk(who.tenant, &bulk, &request).await? {
+            BulkOutcome::Done(done) => done,
+            BulkOutcome::Replayed(done) => return Ok(done),
+            BulkOutcome::KeyConflict => {
+                return Err(conflict(ConflictCode::IdempotencyConflict));
+            }
+        };
+        for &id in &done.processed {
+            let Some(one) = proctored.get(&id) else {
+                continue;
+            };
+            self.moved(who, exam, id, one, status).await;
+            let user = one.user;
+            let event = match action {
+                BulkAction::Unblock => Event::Unblocked { user, exam },
+                BulkAction::ForceSubmit => Event::ForceSubmitted { user, exam },
+            };
+            self.publisher.publish(who.tenant, &event).await;
+        }
+        Ok(done)
+    }
+
     /// *Keluarkan* (PRC-08).
     pub async fn kick(
         &self,
@@ -447,6 +564,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::net::{IpAddr, Ipv4Addr};
     use std::sync::Mutex;
 
@@ -474,6 +592,9 @@ mod tests {
     const OWNER: UserId = UserId::from_uuid(Uuid::from_u128(3));
     const EXAM: ExamId = ExamId::from_uuid(Uuid::from_u128(4));
     const PARTICIPANT: ParticipantId = ParticipantId::from_uuid(Uuid::from_u128(5));
+    /// Peserta kedua ujian itu.
+    const SECOND: ParticipantId = ParticipantId::from_uuid(Uuid::from_u128(15));
+    const SECOND_USER: UserId = UserId::from_uuid(Uuid::from_u128(16));
     const STUDENT_USER: UserId = UserId::from_uuid(Uuid::from_u128(6));
     const SLOT: Uuid = Uuid::from_u128(7);
     const ROOM: Uuid = Uuid::from_u128(8);
@@ -523,6 +644,11 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         denied: bool,
+        /// Di luar cakupan penugasan.
+        out_of_scope: Option<ParticipantId>,
+        suspended: bool,
+        bulk_outcome: Option<BulkOutcome>,
+        bulks: Mutex<Vec<(BulkRequest, IdempotentRequest)>>,
         outcome: Option<WarnOutcome>,
         extend_outcome: Option<ExtendOutcome>,
         unblock_outcome: Option<TransitionOutcome>,
@@ -585,8 +711,15 @@ mod tests {
                 .await
         }
 
+        async fn bulk(&self, action: BulkAction, ids: &[String]) -> Result<BulkDone, AppError> {
+            ProctorParticipants::new(self, self, self, self, self)
+                .bulk(&who(), EXAM, KEY, action, ids)
+                .await
+        }
+
         /// Tidak ada yang tercatat atau terkirim.
         fn untouched(&self) {
+            assert!(self.bulks.lock().unwrap().is_empty());
             assert!(self.resumed.lock().unwrap().is_empty());
             assert!(self.closed.lock().unwrap().is_empty());
             assert!(self.released.lock().unwrap().is_empty());
@@ -597,22 +730,46 @@ mod tests {
     }
 
     impl ProctorStore for &Fake {
-        async fn participant(
+        async fn participants(
             &self,
             tenant: TenantId,
             exam: ExamId,
-            participant: ParticipantId,
-        ) -> Result<Option<ProctoredParticipant>, ProctorPortError> {
+            participants: &[ParticipantId],
+        ) -> Result<HashMap<ParticipantId, ProctoredParticipant>, ProctorPortError> {
             assert_eq!((tenant, exam), (TENANT, EXAM));
-            Ok(
-                (participant == PARTICIPANT).then_some(ProctoredParticipant {
-                    student: STUDENT,
-                    user: STUDENT_USER,
-                    session_slot: Some(SLOT),
-                    room: Some(ROOM),
-                    class: CLASS,
-                }),
-            )
+            Ok([(PARTICIPANT, STUDENT_USER), (SECOND, SECOND_USER)]
+                .into_iter()
+                .filter(|(id, _)| participants.contains(id))
+                .map(|(id, user)| {
+                    let proctored = ProctoredParticipant {
+                        student: STUDENT,
+                        user,
+                        session_slot: Some(SLOT),
+                        room: Some(ROOM),
+                        class: CLASS,
+                    };
+                    (id, proctored)
+                })
+                .collect())
+        }
+
+        async fn bulk(
+            &self,
+            tenant: TenantId,
+            bulk: &BulkRequest,
+            request: &IdempotentRequest,
+        ) -> Result<BulkOutcome, ProctorPortError> {
+            assert_eq!(tenant, TENANT);
+            self.bulks
+                .lock()
+                .unwrap()
+                .push((bulk.clone(), request.clone()));
+            Ok(self.bulk_outcome.clone().unwrap_or_else(|| {
+                BulkOutcome::Done(BulkDone {
+                    processed: bulk.participants.clone(),
+                    skipped: bulk.skipped.clone(),
+                })
+            }))
         }
 
         async fn warn(
@@ -761,13 +918,22 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((action.key, resource.target.clone()));
-            if self.denied {
-                return Err(AppError::Forbidden {
-                    reason: DenyReason::Forbidden,
-                    details: json!({}),
-                });
-            }
-            Ok(())
+            let out_of_scope = matches!(
+                &resource.target,
+                Target::Participant(target)
+                    if self.out_of_scope.is_some_and(|id| id.as_uuid() == target.id)
+            );
+            let reason = if self.suspended {
+                DenyReason::TenantSuspended
+            } else if self.denied || out_of_scope {
+                DenyReason::Forbidden
+            } else {
+                return Ok(());
+            };
+            Err(AppError::Forbidden {
+                reason,
+                details: json!({}),
+            })
         }
 
         async fn effective_permissions(
@@ -1291,6 +1457,178 @@ mod tests {
         };
         for other in [one(6), everyone(5), reasoned] {
             assert_ne!(base, of(&other));
+        }
+    }
+
+    #[tokio::test]
+    async fn tindakan_massal_memakai_izin_dan_event_satuannya() {
+        let unknown = ParticipantId::from_uuid(Uuid::from_u128(99));
+        for (action, permission, status, to_student) in [
+            (
+                BulkAction::Unblock,
+                "participants:unblock",
+                "berlangsung",
+                "unblocked",
+            ),
+            (
+                BulkAction::ForceSubmit,
+                "participants:force_submit",
+                "selesai",
+                "force_submitted",
+            ),
+        ] {
+            let fake = Fake::default();
+            let ids = [SECOND, unknown, PARTICIPANT, SECOND].map(|id| format!(" {id} "));
+            let done = fake.bulk(action, &ids).await.expect("diproses");
+            assert_eq!(
+                done,
+                BulkDone {
+                    processed: vec![PARTICIPANT, SECOND],
+                    skipped: vec![(unknown, BulkSkip::NotFound)],
+                }
+            );
+            let authorized: Vec<_> = fake
+                .authorized
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(action, target)| match target {
+                    Target::Participant(target) => (*action, target.id),
+                    other => panic!("diperiksa pada peserta: {other:?}"),
+                })
+                .collect();
+            assert_eq!(
+                authorized,
+                [PARTICIPANT, SECOND].map(|id| (permission, id.as_uuid()))
+            );
+            let published: Vec<_> = fake
+                .published
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|event| (event.kind(), event.topic(), event.data()["status"].clone()))
+                .collect();
+            let staff = (
+                "participant_status",
+                format!("exam:{EXAM}:staff"),
+                json!(status),
+            );
+            let student = |user| (to_student, format!("user:{user}"), json!(null));
+            assert_eq!(
+                published,
+                [
+                    staff.clone(),
+                    student(STUDENT_USER),
+                    staff,
+                    student(SECOND_USER)
+                ]
+            );
+
+            // Urutan dan ID ganda tidak membuat isi yang berbeda; peserta lain dan aksi lain ya.
+            let hash = |fake: &Fake| fake.bulks.lock().unwrap()[0].1.request_hash;
+            let same = Fake::default();
+            let ids = [PARTICIPANT, SECOND, unknown].map(|id| id.to_string());
+            same.bulk(action, &ids).await.expect("diproses");
+            assert_eq!(hash(&same), hash(&fake));
+            let fewer = Fake::default();
+            fewer.bulk(action, &ids[..2]).await.expect("diproses");
+            assert_ne!(hash(&fewer), hash(&fake));
+            let other = Fake::default();
+            let opposite = match action {
+                BulkAction::Unblock => BulkAction::ForceSubmit,
+                BulkAction::ForceSubmit => BulkAction::Unblock,
+            };
+            other.bulk(opposite, &ids).await.expect("diproses");
+            assert_ne!(hash(&other), hash(&fake));
+        }
+    }
+
+    #[tokio::test]
+    async fn tindakan_massal_hanya_melewati_peserta_di_luar_cakupan() {
+        let ids = [PARTICIPANT, SECOND].map(|id| id.to_string());
+        let fake = Fake {
+            out_of_scope: Some(PARTICIPANT),
+            ..Fake::default()
+        };
+        let done = fake
+            .bulk(BulkAction::Unblock, &ids)
+            .await
+            .expect("sebagian");
+        assert_eq!(
+            done,
+            BulkDone {
+                processed: vec![SECOND],
+                skipped: vec![(PARTICIPANT, BulkSkip::Forbidden)],
+            }
+        );
+        assert_eq!(
+            fake.bulks.lock().unwrap()[0].0.participants,
+            [SECOND],
+            "yang ditolak tidak sampai ke penyimpanan sebagai sasaran"
+        );
+
+        // Penolakan yang bukan soal cakupan berlaku untuk seluruh permintaan.
+        let fake = Fake {
+            suspended: true,
+            ..Fake::default()
+        };
+        let err = fake.bulk(BulkAction::Unblock, &ids).await.expect_err("403");
+        assert_eq!(err.code(), ErrorCode::TenantSuspended);
+        fake.untouched();
+    }
+
+    #[tokio::test]
+    async fn kiriman_ulang_tindakan_massal_tidak_mengirim_event_lagi() {
+        let ids = [PARTICIPANT.to_string()];
+        let first = BulkDone {
+            processed: vec![PARTICIPANT],
+            skipped: Vec::new(),
+        };
+        let fake = Fake {
+            bulk_outcome: Some(BulkOutcome::Replayed(first.clone())),
+            ..Fake::default()
+        };
+        let again = fake.bulk(BulkAction::ForceSubmit, &ids).await;
+        assert_eq!(again.expect("hasil pertama"), first);
+        assert!(fake.published.lock().unwrap().is_empty());
+
+        let fake = Fake {
+            bulk_outcome: Some(BulkOutcome::KeyConflict),
+            ..Fake::default()
+        };
+        let err = fake.bulk(BulkAction::ForceSubmit, &ids).await;
+        assert_eq!(err.expect_err("409").code(), ErrorCode::IdempotencyConflict);
+        assert!(fake.published.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn pilihan_tindakan_massal_satu_sampai_dua_ratus() {
+        let many = |count: u128| -> Vec<String> {
+            (0..count)
+                .map(|n| Uuid::from_u128(1000 + n).to_string())
+                .collect()
+        };
+        let fake = Fake::default();
+        let most = fake.bulk(BulkAction::Unblock, &many(200)).await;
+        assert_eq!(most.expect("200").skipped.len(), 200);
+        for (ids, code) in [
+            (Vec::new(), "required"),
+            (many(201), "invalid"),
+            (
+                vec![PARTICIPANT.to_string(), "bukan-uuid".to_owned()],
+                "invalid",
+            ),
+        ] {
+            let fake = Fake::default();
+            let err = fake.bulk(BulkAction::Unblock, &ids).await.expect_err("422");
+            let AppError::Validation { fields, .. } = err else {
+                panic!("harus galat validasi: {err}");
+            };
+            assert_eq!(
+                (fields[0].field.as_str(), fields[0].code.as_str()),
+                ("participant_ids", code)
+            );
+            fake.untouched();
         }
     }
 }

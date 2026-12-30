@@ -1,11 +1,12 @@
 //! Tindakan pengawas pada peserta (PRD PRC-03..08, PRC-12; ADR-0028..0031). Implementasi di `infrastructure`.
 
+use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::future::Future;
 
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
-use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::participant::{BulkAction, BulkSkip, ParticipantId, ParticipantStatus};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use domain::warning::WarningId;
@@ -143,6 +144,33 @@ pub enum KickOutcome {
     NotFound,
 }
 
+/// Tindakan massal yang sudah divalidasi dan diperiksa izinnya. Pelakunya `IdempotentRequest::user`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BulkRequest {
+    pub exam: ExamId,
+    pub action: BulkAction,
+    /// Yang boleh ditindak, tanpa ganda.
+    pub participants: Vec<ParticipantId>,
+    /// Yang sudah dilewati sebelum dijalankan; ikut dalam hasil.
+    pub skipped: Vec<(ParticipantId, BulkSkip)>,
+}
+
+/// Hasil tindakan massal, masing-masing urut ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BulkDone {
+    pub processed: Vec<ParticipantId>,
+    pub skipped: Vec<(ParticipantId, BulkSkip)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BulkOutcome {
+    Done(BulkDone),
+    /// Kunci dan isi yang sama: hasil pertama, tanpa perubahan.
+    Replayed(BulkDone),
+    /// Kunci sudah dipakai untuk isi lain.
+    KeyConflict,
+}
+
 /// Sisi Dragonfly dari sesi siswa yang dicabut [`ProctorStore::kick`].
 pub trait KickedSessions: Send + Sync {
     /// Melepas perangkat aktif `user`, agar ia dapat masuk lagi di perangkat mana pun.
@@ -163,13 +191,14 @@ pub trait KickedSessions: Send + Sync {
 }
 
 pub trait ProctorStore: Send + Sync {
-    /// `None` bila `participant` bukan peserta `exam`.
-    fn participant(
+    /// Yang bukan peserta `exam` tidak ada di hasilnya.
+    fn participants(
         &self,
         tenant: TenantId,
         exam: ExamId,
-        participant: ParticipantId,
-    ) -> impl Future<Output = Result<Option<ProctoredParticipant>, ProctorPortError>> + Send;
+        participants: &[ParticipantId],
+    ) -> impl Future<Output = Result<HashMap<ParticipantId, ProctoredParticipant>, ProctorPortError>>
+    + Send;
 
     /// Mencatat teguran dalam satu transaksi yang mengunci baris peserta, sehingga statusnya tidak
     /// berubah di antara pemeriksaan dan pencatatan.
@@ -214,6 +243,16 @@ pub trait ProctorStore: Send + Sync {
         participant: ParticipantId,
         by: UserId,
     ) -> impl Future<Output = Result<TransitionOutcome, ProctorPortError>> + Send;
+
+    /// [`Self::unblock`] atau [`Self::force_submit`] untuk banyak peserta beserta kunci idempotennya
+    /// dalam satu transaksi. Galat pada satu peserta hanya membatalkan peserta itu
+    /// ([`BulkSkip::Failed`]).
+    fn bulk(
+        &self,
+        tenant: TenantId,
+        bulk: &BulkRequest,
+        request: &IdempotentRequest,
+    ) -> impl Future<Output = Result<BulkOutcome, ProctorPortError>> + Send;
 
     /// `berlangsung` atau `diblokir` → `terjadwal` oleh `by`, bersama pencabutan semua sesi akun
     /// siswanya. `release` dijalankan sebelum commit; kegagalannya membatalkan semuanya.
