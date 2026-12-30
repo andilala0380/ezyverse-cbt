@@ -160,7 +160,7 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
             path="exams/:id/monitoring"
             element={
               <Suspense fallback={<Loading />}>
-                <MonitoringPage />
+                <MonitoringPage timeZone={timeZone} />
               </Suspense>
             }
           />

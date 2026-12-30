@@ -5,7 +5,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 export const SISWA = "e2e-siswa";
-/** Siswa tanpa ujian: perangkat `SISWA` terkunci selama ujiannya berjalan (AUTH-04). */
+/**
+ * Siswa di kelas sendiri, tanpa ujian selain yang dibuat `device-requests.spec.ts`: perangkat `SISWA`
+ * terkunci selama ujiannya berjalan (AUTH-04).
+ */
 export const SISWA_B = "e2e-siswa-b";
 export const STAF = "e2e-staf";
 export const ADMIN = "e2e-admin";
@@ -13,9 +16,10 @@ export const GURU = "e2e-guru";
 /** Memantau ujian tanpa melihat bank soal, sehingga tanpa kunci (ADR-0027). */
 export const PENGAWAS = "e2e-pengawas";
 
-/** Dua ID perangkat sintetis (format `gocbt_device_id`, FE §8). */
+/** ID perangkat sintetis (format `gocbt_device_id`, FE §8). */
 export const DEVICE_A = "e2e0000000000000000000000000000a";
 export const DEVICE_B = "e2e0000000000000000000000000000b";
+export const DEVICE_C = "e2e0000000000000000000000000000c";
 
 /** Password akun E2E: `DEV_USER_PASSWORD` dari lingkungan atau dari `dev/.env` (dibuat `up.sh`). */
 export function devPassword(): string {
@@ -32,6 +36,15 @@ export async function deviceContext(browser: Browser, deviceId: string): Promise
   const context = await browser.newContext();
   await context.addInitScript((id) => localStorage.setItem("gocbt_device_id", id), deviceId);
   return context;
+}
+
+/**
+ * Selesai saat aplikasi mengirim ping pertamanya, yang mencatat perangkat ini sebagai terhubung.
+ * Dipanggil sebelum masuk. Soket Vite dilewati: ping-nya baru dikirim setelah 30 detik.
+ */
+export async function deviceConnected(page: Page): Promise<void> {
+  const socket = await page.waitForEvent("websocket", (opened) => /[?&]ticket=/.test(opened.url()));
+  await socket.waitForEvent("framesent");
 }
 
 export async function login(page: Page, username: string): Promise<void> {
