@@ -14,8 +14,10 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/shared/i18n";
 import { ApiError, errorMessage } from "@/shared/lib/api-client";
 import { applyServerErrors, zodResolver } from "@/shared/lib/form";
+import { BulkResultView } from "@/shared/ui/bulk-action-dialog";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
+import { Dialog, DialogContent } from "@/shared/ui/dialog";
 import { FormDialog } from "@/shared/ui/form-dialog";
 import { describedBy, FormField } from "@/shared/ui/form-field";
 import { Input } from "@/shared/ui/input";
@@ -32,7 +34,8 @@ import {
   warnSchema,
   type Action,
 } from "../actions";
-import { extendTime, forceSubmit, kick, reopen, unblock, warn } from "../api";
+import { extendTime, forceSubmit, kick, reopen, unblock, warn, type Participant } from "../api";
+import { named, type Named } from "../bulk";
 
 const MESSAGE_ID = "action-message";
 const MINUTES_ID = "action-minutes";
@@ -212,7 +215,17 @@ function useKeyOf(): (body: object) => string {
   };
 }
 
-function ExtendDialog({ target, onClose, onDone }: DialogProps) {
+function ExtendForm({
+  title,
+  description,
+  onSend,
+  onClose,
+}: {
+  title: string;
+  description?: string;
+  onSend: (body: { minutes: number; reason: string | null }, key: string) => Promise<void>;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const keyOf = useKeyOf();
   const form = useForm({
@@ -224,13 +237,13 @@ function ExtendDialog({ target, onClose, onDone }: DialogProps) {
   const submit = useSubmit(form, ["minutes", "reason"], async (values) => {
     const minutes = Number(values.minutes);
     const body = { minutes, reason: values.reason || null };
-    await extendTime(target.exam, target.id, body, keyOf(body));
-    onDone(t("monitoring.actions.done.extend_time", { name: target.name, minutes }));
+    await onSend(body, keyOf(body));
   });
   return (
     <FormDialog
       open
-      title={t("monitoring.actions.extend_time_title", { name: target.name })}
+      title={title}
+      description={description}
       submitLabel={t("monitoring.actions.extend_time")}
       {...submit}
       onClose={onClose}
@@ -251,6 +264,71 @@ function ExtendDialog({ target, onClose, onDone }: DialogProps) {
         />
       </FormField>
     </FormDialog>
+  );
+}
+
+function ExtendDialog({ target, onClose, onDone }: DialogProps) {
+  const { t } = useTranslation();
+  return (
+    <ExtendForm
+      title={t("monitoring.actions.extend_time_title", { name: target.name })}
+      onClose={onClose}
+      onSend={async (body, key) => {
+        await extendTime(target.exam, target.id, body, key);
+        const { minutes } = body;
+        onDone(t("monitoring.actions.done.extend_time", { name: target.name, minutes }));
+      }}
+    />
+  );
+}
+
+/** *Tambah Waktu Semua* (PRC-04): semua siswa di sesi yang sedang berjalan. */
+export function ExtendAllDialog({
+  exam,
+  participants,
+  onClose,
+  onChanged,
+}: {
+  exam: string;
+  participants: readonly Participant[];
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { t } = useTranslation();
+  const [result, setResult] = useState<{ minutes: number; skipped: Named[] } | null>(null);
+  const title = t("monitoring.bulk.extend_time.title");
+  if (result) {
+    return (
+      <Dialog open onOpenChange={(next) => !next && onClose()}>
+        <DialogContent role="alertdialog">
+          <BulkResultView
+            title={title}
+            summary={t("monitoring.bulk.extend_time.partly", { minutes: result.minutes })}
+            skipped={result.skipped}
+            onClose={onClose}
+          />
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  return (
+    <ExtendForm
+      title={title}
+      description={t("monitoring.bulk.extend_time.description")}
+      onClose={onClose}
+      onSend={async (body, key) => {
+        const { skipped } = await extendTime(exam, null, body, key);
+        const { minutes } = body;
+        onChanged();
+        if (skipped.length > 0) {
+          const explain = (reason: string) => t(`monitoring.bulk.reason.${reason}`);
+          setResult({ minutes, skipped: named(skipped, participants, explain) });
+          return;
+        }
+        succeed(t("monitoring.bulk.extend_time.done", { minutes }));
+        onClose();
+      }}
+    />
   );
 }
 
@@ -298,6 +376,8 @@ function ReopenDialog({ target, onClose, onDone }: DialogProps) {
   );
 }
 
+const succeed = (title: string) => toast.add({ title, type: "success" });
+
 const CONFIRMED = { unblock, force_submit: forceSubmit, kick };
 
 function ConfirmActionDialog({
@@ -341,7 +421,7 @@ export default function ActionDialog({
   onChanged: () => void;
 }) {
   const done = (title: string) => {
-    toast.add({ title, type: "success" });
+    succeed(title);
     if (action !== "warn") onChanged();
     onClose();
   };

@@ -64,6 +64,47 @@
     "true": "True"
   },
   "back": "Back to exams",
+  "bulk": {
+    "answered": "{percent}% answered",
+    "extend_time": {
+      "description": "Applies to every student in the sessions now running, including those who have not started.",
+      "done": "{minutes} minutes added for every student in the running sessions.",
+      "open": "Add Time for All",
+      "partly": "{minutes} minutes added for students in the running sessions, except the following.",
+      "title": "Add time for all students"
+    },
+    "force_submit": {
+      "check": "I am sure I want to end the exam for {total, plural, one {this # student} other {these # students}}.",
+      "description": "The exam is closed for the selected students and scored from the answers already saved on the server. Answers not yet sent from their devices are not scored.",
+      "done": "The exam was submitted for {total, plural, one {# student} other {# students}}.",
+      "empty": "No students are taking the exam.",
+      "open": "Force Submit Many",
+      "title": "Force submit many students"
+    },
+    "interrupted": "Stopped after {done} of {total} students. Trying again continues with the rest; no one is processed twice.",
+    "label": "Actions for many students",
+    "list": "Students to choose",
+    "no_match": "No students match the search.",
+    "reason": {
+      "failed": "Server problem. Try again for this student.",
+      "finished": "Already finished.",
+      "forbidden": "Outside your assignment.",
+      "not_blocked": "No longer blocked.",
+      "not_found": "No longer in this exam.",
+      "not_running": "Not taking the exam now."
+    },
+    "search": "Search name, student number, class, or room",
+    "selected": "{selected} of {total} selected",
+    "skipped": "{total, plural, one {# student was} other {# students were}} skipped.",
+    "unblock": {
+      "check": "I am sure I want to unblock {total, plural, one {this # student} other {these # students}}.",
+      "description": "The selected students can continue the exam. Their violation counts restart at 0, and the history is kept.",
+      "done": "{total, plural, one {# student was} other {# students were}} unblocked.",
+      "empty": "No students are blocked.",
+      "open": "Unblock All ({total})",
+      "title": "Unblock all"
+    }
+  },
   "doubtful": "{total} marked doubtful",
   "empty": "This exam has no participants yet.",
   "empty_search": "No participants match the filters.",

@@ -8,7 +8,8 @@ import { ApiError, type ErrorCode } from "@/shared/lib/api-client";
 import { Toaster } from "@/shared/ui/toast";
 
 import type { Action } from "../actions";
-import ActionDialog from "./ActionDialog";
+import { sampleParticipant } from "../test-utils";
+import ActionDialog, { ExtendAllDialog } from "./ActionDialog";
 
 const api = vi.hoisted(() => ({
   warn: vi.fn(),
@@ -143,4 +144,65 @@ describe("ActionDialog (PRD PRC-03..08)", () => {
       expect(onChanged).toHaveBeenCalledOnce();
     },
   );
+});
+
+const FINISHED = [sampleParticipant({ participant_id: "p1", status: "selesai" })];
+
+describe("ExtendAllDialog (PRD PRC-04)", () => {
+  function openAll() {
+    const onClose = vi.fn();
+    const onChanged = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nextProvider i18n={i18n}>
+          <Toaster>
+            <ExtendAllDialog
+              exam={TARGET.exam}
+              participants={FINISHED}
+              onClose={onClose}
+              onChanged={onChanged}
+            />
+          </Toaster>
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    press("+10");
+    return { onClose, onChanged };
+  }
+
+  it("menambah waktu semua siswa di sesi yang berjalan", async () => {
+    api.extendTime
+      .mockRejectedValueOnce(refused(409, "exam_not_open"))
+      .mockResolvedValue({ processed: ["p2"], skipped: [] });
+    const { onClose, onChanged } = openAll();
+    press("Tambah Waktu");
+    expect(await alertText()).toBe("Pesan server.");
+    expect(onChanged).not.toHaveBeenCalled();
+    press("Tambah Waktu");
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(onChanged).toHaveBeenCalledOnce();
+    expect(api.extendTime.mock.calls[1]?.slice(0, 3)).toEqual([
+      "e1",
+      null,
+      { minutes: 10, reason: null },
+    ]);
+    expect(
+      await screen.findByText("Waktu semua siswa di sesi yang berjalan ditambah 10 menit."),
+    ).toBeTruthy();
+  });
+
+  it("siswa yang sudah selesai disebut namanya", async () => {
+    api.extendTime.mockResolvedValue({
+      processed: [],
+      skipped: [{ id: "p1", reason: "finished" }],
+    });
+    const { onClose, onChanged } = openAll();
+    press("Tambah Waktu");
+    const skipped = await screen.findByRole("list", { name: "Data yang dilewati" });
+    expect(skipped.textContent).toBe("Ani LestariSudah selesai.");
+    expect(onChanged).toHaveBeenCalledOnce();
+    // *Tutup* juga ada di pojok dialog.
+    fireEvent.click(screen.getAllByRole("button", { name: "Tutup" }).at(-1) as HTMLElement);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
 });

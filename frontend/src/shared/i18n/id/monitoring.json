@@ -64,6 +64,47 @@
     "true": "Benar"
   },
   "back": "Kembali ke daftar ujian",
+  "bulk": {
+    "answered": "{percent}% terjawab",
+    "extend_time": {
+      "description": "Berlaku untuk semua siswa di sesi yang sedang berjalan, termasuk yang belum mulai.",
+      "done": "Waktu semua siswa di sesi yang berjalan ditambah {minutes} menit.",
+      "open": "Tambah Waktu Semua",
+      "partly": "Waktu siswa di sesi yang berjalan ditambah {minutes} menit, kecuali siswa berikut.",
+      "title": "Tambah waktu semua siswa"
+    },
+    "force_submit": {
+      "check": "Saya yakin ingin mengakhiri ujian {total} siswa ini.",
+      "description": "Ujian siswa yang dipilih ditutup dan dinilai dari jawaban yang sudah tersimpan di server. Jawaban yang belum terkirim dari perangkatnya tidak ikut dinilai.",
+      "done": "Ujian {total} siswa dikumpulkan.",
+      "empty": "Tidak ada siswa yang sedang ujian.",
+      "open": "Paksa Kumpul Massal",
+      "title": "Paksa kumpul banyak siswa"
+    },
+    "interrupted": "Terhenti setelah {done} dari {total} siswa. Coba lagi melanjutkan sisanya; tidak ada yang diproses dua kali.",
+    "label": "Tindakan untuk banyak siswa",
+    "list": "Pilihan siswa",
+    "no_match": "Tidak ada siswa yang cocok dengan pencarian.",
+    "reason": {
+      "failed": "Gangguan di server. Coba lagi untuk siswa ini.",
+      "finished": "Sudah selesai.",
+      "forbidden": "Di luar penugasan Anda.",
+      "not_blocked": "Sudah tidak diblokir.",
+      "not_found": "Tidak ada lagi di ujian ini.",
+      "not_running": "Tidak sedang mengerjakan."
+    },
+    "search": "Cari nama, NISN, kelas, atau ruang",
+    "selected": "{selected} dari {total} terpilih",
+    "skipped": "{total} siswa dilewati.",
+    "unblock": {
+      "check": "Saya yakin ingin membuka blokir {total} siswa ini.",
+      "description": "Siswa yang dipilih dapat mengerjakan lagi. Hitungan pelanggarannya mulai dari 0, dan riwayatnya tetap tersimpan.",
+      "done": "Blokir {total} siswa dibuka.",
+      "empty": "Tidak ada siswa yang diblokir.",
+      "open": "Buka Semua Blokir ({total})",
+      "title": "Buka semua blokir"
+    }
+  },
   "doubtful": "{total} ragu-ragu",
   "empty": "Belum ada peserta di ujian ini.",
   "empty_search": "Tidak ada peserta yang cocok dengan saringan.",
