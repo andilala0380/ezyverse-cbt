@@ -1886,7 +1886,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi `force_submitted` tidak berubah dan judul dialog siswa dibuat netral untuk keduanya: "Ujian Anda sudah dikumpulkan".
 - Jawaban: (a) — pemilik produk, 2026-12-30.
 
-## Q-172 · OPEN · 2026-12-30
+## Q-172 · ANSWERED · 2026-12-30
 - Tugas: F2-06.2; memengaruhi F2-09.4 (`proctor_scope`) dan F3-08 (pengaturan tenant), yang memakai rute dan halaman yang sama
 - Dokumen: PRD PRC-11 ("tampilkan jumlah peserta dari ujian lama yang akan langsung dikumpulkan dan minta konfirmasi"), SET-02, AUD-02 (perubahan pengaturan masuk audit), 3.3 (`settings:security` terkunci), 9 (`GET/PUT /admin/settings`, hak Admin, tanpa bentuk isi), 11.1 (fitur `settings`); FE §4 dan §16 (`SettingCard`); Q-032 (cache `host:{host}` dihapus saat pengaturan berubah); Q-171; TASKLIST F3-08 (SET-01..06)
 - Pertanyaan: (1) `GET/PUT /admin/settings` dijadwalkan di F3-08, dan isinya tidak tertulis. Apakah rute itu dibuat sekarang hanya untuk sakelar ini, atau sakelarnya menunggu? (2) Dari mana jumlah peserta untuk pratinjau dibaca? PRD 9 tidak punya rutenya. (3) Di halaman mana sakelarnya? Belum ada halaman Pengaturan.
@@ -1900,4 +1900,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Audit** mencatat nilai lama dan baru dengan aksi `settings:security`.
   - (b) Seperti (a), dan seluruh SET-02 dikerjakan sekaligus: batas strike, toleransi waktu, dan kebijakan password. Kebijakan password belum punya kolom dan aturannya, sehingga perlu pertanyaan tersendiri.
   - (c) Tugas ini menunggu F3-08. Kumpul otomatis tidak dapat dinyalakan sekolah sampai Fase 3.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2026-12-30.
