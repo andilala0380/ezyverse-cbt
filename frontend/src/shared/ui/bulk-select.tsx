@@ -9,10 +9,10 @@ import { Checkbox } from "@/shared/ui/checkbox";
 
 export type Selection = ReturnType<typeof useSelection>;
 
-/** Mode Pilih Banyak dan ID terpilih. */
-export function useSelection() {
+/** Mode Pilih Banyak dan ID terpilih; `initial` terpilih sejak awal. */
+export function useSelection(initial?: readonly string[]) {
   const [active, setActive] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(initial));
 
   const setMany = useCallback((ids: readonly string[], on: boolean) => {
     setSelected((current) => {
