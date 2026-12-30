@@ -43,6 +43,14 @@ export async function login(page: Page, username: string): Promise<void> {
 
 /** Tidak ada pelanggaran WCAG 2.2 AA yang terdeteksi axe (FE §15, §19). */
 export async function expectAccessible(page: Page): Promise<void> {
+  // Kontras dinilai pada warna akhir, bukan di tengah animasi dialog atau transisi tombol. Animasi
+  // yang berulang terus (pemuatan) tidak ditunggu; yang dibatalkan dianggap selesai.
+  await page.evaluate(`Promise.allSettled(
+    document
+      .getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map((animation) => animation.finished),
+  )`);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
