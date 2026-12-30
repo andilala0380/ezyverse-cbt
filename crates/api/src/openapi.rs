@@ -157,6 +157,7 @@ impl Modify for BearerAuth {
         crate::monitoring::list_participants,
         crate::answer_review::participant_answers,
         crate::proctoring::warn_participant,
+        crate::proctoring::extend_time,
         crate::student::list_student_exams,
         crate::student::start_exam,
         crate::student::exam_paper,

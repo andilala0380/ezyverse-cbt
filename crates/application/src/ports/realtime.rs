@@ -143,6 +143,14 @@ pub enum Event {
         message: String,
         sent_at: OffsetDateTime,
     },
+    /// *Tambah Waktu* (PRC-04, STU-10; ADR-0029) untuk siswa `user`, atau semua siswa ujian itu bila
+    /// `None`. Tenggat berbeda tiap siswa, sehingga klien memuat ulang `state`.
+    TimeExtension {
+        user: Option<UserId>,
+        exam: ExamId,
+        minutes: i32,
+        reason: Option<String>,
+    },
     /// `user` memulai atau melanjutkan `exam` (ADR-0023): node pemegang soketnya mengikutkannya ke
     /// `exam:{eid}:students`. Hanya antar node, tidak pernah diteruskan ke klien.
     ExamJoined { user: UserId, exam: ExamId },
@@ -177,6 +185,7 @@ impl Event {
             Self::FocusIndicator { .. } => "focus_indicator",
             Self::Device { .. } | Self::DeviceDecided { .. } => "device_event",
             Self::ProctorWarning { .. } => "proctor_warning",
+            Self::TimeExtension { .. } => "time_extension",
             Self::ExamJoined { .. } => "exam_joined",
         }
     }
@@ -190,9 +199,14 @@ impl Event {
                 "internal".to_owned()
             }
             Self::AuthzChanged(AuthzAudience::User(user)) => format!("user:{user}"),
-            Self::JobProgress { user, .. } | Self::ProctorWarning { user, .. } => {
-                format!("user:{user}")
-            }
+            Self::JobProgress { user, .. }
+            | Self::ProctorWarning { user, .. }
+            | Self::TimeExtension {
+                user: Some(user), ..
+            } => format!("user:{user}"),
+            Self::TimeExtension {
+                user: None, exam, ..
+            } => format!("exam:{exam}:students"),
             Self::ParticipantStatus { exam, .. }
             | Self::ParticipantProgress { exam, .. }
             | Self::Violation {
@@ -309,6 +323,16 @@ impl Event {
                 "exam_id": exam.to_string(),
                 "message": message,
                 "sent_at": sent_at.format(&Rfc3339).unwrap_or_default(),
+            }),
+            Self::TimeExtension {
+                exam,
+                minutes,
+                reason,
+                ..
+            } => json!({
+                "exam_id": exam.to_string(),
+                "minutes": minutes,
+                "reason": reason,
             }),
             Self::ExamJoined { user, exam } => json!({
                 "user_id": user.to_string(),

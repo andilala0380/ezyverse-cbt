@@ -13,7 +13,7 @@ use application::ports::student_exams::{
 };
 use application::student_exams::{
     ExamState, IndicatorReceipt, ListedExam, ParticipantPaper, SavedVersion, Started, Submitted,
-    ViolationReceipt,
+    ViolationReceipt, exam_time,
 };
 use domain::answer::{AnswerValue, MAX_SYNC_ANSWERS};
 use domain::anticheat::{IndicatorKind, ViolationKind};
@@ -49,7 +49,7 @@ pub struct StudentExamResponse {
     /// Awal jendela sesi siswa.
     #[schema(format = DateTime)]
     pub starts_at: String,
-    /// Akhir jendela sesi siswa.
+    /// Akhir jendela sesi siswa, termasuk tambahan waktunya.
     #[schema(format = DateTime)]
     pub ends_at: String,
     /// Status peserta: `terjadwal`, `berlangsung`, `diblokir`, atau `selesai`.
@@ -64,6 +64,7 @@ pub struct StudentExamResponse {
 impl From<ListedExam> for StudentExamResponse {
     fn from(listed: ListedExam) -> Self {
         let exam = listed.exam;
+        let ends_at = exam_time(&exam).window_ends_at();
         Self {
             id: exam.id.to_string(),
             title: exam.title,
@@ -74,7 +75,7 @@ impl From<ListedExam> for StudentExamResponse {
             religion_filter: exam.religion_filter,
             session_slot_name: exam.session_slot_name,
             starts_at: timestamp(exam.starts_at),
-            ends_at: timestamp(exam.ends_at),
+            ends_at: timestamp(ends_at),
             status: exam.status.as_str().to_owned(),
             token: listed.token.map(|token| token.as_str().to_owned()),
             final_score: listed.final_score,

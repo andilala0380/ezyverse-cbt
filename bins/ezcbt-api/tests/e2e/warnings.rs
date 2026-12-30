@@ -14,7 +14,7 @@ use crate::student_exams::{STUDENT_EXAMS, assert_code, submit};
 use crate::support::{A, Reply};
 
 impl Room {
-    async fn participant(&self) -> String {
+    pub(crate) async fn participant(&self) -> String {
         let list = self.monitor("").await.body;
         list["participants"][0]["participant_id"]
             .as_str()

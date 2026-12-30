@@ -1,34 +1,128 @@
-//! Tindakan pengawas pada seorang peserta (PRD PRC-03, PRC-12; Q-165 opsi a, ADR-0028).
+//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12; ADR-0028, ADR-0029).
 //!
 //! - **Izin** diperiksa pada `Participant` lengkap dengan sesi, ruang, dan kelasnya, sehingga
 //!   penugasan bercakupan berlaku. Peserta dari ujian lain dijawab `not_found` (`participant`).
 //! - **Peringatkan:** pesan 1–300 karakter setelah dipangkas; hanya untuk peserta yang layar
 //!   ujiannya masih terbuka, selain itu `invalid_transition` dengan `details.status`. Event dikirim
 //!   sesudah commit; siswa yang sedang terputus menerimanya lewat `state`.
+//! - **Tambah Waktu:** 1–120 menit per tindakan untuk satu peserta yang belum `selesai`, atau untuk
+//!   semua siswa di sesi yang sedang berjalan. Izin untuk semua diperiksa pada `Exam`, sehingga
+//!   penugasan satu ruang atau sesi tidak mencakupnya. Kiriman ulang dengan kunci yang sama tidak
+//!   menambah lagi dan tidak mengirim event lagi.
 
 use domain::authz::catalog::perm;
 use domain::exam::ExamId;
+use domain::exam_time::{EXTENSION_MAX_MINUTES, EXTENSION_REASON_MAX_CHARS};
 use domain::participant::ParticipantId;
 use domain::warning::WARNING_MAX_CHARS;
-use shared::error::AppError;
+use serde_json::json;
+use shared::error::{AppError, ConflictCode};
+use uuid::Uuid;
 
 use crate::exams;
 use crate::master::Fields;
 use crate::ports::authz::{Action, Authorizer, ParticipantRef, Principal, Resource, Target};
-use crate::ports::exams::ExamStore;
+use crate::ports::exams::{Exam, ExamStore};
+use crate::ports::job_runs::IdempotentRequest;
 use crate::ports::proctoring::{
-    NewWarning, ProctorPortError, ProctorStore, ProctoredParticipant, SentWarning, WarnOutcome,
+    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorPortError,
+    ProctorStore, ProctoredParticipant, SentWarning, WarnOutcome,
 };
 use crate::ports::realtime::{Event, EventPublisher};
 use crate::student_exams::not_running;
+use crate::upload_job::request_hash;
 
 /// Nama entitas di `details.entity`.
 const ENTITY: &str = "participant";
+
+/// Rute yang ikut di-hash bersama isinya (`request_hash`, ADR-0011).
+const EXTEND_ROUTE: &str = "POST /api/v1/admin/exams/{id}/extend-time";
+
+/// Permintaan *Tambah Waktu*, belum divalidasi. Sasarannya tepat satu dari `participant` dan `all`.
+#[derive(Debug, Clone, Default)]
+pub struct ExtendInput {
+    pub participant: Option<String>,
+    pub all: bool,
+    pub minutes: Option<i32>,
+    pub reason: Option<String>,
+}
+
+impl ExtendInput {
+    fn target(&self) -> Result<ExtensionTarget, (&'static str, &'static str)> {
+        match (&self.participant, self.all) {
+            (None, false) => Err(("participant_id", "required")),
+            (Some(_), true) => Err(("all", "invalid")),
+            (None, true) => Ok(ExtensionTarget::RunningSessions),
+            (Some(text), false) => Uuid::parse_str(text.trim())
+                .map(|id| ExtensionTarget::Participant(ParticipantId::from_uuid(id)))
+                .map_err(|_| ("participant_id", "invalid")),
+        }
+    }
+}
+
+fn hash(extension: &NewExtension) -> [u8; 32] {
+    let participant = match extension.target {
+        ExtensionTarget::Participant(id) => Some(id.to_string()),
+        ExtensionTarget::RunningSessions => None,
+    };
+    let body = json!([
+        extension.exam.to_string(),
+        participant,
+        extension.minutes,
+        extension.reason
+    ]);
+    request_hash(EXTEND_ROUTE, body.to_string().as_bytes())
+}
 
 impl From<ProctorPortError> for AppError {
     fn from(err: ProctorPortError) -> Self {
         AppError::internal(err)
     }
+}
+
+fn conflict(code: ConflictCode) -> AppError {
+    AppError::Conflict {
+        code,
+        details: json!({}),
+    }
+}
+
+fn extension(
+    exam: ExamId,
+    target: Result<ExtensionTarget, (&'static str, &'static str)>,
+    input: &ExtendInput,
+) -> Result<NewExtension, AppError> {
+    let mut fields = Fields::default();
+    if let Err((field, code)) = target {
+        fields.push(field, code);
+    }
+    match input.minutes {
+        None => fields.push("minutes", "required"),
+        Some(minutes) if !(1..=EXTENSION_MAX_MINUTES).contains(&minutes) => {
+            fields.push("minutes", "invalid");
+        }
+        Some(_) => {}
+    }
+    let reason = input
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty());
+    if reason.is_some_and(|reason| reason.chars().count() > EXTENSION_REASON_MAX_CHARS) {
+        fields.push("reason", "invalid");
+    }
+    fields.finish()?;
+    let (Ok(target), Some(minutes)) = (target, input.minutes) else {
+        return Err(AppError::internal(
+            "tambah waktu tidak lengkap setelah validasi",
+        ));
+    };
+    Ok(NewExtension {
+        exam,
+        target,
+        minutes,
+        reason: reason.map(str::to_owned),
+    })
 }
 
 #[derive(Clone)]
@@ -55,6 +149,13 @@ where
         }
     }
 
+    async fn exam(&self, who: &Principal, exam: ExamId) -> Result<Exam, AppError> {
+        self.exams
+            .find(who.tenant, exam)
+            .await?
+            .ok_or_else(|| AppError::not_found(exams::ENTITY))
+    }
+
     /// Peserta `participant` di `exam` bila pelaku boleh `action` atasnya.
     async fn permit(
         &self,
@@ -63,11 +164,7 @@ where
         participant: ParticipantId,
         action: Action,
     ) -> Result<ProctoredParticipant, AppError> {
-        let found = self
-            .exams
-            .find(who.tenant, exam)
-            .await?
-            .ok_or_else(|| AppError::not_found(exams::ENTITY))?;
+        let found = self.exam(who, exam).await?;
         let proctored = self
             .store
             .participant(who.tenant, exam, participant)
@@ -127,6 +224,53 @@ where
         self.publisher.publish(who.tenant, &event).await;
         Ok(sent)
     }
+
+    /// *Tambah Waktu* (PRC-04).
+    pub async fn extend(
+        &self,
+        who: &Principal,
+        exam: ExamId,
+        key: Uuid,
+        input: &ExtendInput,
+    ) -> Result<Extended, AppError> {
+        let action = perm::PARTICIPANTS_EXTEND_TIME;
+        let target = input.target();
+        let user = if let Ok(ExtensionTarget::Participant(participant)) = target {
+            Some(self.permit(who, exam, participant, action).await?.user)
+        } else {
+            let resource = Resource {
+                tenant: who.tenant,
+                target: Target::Exam(exams::exam_ref(&self.exam(who, exam).await?)),
+            };
+            self.authorizer.authorize(who, action, &resource).await?;
+            None
+        };
+        let extension = extension(exam, target, input)?;
+        let request = IdempotentRequest {
+            key,
+            user: who.user,
+            route: EXTEND_ROUTE,
+            request_hash: hash(&extension),
+        };
+        let extended = match self.store.extend(who.tenant, &extension, &request).await? {
+            ExtendOutcome::Extended(extended) => extended,
+            ExtendOutcome::Replayed(extended) => return Ok(extended),
+            ExtendOutcome::KeyConflict => {
+                return Err(conflict(ConflictCode::IdempotencyConflict));
+            }
+            ExtendOutcome::Invalid { from } => return Err(not_running(from)),
+            ExtendOutcome::NotOpen => return Err(conflict(ConflictCode::ExamNotOpen)),
+            ExtendOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        };
+        let event = Event::TimeExtension {
+            user,
+            exam,
+            minutes: extension.minutes,
+            reason: extension.reason,
+        };
+        self.publisher.publish(who.tenant, &event).await;
+        Ok(extended)
+    }
 }
 
 #[cfg(test)]
@@ -163,10 +307,34 @@ mod tests {
     const ROOM: Uuid = Uuid::from_u128(8);
     const CLASS: Uuid = Uuid::from_u128(9);
     const WARNING: WarningId = WarningId::from_uuid(Uuid::from_u128(10));
+    const KEY: Uuid = Uuid::from_u128(12);
     const SENT: SentWarning = SentWarning {
         id: WARNING,
         sent_at: OffsetDateTime::UNIX_EPOCH,
     };
+
+    fn extended() -> Extended {
+        Extended {
+            processed: vec![PARTICIPANT],
+            finished: Vec::new(),
+        }
+    }
+
+    fn one(minutes: i32) -> ExtendInput {
+        ExtendInput {
+            participant: Some(PARTICIPANT.to_string()),
+            minutes: Some(minutes),
+            ..ExtendInput::default()
+        }
+    }
+
+    fn everyone(minutes: i32) -> ExtendInput {
+        ExtendInput {
+            all: true,
+            minutes: Some(minutes),
+            ..ExtendInput::default()
+        }
+    }
 
     fn who() -> Principal {
         Principal {
@@ -182,6 +350,8 @@ mod tests {
     struct Fake {
         denied: bool,
         outcome: Option<WarnOutcome>,
+        extend_outcome: Option<ExtendOutcome>,
+        extended: Mutex<Vec<(NewExtension, IdempotentRequest)>>,
         authorized: Mutex<Vec<(&'static str, Target)>>,
         warned: Mutex<Vec<NewWarning>>,
         published: Mutex<Vec<Event>>,
@@ -203,9 +373,16 @@ mod tests {
                 .await
         }
 
+        async fn extend(&self, input: &ExtendInput) -> Result<Extended, AppError> {
+            ProctorParticipants::new(self, self, self, self)
+                .extend(&who(), EXAM, KEY, input)
+                .await
+        }
+
         /// Tidak ada yang tercatat atau terkirim.
         fn untouched(&self) {
             assert!(self.warned.lock().unwrap().is_empty());
+            assert!(self.extended.lock().unwrap().is_empty());
             assert!(self.published.lock().unwrap().is_empty());
         }
     }
@@ -239,6 +416,23 @@ mod tests {
                 self.warned.lock().unwrap().push(warning.clone());
             }
             Ok(outcome)
+        }
+
+        async fn extend(
+            &self,
+            tenant: TenantId,
+            extension: &NewExtension,
+            request: &IdempotentRequest,
+        ) -> Result<ExtendOutcome, ProctorPortError> {
+            assert_eq!(tenant, TENANT);
+            if let Some(outcome) = &self.extend_outcome {
+                return Ok(outcome.clone());
+            }
+            self.extended
+                .lock()
+                .unwrap()
+                .push((extension.clone(), request.clone()));
+            Ok(ExtendOutcome::Extended(extended()))
         }
     }
 
@@ -466,5 +660,121 @@ mod tests {
         assert_eq!(code, ConflictCode::InvalidTransition);
         assert_eq!(details, json!({ "status": "selesai" }));
         fake.untouched();
+    }
+
+    #[tokio::test]
+    async fn tambah_waktu_diperiksa_pada_sasarannya_lalu_dikirim() {
+        for (input, target, topic) in [
+            (
+                ExtendInput {
+                    reason: Some(" Listrik padam. ".to_owned()),
+                    ..one(120)
+                },
+                ExtensionTarget::Participant(PARTICIPANT),
+                format!("user:{STUDENT_USER}"),
+            ),
+            (
+                ExtendInput {
+                    reason: Some("  ".to_owned()),
+                    ..everyone(1)
+                },
+                ExtensionTarget::RunningSessions,
+                format!("exam:{EXAM}:students"),
+            ),
+        ] {
+            let fake = Fake::default();
+            assert_eq!(fake.extend(&input).await.expect("bertambah"), extended());
+            let recorded = fake.extended.lock().unwrap();
+            let [(extension, request)] = recorded.as_slice() else {
+                panic!("satu tindakan: {recorded:?}");
+            };
+            let reason =
+                (target != ExtensionTarget::RunningSessions).then(|| "Listrik padam.".to_owned());
+            let minutes = input.minutes.unwrap();
+            assert_eq!(
+                *extension,
+                NewExtension {
+                    exam: EXAM,
+                    target,
+                    minutes,
+                    reason: reason.clone(),
+                }
+            );
+            assert_eq!((request.key, request.user), (KEY, PROCTOR));
+            let authorized = fake.authorized.lock().unwrap();
+            let [(action, on)] = authorized.as_slice() else {
+                panic!("satu pemeriksaan: {authorized:?}");
+            };
+            assert_eq!(*action, "participants:extend_time");
+            assert_eq!(
+                matches!(on, Target::Participant(_)),
+                target != ExtensionTarget::RunningSessions,
+                "{on:?}"
+            );
+            let published = fake.published.lock().unwrap();
+            let [event] = published.as_slice() else {
+                panic!("satu event: {published:?}");
+            };
+            assert_eq!((event.kind(), event.topic()), ("time_extension", topic));
+            assert_eq!(
+                event.data(),
+                json!({ "exam_id": EXAM.to_string(), "minutes": minutes, "reason": reason })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn tambah_waktu_ditolak_atau_diulang_tanpa_event() {
+        let denied = Fake {
+            denied: true,
+            ..Fake::default()
+        };
+        for input in [one(5), everyone(5), ExtendInput::default()] {
+            let err = denied.extend(&input).await.expect_err("403");
+            assert_eq!(err.code(), ErrorCode::Forbidden);
+        }
+        denied.untouched();
+
+        for (outcome, expected) in [
+            (ExtendOutcome::Replayed(extended()), None),
+            (
+                ExtendOutcome::KeyConflict,
+                Some(ErrorCode::IdempotencyConflict),
+            ),
+            (ExtendOutcome::NotOpen, Some(ErrorCode::ExamNotOpen)),
+            (ExtendOutcome::NotFound, Some(ErrorCode::NotFound)),
+            (
+                ExtendOutcome::Invalid {
+                    from: ParticipantStatus::Selesai,
+                },
+                Some(ErrorCode::InvalidTransition),
+            ),
+        ] {
+            let fake = Fake {
+                extend_outcome: Some(outcome),
+                ..Fake::default()
+            };
+            let code = fake.extend(&one(5)).await.err().map(|err| err.code());
+            assert_eq!(code, expected);
+            fake.untouched();
+        }
+    }
+
+    #[test]
+    fn hash_membedakan_isi_tambah_waktu() {
+        let of = |input: &ExtendInput| hash(&extension(EXAM, input.target(), input).expect("sah"));
+        let base = of(&one(5));
+        let trimmed = ExtendInput {
+            reason: Some(" ".to_owned()),
+            ..one(5)
+        };
+        assert_eq!(base, of(&trimmed));
+        let reasoned = ExtendInput {
+            reason: Some("Listrik".to_owned()),
+            ..one(5)
+        };
+        for other in [one(6), everyone(5), reasoned] {
+            assert_ne!(base, of(&other));
+        }
     }
 }

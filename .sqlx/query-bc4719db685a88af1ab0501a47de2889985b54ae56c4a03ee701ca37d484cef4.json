@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.session_slot_id, w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,\n                  exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, NULL)\n                      AS \"extension_minutes!\",\n                  clock_timestamp() AS \"now!\"\n             FROM exam_session_windows w\n             JOIN exams e ON e.tenant_id = w.tenant_id AND e.id = w.exam_id\n            WHERE w.tenant_id = $1 AND w.exam_id = $2 AND e.deleted_at IS NULL\n            ORDER BY w.session_slot_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_slot_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "session_slot_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "duration_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "duration_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "late_cut",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "late_cut"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "extension_minutes!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "now!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "bc4719db685a88af1ab0501a47de2889985b54ae56c4a03ee701ca37d484cef4"
+}

@@ -69,7 +69,10 @@ impl PgStudentExams {
                           AND q.deleted_at IS NULL) AS "question_count!",
                       e.religion_filter, slot.name AS session_slot_name, w.starts_at, w.ends_at,
                       COALESCE(p.status, 'terjadwal') AS "status!", e.hide_token, e.token,
-                      e.created_by, e.late_cut, p.id AS "participant_id?",
+                      e.created_by, e.late_cut,
+                      exam_extension_minutes(e.tenant_id, e.id, s.session_slot_id, p.id)
+                          AS "extension_minutes!",
+                      p.id AS "participant_id?",
                       p.started_at AS "started_at?", e.show_score,
                       p.final_score AS "final_score?"
                  FROM students s
@@ -117,6 +120,7 @@ impl PgStudentExams {
                     starts_at: row.starts_at,
                     ends_at: row.ends_at,
                     late_cut: row.late_cut,
+                    extension_minutes: u32::try_from(row.extension_minutes).map_err(port)?,
                     participant: row.participant_id.map(ParticipantId::from_uuid),
                     status: ParticipantStatus::parse(&row.status).map_err(port)?,
                     started_at: row.started_at,

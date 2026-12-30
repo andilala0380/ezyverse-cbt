@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO exam_time_extensions\n                 (tenant_id, id, created_at, exam_id, session_slot_id, participant_id, minutes,\n                  reason, created_by)\n             SELECT $1, t.id, clock_timestamp(), $2, t.slot, t.participant, $3, $4, $5\n               FROM unnest($6::uuid[], $7::uuid[], $8::uuid[]) AS t (id, slot, participant)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "75c12daf426affcc488d8edfc571a92b8c596749279b28b2b761c2039bff7fa1"
+}

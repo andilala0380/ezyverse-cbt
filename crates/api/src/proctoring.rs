@@ -1,16 +1,16 @@
-//! F2-03.1: tindakan pengawas pada seorang peserta (PRD PRC-03, PRC-12, 9; Q-165 opsi a, ADR-0028).
+//! F2-03: tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12, 9; ADR-0028, ADR-0029).
 
 use std::sync::Arc;
 
 use application::ports::authz::Authorizer;
 use application::ports::exams::ExamStore;
-use application::ports::proctoring::{ProctorStore, SentWarning};
+use application::ports::proctoring::{Extended, ProctorStore, SentWarning};
 use application::ports::realtime::EventPublisher;
-use application::proctoring::ProctorParticipants;
+use application::proctoring::{ExtendInput, ProctorParticipants};
 use axum::Json;
 use axum::extract::{FromRef, Path, State};
-use axum::http::StatusCode;
-use domain::authz::catalog::perm::PARTICIPANTS_WARN;
+use axum::http::{HeaderMap, StatusCode};
+use domain::authz::catalog::perm::{PARTICIPANTS_EXTEND_TIME, PARTICIPANTS_WARN};
 use domain::exam::ExamId;
 use domain::participant::ParticipantId;
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,7 @@ use crate::auth::client::Client;
 use crate::error::ApiError;
 use crate::json::JsonBody;
 use crate::routing::{RouteTable, post};
+use crate::student_import::idempotency_key;
 
 /// Dependensi rute tindakan pengawas.
 pub struct ProctoringState<E, S, P, A> {
@@ -66,6 +67,11 @@ where
             post("/api/v1/admin/exams/{id}/participants/{pid}/warn")
                 .perm(PARTICIPANTS_WARN)
                 .handler(warn_participant::<E, S, P, A>),
+        )
+        .register(
+            post("/api/v1/admin/exams/{id}/extend-time")
+                .perm(PARTICIPANTS_EXTEND_TIME)
+                .handler(extend_time::<E, S, P, A>),
         )
         .with_state(state)
 }
@@ -137,4 +143,97 @@ where
         )
         .await?;
     Ok((StatusCode::CREATED, Json(sent.into())))
+}
+
+/// Tepat satu dari `participant_id` dan `all`.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ExtendTimeRequest {
+    /// Satu peserta yang belum `selesai`.
+    pub participant_id: Option<String>,
+    /// `true` = semua siswa di sesi yang sedang berjalan, juga yang belum mulai.
+    pub all: bool,
+    /// Tambahan dalam menit; tiap tindakan dijumlahkan.
+    #[schema(minimum = 1, maximum = 120)]
+    pub minutes: Option<i32>,
+    /// Paling banyak 200 karakter setelah dipangkas; tampil di layar siswa.
+    #[schema(max_length = 200)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SkippedParticipant {
+    /// ID peserta.
+    pub id: String,
+    /// `finished` (sudah `selesai`).
+    pub reason: &'static str,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ExtendTimeResponse {
+    /// ID peserta yang waktunya bertambah. Siswa yang belum pernah mulai belum punya ID peserta,
+    /// sehingga tidak tercantum walaupun ikut bertambah.
+    pub processed: Vec<String>,
+    pub skipped: Vec<SkippedParticipant>,
+}
+
+impl From<Extended> for ExtendTimeResponse {
+    fn from(extended: Extended) -> Self {
+        Self {
+            processed: extended.processed.iter().map(ToString::to_string).collect(),
+            skipped: extended
+                .finished
+                .iter()
+                .map(|id| SkippedParticipant {
+                    id: id.to_string(),
+                    reason: "finished",
+                })
+                .collect(),
+        }
+    }
+}
+
+/// *Tambah Waktu* untuk satu peserta atau semua siswa di sesi yang sedang berjalan (PRC-04).
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/exams/{id}/extend-time",
+    tag = "exams",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("Idempotency-Key" = String, Header, description = "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan isi yang sama dalam 24 jam mengembalikan hasil pertama tanpa menambah waktu lagi."),
+    ),
+    request_body = ExtendTimeRequest,
+    responses(
+        (status = 200, description = "Tambahan tercatat dengan pelakunya dan dikirim sebagai `time_extension`. Jendela sesi dan tenggat siswa ikut mundur; tenggat barunya dibaca dari `GET /student/exams/{id}/state`.", body = ExtendTimeResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `participants:extend_time` atas peserta itu, atau atas ujiannya untuk `all`; `not_found` (`exam`, `participant`); `validation_failed` (`participant_id`, `minutes`, `Idempotency-Key`: `required` atau `invalid`; `all`, `reason`: `invalid`); `invalid_transition` (`details.status`) bila peserta `selesai`; `exam_not_open` bila tidak ada sesi yang sedang berjalan; `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn extend_time<E, S, P, A>(
+    State(state): State<ProctoringState<E, S, P, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    JsonBody(body): JsonBody<ExtendTimeRequest>,
+) -> Result<Json<ExtendTimeResponse>, ApiError>
+where
+    E: ExamStore,
+    S: ProctorStore,
+    P: EventPublisher,
+    A: Authorizer,
+{
+    let key = idempotency_key(&headers)?;
+    let input = ExtendInput {
+        participant: body.participant_id,
+        all: body.all,
+        minutes: body.minutes,
+        reason: body.reason,
+    };
+    let exam = ExamId::from_uuid(Uuid::parse_str(&id).unwrap_or_default());
+    let extended = state
+        .proctor
+        .extend(&principal.actor(client.ip), exam, key, &input)
+        .await?;
+    Ok(Json(extended.into()))
 }

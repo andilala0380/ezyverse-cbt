@@ -85,6 +85,8 @@ async fn login_exam(
 ) -> Result<Option<LoginExam>, PortError> {
     let rows = sqlx::query!(
         r#"SELECT e.id, w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,
+                  exam_extension_minutes(e.tenant_id, e.id, s.session_slot_id, p.id)
+                      AS "extension_minutes!",
                   p.id AS "participant_id?", COALESCE(p.status, 'terjadwal') AS "status!",
                   (w.starts_at AT TIME ZONE t.timezone)::date
                       <= (now() AT TIME ZONE t.timezone)::date AS "starts_by_today!",
@@ -110,13 +112,12 @@ async fn login_exam(
     .map_err(port)?;
     let mut today = None;
     for row in rows {
-        // Tambahan waktu belum ada (F2-03).
         let time = ExamTime {
             starts_at: row.starts_at,
             ends_at: row.ends_at,
             duration_minutes: row.duration_minutes,
             late_cut: row.late_cut,
-            extension_minutes: 0,
+            extension_minutes: u32::try_from(row.extension_minutes).map_err(port)?,
         };
         let status = ParticipantStatus::parse(&row.status).map_err(port)?;
         let in_progress = matches!(
