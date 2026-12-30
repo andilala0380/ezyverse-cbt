@@ -1870,3 +1870,18 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi tanpa `participant_ids` server memproses semua peserta yang memenuhi syarat, seperti v1.6. Siswa yang baru mulai setelah dialog dibuka ikut terkena.
   - (c) Seperti (a), tetapi satu peserta di luar cakupan membuat seluruh permintaan ditolak 403.
 - Jawaban: (a) — pemilik produk, 2026-12-30.
+
+## Q-171 · OPEN · 2026-12-30
+- Tugas: F2-06.1; memengaruhi F2-06.2 (pratinjau), F2-07.1 dan F2-07.2 (lonceng dan kartu *Tindakan Sistem*), F2-08.1 (linimasa)
+- Dokumen: PRD PRC-10, NTF-04, 7.3 (`system_notice` ke staff dan exam staff, tanpa isi; `force_submitted` "Paksa kumpul staf atau sistem"), EXM-10, 4.6 (toleransi simpan jawaban bawaan 5 menit), 10.5; BE §12, §13.2 (`auto_submit = now > tenggat_peserta + 2 menit`); Q-145 (jawaban hanya diterima saat `berlangsung`), Q-169; ADR-0031 (data `force_submitted` = `{exam_id}`)
+- Pertanyaan: (1) Apa isi `system_notice`? (2) Dialog siswa sekarang selalu berjudul "Ujian dikumpulkan oleh pengawas", karena `force_submitted` tidak menyebut pelakunya. Bagaimana siswa diberi tahu bahwa sistem yang mengumpulkan karena waktunya habis? (3) Kumpul otomatis berjalan 2 menit sesudah tenggat, sedangkan jawaban susulan dari perangkat yang offline diterima sampai toleransi tenant (bawaan 5 menit). Sesudah dikumpulkan, jawaban itu ditolak. Mana yang didahulukan?
+- Fakta v1.6: pemberitahuan staf berisi ID ujian, judul ujian, dan jumlah peserta putaran itu; putaran baru menggantikan kartu ujian yang sama. Siswa membaca "Waktu ujian Anda telah habis. Jawaban yang sudah tersimpan dikumpulkan otomatis oleh sistem." Batasnya tetap 2 menit, dengan toleransi simpan 5 menit yang sama.
+- Dampak bila salah: siswa mengira pengawas yang menghentikan ujiannya; kartu dan lonceng dibangun di atas isi event yang berubah; atau jawaban siswa yang baru tersambung lagi sesudah 2 menit tidak ikut dinilai.
+- Opsi yang terlihat:
+  - (a) Seperti v1.6.
+    - **`system_notice`** ke `staff` dan `exam:{id}:staff`: `{kind, exam_id, exam_title, count}`; `kind` = `auto_submit`, `count` = peserta yang dikumpulkan pada putaran itu. Satu per ujian per putaran, dan tidak dikirim bila tidak ada yang dikumpulkan.
+    - **`force_submitted`** menjadi `{exam_id, reason}`: `reason` = `time_over` bila oleh sistem, `null` bila oleh pengawas (nilai yang sama dengan `exam_force_submits.reason`). Untuk `time_over`, dialog siswa berjudul "Waktu ujian habis" dan menjelaskan bahwa jawaban yang sudah tersimpan dikumpulkan otomatis.
+    - **Batas 2 menit** dipakai apa adanya (PRC-10). Jawaban susulan sesudah peserta dikumpulkan tidak ikut dinilai.
+  - (b) Seperti (a), tetapi sistem menunggu sampai toleransi simpan jawaban tenant habis bila toleransinya lebih dari 2 menit (bawaan: 5 menit sesudah tenggat), sehingga jawaban susulan yang masih sah tetap dinilai. PRC-10 dan BE §13.2 diubah lewat ADR.
+  - (c) Seperti (a), tetapi `force_submitted` tidak berubah dan judul dialog siswa dibuat netral untuk keduanya: "Ujian Anda sudah dikumpulkan".
+- Jawaban:
