@@ -42,4 +42,4 @@ AC-03 hanya menyebut strike dihitung ulang sejak buka blokir, sedangkan di v1.6 
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-30.
