@@ -3,8 +3,8 @@
 -- (`ezcbt-migrator dev-password-hash`). Aman dijalankan ulang; password ikut diperbarui.
 --
 -- - e2e-siswa: peran siswa, untuk login, force_logout, dan ujian.
--- - e2e-siswa-b: peran siswa tanpa ujian, untuk account_in_use; perangkat e2e-siswa terkunci selama
---   ujiannya berjalan (F2-11.1).
+-- - e2e-siswa-b: peran siswa di kelas sendiri, untuk account_in_use dan permintaan perangkat (F2-05.1);
+--   perangkat e2e-siswa terkunci selama ujiannya berjalan (F2-11.1).
 -- - e2e-staf: dua peran kustom yang dibatasi DSD (paling banyak satu aktif), untuk ganti peran.
 -- - e2e-admin: peran akun admin_sekolah (access:manage, access:review), untuk Kontrol Akses (F0-25).
 --   Penugasan peran sistemnya dibuat seed-system-roles dari users.role.

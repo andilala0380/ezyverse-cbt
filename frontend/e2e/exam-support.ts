@@ -8,20 +8,30 @@ export const TOTAL = 10;
 /** Nama `e2e-siswa` di daftar peserta. */
 export const SISWA_NAME = "Siswa E2E";
 
+/** Kelas `e2e-siswa`, dan kelas `e2e-siswa-b` yang sendirian. */
+export const KELAS = id("051");
+export const KELAS_B = id("058");
+export const SISWA_B_NAME = "Siswa Perangkat";
+
 export type Exam = { id: string; title: string; token: string };
 
 /** POST sebagai akun staf yang masuk lewat {@link asAdmin}. */
 type Post = <T>(path: string, body: { data: object } | { multipart: object }) => Promise<T>;
 
-export async function asAdmin(request: APIRequestContext, username = ADMIN): Promise<Post> {
+async function signIn(request: APIRequestContext, username: string) {
   const signedIn = await request.post("/api/v1/auth/login", {
     data: { username, password: devPassword() },
   });
   expect(signedIn.ok(), await signedIn.text()).toBe(true);
   const { access_token } = (await signedIn.json()) as { access_token: string };
+  return { Authorization: `Bearer ${access_token}` };
+}
+
+export async function asAdmin(request: APIRequestContext, username = ADMIN): Promise<Post> {
+  const headers = await signIn(request, username);
   return async (path, body) => {
     const response = await request.post(`/api/v1/admin/${path}`, {
-      headers: { Authorization: `Bearer ${access_token}` },
+      headers,
       ...(body as object),
     });
     expect(response.ok(), await response.text()).toBe(true);
@@ -41,6 +51,7 @@ export async function createExam(
   title: string,
   packageId = id("056"),
   shuffle = false,
+  classId = KELAS,
 ): Promise<Exam> {
   const post = await asAdmin(request);
   const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -56,9 +67,16 @@ export async function createExam(
       shuffle_questions: shuffle,
       shuffle_options: shuffle,
       session_windows: [{ session_slot_id: id("052"), starts_at: at(-5), ends_at: at(90) }],
-      class_ids: [id("051")],
+      class_ids: [classId],
     },
   });
+}
+
+/** Ujian yang dihapus tidak lagi mengunci perangkat siswanya. */
+export async function deleteExam(request: APIRequestContext, exam: Exam): Promise<void> {
+  const headers = await signIn(request, ADMIN);
+  const response = await request.delete(`/api/v1/admin/exams/${exam.id}`, { headers });
+  expect(response.ok(), await response.text()).toBe(true);
 }
 
 export async function startExam(page: Page, exam: Exam, total = TOTAL): Promise<void> {
@@ -100,6 +118,7 @@ export async function openMonitoring(
   page: Page,
   exam: Exam,
   username: string,
+  student = SISWA_NAME,
 ): Promise<() => number> {
   await page.goto(`/admin/exams/${exam.id}/monitoring`);
   await expect(page).toHaveURL(/\/login/);
@@ -109,7 +128,7 @@ export async function openMonitoring(
   await expect(page.getByText(exam.title)).toBeVisible();
   await expect(
     page.getByRole("list", { name: "Live Monitoring" }).getByRole("listitem"),
-  ).toContainText(SISWA_NAME);
+  ).toContainText(student);
   let loads = 0;
   page.on("load", () => (loads += 1));
   return () => loads;
