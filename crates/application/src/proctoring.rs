@@ -1,4 +1,4 @@
-//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12; ADR-0028, ADR-0029).
+//! Tindakan pengawas pada peserta (PRD PRC-03..06, PRC-12; ADR-0028, ADR-0029, ADR-0030).
 //!
 //! - **Izin** diperiksa pada `Participant` lengkap dengan sesi, ruang, dan kelasnya, sehingga
 //!   penugasan bercakupan berlaku. Peserta dari ujian lain dijawab `not_found` (`participant`).
@@ -9,11 +9,14 @@
 //!   semua siswa di sesi yang sedang berjalan. Izin untuk semua diperiksa pada `Exam`, sehingga
 //!   penugasan satu ruang atau sesi tidak mencakupnya. Kiriman ulang dengan kunci yang sama tidak
 //!   menambah lagi dan tidak mengirim event lagi.
+//! - **Buka Blokir** hanya dari `diblokir` dan tidak memeriksa sisa waktu. **Buka Kembali** hanya
+//!   dari `selesai`, bersama 0–120 menit tambahan, bila sisa waktunya cukup. Keduanya menghitung
+//!   strike ulang dari 0. Klik kedua ditolak statusnya, sehingga tidak perlu kunci idempoten.
 
 use domain::authz::catalog::perm;
 use domain::exam::ExamId;
 use domain::exam_time::{EXTENSION_MAX_MINUTES, EXTENSION_REASON_MAX_CHARS};
-use domain::participant::ParticipantId;
+use domain::participant::{MonitorStatus, ParticipantId, ParticipantStatus};
 use domain::warning::WARNING_MAX_CHARS;
 use serde_json::json;
 use shared::error::{AppError, ConflictCode};
@@ -24,9 +27,10 @@ use crate::master::Fields;
 use crate::ports::authz::{Action, Authorizer, ParticipantRef, Principal, Resource, Target};
 use crate::ports::exams::{Exam, ExamStore};
 use crate::ports::job_runs::IdempotentRequest;
+use crate::ports::participants::TransitionOutcome;
 use crate::ports::proctoring::{
     ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorPortError,
-    ProctorStore, ProctoredParticipant, SentWarning, WarnOutcome,
+    ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening, SentWarning, WarnOutcome,
 };
 use crate::ports::realtime::{Event, EventPublisher};
 use crate::student_exams::not_running;
@@ -271,6 +275,107 @@ where
         self.publisher.publish(who.tenant, &event).await;
         Ok(extended)
     }
+
+    /// *Buka Blokir* (PRC-05).
+    pub async fn unblock(
+        &self,
+        who: &Principal,
+        exam: ExamId,
+        participant: ParticipantId,
+    ) -> Result<ParticipantStatus, AppError> {
+        let proctored = self
+            .permit(who, exam, participant, perm::PARTICIPANTS_UNBLOCK)
+            .await?;
+        let status = match self
+            .store
+            .unblock(who.tenant, exam, participant, who.user)
+            .await?
+        {
+            TransitionOutcome::Changed { to, .. } => to,
+            TransitionOutcome::Invalid { from } => return Err(not_running(from)),
+            TransitionOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        };
+        self.resumed(who, exam, participant, &proctored).await;
+        let event = Event::Unblocked {
+            user: proctored.user,
+            exam,
+        };
+        self.publisher.publish(who.tenant, &event).await;
+        Ok(status)
+    }
+
+    /// *Buka Kembali* mode *Lanjutkan* (PRC-06) dengan tambahan `minutes`.
+    pub async fn reopen(
+        &self,
+        who: &Principal,
+        exam: ExamId,
+        participant: ParticipantId,
+        minutes: i32,
+    ) -> Result<ParticipantStatus, AppError> {
+        let proctored = self
+            .permit(who, exam, participant, perm::PARTICIPANTS_REOPEN)
+            .await?;
+        let mut fields = Fields::default();
+        if !(0..=EXTENSION_MAX_MINUTES).contains(&minutes) {
+            fields.push("minutes", "invalid");
+        }
+        fields.finish()?;
+        let reopening = Reopening {
+            exam,
+            participant,
+            minutes,
+            by: who.user,
+        };
+        match self.store.reopen(who.tenant, &reopening).await? {
+            ReopenOutcome::Reopened => {}
+            ReopenOutcome::Invalid { from } => return Err(not_running(from)),
+            ReopenOutcome::NoTimeLeft { needed_minutes } => {
+                return Err(AppError::Conflict {
+                    code: ConflictCode::NoTimeLeft,
+                    details: json!({ "needed_minutes": needed_minutes }),
+                });
+            }
+            ReopenOutcome::NotOpen => return Err(conflict(ConflictCode::ExamNotOpen)),
+            ReopenOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
+        }
+        self.resumed(who, exam, participant, &proctored).await;
+        let user = proctored.user;
+        // Jendela pengumpulannya mungkin sempat berakhir, sehingga soketnya sudah keluar dari kanal
+        // ujian ini (ADR-0023).
+        let mut events = vec![
+            Event::ExamJoined { user, exam },
+            Event::Reopened { user, exam },
+        ];
+        if minutes > 0 {
+            events.push(Event::TimeExtension {
+                user: Some(user),
+                exam,
+                minutes,
+                reason: None,
+            });
+        }
+        for event in &events {
+            self.publisher.publish(who.tenant, event).await;
+        }
+        Ok(ParticipantStatus::Berlangsung)
+    }
+
+    /// Memberi tahu staf ujian bahwa peserta mengerjakan lagi.
+    async fn resumed(
+        &self,
+        who: &Principal,
+        exam: ExamId,
+        participant: ParticipantId,
+        proctored: &ProctoredParticipant,
+    ) {
+        let event = Event::ParticipantStatus {
+            exam,
+            participant: Some(participant),
+            student: proctored.student,
+            status: MonitorStatus::Berlangsung,
+        };
+        self.publisher.publish(who.tenant, &event).await;
+    }
 }
 
 #[cfg(test)]
@@ -281,8 +386,8 @@ mod tests {
     use domain::exam::ExamToken;
     use domain::identity::{SessionId, UserId};
     use domain::master::{ExamTypeId, SubjectId};
-    use domain::participant::ParticipantStatus;
     use domain::question_bank::QuestionPackageId;
+    use domain::student::StudentId;
     use domain::tenant::TenantId;
     use domain::warning::WarningId;
     use serde_json::json;
@@ -308,6 +413,7 @@ mod tests {
     const CLASS: Uuid = Uuid::from_u128(9);
     const WARNING: WarningId = WarningId::from_uuid(Uuid::from_u128(10));
     const KEY: Uuid = Uuid::from_u128(12);
+    const STUDENT: StudentId = StudentId::from_uuid(Uuid::from_u128(13));
     const SENT: SentWarning = SentWarning {
         id: WARNING,
         sent_at: OffsetDateTime::UNIX_EPOCH,
@@ -351,6 +457,10 @@ mod tests {
         denied: bool,
         outcome: Option<WarnOutcome>,
         extend_outcome: Option<ExtendOutcome>,
+        unblock_outcome: Option<TransitionOutcome>,
+        reopen_outcome: Option<ReopenOutcome>,
+        /// Menit Buka Kembali; `None` untuk Buka Blokir.
+        resumed: Mutex<Vec<Option<i32>>>,
         extended: Mutex<Vec<(NewExtension, IdempotentRequest)>>,
         authorized: Mutex<Vec<(&'static str, Target)>>,
         warned: Mutex<Vec<NewWarning>>,
@@ -379,8 +489,21 @@ mod tests {
                 .await
         }
 
+        async fn unblock(&self) -> Result<ParticipantStatus, AppError> {
+            ProctorParticipants::new(self, self, self, self)
+                .unblock(&who(), EXAM, PARTICIPANT)
+                .await
+        }
+
+        async fn reopen(&self, minutes: i32) -> Result<ParticipantStatus, AppError> {
+            ProctorParticipants::new(self, self, self, self)
+                .reopen(&who(), EXAM, PARTICIPANT, minutes)
+                .await
+        }
+
         /// Tidak ada yang tercatat atau terkirim.
         fn untouched(&self) {
+            assert!(self.resumed.lock().unwrap().is_empty());
             assert!(self.warned.lock().unwrap().is_empty());
             assert!(self.extended.lock().unwrap().is_empty());
             assert!(self.published.lock().unwrap().is_empty());
@@ -397,6 +520,7 @@ mod tests {
             assert_eq!((tenant, exam), (TENANT, EXAM));
             Ok(
                 (participant == PARTICIPANT).then_some(ProctoredParticipant {
+                    student: STUDENT,
                     user: STUDENT_USER,
                     session_slot: Some(SLOT),
                     room: Some(ROOM),
@@ -433,6 +557,43 @@ mod tests {
                 .unwrap()
                 .push((extension.clone(), request.clone()));
             Ok(ExtendOutcome::Extended(extended()))
+        }
+
+        async fn unblock(
+            &self,
+            tenant: TenantId,
+            exam: ExamId,
+            participant: ParticipantId,
+            by: UserId,
+        ) -> Result<TransitionOutcome, ProctorPortError> {
+            assert_eq!(
+                (tenant, exam, participant, by),
+                (TENANT, EXAM, PARTICIPANT, PROCTOR)
+            );
+            if let Some(outcome) = self.unblock_outcome {
+                return Ok(outcome);
+            }
+            self.resumed.lock().unwrap().push(None);
+            Ok(TransitionOutcome::Changed {
+                from: ParticipantStatus::Diblokir,
+                to: ParticipantStatus::Berlangsung,
+            })
+        }
+
+        async fn reopen(
+            &self,
+            tenant: TenantId,
+            reopening: &Reopening,
+        ) -> Result<ReopenOutcome, ProctorPortError> {
+            assert_eq!(
+                (tenant, reopening.exam, reopening.participant, reopening.by),
+                (TENANT, EXAM, PARTICIPANT, PROCTOR)
+            );
+            if let Some(outcome) = self.reopen_outcome {
+                return Ok(outcome);
+            }
+            self.resumed.lock().unwrap().push(Some(reopening.minutes));
+            Ok(ReopenOutcome::Reopened)
         }
     }
 
@@ -756,6 +917,139 @@ mod tests {
             };
             let code = fake.extend(&one(5)).await.err().map(|err| err.code());
             assert_eq!(code, expected);
+            fake.untouched();
+        }
+    }
+
+    #[tokio::test]
+    async fn buka_blokir_dan_buka_kembali_diperiksa_pada_peserta_lalu_dikirim() {
+        let user = format!("user:{STUDENT_USER}");
+        let staff = (
+            "participant_status",
+            format!("exam:{EXAM}:staff"),
+            json!({
+                "participant_id": PARTICIPANT.to_string(),
+                "exam_id": EXAM.to_string(),
+                "student_id": STUDENT.to_string(),
+                "status": "berlangsung",
+            }),
+        );
+        let joined = (
+            "exam_joined",
+            "internal".to_owned(),
+            json!({ "user_id": STUDENT_USER.to_string(), "exam_id": EXAM.to_string() }),
+        );
+        let to_student = |kind| (kind, user.clone(), json!({ "exam_id": EXAM.to_string() }));
+        let extension = (
+            "time_extension",
+            user.clone(),
+            json!({ "exam_id": EXAM.to_string(), "minutes": 120, "reason": null }),
+        );
+        for (minutes, permission, events) in [
+            (
+                None,
+                "participants:unblock",
+                vec![staff.clone(), to_student("unblocked")],
+            ),
+            (
+                Some(0),
+                "participants:reopen",
+                vec![staff.clone(), joined.clone(), to_student("reopened")],
+            ),
+            (
+                Some(120),
+                "participants:reopen",
+                vec![staff.clone(), joined, to_student("reopened"), extension],
+            ),
+        ] {
+            let fake = Fake::default();
+            let status = match minutes {
+                None => fake.unblock().await,
+                Some(minutes) => fake.reopen(minutes).await,
+            };
+            assert_eq!(status.expect("dibuka"), ParticipantStatus::Berlangsung);
+            assert_eq!(fake.resumed.lock().unwrap().as_slice(), [minutes]);
+            let authorized = fake.authorized.lock().unwrap();
+            let [(action, Target::Participant(target))] = authorized.as_slice() else {
+                panic!("diperiksa pada peserta: {authorized:?}");
+            };
+            assert_eq!((*action, target.id), (permission, PARTICIPANT.as_uuid()));
+            let published: Vec<_> = fake
+                .published
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|event| (event.kind(), event.topic(), event.data()))
+                .collect();
+            assert_eq!(published, events);
+        }
+    }
+
+    #[tokio::test]
+    async fn buka_blokir_dan_buka_kembali_ditolak_tanpa_event() {
+        let denied = Fake {
+            denied: true,
+            ..Fake::default()
+        };
+        // Menit yang tidak sah pun tidak dijawab lebih dulu daripada izinnya.
+        for result in [denied.unblock().await, denied.reopen(-1).await] {
+            assert_eq!(result.expect_err("403").code(), ErrorCode::Forbidden);
+        }
+        denied.untouched();
+        for minutes in [-1, 121] {
+            let fake = Fake::default();
+            let err = fake.reopen(minutes).await.expect_err("422");
+            assert_eq!(err.code(), ErrorCode::ValidationFailed);
+            fake.untouched();
+        }
+        for (outcome, code, details) in [
+            (
+                TransitionOutcome::Invalid {
+                    from: ParticipantStatus::Berlangsung,
+                },
+                ErrorCode::InvalidTransition,
+                json!({ "status": "berlangsung" }),
+            ),
+            (
+                TransitionOutcome::NotFound,
+                ErrorCode::NotFound,
+                json!({ "entity": "participant" }),
+            ),
+        ] {
+            let fake = Fake {
+                unblock_outcome: Some(outcome),
+                ..Fake::default()
+            };
+            let err = fake.unblock().await.expect_err("ditolak");
+            assert_eq!((err.code(), err.public_details()), (code, details));
+            fake.untouched();
+        }
+        for (outcome, code, details) in [
+            (
+                ReopenOutcome::Invalid {
+                    from: ParticipantStatus::Diblokir,
+                },
+                ErrorCode::InvalidTransition,
+                json!({ "status": "diblokir" }),
+            ),
+            (
+                ReopenOutcome::NoTimeLeft { needed_minutes: 7 },
+                ErrorCode::NoTimeLeft,
+                json!({ "needed_minutes": 7 }),
+            ),
+            (ReopenOutcome::NotOpen, ErrorCode::ExamNotOpen, json!({})),
+            (
+                ReopenOutcome::NotFound,
+                ErrorCode::NotFound,
+                json!({ "entity": "participant" }),
+            ),
+        ] {
+            let fake = Fake {
+                reopen_outcome: Some(outcome),
+                ..Fake::default()
+            };
+            let err = fake.reopen(5).await.expect_err("ditolak");
+            assert_eq!((err.code(), err.public_details()), (code, details));
             fake.untouched();
         }
     }

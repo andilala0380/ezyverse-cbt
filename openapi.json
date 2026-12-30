@@ -1749,6 +1749,128 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/participants/{pid}/reopen": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "*Buka Kembali* mode *Lanjutkan* (PRC-06): jawaban dipertahankan dan strike dihitung ulang dari 0.",
+        "operationId": "reopen_participant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "description": "ID peserta (`participant_id`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Peserta mengerjakan lagi; siswanya menerima `reopened`, dan `time_extension` bila ada tambahan waktu. Nilai dan waktu selesainya dikosongkan sampai dikumpulkan lagi. Semua pelanggarannya ditandai dengan pelaku dan waktunya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumedParticipant"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `participants:reopen` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`minutes`: `invalid`); `invalid_transition` (`details.status`) bila peserta belum `selesai`; `no_time_left` bila sisa waktu sesudah ditambah tidak lebih dari 30 detik, dengan `details.needed_minutes` = `minutes` terkecil yang cukup (bisa melebihi 120); `exam_not_open` bila siswa tidak punya sesi di ujian ini.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}/participants/{pid}/unblock": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "*Buka Blokir* (PRC-05). Strike siswa dihitung ulang dari 0.",
+        "operationId": "unblock_participant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "description": "ID peserta (`participant_id`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Peserta mengerjakan lagi; siswanya menerima `unblocked`. Pelanggaran penyebab blokirnya ditandai dengan pelaku dan waktunya. Sisa waktu tidak diperiksa.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumedParticipant"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `participants:unblock` atas peserta ini; `not_found` (`exam`, `participant`); `invalid_transition` (`details.status`) bila peserta tidak `diblokir`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/exams/{id}/participants/{pid}/warn": {
       "post": {
         "tags": [
@@ -8510,6 +8632,35 @@
           "summary": {
             "$ref": "#/components/schemas/QuestionSummaryResponse",
             "description": "Jumlah seluruh soal paket yang belum dihapus, tanpa saringan dan halaman."
+          }
+        }
+      },
+      "ReopenRequest": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tambahan waktu dalam menit.",
+            "default": 0,
+            "maximum": 120,
+            "minimum": 0
+          }
+        }
+      },
+      "ResumedParticipant": {
+        "type": "object",
+        "required": [
+          "participant_id",
+          "status"
+        ],
+        "properties": {
+          "participant_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "Selalu `berlangsung`."
           }
         }
       },

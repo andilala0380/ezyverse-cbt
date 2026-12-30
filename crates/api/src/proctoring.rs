@@ -1,4 +1,4 @@
-//! F2-03: tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-12, 9; ADR-0028, ADR-0029).
+//! F2-03: tindakan pengawas pada peserta (PRD PRC-03..06, PRC-12, 9; ADR-0028, ADR-0029, ADR-0030).
 
 use std::sync::Arc;
 
@@ -10,9 +10,11 @@ use application::proctoring::{ExtendInput, ProctorParticipants};
 use axum::Json;
 use axum::extract::{FromRef, Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use domain::authz::catalog::perm::{PARTICIPANTS_EXTEND_TIME, PARTICIPANTS_WARN};
+use domain::authz::catalog::perm::{
+    PARTICIPANTS_EXTEND_TIME, PARTICIPANTS_REOPEN, PARTICIPANTS_UNBLOCK, PARTICIPANTS_WARN,
+};
 use domain::exam::ExamId;
-use domain::participant::ParticipantId;
+use domain::participant::{ParticipantId, ParticipantStatus};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -72,6 +74,16 @@ where
             post("/api/v1/admin/exams/{id}/extend-time")
                 .perm(PARTICIPANTS_EXTEND_TIME)
                 .handler(extend_time::<E, S, P, A>),
+        )
+        .register(
+            post("/api/v1/admin/exams/{id}/participants/{pid}/unblock")
+                .perm(PARTICIPANTS_UNBLOCK)
+                .handler(unblock_participant::<E, S, P, A>),
+        )
+        .register(
+            post("/api/v1/admin/exams/{id}/participants/{pid}/reopen")
+                .perm(PARTICIPANTS_REOPEN)
+                .handler(reopen_participant::<E, S, P, A>),
         )
         .with_state(state)
 }
@@ -236,4 +248,102 @@ where
         .extend(&principal.actor(client.ip), exam, key, &input)
         .await?;
     Ok(Json(extended.into()))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ResumedParticipant {
+    pub participant_id: String,
+    /// Selalu `berlangsung`.
+    pub status: &'static str,
+}
+
+impl ResumedParticipant {
+    fn new(participant: ParticipantId, status: ParticipantStatus) -> Self {
+        Self {
+            participant_id: participant.to_string(),
+            status: status.as_str(),
+        }
+    }
+}
+
+/// *Buka Blokir* (PRC-05). Strike siswa dihitung ulang dari 0.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/exams/{id}/participants/{pid}/unblock",
+    tag = "exams",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("pid" = String, Path, description = "ID peserta (`participant_id`)."),
+    ),
+    responses(
+        (status = 200, description = "Peserta mengerjakan lagi; siswanya menerima `unblocked`. Pelanggaran penyebab blokirnya ditandai dengan pelaku dan waktunya. Sisa waktu tidak diperiksa.", body = ResumedParticipant),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `participants:unblock` atas peserta ini; `not_found` (`exam`, `participant`); `invalid_transition` (`details.status`) bila peserta tidak `diblokir`.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn unblock_participant<E, S, P, A>(
+    State(state): State<ProctoringState<E, S, P, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path((id, pid)): Path<(String, String)>,
+) -> Result<Json<ResumedParticipant>, ApiError>
+where
+    E: ExamStore,
+    S: ProctorStore,
+    P: EventPublisher,
+    A: Authorizer,
+{
+    let exam = ExamId::from_uuid(Uuid::parse_str(&id).unwrap_or_default());
+    let participant = ParticipantId::from_uuid(Uuid::parse_str(&pid).unwrap_or_default());
+    let status = state
+        .proctor
+        .unblock(&principal.actor(client.ip), exam, participant)
+        .await?;
+    Ok(Json(ResumedParticipant::new(participant, status)))
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ReopenRequest {
+    /// Tambahan waktu dalam menit.
+    #[schema(minimum = 0, maximum = 120)]
+    pub minutes: i32,
+}
+
+/// *Buka Kembali* mode *Lanjutkan* (PRC-06): jawaban dipertahankan dan strike dihitung ulang dari 0.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/exams/{id}/participants/{pid}/reopen",
+    tag = "exams",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("pid" = String, Path, description = "ID peserta (`participant_id`)."),
+    ),
+    request_body = ReopenRequest,
+    responses(
+        (status = 200, description = "Peserta mengerjakan lagi; siswanya menerima `reopened`, dan `time_extension` bila ada tambahan waktu. Nilai dan waktu selesainya dikosongkan sampai dikumpulkan lagi. Semua pelanggarannya ditandai dengan pelaku dan waktunya.", body = ResumedParticipant),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `participants:reopen` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`minutes`: `invalid`); `invalid_transition` (`details.status`) bila peserta belum `selesai`; `no_time_left` bila sisa waktu sesudah ditambah tidak lebih dari 30 detik, dengan `details.needed_minutes` = `minutes` terkecil yang cukup (bisa melebihi 120); `exam_not_open` bila siswa tidak punya sesi di ujian ini.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn reopen_participant<E, S, P, A>(
+    State(state): State<ProctoringState<E, S, P, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path((id, pid)): Path<(String, String)>,
+    JsonBody(body): JsonBody<ReopenRequest>,
+) -> Result<Json<ResumedParticipant>, ApiError>
+where
+    E: ExamStore,
+    S: ProctorStore,
+    P: EventPublisher,
+    A: Authorizer,
+{
+    let exam = ExamId::from_uuid(Uuid::parse_str(&id).unwrap_or_default());
+    let participant = ParticipantId::from_uuid(Uuid::parse_str(&pid).unwrap_or_default());
+    let status = state
+        .proctor
+        .reopen(&principal.actor(client.ip), exam, participant, body.minutes)
+        .await?;
+    Ok(Json(ResumedParticipant::new(participant, status)))
 }
