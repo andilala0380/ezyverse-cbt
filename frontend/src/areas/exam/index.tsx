@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Route, Routes } from "react-router";
 
 import { NotFoundPage } from "@/areas/public/StatusPages";
+import { ProctorNotices } from "@/features/student-exams/proctor/ProctorNotices";
 import ConfirmPage from "@/features/student-exams/pages/ConfirmPage";
 import ExamListPage from "@/features/student-exams/pages/ExamListPage";
 import ResultPage from "@/features/student-exams/pages/ResultPage";
@@ -15,14 +16,16 @@ export default function ExamArea({ title, timeZone }: { title: string; timeZone?
   const { t } = useTranslation();
   const name = title || t("common.app.name");
   return (
-    <Routes>
-      <Route path=":id/kerjakan" element={<WorkPage title={name} timeZone={timeZone} />} />
-      <Route element={<ExamLayout title={name} />}>
-        <Route index element={<ExamListPage timeZone={timeZone} />} />
-        <Route path=":id/konfirmasi" element={<ConfirmPage timeZone={timeZone} />} />
-        <Route path=":id/hasil" element={<ResultPage />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+    <ProctorNotices timeZone={timeZone}>
+      <Routes>
+        <Route path=":id/kerjakan" element={<WorkPage title={name} timeZone={timeZone} />} />
+        <Route element={<ExamLayout title={name} />}>
+          <Route index element={<ExamListPage timeZone={timeZone} />} />
+          <Route path=":id/konfirmasi" element={<ConfirmPage timeZone={timeZone} />} />
+          <Route path=":id/hasil" element={<ResultPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </ProctorNotices>
   );
 }

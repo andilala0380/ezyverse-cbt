@@ -15,6 +15,7 @@ import type { AnswerValue } from "@/shared/lib/answer-value";
 import { errorMessage } from "@/shared/lib/api-client";
 import { cn } from "@/shared/lib/cn";
 import type { LocalExam, LocalReport } from "@/shared/lib/offline";
+import { useServerEvents } from "@/shared/lib/realtime";
 import { enterFullscreen, wantsFullscreen } from "@/shared/lib/screen";
 import { clockNow, type ServerClock, watchClockJump } from "@/shared/lib/server-clock";
 import { useSession } from "@/shared/lib/session";
@@ -45,14 +46,17 @@ import {
   saveAnswer,
   syncAnswers,
 } from "../api";
+import { useHoldNotices, useProctorNotices } from "../proctor/context";
+import { proctorEvent } from "../proctor/events";
 import { useExamState, useLocalExam, usePaper, useRefreshExamList } from "../queries";
-import { AnswerSaver, type SaverView, SignedOut, stoppedBy } from "../work/answer-saver";
+import { AnswerSaver, type SaverView, stoppedBy } from "../work/answer-saver";
 import { AnswerInput } from "../work/AnswerInput";
 import { ResumeGate, SpoofedNotice, ViolationDialog } from "../work/AntiCheatViews";
 import { Countdown, WallClock } from "../work/clock-view";
 import { AutoFinishDialog, FinishDialog } from "../work/FinishDialogs";
 import { shortcutOf } from "../work/keyboard";
 import { NumberPanel } from "../work/NumberPanel";
+import { ownRequests } from "../work/own-requests";
 import { ReportQueue } from "../work/report-queue";
 import { StudentBadge } from "../work/StudentBadge";
 import { useAntiCheat } from "../work/use-anticheat";
@@ -70,6 +74,11 @@ export default function WorkPage({ title, timeZone }: { title: string; timeZone?
   const paper = usePaper(id);
   const state = useExamState(id);
   const local = useLocalExam(paper.data);
+  const { receive } = useProctorNotices();
+  const warnings = state.data?.warnings;
+  useEffect(() => {
+    if (warnings) receive(id, warnings);
+  }, [id, warnings, receive]);
 
   const stopped = stoppedBy(paper.error) ?? stoppedBy(state.error);
   if (stopped?.reason === "signed_out") return <SignedOutNotice />;
@@ -149,18 +158,6 @@ function SignedOutNotice() {
 
 type LoadedState = ExamState & { clock: ServerClock };
 
-/**
- * Pengulang tetap berjalan setelah halaman ditinggalkan: jawaban dan laporan tidak boleh terkirim atas
- * nama siswa lain yang masuk di komputer yang sama.
- */
-function ownRequests() {
-  const owner = useSession.getState().user?.id;
-  return async <T,>(send: () => Promise<T>): Promise<T> => {
-    if (useSession.getState().user?.id !== owner) throw new SignedOut();
-    return send();
-  };
-}
-
 function createQueues(id: string, paper: Paper, state: LoadedState, local: LocalExam | null) {
   const own = ownRequests();
   const saver = new AnswerSaver(
@@ -224,6 +221,7 @@ function Workspace({
   const [entered, setEntered] = useState(
     () => !wantsFullscreen() || document.fullscreenElement !== null,
   );
+  const [extension, setExtension] = useState<Extension | null>(null);
   const attempt = useFinish(id, saver, reports, local);
   const media = useExamMedia(paper);
   const [zoom, attachZoom] = useQuestionZoom(useSession((session) => session.user?.id) ?? "");
@@ -249,6 +247,24 @@ function Workspace({
 
   const resync = useEffectEvent(() => void reload());
   useEffect(() => watchClockJump(() => resync()), []);
+
+  /** Tenggat tidak ada di eventnya; siswa hanya diberi tahu bila tenggatnya memang mundur (ADR-0029). */
+  async function extend({ minutes, reason }: Extension) {
+    const fresh = await reload();
+    if (fresh?.deadline && Date.parse(fresh.deadline) > Date.parse(deadline)) {
+      setExtension({ minutes, reason });
+    }
+  }
+  // Tenggat, status, dan teguran terbaru; juga setelah sambungan realtime sempat putus (FE §10.3).
+  useServerEvents(
+    (raw) => {
+      const event = proctorEvent(raw);
+      if (event?.examId !== id) return;
+      if (event.type === "time_extension") void extend(event);
+      else if (event.type === "unblocked" || event.type === "reopened") void reload();
+    },
+    () => void reload(),
+  );
 
   const unsaved = view.pending > 0;
   useEffect(() => {
@@ -297,8 +313,13 @@ function Workspace({
   }
 
   const gated = !entered && !queued && !timeUp;
-  const warned = guard.warning !== null;
-  const modal = confirming || timeUp || queued || gated || warned || (sheetOpen && !wide);
+  // Satu dialog pada satu waktu: pemberitahuan pengawas dulu, lalu peringatan pelanggaran, lalu lainnya.
+  // Pengumpulan otomatis didahulukan; pemberitahuan tampil sesudahnya.
+  const collecting = timeUp || queued;
+  useHoldNotices(collecting);
+  const noticed = useProctorNotices().showing;
+  const covered = noticed || guard.warning !== null;
+  const modal = confirming || collecting || gated || covered || (sheetOpen && !wide);
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const shortcut = modal ? null : shortcutOf(event);
     if (!shortcut || !question) return;
@@ -396,6 +417,11 @@ function Workspace({
           <UnsavedBanner view={view} onSend={saver.flush} />
         ) : null}
         {guard.spoofed ? <SpoofedNotice onClose={guard.closeSpoofed} /> : null}
+        <div role="status">
+          {extension ? (
+            <ExtensionNotice extension={extension} onClose={() => setExtension(null)} />
+          ) : null}
+        </div>
       </header>
 
       <div className="mx-auto flex w-full max-w-7xl flex-1 items-start gap-4 p-4">
@@ -484,7 +510,7 @@ function Workspace({
       </footer>
 
       {!wide ? (
-        <Sheet open={sheetOpen && !warned} onOpenChange={setSheetOpen}>
+        <Sheet open={sheetOpen && !covered} onOpenChange={setSheetOpen}>
           <SheetContent side="right" className="overflow-y-auto">
             <SheetHeader>
               <SheetTitle>{t("student_exams.work.panel")}</SheetTitle>
@@ -494,16 +520,14 @@ function Workspace({
         </Sheet>
       ) : null}
       <FinishDialog
-        open={confirming && !timeUp && !queued && !warned}
+        open={confirming && !collecting && !covered}
         empty={empty}
         doubtful={doubtful}
         finish={finish}
         onClose={() => setConfirming(false)}
       />
-      {timeUp || queued ? (
-        <AutoFinishDialog timeUp={timeUp} finish={finish} onLeave={toList} />
-      ) : null}
-      {guard.warning && !timeUp && !queued ? (
+      {collecting ? <AutoFinishDialog timeUp={timeUp} finish={finish} onLeave={toList} /> : null}
+      {guard.warning && !collecting && !noticed ? (
         <ViolationDialog
           warning={guard.warning}
           onBack={() => void enterFullscreen().then(guard.dismiss)}
@@ -525,6 +549,30 @@ function Passage({ title, children }: { title: string; children: ReactNode }) {
       </summary>
       <div className="border-t border-border p-4">{children}</div>
     </details>
+  );
+}
+
+type Extension = { minutes: number; reason: string };
+
+/** Tambahan waktu dari pengawas (STU-10). */
+function ExtensionNotice({
+  extension: { minutes, reason },
+  onClose,
+}: {
+  extension: Extension;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-success bg-success/15 px-4 py-2">
+      <p className="min-w-0 text-sm break-words">
+        <strong>{t("student_exams.extension.title", { minutes })}</strong>{" "}
+        {reason ? t("student_exams.extension.reason", { reason }) : null}
+      </p>
+      <Button variant="outline" onClick={onClose}>
+        {t("student_exams.extension.close")}
+      </Button>
+    </div>
   );
 }
 

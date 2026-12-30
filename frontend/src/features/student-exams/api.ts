@@ -83,6 +83,13 @@ export async function reportIndicator(id: string, body: Report): Promise<Indicat
   return need(data);
 }
 
+/** *Saya Mengerti* pada teguran pengawas; kiriman ulang tidak mengubah waktunya (ADR-0028). */
+export async function acknowledgeWarning(id: string, warning: string): Promise<void> {
+  await api.POST("/api/v1/student/exams/{id}/warnings/{wid}/ack", {
+    params: { path: { id, wid: warning } },
+  });
+}
+
 /** `key` sama untuk setiap kiriman ulang submit yang sama (Q-146). */
 export async function submitExam(id: string, key: string): Promise<SubmittedExam> {
   const { data } = await api.POST("/api/v1/student/exams/{id}/submit", {
