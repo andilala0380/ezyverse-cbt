@@ -78,7 +78,10 @@ async fn paksa_kumpul_massal_sampai_ke_siswa_dan_kiriman_ulang_memberi_hasil_yan
     );
     let event = ws.recv().await.json();
     assert_eq!(event["type"], "force_submitted", "{event}");
-    assert_eq!(event["data"], json!({ "exam_id": room.exam }));
+    assert_eq!(
+        event["data"],
+        json!({ "exam_id": room.exam, "reason": null })
+    );
     let after = ["siswa-kedua|terjadwal", "siswa-perangkat|selesai"];
     assert_eq!(room.statuses().await, after);
 

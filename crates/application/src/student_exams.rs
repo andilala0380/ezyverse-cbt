@@ -54,7 +54,7 @@ use crate::ports::job_runs::IdempotentRequest;
 use crate::ports::participants::{
     IndicatorOutcome, ParticipantStore, Report, StartOutcome, SubmitOutcome, ViolationOutcome,
 };
-use crate::ports::realtime::{Event, EventPublisher, ViolationAudience};
+use crate::ports::realtime::{Event, EventPublisher, StaffAudience};
 use crate::ports::student_exams::{
     AnswerDraft, AnswerResult, Paper, PendingWarning, ReportRateLimiter, SaveOutcome, SavedAnswer,
     StudentExam, StudentExamPortError, StudentExamStore, TokenAttempts,
@@ -623,7 +623,7 @@ where
             ViolationOutcome::NotFound => return Err(AppError::not_found(ENTITY)),
         };
         if receipt.recorded {
-            for audience in [ViolationAudience::ExamStaff, ViolationAudience::Staff] {
+            for audience in [StaffAudience::ExamStaff, StaffAudience::Staff] {
                 let event = Event::Violation {
                     audience,
                     exam: id,
