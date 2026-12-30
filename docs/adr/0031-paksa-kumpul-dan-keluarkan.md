@@ -32,7 +32,7 @@ STU-06 dan FE §8 meminta perangkat yang dikeluarkan mengirim jawaban yang tertu
 
 ## Konsekuensi
 
-- Jawaban siswa yang sedang offline saat dipaksa kumpul tidak ikut dinilai. *Buka Kembali* memungkinkan siswa mengirimnya bila waktunya masih ada.
+- Jawaban siswa yang sedang offline saat dipaksa kumpul tidak ikut dinilai. Perangkatnya menghapus salinan jawaban itu begitu tahu ujiannya selesai (ADR-0017), sehingga *Buka Kembali* juga tidak mengembalikannya.
 - Siswa yang dikeluarkan saat diblokir dapat memulai lagi, tetapi terblokir lagi pada pelanggaran berikutnya.
 - Siswa yang belum menekan *Mulai* dikeluarkan lewat *Keluarkan sesi lama* (AUTH-07).
 - Paksa kumpul massal (F2-04.1) dan kumpul otomatis (F2-06.1) memakai tabel dan penilaian yang sama.
