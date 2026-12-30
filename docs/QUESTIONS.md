@@ -1859,7 +1859,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Menurut bunyi FE §10.4: **Paksa Kumpul** berakhir di halaman login, sehingga sesi siswa juga diakhiri dan ADR-0031 perlu diubah. **Buka Blokir dan Buka Kembali** seperti (a).
 - Jawaban: (a) — pemilik produk, 2026-12-30.
 
-## Q-170 · OPEN · 2026-12-30
+## Q-170 · ANSWERED · 2026-12-30
 - Tugas: F2-04.1; memengaruhi F2-04.2 (dialog massal)
 - Dokumen: PRD PRC-05 ("*Buka Semua Blokir* (daftar nama, Pilih Semua, laporan yang gagal)"), PRC-07 (massal dari kartu *Sedang Ujian*), 9 (`unblock-all`, `force-submit-all`; `{processed, skipped: [{id, reason}]}`; `Idempotency-Key` wajib); FE §17; ADR-0022, ADR-0030, ADR-0031
 - Pertanyaan: Dokumen menetapkan rute dan bentuk respons, tetapi tidak isi permintaannya. (1) Apakah permintaan menyebut peserta yang dipilih, atau berlaku untuk semua peserta ujian saat itu? (2) Kode alasan apa di `skipped`? (3) Apa yang terjadi pada peserta di luar cakupan penugasan pengawas?
@@ -1869,4 +1869,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (a) **Hanya peserta yang dipilih.** Body `{participant_ids}` wajib, 1–200 ID per permintaan (batas yang sama dengan keputusan perangkat, F2-11.2); *Pilih Semua* mengirim semua ID yang tampil, dan lebih dari itu dibagi beberapa permintaan. Alasan `skipped`: `not_found`, `forbidden` (di luar cakupan penugasan), `not_blocked` (Buka Blokir, status bukan `diblokir`), `not_running` (Paksa Kumpul, belum mulai atau sudah dikeluarkan), `finished` (sudah `selesai`), dan `failed` (gangguan server pada peserta itu). Paksa Kumpul berlaku untuk `berlangsung` dan `diblokir`, sama dengan aksi satuannya.
   - (b) Seperti (a), tetapi tanpa `participant_ids` server memproses semua peserta yang memenuhi syarat, seperti v1.6. Siswa yang baru mulai setelah dialog dibuka ikut terkena.
   - (c) Seperti (a), tetapi satu peserta di luar cakupan membuat seluruh permintaan ditolak 403.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-30.
