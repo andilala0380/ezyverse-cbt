@@ -39,4 +39,4 @@ STU-06 dan FE §8 meminta perangkat yang dikeluarkan mengirim jawaban yang tertu
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-30.
