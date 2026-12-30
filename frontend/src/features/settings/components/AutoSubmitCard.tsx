@@ -1,6 +1,6 @@
 // *Kumpulkan otomatis saat waktu habis* (PRD PRC-11, Q-172): menyalakan selalu lewat konfirmasi yang
 // menyebut jumlah siswa yang langsung dikumpulkan; mematikan langsung berlaku.
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { errorMessage } from "@/shared/lib/api-client";
@@ -105,11 +105,19 @@ function EnableDialog({
 
 function Affected({ preview }: { preview: AutoSubmitPreview }) {
   const { t } = useTranslation();
+  const labelId = useId();
   if (preview.total === 0) return <p>{t("settings.auto_submit.none")}</p>;
   return (
     <div className="flex flex-col gap-2">
-      <p className="font-medium">{t("settings.auto_submit.affected", { total: preview.total })}</p>
-      <ul className="max-h-48 list-disc overflow-y-auto pl-5">
+      <p id={labelId} className="font-medium">
+        {t("settings.auto_submit.affected", { total: preview.total })}
+      </p>
+      <ul
+        aria-labelledby={labelId}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        className="max-h-48 list-disc overflow-y-auto rounded-lg border border-border py-2 pr-3 pl-7 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
         {preview.exams.map((exam) => (
           <li key={exam.exam_id}>
             {t("settings.auto_submit.affected_exam", { title: exam.title, total: exam.count })}
