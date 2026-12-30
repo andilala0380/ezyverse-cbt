@@ -110,3 +110,34 @@ export async function getExamTitle(exam: string): Promise<string> {
   if (!data) throw new Error("respons kosong");
   return data.title;
 }
+
+/** Permintaan pindah perangkat atau reset login (PRD PRC-09; Q-158, ADR-0022). */
+export type DeviceRequest = components["schemas"]["DeviceRequestResponse"];
+
+/** Yang masih menunggu keputusan; server mengurutkannya paling depan. */
+export async function listPendingDevices(exam: string): Promise<DeviceRequest[]> {
+  const pending: DeviceRequest[] = [];
+  for (let cursor: string | undefined; ;) {
+    const { data } = await api.GET("/api/v1/admin/exams/{id}/device-requests", {
+      params: { path: { id: exam }, query: { cursor, limit: "200" } },
+    });
+    if (!data) throw new Error("respons kosong");
+    const waiting = data.items.filter((item) => item.status === "pending");
+    pending.push(...waiting);
+    if (!data.next_cursor || waiting.length < data.items.length) return pending;
+    cursor = data.next_cursor;
+  }
+}
+
+export async function decideDevices(
+  exam: string,
+  body: { request_ids: string[]; approve: boolean; reason: string | null },
+  key: string,
+): Promise<Outcome> {
+  const { data } = await api.POST("/api/v1/admin/exams/{id}/device-requests/decide", {
+    params: { path: { id: exam }, header: { "Idempotency-Key": key } },
+    body,
+  });
+  if (!data) throw new Error("respons kosong");
+  return data;
+}

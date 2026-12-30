@@ -18,6 +18,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { permitted, type Action } from "../actions";
 import type { Participant } from "../api";
 import { BulkActions, type BulkChoice } from "../components/BulkActions";
+import { DevicePanel } from "../components/DevicePanel";
 import { ParticipantCards } from "../components/ParticipantCards";
 import { ParticipantTable } from "../components/ParticipantTable";
 import { StatusCards } from "../components/StatusCards";
@@ -69,10 +70,12 @@ function Participants({
   exam,
   roster,
   reload,
+  timeZone,
 }: {
   exam: string;
   roster: Roster;
   reload: () => void;
+  timeZone: string | undefined;
 }) {
   const { t } = useTranslation();
   const [filters, setFilters] = useState(NO_FILTERS);
@@ -137,6 +140,7 @@ function Participants({
           {t("monitoring.presence_unknown")}
         </p>
       )}
+      <DevicePanel exam={exam} clock={roster.clock} timeZone={timeZone} />
       <StatusCards
         summary={summary}
         selected={filters.status}
@@ -233,7 +237,7 @@ function Participants({
   );
 }
 
-export default function MonitoringPage() {
+export default function MonitoringPage({ timeZone }: { timeZone?: string }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const title = useExamTitle(id);
@@ -264,7 +268,7 @@ export default function MonitoringPage() {
           </Button>
         </div>
       ) : roster ? (
-        <Participants key={id} exam={id} roster={roster} reload={reload} />
+        <Participants key={id} exam={id} roster={roster} reload={reload} timeZone={timeZone} />
       ) : (
         <div role="status">
           <span className="sr-only">{t("common.status.loading")}</span>

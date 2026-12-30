@@ -11,7 +11,7 @@ import { useSession } from "@/shared/lib/session";
 import { WsClient } from "@/shared/lib/ws-client";
 
 import { FakeSocket } from "../../../test/fake-socket";
-import { sampleParticipant, sampleResponse } from "../test-utils";
+import { sampleParticipant, sampleRequest, sampleResponse } from "../test-utils";
 import MonitoringPage from "./MonitoringPage";
 
 const api = vi.hoisted(() => ({
@@ -26,6 +26,8 @@ const api = vi.hoisted(() => ({
   kick: vi.fn(),
   unblockAll: vi.fn(),
   forceSubmitAll: vi.fn(),
+  listPendingDevices: vi.fn(),
+  decideDevices: vi.fn(),
 }));
 vi.mock("../api", () => api);
 
@@ -283,6 +285,27 @@ describe("MonitoringPage (PRD PRC-01)", () => {
     expect(bulk()).toBe("Tambah Waktu Semua");
     fireEvent.click(screen.getByRole("button", { name: /^Sedang Ujian/ }));
     expect(bulk()).toBe("Tambah Waktu SemuaPaksa Kumpul Massal");
+    page.socket.stop();
+  });
+
+  it("panel perangkat mengikuti device_event dan keputusan pengawas lain (PRC-09)", async () => {
+    api.listParticipants.mockResolvedValue(sampleResponse([ANI]));
+    api.listPendingDevices.mockResolvedValue([]);
+    act(() => useSession.getState().setPermissions(["devices:decide"]));
+    const page = setup();
+    const heading = () => screen.queryByRole("heading", { name: /^Siswa Login di Perangkat Lain/ });
+    await waitFor(() => expect(names()).toHaveLength(1));
+    await page.subscribe();
+    await waitFor(() => expect(api.listPendingDevices).toHaveBeenCalled());
+    expect(heading()).toBeNull();
+
+    api.listPendingDevices.mockResolvedValue([sampleRequest()]);
+    await page.emit("device_event", { kind: "reset_requested", student_id: "s1", exam_id: "e1" });
+    await waitFor(() => expect(heading()?.textContent).toContain("(1)"), { timeout: 3_000 });
+
+    api.listPendingDevices.mockResolvedValue([]);
+    await page.emit("device_event", { kind: "decided", exam_id: "e1" });
+    await waitFor(() => expect(heading()).toBeNull(), { timeout: 3_000 });
     page.socket.stop();
   });
 

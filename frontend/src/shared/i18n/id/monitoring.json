@@ -105,6 +105,47 @@
       "title": "Buka semua blokir"
     }
   },
+  "devices": {
+    "allow": "Izinkan",
+    "allow_name": "Izinkan {name}",
+    "allowed": "{name} diizinkan. Halaman loginnya masuk otomatis dalam beberapa detik; izin berlaku 15 menit.",
+    "approve": "Setujui",
+    "approve_one": "Setujui permintaan {name}?",
+    "approve_description": "Siswa masuk otomatis dan perangkat lamanya dikeluarkan. Jawaban yang sudah tersimpan tetap ada.",
+    "approve_done": "{total} permintaan disetujui.",
+    "approve_selected": "Setujui Terpilih ({total})",
+    "approve_title": "Setujui {total} permintaan?",
+    "enter": "Masuk dari {to}",
+    "hint": "Izinkan hanya jika Anda yakin siswa itu sendiri yang memakai perangkat baru, misalnya karena perangkat lamanya mati. Perangkat lama akan dikeluarkan.",
+    "ip": "(IP {ip})",
+    "kind": {
+      "device_change": "Pindah perangkat saat ujian",
+      "login_reset": "Minta reset login"
+    },
+    "left": "{total} permintaan yang menunggu lebih dari 15 menit dilewati; izinkan satu per satu.",
+    "load_failed": "Permintaan pindah perangkat gagal dimuat. {message}",
+    "move": "Dari {from} ke {to}",
+    "no_match": "Tidak ada permintaan yang cocok dengan pencarian.",
+    "reason": {
+      "not_found": "Permintaannya tidak ada lagi.",
+      "not_pending": "Sudah diputuskan pengawas lain.",
+      "stale": "Menunggu lebih dari 15 menit; izinkan satu per satu."
+    },
+    "reason_hint": "Dibaca siswa di halaman login. Maksimal {max} karakter.",
+    "reason_label": "Alasan (opsional)",
+    "reject": "Tolak",
+    "reject_one": "Tolak permintaan {name}?",
+    "reject_description": "Siswa diberi tahu bahwa permintaannya ditolak dan boleh meminta lagi.",
+    "reject_done": "{total} permintaan ditolak.",
+    "reject_name": "Tolak {name}",
+    "reject_selected": "Tolak Terpilih ({total})",
+    "reject_title": "Tolak {total} permintaan?",
+    "search": "Cari nama, NISN, kelas, atau perangkat",
+    "skipped": "{total} dilewati.",
+    "stale": "Menunggu > 15 menit",
+    "title": "Siswa Login di Perangkat Lain ({total})",
+    "unknown_device": "perangkat tidak dikenal"
+  },
   "doubtful": "{total} ragu-ragu",
   "empty": "Belum ada peserta di ujian ini.",
   "empty_search": "Tidak ada peserta yang cocok dengan saringan.",

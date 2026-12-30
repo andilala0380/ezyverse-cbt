@@ -105,6 +105,47 @@
       "title": "Unblock all"
     }
   },
+  "devices": {
+    "allow": "Allow",
+    "allow_name": "Allow {name}",
+    "allowed": "{name} is allowed. Their login page signs in within a few seconds; the permission lasts 15 minutes.",
+    "approve": "Approve",
+    "approve_one": "Approve the request from {name}?",
+    "approve_description": "Students sign in automatically and their previous device is signed out. Saved answers are kept.",
+    "approve_done": "{total} requests approved.",
+    "approve_selected": "Approve Selected ({total})",
+    "approve_title": "Approve {total} requests?",
+    "enter": "Signing in from {to}",
+    "hint": "Allow only if you are sure the student is the one using the new device, for example because the old one is dead. The previous device will be signed out.",
+    "ip": "(IP {ip})",
+    "kind": {
+      "device_change": "Changing device during exam",
+      "login_reset": "Login reset request"
+    },
+    "left": "{total} requests waiting longer than 15 minutes are skipped; allow them one by one.",
+    "load_failed": "Device requests could not be loaded. {message}",
+    "move": "From {from} to {to}",
+    "no_match": "No requests match your search.",
+    "reason": {
+      "not_found": "The request no longer exists.",
+      "not_pending": "Already decided by another proctor.",
+      "stale": "Waiting longer than 15 minutes; allow it individually."
+    },
+    "reason_hint": "Shown to the student on the login page. At most {max} characters.",
+    "reason_label": "Reason (optional)",
+    "reject": "Reject",
+    "reject_one": "Reject the request from {name}?",
+    "reject_description": "Students are told that their request was rejected and may ask again.",
+    "reject_done": "{total} requests rejected.",
+    "reject_name": "Reject {name}",
+    "reject_selected": "Reject Selected ({total})",
+    "reject_title": "Reject {total} requests?",
+    "search": "Search name, NISN, class, or device",
+    "skipped": "{total} skipped.",
+    "stale": "Waiting > 15 minutes",
+    "title": "Students Signing In on Another Device ({total})",
+    "unknown_device": "an unknown device"
+  },
   "doubtful": "{total} marked doubtful",
   "empty": "This exam has no participants yet.",
   "empty_search": "No participants match the filters.",
