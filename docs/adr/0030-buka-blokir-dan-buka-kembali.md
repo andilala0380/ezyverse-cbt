@@ -29,7 +29,7 @@ AC-03 hanya menyebut strike dihitung ulang sejak buka blokir, sedangkan di v1.6 
 
 - **Strike hanya dihitung ulang oleh buka blokir (Q-167 b).** Sesuai bunyi AC-03, tetapi siswa yang dikumpulkan paksa saat diblokir langsung terblokir lagi.
 - **Dihitung ulang hanya bila dikumpulkan saat diblokir (Q-167 c).** Perlu mengingat status sebelum dikumpulkan, dan aturannya sulit dijelaskan ke pengawas.
-- **Menghapus pelanggaran lama.** Riwayat untuk laporan pelanggaran (AC-07) hilang.
+- **Menghapus pelanggaran lama.** Riwayat pelanggaran siswa hilang, padahal tugas ini mensyaratkan riwayatnya tetap ada.
 - **Hanya memeriksa durasi peserta seperti v1.6.** Ujian terbuka kembali, tetapi jawabannya langsung ditolak bila jendela sesinya sudah tutup.
 
 ## Konsekuensi
