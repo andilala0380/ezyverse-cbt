@@ -1693,6 +1693,138 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/participants/force-submit-all": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "*Paksa Kumpul* massal (PRC-07) untuk peserta yang dipilih, dengan aturan yang sama dengan satuannya.",
+        "operationId": "force_submit_participants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan pilihan yang sama dalam 24 jam mengembalikan hasil pertama tanpa menindak lagi.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkParticipantsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Tiap peserta di `processed` `selesai`, dicatat dengan pelakunya, dan siswanya menerima `force_submitted`; yang lain tercantum di `skipped` tanpa membatalkannya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkParticipantsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `participants:force_submit` di peran mana pun; `not_found` (`exam`); `validation_failed` (`participant_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}/participants/unblock-all": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "*Buka Semua Blokir* (PRC-05) untuk peserta yang dipilih, dengan aturan yang sama dengan satuannya.",
+        "operationId": "unblock_participants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan pilihan yang sama dalam 24 jam mengembalikan hasil pertama tanpa menindak lagi.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkParticipantsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Tiap peserta di `processed` mengerjakan lagi dan siswanya menerima `unblocked`; yang lain tercantum di `skipped` tanpa membatalkannya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkParticipantsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `participants:unblock` di peran mana pun; `not_found` (`exam`); `validation_failed` (`participant_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/exams/{id}/participants/{pid}/answers": {
       "get": {
         "tags": [
@@ -5732,6 +5864,44 @@
           }
         }
       },
+      "BulkParticipantsRequest": {
+        "type": "object",
+        "description": "Peserta yang dipilih pengawas.",
+        "properties": {
+          "participant_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1–200 ID peserta; ID ganda dihitung sekali. Tidak ada pilihan \"semua\": peserta yang tidak\ndisebut tidak tersentuh.",
+            "default": [],
+            "maxItems": 200,
+            "minItems": 1
+          }
+        }
+      },
+      "BulkParticipantsResponse": {
+        "type": "object",
+        "description": "Keduanya urut ID.",
+        "required": [
+          "processed",
+          "skipped"
+        ],
+        "properties": {
+          "processed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedBulkParticipant"
+            }
+          }
+        }
+      },
       "BulkQuestionsRequest": {
         "type": "object",
         "description": "Body import. Field yang tidak dikirim dianggap kosong.",
@@ -9383,6 +9553,23 @@
           "reason": {
             "type": "string",
             "description": "`allowed`, `no_grant`, atau `policy_forbid`."
+          }
+        }
+      },
+      "SkippedBulkParticipant": {
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID peserta."
+          },
+          "reason": {
+            "type": "string",
+            "description": "`not_found`, `forbidden` (di luar cakupan penugasan), `not_blocked` (Buka Blokir, tidak\n`diblokir`), `not_running` (Paksa Kumpul, belum mulai atau sudah dikeluarkan), `finished`\n(sudah `selesai`), atau `failed` (gangguan server pada peserta itu)."
           }
         }
       },

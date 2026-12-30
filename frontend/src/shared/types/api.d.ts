@@ -426,6 +426,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/participants/force-submit-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Paksa Kumpul* massal (PRC-07) untuk peserta yang dipilih, dengan aturan yang sama dengan satuannya. */
+        post: operations["force_submit_participants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exams/{id}/participants/unblock-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** *Buka Semua Blokir* (PRC-05) untuk peserta yang dipilih, dengan aturan yang sama dengan satuannya. */
+        post: operations["unblock_participants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/exams/{id}/participants/{pid}/answers": {
         parameters: {
             query?: never;
@@ -1454,6 +1488,20 @@ export interface components {
             console_host?: string | null;
             kind: components["schemas"]["HostKind"];
             tenant?: components["schemas"]["TenantBootstrap"] | null;
+        };
+        /** @description Peserta yang dipilih pengawas. */
+        BulkParticipantsRequest: {
+            /**
+             * @description 1–200 ID peserta; ID ganda dihitung sekali. Tidak ada pilihan "semua": peserta yang tidak
+             *     disebut tidak tersentuh.
+             * @default []
+             */
+            participant_ids?: string[];
+        };
+        /** @description Keduanya urut ID. */
+        BulkParticipantsResponse: {
+            processed: string[];
+            skipped: components["schemas"]["SkippedBulkParticipant"][];
         };
         /** @description Body import. Field yang tidak dikirim dianggap kosong. */
         BulkQuestionsRequest: {
@@ -2998,6 +3046,16 @@ export interface components {
             policy_ids: string[];
             rbac_granted: boolean;
             /** @description `allowed`, `no_grant`, atau `policy_forbid`. */
+            reason: string;
+        };
+        SkippedBulkParticipant: {
+            /** @description ID peserta. */
+            id: string;
+            /**
+             * @description `not_found`, `forbidden` (di luar cakupan penugasan), `not_blocked` (Buka Blokir, tidak
+             *     `diblokir`), `not_running` (Paksa Kumpul, belum mulai atau sudah dikeluarkan), `finished`
+             *     (sudah `selesai`), atau `failed` (gangguan server pada peserta itu).
+             */
             reason: string;
         };
         /** @description Permintaan yang tidak diputuskan. */
@@ -4671,6 +4729,84 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `exams:monitor` pada ujian ini, `not_found` (`exam`), `validation_failed` (`status`, `class_id`, `q`: `invalid`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    force_submit_participants: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan pilihan yang sama dalam 24 jam mengembalikan hasil pertama tanpa menindak lagi. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkParticipantsRequest"];
+            };
+        };
+        responses: {
+            /** @description Tiap peserta di `processed` `selesai`, dicatat dengan pelakunya, dan siswanya menerima `force_submitted`; yang lain tercantum di `skipped` tanpa membatalkannya. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkParticipantsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:force_submit` di peran mana pun; `not_found` (`exam`); `validation_failed` (`participant_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    unblock_participants: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan pilihan yang sama dalam 24 jam mengembalikan hasil pertama tanpa menindak lagi. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkParticipantsRequest"];
+            };
+        };
+        responses: {
+            /** @description Tiap peserta di `processed` mengerjakan lagi dan siswanya menerima `unblocked`; yang lain tercantum di `skipped` tanpa membatalkannya. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkParticipantsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `participants:unblock` di peran mana pun; `not_found` (`exam`); `validation_failed` (`participant_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
             default: {
                 headers: {
                     [name: string]: unknown;

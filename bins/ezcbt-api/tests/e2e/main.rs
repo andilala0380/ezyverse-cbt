@@ -9,6 +9,7 @@ mod auth;
 #[path = "../../../../tests/authz/routes.rs"]
 mod authz;
 mod bootstrap;
+mod bulk_actions;
 mod classes;
 mod coded_master;
 mod device_decisions;
