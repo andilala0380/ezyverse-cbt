@@ -147,7 +147,7 @@ async fn running_slots(tx: &mut TenantTx<'_>, exam: ExamId) -> Result<Vec<Uuid>,
 
 /// Batas waktu `participant` sekarang dan jam database; `None` bila sesinya tidak punya jendela di
 /// ujian itu.
-async fn time_of(
+pub(super) async fn time_of(
     tx: &mut TenantTx<'_>,
     participant: ParticipantId,
 ) -> Result<Option<(ExamTime, OffsetDateTime)>, ProctorPortError> {

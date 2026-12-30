@@ -1,0 +1,150 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.exam_id, e.title, p.id, p.student_id, s.user_id,\n                      p.started_at AS \"started_at!\",\n                      w.starts_at, w.ends_at, e.duration_minutes, e.late_cut,\n                      exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, p.id)\n                          AS \"extension_minutes!\",\n                      now() AS \"now!\"\n                 FROM tenant_settings t\n                 JOIN exam_participants p ON p.tenant_id = t.tenant_id\n                 JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id\n                 JOIN exams e ON e.tenant_id = p.tenant_id AND e.id = p.exam_id\n                 JOIN exam_session_windows w\n                   ON w.tenant_id = p.tenant_id AND w.exam_id = p.exam_id\n                  AND w.session_slot_id = s.session_slot_id\n                WHERE t.tenant_id = $1 AND t.auto_submit_expired\n                  AND p.status IN ('berlangsung', 'diblokir')\n                  AND e.deleted_at IS NULL\n                ORDER BY p.exam_id, p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exam_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "exam_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "student_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "student_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "students",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "started_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_participants",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "ends_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exam_session_windows",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "duration_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "duration_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "late_cut",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "exams",
+            "name": "late_cut"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "extension_minutes!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "now!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "6e3d4c247fafc950292b40a404f09e6f44668953c44777b497c02c1c501dd134"
+}

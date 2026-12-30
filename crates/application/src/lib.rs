@@ -3,6 +3,7 @@
 pub mod access;
 pub mod answer_review;
 pub mod authz;
+pub mod auto_submit;
 pub mod devices;
 pub mod exam_channels;
 pub mod exams;
