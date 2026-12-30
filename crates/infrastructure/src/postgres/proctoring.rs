@@ -1,18 +1,20 @@
 //! Tindakan pengawas pada peserta (PRD PRC-03..08, PRC-12; ADR-0028..0031) lewat
 //! [`TenantTx`](super::TenantTx). Perpindahan statusnya milik [`super::participants`].
 
+use std::collections::HashMap;
+
 use application::ports::job_runs::{IdempotentRequest, Replay};
 use application::ports::participants::TransitionOutcome;
 use application::ports::proctoring::{
-    ExtendOutcome, Extended, ExtensionTarget, KickOutcome, NewExtension, NewWarning,
-    ProctorPortError, ProctorStore, ProctoredParticipant, ReopenOutcome, Reopening, SentWarning,
-    WarnOutcome,
+    BulkDone, BulkOutcome, BulkRequest, ExtendOutcome, Extended, ExtensionTarget, KickOutcome,
+    NewExtension, NewWarning, ProctorPortError, ProctorStore, ProctoredParticipant, ReopenOutcome,
+    Reopening, SentWarning, WarnOutcome,
 };
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
 use domain::participant::{
-    ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus, transition,
+    BulkSkip, ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus, transition,
 };
 use domain::student::StudentId;
 use domain::tenant::TenantId;
@@ -40,6 +42,43 @@ impl PgProctoring {
             uow: PgTenantUnitOfWork::new(pool),
         }
     }
+}
+
+/// Hasil untuk `idempotency_keys.response`.
+fn bulk_json(done: &BulkDone) -> Value {
+    json!({
+        "processed": done.processed.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "skipped": done
+            .skipped
+            .iter()
+            .map(|(id, reason)| json!({ "id": id.to_string(), "reason": reason.as_str() }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn stored_bulk(response: &Value) -> Result<BulkDone, ProctorPortError> {
+    let broken = || port("jawaban idempoten tindakan massal rusak");
+    let id = |value: &Value| {
+        value
+            .as_str()
+            .and_then(|text| Uuid::parse_str(text).ok())
+            .map(ParticipantId::from_uuid)
+            .ok_or_else(broken)
+    };
+    let list = |key: &str| response[key].as_array().ok_or_else(broken);
+    Ok(BulkDone {
+        processed: list("processed")?
+            .iter()
+            .map(id)
+            .collect::<Result<_, _>>()?,
+        skipped: list("skipped")?
+            .iter()
+            .map(|item| {
+                let reason = item["reason"].as_str().ok_or_else(broken)?;
+                Ok((id(&item["id"])?, BulkSkip::parse(reason).map_err(port)?))
+            })
+            .collect::<Result<_, ProctorPortError>>()?,
+    })
 }
 
 /// Hasil untuk `idempotency_keys.response`.
@@ -202,33 +241,40 @@ async fn extended_in(
 }
 
 impl ProctorStore for PgProctoring {
-    async fn participant(
+    async fn participants(
         &self,
         tenant: TenantId,
         exam: ExamId,
-        participant: ParticipantId,
-    ) -> Result<Option<ProctoredParticipant>, ProctorPortError> {
+        participants: &[ParticipantId],
+    ) -> Result<HashMap<ParticipantId, ProctoredParticipant>, ProctorPortError> {
+        let ids: Vec<Uuid> = participants.iter().map(ParticipantId::as_uuid).collect();
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let row = sqlx::query!(
-            "SELECT p.student_id, s.user_id, s.session_slot_id, s.room_id, s.class_id
+        let rows = sqlx::query!(
+            "SELECT p.id, p.student_id, s.user_id, s.session_slot_id, s.room_id, s.class_id
                FROM exam_participants p
                JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id
-              WHERE p.tenant_id = $1 AND p.exam_id = $2 AND p.id = $3",
+              WHERE p.tenant_id = $1 AND p.exam_id = $2 AND p.id = ANY($3)",
             tenant.as_uuid(),
             exam.as_uuid(),
-            participant.as_uuid(),
+            &ids,
         )
-        .fetch_optional(tx.conn())
+        .fetch_all(tx.conn())
         .await
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
-        Ok(row.map(|row| ProctoredParticipant {
-            student: StudentId::from_uuid(row.student_id),
-            user: UserId::from_uuid(row.user_id),
-            session_slot: row.session_slot_id,
-            room: row.room_id,
-            class: row.class_id,
-        }))
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let proctored = ProctoredParticipant {
+                    student: StudentId::from_uuid(row.student_id),
+                    user: UserId::from_uuid(row.user_id),
+                    session_slot: row.session_slot_id,
+                    room: row.room_id,
+                    class: row.class_id,
+                };
+                (ParticipantId::from_uuid(row.id), proctored)
+            })
+            .collect())
     }
 
     async fn warn(
@@ -388,6 +434,72 @@ impl ProctorStore for PgProctoring {
         let outcome = move_to(&mut tx, exam, participant, event, by).await?;
         tx.commit().await.map_err(port)?;
         Ok(outcome)
+    }
+
+    async fn bulk(
+        &self,
+        tenant: TenantId,
+        bulk: &BulkRequest,
+        request: &IdempotentRequest,
+    ) -> Result<BulkOutcome, ProctorPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        match idempotency::replay(&mut tx, request).await.map_err(port)? {
+            Replay::Same(response) => return Ok(BulkOutcome::Replayed(stored_bulk(&response)?)),
+            Replay::Conflict => return Ok(BulkOutcome::KeyConflict),
+            Replay::Fresh => {}
+        }
+
+        // Urutan penguncian yang sama untuk semua permintaan, agar dua tindakan massal tidak saling
+        // menunggu.
+        let mut participants = bulk.participants.clone();
+        participants.sort_unstable();
+        let mut done = BulkDone {
+            processed: Vec::with_capacity(participants.len()),
+            skipped: bulk.skipped.clone(),
+        };
+        for participant in participants {
+            let mut one = tx.savepoint().await.map_err(port)?;
+            let event = bulk.action.event();
+            let moved = move_to(&mut one, bulk.exam, participant, event, request.user).await;
+            if matches!(moved, Ok(TransitionOutcome::Changed { .. })) {
+                one.commit().await.map_err(port)?;
+            } else {
+                // Koneksi yang putus juga gagal di sini, sehingga seluruh tindakan dibatalkan.
+                one.rollback().await.map_err(port)?;
+            }
+            match moved {
+                Ok(TransitionOutcome::Changed { .. }) => done.processed.push(participant),
+                Ok(TransitionOutcome::Invalid { from }) => {
+                    done.skipped.push((participant, bulk.action.skip(from)));
+                }
+                Ok(TransitionOutcome::NotFound) => {
+                    done.skipped.push((participant, BulkSkip::NotFound));
+                }
+                Err(error) => {
+                    tracing::error!(
+                        %participant,
+                        event = event.as_str(),
+                        error = &error as &dyn std::error::Error,
+                        "satu peserta tindakan massal gagal"
+                    );
+                    done.skipped.push((participant, BulkSkip::Failed));
+                }
+            }
+        }
+        done.skipped.sort_unstable_by_key(|(id, _)| *id);
+
+        if !idempotency::claim(&mut tx, request, &bulk_json(&done))
+            .await
+            .map_err(port)?
+        {
+            // Kunci yang sama baru saja dipakai kiriman lain; transaksi ini dibatalkan.
+            return match idempotency::replay(&mut tx, request).await.map_err(port)? {
+                Replay::Same(response) => Ok(BulkOutcome::Replayed(stored_bulk(&response)?)),
+                Replay::Conflict | Replay::Fresh => Ok(BulkOutcome::KeyConflict),
+            };
+        }
+        tx.commit().await.map_err(port)?;
+        Ok(BulkOutcome::Done(done))
     }
 
     async fn kick<F, Fut>(

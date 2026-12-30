@@ -107,6 +107,52 @@ pub fn transition(
     }
 }
 
+/// Tindakan pengawas untuk banyak peserta sekaligus (PRC-05, PRC-07). Tiap peserta mengikuti aturan
+/// tindakan satuannya.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BulkAction {
+    /// *Buka Semua Blokir*.
+    Unblock,
+    /// *Paksa Kumpul* massal.
+    ForceSubmit,
+}
+
+text_enum!(ParticipantError;
+    /// Alasan seorang peserta dilewati tindakan massal (`skipped[].reason`, PRD 9; Q-170).
+    BulkSkip, "reason", {
+        // Tidak ada di ujian itu.
+        NotFound => "not_found",
+        // Di luar cakupan penugasan pengawas.
+        Forbidden => "forbidden",
+        // Buka Blokir: tidak `diblokir`.
+        NotBlocked => "not_blocked",
+        // Paksa Kumpul: belum mulai atau sudah dikeluarkan.
+        NotRunning => "not_running",
+        // Sudah `selesai`.
+        Finished => "finished",
+        // Gangguan server pada peserta itu; yang lain tetap diproses.
+        Failed => "failed",
+    }
+);
+
+impl BulkAction {
+    pub const fn event(self) -> ParticipantEvent {
+        match self {
+            Self::Unblock => ParticipantEvent::Unblock,
+            Self::ForceSubmit => ParticipantEvent::ForceSubmit,
+        }
+    }
+
+    /// Alasan melewati peserta yang statusnya `from` tidak dapat ditindak.
+    pub const fn skip(self, from: ParticipantStatus) -> BulkSkip {
+        match (from, self) {
+            (ParticipantStatus::Selesai, _) => BulkSkip::Finished,
+            (_, Self::Unblock) => BulkSkip::NotBlocked,
+            (_, Self::ForceSubmit) => BulkSkip::NotRunning,
+        }
+    }
+}
+
 /// Hasil siswa menekan Mulai (Q-131).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Begin {
@@ -411,5 +457,27 @@ mod tests {
                 value: "sudah_login".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn tindakan_massal_melewati_tepat_yang_ditolak_satuannya() {
+        use BulkAction as A;
+        use BulkSkip as K;
+        use ParticipantStatus as S;
+        for (action, from, skip) in [
+            (A::Unblock, S::Terjadwal, Some(K::NotBlocked)),
+            (A::Unblock, S::Berlangsung, Some(K::NotBlocked)),
+            (A::Unblock, S::Diblokir, None),
+            (A::Unblock, S::Selesai, Some(K::Finished)),
+            (A::ForceSubmit, S::Terjadwal, Some(K::NotRunning)),
+            (A::ForceSubmit, S::Berlangsung, None),
+            (A::ForceSubmit, S::Diblokir, None),
+            (A::ForceSubmit, S::Selesai, Some(K::Finished)),
+        ] {
+            let refused = transition(from, action.event())
+                .err()
+                .map(|refused| action.skip(refused.from));
+            assert_eq!(refused, skip, "{action:?} dari {from:?}");
+        }
     }
 }

@@ -10,7 +10,8 @@
 //! yang mendapatnya, kunci idempoten, status, dan isolasi tenant. Buka blokir dan Buka Kembali
 //! (Q-167 opsi a): sisa waktu, tambahan, strike, penanda pelanggaran, klik ganda, dan isolasi tenant.
 //! Paksa Kumpul dan Keluarkan (Q-168 opsi a): nilai, balapan dengan submit, sesi yang dicabut,
-//! jawaban terakhir, dan isolasi tenant.
+//! jawaban terakhir, dan isolasi tenant. Tindakan massal (Q-170 opsi a): alasan yang dilewati, satu
+//! peserta yang gagal, kunci idempoten, tindakan bersamaan, dan isolasi tenant.
 //! Data sintetis.
 
 use std::collections::BTreeSet;
@@ -20,8 +21,8 @@ use application::ports::participants::{
     ParticipantStore, Report, StartOutcome, SubmitOutcome, TransitionOutcome, ViolationOutcome,
 };
 use application::ports::proctoring::{
-    ExtendOutcome, Extended, ExtensionTarget, KickOutcome, NewExtension, NewWarning, ProctorStore,
-    ReopenOutcome, Reopening, SentWarning, WarnOutcome,
+    BulkDone, BulkOutcome, BulkRequest, ExtendOutcome, Extended, ExtensionTarget, KickOutcome,
+    NewExtension, NewWarning, ProctorStore, ReopenOutcome, Reopening, SentWarning, WarnOutcome,
 };
 use application::ports::student_exams::{AnswerDraft, AnswerResult, SaveOutcome, StudentExamStore};
 use domain::answer::AnswerValue;
@@ -29,7 +30,9 @@ use domain::anticheat::ViolationKind;
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::{SessionId, UserId};
-use domain::participant::{ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus};
+use domain::participant::{
+    BulkAction, BulkSkip, ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus,
+};
 use domain::question_bank::QuestionId;
 use domain::student::StudentId;
 use domain::tenant::TenantId;
@@ -1386,9 +1389,10 @@ async fn teguran_menurut_status_ujian_pemilik_dan_tenant() {
     // Peserta dicari di ujian dan tenantnya sendiri.
     let exam = ExamId::from_uuid(UJIAN_1);
     let found = proctor
-        .participant(A, exam, run.participant)
+        .participants(A, exam, &[run.participant])
         .await
         .expect("cari")
+        .remove(&run.participant)
         .expect("peserta");
     assert_eq!(
         (found.user, found.session_slot, found.room, found.class),
@@ -1397,10 +1401,11 @@ async fn teguran_menurut_status_ujian_pemilik_dan_tenant() {
     for (tenant, exam) in [(B, exam), (A, ExamId::from_uuid(UJIAN_2))] {
         assert_eq!(
             proctor
-                .participant(tenant, exam, run.participant)
+                .participants(tenant, exam, &[run.participant])
                 .await
-                .expect("cari"),
-            None
+                .expect("cari")
+                .len(),
+            0
         );
         let elsewhere = NewWarning {
             exam,
@@ -2199,4 +2204,199 @@ async fn keluarkan_masih_menerima_jawaban_terakhir_selama_lima_detik() {
     assert_eq!(run.violate(1).await.1, ParticipantStatus::Diblokir);
     run.kick(&proctor).await;
     assert_eq!(run.save_at(run.started_at, answer(3)).await, refused);
+}
+
+fn bulk_key(key: u128) -> IdempotentRequest {
+    IdempotentRequest {
+        key: Uuid::from_u128(0xb01c_0000 + key),
+        user: UserId::from_uuid(GURU),
+        route: "POST /uji/massal",
+        request_hash: [0; 32],
+    }
+}
+
+fn bulk(action: BulkAction, participants: &[ParticipantId]) -> BulkRequest {
+    BulkRequest {
+        exam: ExamId::from_uuid(UJIAN_1),
+        action,
+        participants: participants.to_vec(),
+        skipped: Vec::new(),
+    }
+}
+
+impl Running {
+    /// Peserta siswa ke-n yang sudah melalui `events` sejak `terjadwal`.
+    async fn moved(&self, n: u128, events: &[ParticipantEvent]) -> ParticipantId {
+        let participant = self.ensure(n).await;
+        for &event in events {
+            let actor = ParticipantActor::User(UserId::from_uuid(GURU));
+            let outcome = self
+                .participants
+                .transition(A, participant, event, actor)
+                .await
+                .expect("perpindahan");
+            assert!(
+                matches!(outcome, TransitionOutcome::Changed { .. }),
+                "{outcome:?}"
+            );
+        }
+        participant
+    }
+
+    async fn status_of(&self, participant: ParticipantId) -> String {
+        sqlx::query_scalar("SELECT status FROM exam_participants WHERE id = $1")
+            .bind(participant.as_uuid())
+            .fetch_one(&mut self.db.su().await)
+            .await
+            .expect("peserta")
+    }
+}
+
+#[tokio::test]
+async fn tindakan_massal_melaporkan_yang_dilewati_dan_satu_gagal_tidak_membatalkan_yang_lain() {
+    use ParticipantEvent::{Block, ForceSubmit, Start};
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    run.save(vec![draft(PG, 1, id_text(611))]).await;
+    let finished = run.moved(2, &[Start, ForceSubmit]).await;
+    let broken = run.moved(3, &[Start]).await;
+    let blocked = run.moved(4, &[Start, Block]).await;
+    let waiting = run.moved(5, &[]).await;
+    let unknown = ParticipantId::from_uuid(Uuid::now_v7());
+    let denied = ParticipantId::from_uuid(Uuid::now_v7());
+    run.db
+        .exec(&format!(
+            "CREATE FUNCTION gagal() RETURNS trigger LANGUAGE plpgsql AS
+                 $$ BEGIN RAISE EXCEPTION 'gangguan uji'; END $$;
+             CREATE TRIGGER gagal BEFORE INSERT ON exam_force_submits FOR EACH ROW
+                 WHEN (NEW.participant_id = '{}') EXECUTE FUNCTION gagal();",
+            broken.as_uuid()
+        ))
+        .await;
+    let before = history_len(&run.db, broken).await;
+
+    let request = BulkRequest {
+        skipped: vec![(denied, BulkSkip::Forbidden)],
+        ..bulk(
+            BulkAction::ForceSubmit,
+            &[unknown, waiting, blocked, broken, finished, run.participant],
+        )
+    };
+    let outcome = proctor.bulk(A, &request, &bulk_key(1)).await.expect("-");
+    let BulkOutcome::Done(done) = outcome else {
+        panic!("diproses: {outcome:?}");
+    };
+    let mut processed = vec![run.participant, blocked];
+    processed.sort();
+    let mut skipped = vec![
+        (finished, BulkSkip::Finished),
+        (broken, BulkSkip::Failed),
+        (waiting, BulkSkip::NotRunning),
+        (unknown, BulkSkip::NotFound),
+        (denied, BulkSkip::Forbidden),
+    ];
+    skipped.sort_by_key(|(id, _)| *id);
+    assert_eq!(done, BulkDone { processed, skipped });
+    // Dinilai seperti submit; yang gagal utuh seperti semula, tanpa jejak.
+    assert_eq!(run.result().await, ("selesai".into(), true, Some(25.0)));
+    assert_eq!(run.status_of(blocked).await, "selesai");
+    assert_eq!(run.status_of(broken).await, "berlangsung");
+    assert_eq!(history_len(&run.db, broken).await, before);
+
+    // Kiriman ulang: hasil pertama, walaupun gangguannya sudah hilang.
+    run.db
+        .exec("DROP TRIGGER gagal ON exam_force_submits")
+        .await;
+    assert_eq!(
+        proctor.bulk(A, &request, &bulk_key(1)).await.expect("-"),
+        BulkOutcome::Replayed(done)
+    );
+    assert_eq!(run.status_of(broken).await, "berlangsung");
+    let other = IdempotentRequest {
+        request_hash: [1; 32],
+        ..bulk_key(1)
+    };
+    assert_eq!(
+        proctor.bulk(A, &request, &other).await.expect("-"),
+        BulkOutcome::KeyConflict
+    );
+
+    // Peserta dicari di ujian dan tenantnya sendiri.
+    for (tenant, exam) in [(B, UJIAN_1), (A, UJIAN_2)] {
+        let elsewhere = BulkRequest {
+            exam: ExamId::from_uuid(exam),
+            ..bulk(BulkAction::ForceSubmit, &[broken])
+        };
+        let request = IdempotentRequest {
+            user: UserId::from_uuid(GURU),
+            ..bulk_key(2)
+        };
+        if tenant == B {
+            // Tanpa hasil yang tersimpan: pelakunya bukan pengguna tenant itu.
+            assert!(proctor.bulk(tenant, &elsewhere, &request).await.is_err());
+        } else {
+            assert_eq!(
+                proctor.bulk(tenant, &elsewhere, &request).await.expect("-"),
+                BulkOutcome::Done(BulkDone {
+                    processed: Vec::new(),
+                    skipped: vec![(broken, BulkSkip::NotFound)],
+                })
+            );
+        }
+        assert_eq!(run.status_of(broken).await, "berlangsung");
+    }
+}
+
+/// Klik ganda dan dua pengawas dengan pilihan yang sama tetapi berlawanan urutan: tiap peserta
+/// berpindah tepat sekali, tanpa deadlock.
+#[tokio::test]
+async fn tindakan_massal_bersamaan_memindahkan_tiap_peserta_sekali() {
+    use ParticipantEvent::{Block, Start};
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let mut ids = vec![run.participant];
+    run.event(Block).await;
+    for n in 2..=5 {
+        ids.push(run.moved(n, &[Start, Block]).await);
+    }
+    ids.sort();
+    let mut reversed = ids.clone();
+    reversed.reverse();
+    let forward = bulk(BulkAction::Unblock, &ids);
+    let backward = bulk(BulkAction::Unblock, &reversed);
+    for round in 0..5u128 {
+        let (first, second) = (bulk_key(10 + round * 2), bulk_key(11 + round * 2));
+        let outcomes = tokio::join!(
+            proctor.bulk(A, &forward, &first),
+            proctor.bulk(A, &forward, &first),
+            proctor.bulk(A, &backward, &second),
+        );
+        let outcomes = [
+            outcomes.0.expect("-"),
+            outcomes.1.expect("-"),
+            outcomes.2.expect("-"),
+        ];
+        let (mut processed, mut replayed) = (Vec::new(), 0);
+        for outcome in &outcomes {
+            match outcome {
+                BulkOutcome::Done(done) => {
+                    processed.extend(done.processed.iter().copied());
+                    assert!(
+                        done.skipped
+                            .iter()
+                            .all(|(_, reason)| *reason == BulkSkip::NotBlocked),
+                        "putaran {round}: {done:?}"
+                    );
+                    assert_eq!(done.processed.len() + done.skipped.len(), ids.len());
+                }
+                BulkOutcome::Replayed(_) => replayed += 1,
+                BulkOutcome::KeyConflict => panic!("kunci yang sama, isi yang sama"),
+            }
+        }
+        processed.sort();
+        assert_eq!((processed, replayed), (ids.clone(), 1), "putaran {round}");
+        for n in 1..=5 {
+            run.moved(n, &[Block]).await;
+        }
+    }
 }

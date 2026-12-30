@@ -1,10 +1,12 @@
-//! F2-03: tindakan pengawas pada peserta (PRD PRC-03..08, PRC-12, 9; ADR-0028..0031).
+//! F2-03: tindakan pengawas pada peserta (PRD PRC-03..08, PRC-12, 9; ADR-0028..0031, Q-170).
 
 use std::sync::Arc;
 
 use application::ports::authz::Authorizer;
 use application::ports::exams::ExamStore;
-use application::ports::proctoring::{Extended, KickedSessions, ProctorStore, SentWarning};
+use application::ports::proctoring::{
+    BulkDone, Extended, KickedSessions, ProctorStore, SentWarning,
+};
 use application::ports::realtime::EventPublisher;
 use application::proctoring::{ExtendInput, ProctorParticipants};
 use axum::Json;
@@ -15,7 +17,7 @@ use domain::authz::catalog::perm::{
     PARTICIPANTS_UNBLOCK, PARTICIPANTS_WARN,
 };
 use domain::exam::ExamId;
-use domain::participant::{ParticipantId, ParticipantStatus};
+use domain::participant::{BulkAction, ParticipantId, ParticipantStatus};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -96,6 +98,16 @@ where
             post("/api/v1/admin/exams/{id}/participants/{pid}/kick")
                 .perm(PARTICIPANTS_KICK)
                 .handler(kick_participant::<E, S, X, P, A>),
+        )
+        .register(
+            post("/api/v1/admin/exams/{id}/participants/unblock-all")
+                .perm(PARTICIPANTS_UNBLOCK)
+                .handler(unblock_participants::<E, S, X, P, A>),
+        )
+        .register(
+            post("/api/v1/admin/exams/{id}/participants/force-submit-all")
+                .perm(PARTICIPANTS_FORCE_SUBMIT)
+                .handler(force_submit_participants::<E, S, X, P, A>),
         )
         .with_state(state)
 }
@@ -436,4 +448,135 @@ where
         .kick(&principal.actor(client.ip), exam, participant)
         .await?;
     Ok(Json(MovedParticipant::new(participant, status)))
+}
+
+/// Peserta yang dipilih pengawas.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct BulkParticipantsRequest {
+    /// 1–200 ID peserta; ID ganda dihitung sekali. Tidak ada pilihan "semua": peserta yang tidak
+    /// disebut tidak tersentuh.
+    #[schema(min_items = 1, max_items = 200)]
+    pub participant_ids: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SkippedBulkParticipant {
+    /// ID peserta.
+    pub id: String,
+    /// `not_found`, `forbidden` (di luar cakupan penugasan), `not_blocked` (Buka Blokir, tidak
+    /// `diblokir`), `not_running` (Paksa Kumpul, belum mulai atau sudah dikeluarkan), `finished`
+    /// (sudah `selesai`), atau `failed` (gangguan server pada peserta itu).
+    pub reason: &'static str,
+}
+
+/// Keduanya urut ID.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BulkParticipantsResponse {
+    pub processed: Vec<String>,
+    pub skipped: Vec<SkippedBulkParticipant>,
+}
+
+impl From<BulkDone> for BulkParticipantsResponse {
+    fn from(done: BulkDone) -> Self {
+        Self {
+            processed: done.processed.iter().map(ToString::to_string).collect(),
+            skipped: done
+                .skipped
+                .iter()
+                .map(|(id, reason)| SkippedBulkParticipant {
+                    id: id.to_string(),
+                    reason: reason.as_str(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// *Buka Semua Blokir* (PRC-05) untuk peserta yang dipilih, dengan aturan yang sama dengan satuannya.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/exams/{id}/participants/unblock-all",
+    tag = "exams",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("Idempotency-Key" = String, Header, description = "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan pilihan yang sama dalam 24 jam mengembalikan hasil pertama tanpa menindak lagi."),
+    ),
+    request_body = BulkParticipantsRequest,
+    responses(
+        (status = 200, description = "Tiap peserta di `processed` mengerjakan lagi dan siswanya menerima `unblocked`; yang lain tercantum di `skipped` tanpa membatalkannya.", body = BulkParticipantsResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `participants:unblock` di peran mana pun; `not_found` (`exam`); `validation_failed` (`participant_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn unblock_participants<E, S, X, P, A>(
+    State(state): State<ProctoringState<E, S, X, P, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    JsonBody(body): JsonBody<BulkParticipantsRequest>,
+) -> Result<Json<BulkParticipantsResponse>, ApiError>
+where
+    E: ExamStore,
+    S: ProctorStore,
+    X: KickedSessions,
+    P: EventPublisher,
+    A: Authorizer,
+{
+    let key = idempotency_key(&headers)?;
+    let exam = ExamId::from_uuid(Uuid::parse_str(&id).unwrap_or_default());
+    let who = principal.actor(client.ip);
+    let done = state
+        .proctor
+        .bulk(&who, exam, key, BulkAction::Unblock, &body.participant_ids)
+        .await?;
+    Ok(Json(done.into()))
+}
+
+/// *Paksa Kumpul* massal (PRC-07) untuk peserta yang dipilih, dengan aturan yang sama dengan satuannya.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/exams/{id}/participants/force-submit-all",
+    tag = "exams",
+    security(("bearer" = [])),
+    params(
+        ("id" = String, Path, description = "ID ujian."),
+        ("Idempotency-Key" = String, Header, description = "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan pilihan yang sama dalam 24 jam mengembalikan hasil pertama tanpa menindak lagi."),
+    ),
+    request_body = BulkParticipantsRequest,
+    responses(
+        (status = 200, description = "Tiap peserta di `processed` `selesai`, dicatat dengan pelakunya, dan siswanya menerima `force_submitted`; yang lain tercantum di `skipped` tanpa membatalkannya.", body = BulkParticipantsResponse),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `participants:force_submit` di peran mana pun; `not_found` (`exam`); `validation_failed` (`participant_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn force_submit_participants<E, S, X, P, A>(
+    State(state): State<ProctoringState<E, S, X, P, A>>,
+    principal: Principal,
+    Client(client): Client,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    JsonBody(body): JsonBody<BulkParticipantsRequest>,
+) -> Result<Json<BulkParticipantsResponse>, ApiError>
+where
+    E: ExamStore,
+    S: ProctorStore,
+    X: KickedSessions,
+    P: EventPublisher,
+    A: Authorizer,
+{
+    let key = idempotency_key(&headers)?;
+    let exam = ExamId::from_uuid(Uuid::parse_str(&id).unwrap_or_default());
+    let who = principal.actor(client.ip);
+    let done = state
+        .proctor
+        .bulk(
+            &who,
+            exam,
+            key,
+            BulkAction::ForceSubmit,
+            &body.participant_ids,
+        )
+        .await?;
+    Ok(Json(done.into()))
 }

@@ -1858,3 +1858,15 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) **Paksa Kumpul** seperti (a). **Buka Blokir dan Buka Kembali** hanya memperbarui daftar ujian dengan pemberitahuan; siswa menekan *Lanjutkan* dan mengisi token.
   - (c) Menurut bunyi FE §10.4: **Paksa Kumpul** berakhir di halaman login, sehingga sesi siswa juga diakhiri dan ADR-0031 perlu diubah. **Buka Blokir dan Buka Kembali** seperti (a).
 - Jawaban: (a) — pemilik produk, 2026-12-30.
+
+## Q-170 · ANSWERED · 2026-12-30
+- Tugas: F2-04.1; memengaruhi F2-04.2 (dialog massal)
+- Dokumen: PRD PRC-05 ("*Buka Semua Blokir* (daftar nama, Pilih Semua, laporan yang gagal)"), PRC-07 (massal dari kartu *Sedang Ujian*), 9 (`unblock-all`, `force-submit-all`; `{processed, skipped: [{id, reason}]}`; `Idempotency-Key` wajib); FE §17; ADR-0022, ADR-0030, ADR-0031
+- Pertanyaan: Dokumen menetapkan rute dan bentuk respons, tetapi tidak isi permintaannya. (1) Apakah permintaan menyebut peserta yang dipilih, atau berlaku untuk semua peserta ujian saat itu? (2) Kode alasan apa di `skipped`? (3) Apa yang terjadi pada peserta di luar cakupan penugasan pengawas?
+- Fakta v1.6: dialog selalu mengirim daftar peserta yang dipilih. Tanpa daftar, server memproses semua peserta yang memenuhi syarat, termasuk yang diblokir pada paksa kumpul. Peserta yang statusnya sudah berubah dilewati tanpa laporan.
+- Dampak bila salah: siswa yang tidak pernah dilihat pengawas di dialog ikut dikumpulkan paksa; atau peserta yang gagal tidak dapat disebutkan alasannya di F2-04.2.
+- Opsi yang terlihat:
+  - (a) **Hanya peserta yang dipilih.** Body `{participant_ids}` wajib, 1–200 ID per permintaan (batas yang sama dengan keputusan perangkat, F2-11.2); *Pilih Semua* mengirim semua ID yang tampil, dan lebih dari itu dibagi beberapa permintaan. Alasan `skipped`: `not_found`, `forbidden` (di luar cakupan penugasan), `not_blocked` (Buka Blokir, status bukan `diblokir`), `not_running` (Paksa Kumpul, belum mulai atau sudah dikeluarkan), `finished` (sudah `selesai`), dan `failed` (gangguan server pada peserta itu). Paksa Kumpul berlaku untuk `berlangsung` dan `diblokir`, sama dengan aksi satuannya.
+  - (b) Seperti (a), tetapi tanpa `participant_ids` server memproses semua peserta yang memenuhi syarat, seperti v1.6. Siswa yang baru mulai setelah dialog dibuka ikut terkena.
+  - (c) Seperti (a), tetapi satu peserta di luar cakupan membuat seluruh permintaan ditolak 403.
+- Jawaban: (a) — pemilik produk, 2026-12-30.

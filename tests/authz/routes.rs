@@ -489,6 +489,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
         Expect::Perm("participants:kick"),
     ),
     (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/participants/unblock-all",
+        Expect::Perm("participants:unblock"),
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/exams/{id}/participants/force-submit-all",
+        Expect::Perm("participants:force_submit"),
+    ),
+    (
         Verb::Get,
         "/api/v1/student/exams",
         Expect::Perm("exams:take"),
@@ -1409,6 +1419,34 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 &format!("/api/v1/admin/exams/{exam}/participants/{participant}/kick"),
                 access,
             )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/exams/{id}/participants/unblock-all") => {
+            let exam = running_exam(env, who).await;
+            let participant = other_participant(env, &exam).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/exams/{exam}/participants/unblock-all"),
+                    access,
+                )
+                .header("Idempotency-Key", Uuid::now_v7().to_string()),
+                &json!({ "participant_ids": [participant] }),
+            ))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/exams/{id}/participants/force-submit-all") => {
+            let exam = running_exam(env, who).await;
+            let participant = other_participant(env, &exam).await;
+            env.send(json_body(
+                request(
+                    route.verb,
+                    &format!("/api/v1/admin/exams/{exam}/participants/force-submit-all"),
+                    access,
+                )
+                .header("Idempotency-Key", Uuid::now_v7().to_string()),
+                &json!({ "participant_ids": [participant] }),
+            ))
             .await
         }
         // Permintaan yang tidak ada dilewati, bukan galat.

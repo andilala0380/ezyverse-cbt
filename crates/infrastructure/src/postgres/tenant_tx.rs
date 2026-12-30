@@ -9,7 +9,7 @@
 //! Field `outbox` (§11.6) ditambahkan bersama `OutboundEvent` di F0-19.
 
 use domain::tenant::TenantId;
-use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use sqlx::{Connection as _, PgConnection, PgPool, Postgres, Transaction};
 
 use super::InfraError;
 
@@ -53,6 +53,15 @@ impl TenantTx<'_> {
     /// Koneksi transaksi untuk repository di `infrastructure::postgres` (dan tes isolasi).
     pub fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx
+    }
+
+    /// Bagian transaksi yang dapat dibatalkan sendiri dengan [`Self::rollback`]; [`Self::commit`]-nya
+    /// baru berlaku bersama transaksi luarnya.
+    pub async fn savepoint(&mut self) -> Result<TenantTx<'_>, InfraError> {
+        Ok(TenantTx {
+            tenant_id: self.tenant_id,
+            tx: self.tx.begin().await?,
+        })
     }
 
     pub async fn commit(self) -> Result<(), InfraError> {
