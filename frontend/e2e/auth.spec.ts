@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
   DEVICE_A,
   DEVICE_B,
+  deviceConnected,
   deviceContext,
   expectAccessible,
   login,
@@ -27,11 +28,10 @@ test("login siswa berhasil masuk ke area ujian", async ({ browser }) => {
 test("perangkat lain saat akun terhubung → ResetLoginModal", async ({ browser }) => {
   const first = await deviceContext(browser, DEVICE_A);
   const firstPage = await first.newPage();
-  // Menunggu WebSocket tersambung: ping pertama mencatat presence perangkat A.
-  const connected = firstPage.waitForEvent("websocket");
+  const connected = deviceConnected(firstPage);
   await login(firstPage, SISWA_B);
   await expect(firstPage).toHaveURL(/\/exam$/);
-  await (await connected).waitForEvent("framesent");
+  await connected;
 
   const second = await deviceContext(browser, DEVICE_B);
   const page = await second.newPage();
@@ -51,10 +51,10 @@ test("login ulang di perangkat yang sama → sesi lama menerima force_logout", a
 }) => {
   const first = await deviceContext(browser, DEVICE_A);
   const firstPage = await first.newPage();
-  const connected = firstPage.waitForEvent("websocket");
+  const connected = deviceConnected(firstPage);
   await login(firstPage, SISWA);
   await expect(firstPage).toHaveURL(/\/exam$/);
-  await (await connected).waitForEvent("framesent");
+  await connected;
 
   // Perangkat yang sama (BE §8.4): login diterima dan sesi lama dicabut + force_logout.
   const second = await deviceContext(browser, DEVICE_A);

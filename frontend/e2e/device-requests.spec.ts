@@ -4,10 +4,10 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import {
   createExam,
-  deleteExam,
   enterExam,
   KELAS_B,
   openMonitoring,
+  releaseStudentB,
   SISWA_B_NAME,
   type Exam,
 } from "./exam-support";
@@ -16,6 +16,7 @@ import {
   DEVICE_A,
   DEVICE_B,
   DEVICE_C,
+  deviceConnected,
   deviceContext,
   expectAccessible,
   login,
@@ -36,7 +37,7 @@ test.beforeEach(async ({ request }, info) => {
   exam = await createExam(request, title, undefined, false, KELAS_B);
 });
 
-test.afterEach(async ({ request }) => deleteExam(request, exam));
+test.afterEach(async ({ request }) => releaseStudentB(request, exam));
 
 /** Masuk sebagai `e2e-siswa-b` dari perangkat `device`. */
 async function student(browser: Browser, device: string): Promise<Page> {
@@ -54,12 +55,11 @@ test("alur 1: reset login diajukan siswa, disetujui pengawas, lalu siswa masuk",
   const loads = await openMonitoring(page, exam, ADMIN, SISWA_B_NAME);
   await expect(panel(page)).toBeHidden();
 
-  // Menunggu WebSocket tersambung: ping pertama mencatat presence perangkat A.
   const first = await (await deviceContext(browser, DEVICE_A)).newPage();
-  const connected = first.waitForEvent("websocket");
+  const connected = deviceConnected(first);
   await login(first, SISWA_B);
   await expect(first).toHaveURL(/\/exam$/);
-  await (await connected).waitForEvent("framesent");
+  await connected;
 
   const second = await student(browser, DEVICE_B);
   await second.getByRole("button", { name: "Ajukan Reset Login" }).click();

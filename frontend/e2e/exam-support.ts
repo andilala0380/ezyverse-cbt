@@ -72,11 +72,16 @@ export async function createExam(
   });
 }
 
-/** Ujian yang dihapus tidak lagi mengunci perangkat siswanya. */
-export async function deleteExam(request: APIRequestContext, exam: Exam): Promise<void> {
+/**
+ * Melepas perangkat `e2e-siswa-b`: ujiannya dihapus dan sesinya diakhiri. Tanpa itu, tes berikutnya
+ * yang masuk dari perangkat lain dalam semenit ditolak `account_in_use`.
+ */
+export async function releaseStudentB(request: APIRequestContext, exam: Exam): Promise<void> {
   const headers = await signIn(request, ADMIN);
-  const response = await request.delete(`/api/v1/admin/exams/${exam.id}`, { headers });
-  expect(response.ok(), await response.text()).toBe(true);
+  const deleted = await request.delete(`/api/v1/admin/exams/${exam.id}`, { headers });
+  expect(deleted.ok(), await deleted.text()).toBe(true);
+  const ended = await request.post(`/api/v1/admin/students/${id("059")}/end-session`, { headers });
+  expect(ended.ok(), await ended.text()).toBe(true);
 }
 
 export async function startExam(page: Page, exam: Exam, total = TOTAL): Promise<void> {

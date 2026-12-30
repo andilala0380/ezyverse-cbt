@@ -38,6 +38,15 @@ export async function deviceContext(browser: Browser, deviceId: string): Promise
   return context;
 }
 
+/**
+ * Selesai saat aplikasi mengirim ping pertamanya, yang mencatat perangkat ini sebagai terhubung.
+ * Dipanggil sebelum masuk. Soket Vite dilewati: ping-nya baru dikirim setelah 30 detik.
+ */
+export async function deviceConnected(page: Page): Promise<void> {
+  const socket = await page.waitForEvent("websocket", (opened) => /[?&]ticket=/.test(opened.url()));
+  await socket.waitForEvent("framesent");
+}
+
 export async function login(page: Page, username: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Username").fill(username);
