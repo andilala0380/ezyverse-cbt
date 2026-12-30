@@ -1,15 +1,15 @@
-//! Tindakan pengawas pada peserta (PRD PRC-03, PRC-04, PRC-05, PRC-06, PRC-12; ADR-0028,
-//! ADR-0029, ADR-0030). Implementasi di `infrastructure`.
+//! Tindakan pengawas pada peserta (PRD PRC-03..08, PRC-12; ADR-0028..0031). Implementasi di `infrastructure`.
 
 use std::error::Error as StdError;
 use std::future::Future;
 
 use domain::exam::ExamId;
-use domain::identity::UserId;
+use domain::identity::{SessionId, UserId};
 use domain::participant::{ParticipantId, ParticipantStatus};
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use domain::warning::WarningId;
+use shared::error::AppError;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -133,6 +133,35 @@ pub enum ReopenOutcome {
     NotFound,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KickOutcome {
+    /// Sesi yang ikut dicabut.
+    Kicked(Vec<SessionId>),
+    /// Tidak `berlangsung` atau `diblokir`.
+    Invalid { from: ParticipantStatus },
+    /// Peserta tidak ada di ujian ini.
+    NotFound,
+}
+
+/// Sisi Dragonfly dari sesi siswa yang dicabut [`ProctorStore::kick`].
+pub trait KickedSessions: Send + Sync {
+    /// Melepas perangkat aktif `user`, agar ia dapat masuk lagi di perangkat mana pun.
+    fn release(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+    ) -> impl Future<Output = Result<(), AppError>> + Send;
+
+    /// Menolak access token `sessions` dan mengirim `force_logout`-nya; jawaban terakhir masih
+    /// diterima (ADR-0016).
+    fn ended(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        sessions: &[SessionId],
+    ) -> impl Future<Output = ()> + Send;
+}
+
 pub trait ProctorStore: Send + Sync {
     /// `None` bila `participant` bukan peserta `exam`.
     fn participant(
@@ -175,4 +204,28 @@ pub trait ProctorStore: Send + Sync {
         tenant: TenantId,
         reopening: &Reopening,
     ) -> impl Future<Output = Result<ReopenOutcome, ProctorPortError>> + Send;
+
+    /// `berlangsung` atau `diblokir` → `selesai` oleh `by`, dinilai dari jawaban tersimpan seperti
+    /// submit.
+    fn force_submit(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+        by: UserId,
+    ) -> impl Future<Output = Result<TransitionOutcome, ProctorPortError>> + Send;
+
+    /// `berlangsung` atau `diblokir` → `terjadwal` oleh `by`, bersama pencabutan semua sesi akun
+    /// siswanya. `release` dijalankan sebelum commit; kegagalannya membatalkan semuanya.
+    fn kick<F, Fut>(
+        &self,
+        tenant: TenantId,
+        exam: ExamId,
+        participant: ParticipantId,
+        by: UserId,
+        release: F,
+    ) -> impl Future<Output = Result<KickOutcome, AppError>> + Send
+    where
+        F: FnOnce(UserId) -> Fut + Send,
+        Fut: Future<Output = Result<(), AppError>> + Send;
 }

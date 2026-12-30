@@ -9,6 +9,8 @@
 //! pelaku, urutan, konfirmasi pertama, status, dan isolasi tenant. Tambah waktu (Q-166 opsi a): sesi
 //! yang mendapatnya, kunci idempoten, status, dan isolasi tenant. Buka blokir dan Buka Kembali
 //! (Q-167 opsi a): sisa waktu, tambahan, strike, penanda pelanggaran, klik ganda, dan isolasi tenant.
+//! Paksa Kumpul dan Keluarkan (Q-168 opsi a): nilai, balapan dengan submit, sesi yang dicabut,
+//! jawaban terakhir, dan isolasi tenant.
 //! Data sintetis.
 
 use std::collections::BTreeSet;
@@ -18,7 +20,7 @@ use application::ports::participants::{
     ParticipantStore, Report, StartOutcome, SubmitOutcome, TransitionOutcome, ViolationOutcome,
 };
 use application::ports::proctoring::{
-    ExtendOutcome, Extended, ExtensionTarget, NewExtension, NewWarning, ProctorStore,
+    ExtendOutcome, Extended, ExtensionTarget, KickOutcome, NewExtension, NewWarning, ProctorStore,
     ReopenOutcome, Reopening, SentWarning, WarnOutcome,
 };
 use application::ports::student_exams::{AnswerDraft, AnswerResult, SaveOutcome, StudentExamStore};
@@ -26,7 +28,7 @@ use domain::answer::AnswerValue;
 use domain::anticheat::ViolationKind;
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
-use domain::identity::UserId;
+use domain::identity::{SessionId, UserId};
 use domain::participant::{ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus};
 use domain::question_bank::QuestionId;
 use domain::student::StudentId;
@@ -34,6 +36,7 @@ use domain::tenant::TenantId;
 use domain::warning::WarningId;
 use infrastructure::postgres::{PgParticipants, PgProctoring, PgStudentExams, connect_pool};
 use serde_json::{Value, json};
+use shared::error::AppError;
 use sqlx::{Connection, PgConnection, PgPool};
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
@@ -1906,4 +1909,294 @@ async fn buka_blokir_yang_menunggu_pelanggaran_tetap_mulai_dari_nol() {
         TransitionOutcome::Changed { .. }
     ));
     assert_eq!(run.violate(1).await.0, 1);
+}
+
+impl Running {
+    async fn force_submit(&self, proctor: &PgProctoring) -> TransitionOutcome {
+        proctor
+            .force_submit(
+                A,
+                ExamId::from_uuid(UJIAN_1),
+                self.participant,
+                UserId::from_uuid(GURU),
+            )
+            .await
+            .expect("paksa kumpul")
+    }
+
+    async fn kick(&self, proctor: &PgProctoring) -> KickOutcome {
+        proctor
+            .kick(
+                A,
+                ExamId::from_uuid(UJIAN_1),
+                self.participant,
+                UserId::from_uuid(GURU),
+                async |_| Ok(()),
+            )
+            .await
+            .expect("keluarkan")
+    }
+
+    /// (pelaku, status sebelumnya, alasan) tiap pengumpulan paksa, terlama lebih dulu.
+    async fn force_submits(&self) -> Vec<(String, Option<Uuid>, String, Option<String>)> {
+        sqlx::query_as(
+            "SELECT actor_type, actor_id, previous_status, reason FROM exam_force_submits
+              WHERE participant_id = $1 ORDER BY created_at",
+        )
+        .bind(self.participant.as_uuid())
+        .fetch_all(&mut self.db.su().await)
+        .await
+        .expect("paksa kumpul")
+    }
+
+    async fn session(&self, n: u128) -> SessionId {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO sessions (tenant_id, id, user_id, refresh_token_hash, expires_at)
+             VALUES ($1, $2, $3, 'hash-sintetis', now() + interval '7 days')",
+        )
+        .bind(A.as_uuid())
+        .bind(id)
+        .bind(user(n))
+        .execute(&mut self.db.su().await)
+        .await
+        .expect("sesi");
+        SessionId::from_uuid(id)
+    }
+
+    async fn live_sessions(&self) -> Vec<Uuid> {
+        sqlx::query_scalar("SELECT id FROM sessions WHERE revoked_at IS NULL ORDER BY id")
+            .fetch_all(&mut self.db.su().await)
+            .await
+            .expect("sesi")
+    }
+}
+
+#[tokio::test]
+async fn paksa_kumpul_dinilai_seperti_submit_dan_mencatat_pelakunya() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    run.save(vec![draft(PG, 1, id_text(611))]).await;
+    let SubmitOutcome::Submitted(submission) = run.submit(1).await else {
+        panic!("submit biasa");
+    };
+    run.event(ParticipantEvent::Reopen).await;
+    for (tenant, exam) in [(B, UJIAN_1), (A, UJIAN_2)] {
+        let outcome = proctor
+            .force_submit(
+                tenant,
+                ExamId::from_uuid(exam),
+                run.participant,
+                UserId::from_uuid(GURU),
+            )
+            .await
+            .expect("-");
+        assert_eq!(outcome, TransitionOutcome::NotFound);
+    }
+    assert!(matches!(
+        run.force_submit(&proctor).await,
+        TransitionOutcome::Changed { .. }
+    ));
+    assert!(submission.final_score > 0.0);
+    assert_eq!(
+        run.result().await,
+        ("selesai".into(), true, Some(submission.final_score))
+    );
+    assert_eq!(
+        run.force_submit(&proctor).await,
+        TransitionOutcome::Invalid {
+            from: ParticipantStatus::Selesai
+        }
+    );
+
+    // Yang diblokir juga, begitu pula kumpul otomatis oleh sistem (PRC-10).
+    run.event(ParticipantEvent::Reopen).await;
+    run.strike_limit(1).await;
+    assert_eq!(run.violate(1).await.1, ParticipantStatus::Diblokir);
+    run.force_submit(&proctor).await;
+    run.event(ParticipantEvent::Reopen).await;
+    run.participants
+        .transition(
+            A,
+            run.participant,
+            ParticipantEvent::AutoSubmit,
+            ParticipantActor::System,
+        )
+        .await
+        .expect("kumpul otomatis");
+    let staff = |status: &str| ("staff".to_owned(), Some(GURU), status.to_owned(), None);
+    assert_eq!(
+        run.force_submits().await,
+        [
+            staff("berlangsung"),
+            staff("diblokir"),
+            (
+                "system".to_owned(),
+                None,
+                "berlangsung".to_owned(),
+                Some("time_over".to_owned())
+            ),
+        ]
+    );
+
+    let later = run.ensure(4).await;
+    let outcome = proctor
+        .force_submit(
+            A,
+            ExamId::from_uuid(UJIAN_1),
+            later,
+            UserId::from_uuid(GURU),
+        )
+        .await
+        .expect("-");
+    assert_eq!(
+        outcome,
+        TransitionOutcome::Invalid {
+            from: ParticipantStatus::Terjadwal
+        },
+        "yang belum mulai tidak dikumpulkan"
+    );
+    let pool = run.db.pool().await;
+    for sql in [
+        "UPDATE exam_force_submits SET reason = NULL",
+        "DELETE FROM exam_force_submits",
+    ] {
+        let err = sqlx::query(sql).execute(&pool).await.expect_err("ditolak");
+        assert!(err.to_string().contains("permission denied"), "{err}");
+    }
+}
+
+/// Submit siswa, Paksa Kumpul, dan Keluarkan yang benar-benar bersamaan: tepat satu yang berlaku,
+/// tanpa deadlock antara baris peserta dan akunnya.
+#[tokio::test]
+async fn paksa_kumpul_dan_keluarkan_bersamaan_dengan_submit_hanya_satu_yang_berlaku() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    for round in 0..10u128 {
+        let before = run.submit_history().await;
+        let (submitted, forced, kicked) = tokio::join!(
+            run.submit(round),
+            run.force_submit(&proctor),
+            run.kick(&proctor)
+        );
+        let winners = [
+            matches!(submitted, SubmitOutcome::Submitted(_)),
+            matches!(forced, TransitionOutcome::Changed { .. }),
+            matches!(kicked, KickOutcome::Kicked(_)),
+        ];
+        assert_eq!(
+            winners.iter().filter(|won| **won).count(),
+            1,
+            "putaran {round}: {submitted:?} {forced:?} {kicked:?}"
+        );
+        assert_eq!(run.submit_history().await, before + 1, "putaran {round}");
+        if winners[2] {
+            run.participants
+                .start(A, run.participant, uid(1))
+                .await
+                .expect("mulai lagi");
+        } else {
+            run.event(ParticipantEvent::Reopen).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn keluarkan_mencabut_semua_sesi_siswa_bersama_statusnya() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let (first, second) = (run.session(1).await, run.session(1).await);
+    let other = run.session(4).await;
+    let exam = ExamId::from_uuid(UJIAN_1);
+    let guru = UserId::from_uuid(GURU);
+
+    for (tenant, exam) in [(B, exam), (A, ExamId::from_uuid(UJIAN_2))] {
+        let outcome = proctor
+            .kick(tenant, exam, run.participant, guru, async |_| {
+                panic!("tidak dilepas")
+            })
+            .await
+            .expect("-");
+        assert_eq!(outcome, KickOutcome::NotFound);
+    }
+    // Perangkat aktif gagal dilepas: status dan sesi tidak berubah.
+    proctor
+        .kick(A, exam, run.participant, guru, async |_| {
+            Err(AppError::internal("dragonfly mati"))
+        })
+        .await
+        .expect_err("gagal");
+    assert_eq!(run.result().await.0, "berlangsung");
+    assert_eq!(run.live_sessions().await.len(), 3);
+
+    let released = std::sync::Mutex::new(None);
+    let outcome = proctor
+        .kick(A, exam, run.participant, guru, async |user| {
+            *released.lock().unwrap() = Some(user);
+            Ok(())
+        })
+        .await
+        .expect("keluarkan");
+    let KickOutcome::Kicked(sessions) = outcome else {
+        panic!("dikeluarkan: {outcome:?}");
+    };
+    assert_eq!(
+        BTreeSet::from_iter(sessions.iter().map(|id| id.as_uuid())),
+        BTreeSet::from([first.as_uuid(), second.as_uuid()])
+    );
+    assert_eq!(*released.lock().unwrap(), Some(uid(1)));
+    assert_eq!(run.live_sessions().await, [other.as_uuid()]);
+    assert_eq!(run.result().await, ("terjadwal".into(), false, None));
+    assert_eq!(
+        run.kick(&proctor).await,
+        KickOutcome::Invalid {
+            from: ParticipantStatus::Terjadwal
+        }
+    );
+    // Waktunya terus berjalan dari mulai yang pertama.
+    assert_eq!(
+        run.participants
+            .start(A, run.participant, uid(1))
+            .await
+            .expect("mulai lagi"),
+        StartOutcome::Started {
+            started_at: run.started_at
+        }
+    );
+}
+
+#[tokio::test]
+async fn keluarkan_masih_menerima_jawaban_terakhir_selama_lima_detik() {
+    let run = Running::new().await;
+    let proctor = run.proctor().await;
+    let refused = SaveOutcome::Invalid {
+        from: ParticipantStatus::Terjadwal,
+    };
+    let answer = |version| vec![draft(PG, version, id_text(611))];
+    run.save(answer(1)).await;
+    run.kick(&proctor).await;
+    assert!(matches!(
+        run.save_at(run.started_at, answer(2)).await,
+        SaveOutcome::Done(_)
+    ));
+    // Batas waktu ujian tetap berlaku.
+    let late = run.started_at + Duration::hours(1);
+    assert_eq!(run.save_at(late, answer(3)).await, SaveOutcome::TimeOver);
+    run.db
+        .exec(
+            "UPDATE participant_status_history SET created_at = created_at - interval '5 seconds'
+              WHERE event = 'kick'",
+        )
+        .await;
+    assert_eq!(run.save_at(run.started_at, answer(3)).await, refused);
+
+    // Dikeluarkan saat diblokir: jawabannya sudah dikirim saat diblokir.
+    run.participants
+        .start(A, run.participant, uid(1))
+        .await
+        .expect("mulai lagi");
+    run.strike_limit(1).await;
+    assert_eq!(run.violate(1).await.1, ParticipantStatus::Diblokir);
+    run.kick(&proctor).await;
+    assert_eq!(run.save_at(run.started_at, answer(3)).await, refused);
 }
