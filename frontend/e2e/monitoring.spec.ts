@@ -162,8 +162,9 @@ test("aksi pengawas: peringatkan, tambah waktu, buka blokir, paksa kumpul, buka 
   // Sisi siswa (F2-03.6): hanya *Saya Mengerti* yang menutup teguran (STU-11, FE §15).
   const reprimand = student.getByRole("alertdialog", { name: "Peringatan dari pengawas" });
   await expect(reprimand).toContainText("Fokus pada layar ujian Anda.");
+  // Dikirim ke dialognya saja: `Esc` sungguhan juga mengeluarkan WebKit dari layar penuh.
+  await reprimand.dispatchEvent("keydown", { key: "Escape", code: "Escape" });
   await expectAccessible(student);
-  await student.keyboard.press("Escape");
   await expect(reprimand).toBeVisible();
   const acknowledged = student.waitForResponse(/\/warnings\/[^/]+\/ack$/);
   await reprimand.getByRole("button", { name: "Saya Mengerti" }).click();
