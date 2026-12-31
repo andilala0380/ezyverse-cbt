@@ -1987,3 +1987,22 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **Teks BE apa adanya.** Tanpa penugasan, hanya Operator dan Admin Sekolah yang dapat membuka Laporan Pelanggaran dan memakai *Keluarkan sesi lama*. Penugasan ruang atau sesi hanya berguna untuk aksi per peserta, sehingga PRC-13 dan kriteria F2-09.3 tidak terpenuhi.
 - Catatan: di semua opsi, perilaku bawaan (semua ujian) tidak berubah, dan ABAC-05 berjalan `shadow` sampai F2-09.4. Nilai `all` di database diganti `all_exams` lewat migrasi, mengikuti PRD. Opsi (a) dan (b) mengubah teks ABAC-05 di BE §9.6, sehingga membutuhkan ADR-0034.
 - Jawaban: (a) — pemilik produk, 2026-12-31.
+
+## Q-178 · ANSWERED · 2026-12-31
+- Tugas: F2-09.2; memengaruhi F2-09.3 (langganan yang berakhir) dan F2-09.4 (`enforce`)
+- Dokumen: PRD 3.2 (Pengawas: Daftar Hadir, isi Berita Acara, Laporan Pelanggaran ujiannya), 3.4 (SSD pembuat paket ↔ Pengawas), ABAC-06, ABAC-07, ADM-04; BE §9.6 (`assignment_window_ok`, `conflict_of_interest`; ABAC-06/07 "ditulis dengan pola yang sama"); `tenant_settings.proctor_assignment_before_minutes` / `_after_minutes` (30 / 60); Q-059, Q-129, ADR-0029 (tambah waktu menggeser akhir jendela), ADR-0034
+- Pertanyaan: (1) Untuk penugasan satu ujian penuh yang bersesi banyak, jendela mana yang dipakai ABAC-06? (2) Apakah batas waktunya juga menutup Laporan Pelanggaran, Daftar Hadir, dan Berita Acara, yang biasanya diselesaikan sesudah ujian? (3) Siapa yang dibatasi ABAC-07?
+- Fakta:
+  - ABAC-06 di PRD berlaku untuk penugasan, tanpa membedakan aksi langsung (paksa kumpul, tambah waktu) dari dokumen.
+  - `administration:*` dan `violations:view` termasuk grup pengawasan. Rute Daftar Hadir dan Berita Acara baru dibuat di F3.
+  - Larangan menugaskan pemilik paket sebagai Pengawas ujiannya sudah ada (Q-129, bawaan mati), tetapi hanya memeriksa peran Pengawas saat penugasan dibuat. ABAC-07 memeriksa saat aksi dilakukan.
+- Dampak bila salah: setelah `enforce`, pengawas kehilangan akses di tengah ujian yang waktunya ditambah atau di jeda antarsesi, atau tidak dapat menyelesaikan Berita Acara keesokan harinya.
+- Opsi yang terlihat:
+  - (a) **Batas waktu hanya untuk pengawasan langsung.**
+    - **Aksi atas satu siswa** mengikuti jendela sesi siswa itu. **Halaman seluruh ujian** terbuka dari 30 menit sebelum sesi pertama sampai 60 menit setelah sesi terakhir, tanpa jeda di antaranya; bagi penugasan sesi, jendela sesinya sendiri. Akhir jendela mengikuti Tambah Waktu.
+    - **Laporan Pelanggaran, Daftar Hadir, dan Berita Acara** terbuka pada awal yang sama, tetapi tidak ditutup sesudah ujian.
+    - **ABAC-07** (bawaan mati) melarang pemilik paket mengawasi ujian yang memakai paketnya, termasuk dengan penugasan sekolah. Operator dan Admin Sekolah tidak dibatasi. Laporan Pelanggaran ujian buatannya tetap terbuka (ADR-0034).
+  - (b) Seperti (a), tetapi ketiga dokumen itu juga ditutup 60 menit setelah sesi terakhir, sesuai bunyi PRD. Sesudahnya hanya Operator dan Admin Sekolah yang dapat membukanya.
+  - (c) Seperti (a), tetapi halaman seluruh ujian hanya terbuka di sekitar tiap sesi, sehingga tertutup di jeda panjang antarsesi.
+- Catatan: di semua opsi, ABAC-06 hanya membatasi penugasan bercakupan ujian, sesi, atau ruang; Operator, Admin Sekolah, dan penugasan sekolah tidak dibatasi waktu. Angkanya dibaca dari `tenant_settings`. ABAC-06 bawaan `shadow`, ABAC-07 bawaan `off`. Opsi (a) menyempitkan bunyi ABAC-06 di PRD, sehingga membutuhkan ADR-0035.
+- Jawaban: (a) — pemilik produk, 2026-12-31.
