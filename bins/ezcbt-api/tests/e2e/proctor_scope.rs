@@ -1,6 +1,7 @@
-//! F2-09.1: cakupan pengawasan (PRD 3.3, ABAC-05; Q-177 opsi a, ADR-0034). Setiap rute pengawasan dan
-//! langganan `exam:{id}:staff` dicoba di dalam dan di luar penugasan. Teks kebijakannya diuji rinci di
-//! `crates/infrastructure/src/cedar/decision.rs`.
+//! F2-09.1 dan F2-09.2: cakupan pengawasan (PRD 3.3, ABAC-05; Q-177 opsi a, ADR-0034), batas waktu
+//! penugasan (ABAC-06), dan konflik kepentingan (ABAC-07; Q-178 opsi a, ADR-0035). Setiap rute
+//! pengawasan dan langganan `exam:{id}:staff` dicoba di dalam dan di luar penugasan. Teks kebijakannya
+//! diuji rinci di `crates/infrastructure/src/cedar/decision.rs`.
 
 use std::collections::BTreeSet;
 
@@ -47,6 +48,13 @@ fn all() -> BTreeSet<&'static str> {
 
 fn per_student() -> BTreeSet<&'static str> {
     PER_STUDENT.into()
+}
+
+/// Tanpa `end-session`: ujian siswa saat itu berakhir bersama jendelanya (Q-157), jadi penugasan ujian
+/// tidak lagi mencakupnya.
+fn in_exam(mut routes: BTreeSet<&'static str>) -> BTreeSet<&'static str> {
+    routes.remove("end-session");
+    routes
 }
 
 impl Room {
@@ -147,6 +155,10 @@ impl Room {
         permitted
     }
 
+    async fn permitted_in_exam(&self, who: &Login, participant: &str) -> BTreeSet<&'static str> {
+        in_exam(self.permitted(who, participant).await)
+    }
+
     async fn proctor_scope(&self, value: &str) {
         sqlx::query(
             "INSERT INTO tenant_settings (tenant_id, proctor_scope) VALUES ($1::uuid, $2)
@@ -159,16 +171,54 @@ impl Room {
         .expect("proctor_scope");
     }
 
-    async fn enforce(&self) {
+    async fn enforce(&self, policy: &str) {
         let reply = access_manage::call(
             self.env(),
             Method::PATCH,
-            "policies/ABAC-05",
+            &format!("policies/{policy}"),
             &self.users.admin,
             Some(json!({ "mode": "enforce" })),
         )
         .await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
+
+    /// Sesi ujian mulai dan selesai sekian menit dari sekarang, tanpa Tambah Waktu, dengan peserta
+    /// yang sedang mengerjakan.
+    async fn window(&self, starts_in: i32, ends_in: i32) {
+        self.exec(
+            "DELETE FROM exam_time_extensions;
+             UPDATE exam_participants
+                SET status = 'berlangsung', started_at = coalesce(started_at, now()),
+                    finished_at = NULL",
+        )
+        .await;
+        sqlx::query(
+            "UPDATE exam_session_windows SET starts_at = now() + make_interval(mins => $1),
+                                             ends_at = now() + make_interval(mins => $2)",
+        )
+        .bind(starts_in)
+        .bind(ends_in)
+        .execute(&mut self.env().superuser().await)
+        .await
+        .expect("jendela");
+    }
+
+    async fn assignment_limits(&self, before: i16, after: i16) {
+        sqlx::query(
+            "INSERT INTO tenant_settings (tenant_id, proctor_assignment_before_minutes,
+                                          proctor_assignment_after_minutes)
+             VALUES ($1::uuid, $2, $3)
+             ON CONFLICT (tenant_id) DO UPDATE
+                SET proctor_assignment_before_minutes = excluded.proctor_assignment_before_minutes,
+                    proctor_assignment_after_minutes = excluded.proctor_assignment_after_minutes",
+        )
+        .bind(A)
+        .bind(before)
+        .bind(after)
+        .execute(&mut self.env().superuser().await)
+        .await
+        .expect("batas penugasan");
     }
 
     async fn staff_as(&self, username: &str) -> Login {
@@ -259,7 +309,7 @@ async fn penugasan_menentukan_rute_pengawasan_saat_ditegakkan() {
     let env = room.env();
     room.start().await;
     let participant = room.participant().await;
-    room.enforce().await;
+    room.enforce("ABAC-05").await;
     room.proctor_scope("assigned_only").await;
     let sesi = room
         .rows("SELECT session_slot_id::text FROM exam_session_windows")
@@ -357,4 +407,110 @@ async fn keluarkan_sesi_lama_butuh_ujian_siswa_saat_itu() {
     room.exec("UPDATE exam_participants SET status = 'selesai', finished_at = now()")
         .await;
     assert_eq!(end().await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn penugasan_berlaku_di_sekitar_jendela_sesi() {
+    let room = room().await;
+    room.start().await;
+    let participant = room.participant().await;
+    let sesi = room
+        .rows("SELECT session_slot_id::text FROM exam_session_windows")
+        .await
+        .remove(0);
+    let report = BTreeSet::from(["focus-indicators", "violations"]);
+    let (over, early) = ((-180, -70), (40, 130));
+
+    // Bawaan `shadow`: tidak ada yang ditolak, divergensinya tercatat.
+    let who = room.proctor("exam", &room.exam, None).await;
+    room.window(over.0, over.1).await;
+    assert_eq!(
+        room.permitted_in_exam(&who, &participant).await,
+        in_exam(all())
+    );
+    let recorded = room.divergences().await;
+    assert!(
+        recorded.contains(&"exams:monitor|allow|deny|ABAC-06".to_owned()),
+        "{recorded:?}"
+    );
+    assert!(
+        recorded.iter().all(|row| row.ends_with("|ABAC-06")),
+        "{recorded:?}"
+    );
+
+    room.enforce("ABAC-06").await;
+    let who = room.proctor("exam", &room.exam, None).await;
+    room.window(over.0, over.1).await;
+    assert_eq!(room.permitted_in_exam(&who, &participant).await, report);
+    let path = format!("/exams/{}/participants", room.exam);
+    let reply = room.staff(0, &who, (Method::GET, &path), None, None).await;
+    assert_eq!(reply.body["details"]["policy_id"], "ABAC-06");
+
+    // Tambah Waktu milik satu siswa menggeser akhirnya, juga bagi halaman seluruh ujian.
+    room.exec(
+        "INSERT INTO exam_time_extensions
+             (tenant_id, id, exam_id, participant_id, minutes, created_by)
+         SELECT p.tenant_id, gen_random_uuid(), p.exam_id, p.id, 15, e.created_by
+           FROM exam_participants p JOIN exams e ON e.tenant_id = p.tenant_id AND e.id = p.exam_id",
+    )
+    .await;
+    assert_eq!(
+        room.permitted_in_exam(&who, &participant).await,
+        in_exam(all())
+    );
+
+    // Angkanya dari `tenant_settings`.
+    room.window(over.0, over.1).await;
+    room.assignment_limits(30, 90).await;
+    assert_eq!(
+        room.permitted_in_exam(&who, &participant).await,
+        in_exam(all())
+    );
+
+    // Sebelum ujian semuanya tertutup, termasuk laporannya.
+    let who = room.proctor("exam_session", &room.exam, Some(&sesi)).await;
+    room.window(early.0, early.1).await;
+    assert_eq!(
+        room.permitted_in_exam(&who, &participant).await,
+        BTreeSet::new()
+    );
+    room.assignment_limits(45, 60).await;
+    assert_eq!(
+        room.permitted_in_exam(&who, &participant).await,
+        in_exam(per_student())
+    );
+
+    // Operator tidak dibatasi waktu.
+    room.window(over.0, over.1).await;
+    let operator = room.permitted(&room.users.operator, &participant).await;
+    assert_eq!(operator, all());
+}
+
+#[tokio::test]
+async fn pemilik_paket_tidak_mengawasi_ujiannya_bila_dinyalakan() {
+    let room = room().await;
+    room.start().await;
+    let participant = room.participant().await;
+    let proctor = room.staff_as("authz-proktor").await;
+    room.exec(
+        "UPDATE question_packages
+            SET owner_id = (SELECT id FROM users WHERE username = 'authz-proktor')",
+    )
+    .await;
+    assert_eq!(room.permitted(&proctor, &participant).await, all());
+    assert_eq!(room.divergences().await, Vec::<String>::new());
+
+    room.enforce("ABAC-07").await;
+    room.window(-10, 80).await;
+    let denied = room.permitted(&proctor, &participant).await;
+    assert_eq!(denied, BTreeSet::new());
+    room.exec(
+        "UPDATE question_packages
+            SET owner_id = (SELECT id FROM users WHERE username = 'authz-operator')",
+    )
+    .await;
+    assert_eq!(room.permitted(&proctor, &participant).await, all());
+    room.window(-10, 80).await;
+    let operator = room.permitted(&room.users.operator, &participant).await;
+    assert_eq!(operator, all());
 }

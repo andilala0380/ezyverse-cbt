@@ -16,7 +16,7 @@ entity Exam { owner: User, status: String };
 entity Participant { exam: Exam };
 entity QuestionPackage { owner: User, shared_with: Set<User> };
 
-// Context per request (BE §9.6). Atribut ABAC-06 s.d. 08 ditambahkan bersama kebijakannya.
+// Context per request (BE §9.6). Atribut ABAC-08 ditambahkan bersama kebijakannya.
 type Ctx = {
   rbac_granted: Bool,
   grant_scope_kinds: Set<String>,
@@ -24,6 +24,8 @@ type Ctx = {
   granted_via_curriculum_branch: Bool,
   tenant_status: String,
   proctor_scope: String,
+  assignment_window_ok: Bool,
+  conflict_of_interest: Bool,
   client_ip: ipaddr
 };
 

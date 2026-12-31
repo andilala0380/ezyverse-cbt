@@ -1,6 +1,7 @@
 //! Otorisasi: katalog izin, peran sistem, dan cakupan penugasan (PRD 3.2, 3.3; BE §9.1–9.3).
 
 pub mod activation;
+pub mod assignment_window;
 pub mod catalog;
 pub mod constraints;
 pub mod hierarchy;

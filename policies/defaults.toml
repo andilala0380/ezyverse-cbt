@@ -6,3 +6,5 @@
 "ABAC-03" = "enforce"
 "ABAC-04" = "enforce"
 "ABAC-05" = "shadow"
+"ABAC-06" = "shadow"
+"ABAC-07" = "off"

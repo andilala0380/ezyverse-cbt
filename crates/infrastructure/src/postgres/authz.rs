@@ -8,6 +8,7 @@ use application::ports::audit::AuditEntry;
 use application::ports::authz::{
     AuthzEpochs, AuthzPortError, EffectivePermissions, Grant, PolicyModeStore, SetModeOutcome,
 };
+use domain::authz::assignment_window::{AssignmentLimits, SessionWindow};
 use domain::authz::catalog::SUPPORT_ROLE_KEY;
 use domain::authz::constraints::{AssignmentScope, ScopeRefs};
 use domain::authz::policy::PolicyMode;
@@ -16,7 +17,7 @@ use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
 use serde_json::json;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
@@ -24,6 +25,7 @@ use super::session_roles::session_activation;
 use super::tenancy::live_tenants;
 use super::{PgTenantUnitOfWork, TenantTx};
 use crate::cedar::PolicyLibrary;
+use crate::cedar::decision::ProctoredExam;
 
 /// Menaikkan `tenants.authz_epoch` tenant transaksi `tx` (Q-064) dan mengembalikan nilai barunya.
 pub async fn bump_epoch(tx: &mut TenantTx<'_>) -> Result<i64, sqlx::Error> {
@@ -51,10 +53,13 @@ pub struct TenantAuthzState {
     pub session_epoch: i64,
     pub status: String,
     pub proctor_scope: String,
+    pub assignment_limits: AssignmentLimits,
+    /// Jam database.
+    pub now: OffsetDateTime,
 }
 
-/// `authz_epoch` tenant dan sesi, status, dan `proctor_scope` tenant `tx`. Tenant tanpa
-/// `tenant_settings` memakai bawaan kolomnya (`all`).
+/// `authz_epoch` tenant dan sesi, status, dan pengaturan pengawasan tenant `tx`. Tenant tanpa
+/// `tenant_settings` memakai bawaan kolomnya.
 pub async fn tenant_state(
     tx: &mut TenantTx<'_>,
     session: SessionId,
@@ -62,7 +67,10 @@ pub async fn tenant_state(
     let tenant = tx.tenant_id().as_uuid();
     let row = sqlx::query!(
         r#"SELECT t.authz_epoch, t.status, coalesce(s.proctor_scope, 'all_exams') AS "proctor_scope!",
-                  coalesce(se.authz_epoch, 0) AS "session_epoch!"
+                  coalesce(s.proctor_assignment_before_minutes, 30) AS "before_minutes!",
+                  coalesce(s.proctor_assignment_after_minutes, 60) AS "after_minutes!",
+                  coalesce(se.authz_epoch, 0) AS "session_epoch!",
+                  clock_timestamp() AS "now!"
              FROM tenants t
              LEFT JOIN tenant_settings s ON s.tenant_id = t.id
              LEFT JOIN sessions se ON se.tenant_id = t.id AND se.id = $2
@@ -77,6 +85,58 @@ pub async fn tenant_state(
         session_epoch: row.session_epoch,
         status: row.status,
         proctor_scope: row.proctor_scope,
+        assignment_limits: AssignmentLimits {
+            before: Duration::minutes(row.before_minutes.into()),
+            after: Duration::minutes(row.after_minutes.into()),
+        },
+        now: row.now,
+    })
+}
+
+/// Jendela sesi dan pemilik paket soal `exam`. Akhir jendela termasuk Tambah Waktu sesinya dan
+/// Tambah Waktu pribadi: milik `student` (ID peserta atau akunnya), atau yang terpanjang di sesi itu
+/// bila `None`, sehingga pengawas tidak kehilangan ujian selama masih ada siswa yang mengerjakan.
+pub async fn proctored_exam(
+    tx: &mut TenantTx<'_>,
+    exam: Uuid,
+    student: Option<Uuid>,
+) -> Result<ProctoredExam, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT w.session_slot_id, w.starts_at, q.owner_id,
+                  w.ends_at + make_interval(mins =>
+                      exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, NULL)
+                      + coalesce((SELECT max(personal.minutes)
+                                    FROM (SELECT sum(x.minutes)::integer AS minutes
+                                            FROM exam_time_extensions x
+                                            JOIN exam_participants p
+                                              ON p.tenant_id = x.tenant_id AND p.id = x.participant_id
+                                            JOIN students s
+                                              ON s.tenant_id = p.tenant_id AND s.id = p.student_id
+                                           WHERE x.tenant_id = w.tenant_id
+                                             AND x.exam_id = w.exam_id
+                                             AND s.session_slot_id = w.session_slot_id
+                                             AND ($3::uuid IS NULL OR $3 IN (p.id, s.user_id))
+                                           GROUP BY p.id) personal), 0)) AS "ends_at!"
+             FROM exam_session_windows w
+             JOIN exams e ON e.tenant_id = w.tenant_id AND e.id = w.exam_id
+             JOIN question_packages q ON q.tenant_id = e.tenant_id AND q.id = e.package_id
+            WHERE w.tenant_id = $1 AND w.exam_id = $2"#,
+        tx.tenant_id().as_uuid(),
+        exam,
+        student,
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(ProctoredExam {
+        package_owner: rows.first().map(|row| UserId::from_uuid(row.owner_id)),
+        windows: rows
+            .into_iter()
+            .map(|row| SessionWindow {
+                session_slot_id: row.session_slot_id,
+                starts_at: row.starts_at,
+                ends_at: row.ends_at,
+            })
+            .collect(),
     })
 }
 

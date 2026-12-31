@@ -927,7 +927,8 @@ async fn ezcbt_app_hanya_menaikkan_epoch_lewat_fungsi() {
 #[ignore = "pengukuran kinerja; jalankan manual dengan --release"]
 fn evaluasi_kebijakan_p99_di_bawah_1_ms() {
     use application::ports::authz::{ExamRef, Target};
-    use infrastructure::cedar::decision::{DecisionInput, Environment, evaluate};
+    use domain::authz::assignment_window::{AssignmentLimits, SessionWindow};
+    use infrastructure::cedar::decision::{DecisionInput, Environment, ProctoredExam, evaluate};
 
     let library = PolicyLibrary::embedded().expect("kebijakan");
     let policies = library.compose(&HashMap::new()).expect("susun");
@@ -959,14 +960,28 @@ fn evaluasi_kebijakan_p99_di_bawah_1_ms() {
             subject_id: None,
         }),
     };
+    let now = OffsetDateTime::now_utc();
     let environment = Environment {
         tenant_status: "active".to_owned(),
         proctor_scope: "all_exams".to_owned(),
+        assignment_limits: AssignmentLimits {
+            before: Duration::minutes(30),
+            after: Duration::minutes(60),
+        },
+        now,
+        proctored: Some(ProctoredExam {
+            windows: vec![SessionWindow {
+                session_slot_id: Uuid::now_v7(),
+                starts_at: now,
+                ends_at: now + Duration::minutes(90),
+            }],
+            package_owner: None,
+        }),
     };
     let input = DecisionInput {
         principal: &who,
         permissions: &permissions,
-        action: action("exams:update"),
+        action: action("exams:monitor"),
         resource: &resource,
         environment: &environment,
     };
