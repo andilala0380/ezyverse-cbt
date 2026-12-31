@@ -30,3 +30,4 @@ pub mod storage;
 pub mod student_exams;
 pub mod students;
 pub mod tenancy;
+pub mod violation_report;
