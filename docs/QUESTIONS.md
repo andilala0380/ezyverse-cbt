@@ -1902,7 +1902,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Tugas ini menunggu F3-08. Kumpul otomatis tidak dapat dinyalakan sekolah sampai Fase 3.
 - Jawaban: (a) — pemilik produk, 2026-12-30.
 
-## Q-173 · OPEN · 2026-12-30
+## Q-173 · ANSWERED · 2026-12-31
 - Tugas: F2-07.1; memengaruhi F2-07.2 dan F2-07.3 (kartu dan lonceng), F2-09.3 (cakupan penugasan)
 - Dokumen: PRD NTF-02 ("semua tetap tercatat di lonceng"), NTF-04, NTF-05 ("lonceng notifikasi persisten per pengguna, dengan tautan langsung ke Live Monitoring ujian terkait"), NTF-06 (hanya staf tenant yang sama), PRC-13, 7.3, 8 (`notifications` di kelompok operasional, tanpa kolom), 9 (tidak ada rutenya), 10.3 (retensi, tidak menyebut notifikasi); BE §11.3 (kanal `staff` untuk peran staf aktif), §12 (`retention_purge` harian); Q-046 (`retention_purge` belum punya tugas), Q-157, Q-171, ADR-0022 (`decided` tidak membunyikan lonceng); TASKLIST F2-07.1 (catatan "rute membaca dan menandai notifikasi, dan masa simpannya")
 - Pertanyaan: (1) Apakah tiap kejadian disimpan sebagai satu baris per staf, atau satu baris per kejadian dengan penanda baca per staf? (2) Rute apa yang membaca dan menandai notifikasi, dan siapa yang boleh? (3) Berapa lama notifikasi disimpan, dan apa yang menghapusnya? (4) Kejadian apa saja yang masuk lonceng?
@@ -1918,4 +1918,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Masa simpan 30 hari**, dihapus job harian `retention_purge` yang untuk sekarang hanya mengurus notifikasi. Catatan pelanggaran dan perangkat yang asli tidak ikut terhapus.
   - (b) Satu baris per staf per kejadian. Penanda baca bisa per entri, tetapi jumlah barisnya berlipat sebanyak staf, penerimanya ditetapkan saat kejadian, dan cakupan penugasan yang berubah tidak berlaku surut.
   - (c) Tanpa tabel kejadian: lonceng menggabungkan `exam_violations`, `device_change_requests`, `login_logs`, dan `exam_force_submits` saat dibaca. Tidak ada data ganda, tetapi kuerinya berat, `login_logs` memuat setiap penolakan (bukan paling banyak sekali per menit seperti Q-157) tanpa ujiannya, dan PRD 8 menyebut tabel `notifications`.
-- Usulan: (a), dengan ADR karena menambah tabel, dua rute, dan job.
+- Jawaban: (a), dengan masa simpan 30 hari dan ADR karena menambah tabel, dua rute, dan job — pemilik produk, 2026-12-31.
