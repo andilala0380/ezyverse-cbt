@@ -43,4 +43,4 @@ NTF-05 meminta lonceng yang persisten per pengguna, tetapi PRD tidak menyebut ru
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-31.
