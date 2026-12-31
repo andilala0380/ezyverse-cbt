@@ -1936,3 +1936,20 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) **Event tetap; kartu mengambil isinya dari `GET /admin/notifications`** (F2-07.1), paling sering sekali per detik. Tidak ada event yang berubah, tetapi setiap staf yang terhubung mengirim permintaan REST selama pelanggaran beruntun, kartu tertunda, dan pertanyaan (2) tetap tidak terjawab.
   - (c) **Seperti v1.6:** `violation` dilengkapi seperti (a), tetapi kartu permintaan izin bertahan sampai ditutup sendiri dan pelanggaran tidak berbunyi. Perubahannya paling kecil, tetapi tidak memenuhi "sampai ditangani" dan "bunyi terdengar sekali".
 - Jawaban: (a), dengan ADR karena mengubah isi `violation` dan penerima `decided` — pemilik produk, 2026-12-31.
+
+## Q-175 · OPEN · 2026-12-31
+- Tugas: F2-08.1; memengaruhi F2-08.2 (halaman Laporan Pelanggaran dan ekspor Excel) dan F2-09.3 (cakupan penugasan)
+- Dokumen: PRD AUD-01 (satu linimasa untuk enam jenis kejadian; filter jenis, kelas, peserta), AC-03 (penanda `resolved_at/by` dan `unblocked_at/by`), PRC-12, 9 (dua rute: `/violations` dan `/focus-indicators`, izin `violations:view`; paginasi cursor); TASKLIST F2-08.1 (paginasi cursor tetap urut lintas jenis); Q-157 (permintaan perangkat menjadi catatan di Laporan Pelanggaran), Q-166 (tambahan waktu dicatat satu baris per sesi)
+- Pertanyaan: (1) Linimasanya satu, tetapi rutenya dua. Apa isi masing-masing? (2) Tambahan waktu untuk semua peserta dicatat satu baris per sesi, tanpa siswa dan kelas. Bagaimana baris itu tampil, dan apakah ikut muncul saat disaring menurut kelas atau peserta? (3) Buka Blokir, Buka Kembali, dan Keluarkan tidak termasuk enam jenis di AUD-01. Apakah tampil sebagai baris sendiri? (4) Urutannya dari yang terlama atau yang terbaru?
+- Fakta v1.6: `/violations` mengembalikan lima daftar terpisah tanpa indikasi fokus, `/focus-indicators` satu daftar, semuanya tanpa paginasi; browser yang menggabungkannya, terlama lebih dulu. Tambahan untuk semua peserta tampil satu baris "Semua peserta" berkelas "-", dan tetap ikut diekspor walaupun daftarnya disaring menurut kelas atau nama. Buka Blokir dan Buka Kembali hanya tampil sebagai status dan nama staf di baris pelanggarannya; Keluarkan tidak tampil.
+- Dampak bila salah: halaman tidak dapat mengurutkan lintas jenis bila daftarnya terpisah dan berhalaman; pengawas mengira siswa tidak pernah mendapat tambahan waktu; atau F2-08.2 dibangun di atas bentuk yang berubah.
+- Opsi yang terlihat:
+  - (a) **Server yang menggabungkan.**
+    - **`/violations`** berisi keenam jenis dalam satu daftar bercursor, dengan saringan `kind` (boleh lebih dari satu), `class_id`, dan `student_id`. **`/focus-indicators`** berbentuk sama, tetapi hanya berisi indikasi fokus.
+    - **Tambahan untuk semua peserta** satu baris per sesi, menyebut nama sesinya, tanpa siswa dan kelas. Saat disaring menurut kelas atau peserta, baris itu ikut tampil hanya bila kelas atau peserta itu ada di sesi tersebut.
+    - **Buka Blokir dan Buka Kembali** tampil di baris pelanggarannya (waktu dan nama staf), seperti v1.6. Keluarkan tidak tampil, sesuai AUD-01.
+    - **Urutan** terlama lebih dulu, seperti v1.6; kejadian baru selalu masuk di halaman terakhir.
+  - (b) Seperti (a), tetapi Buka Blokir, Buka Kembali, dan Keluarkan juga tampil sebagai baris sendiri dengan pelakunya. Laporannya lebih lengkap, tetapi melampaui AUD-01 sehingga butuh ADR.
+  - (c) **Seperti v1.6:** `/violations` tanpa indikasi fokus, `/focus-indicators` terpisah, dan browser yang menggabungkan. Halaman harus memuat kedua daftar sampai habis sebelum dapat mengurutkannya, sehingga kriteria "cursor tetap urut lintas jenis" hanya terpenuhi di masing-masing rute.
+- Catatan: di semua opsi, izinnya `violations:view` pada ujiannya, dan pelaku ditulis `staff` beserta namanya atau `system`. Alamat IP perangkat tidak disertakan, karena laporan ini juga dapat dibuka Guru; panel perangkat (`devices:decide`) tetap menampilkannya.
+- Jawaban: (diisi pemilik produk)
