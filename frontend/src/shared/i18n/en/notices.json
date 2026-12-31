@@ -1,0 +1,44 @@
+{
+  "announce_many": "{total} new notifications. Latest: {latest}",
+  "close_all": "Close all",
+  "close_name": "Close notification for {name}",
+  "device": {
+    "announce": "{name}: {kind}.",
+    "end_description": "Any other device still using {name}'s account will be signed out, and the student can then sign in on the device in hand. Saved answers are kept.",
+    "end_session": "End old session",
+    "end_session_name": "End old session for {name}",
+    "end_title": "End the old session for {name}?",
+    "ended": "Old session ended. The student can sign in again.",
+    "enter": "Signing in from {to}",
+    "kind": {
+      "account_in_use": "Sign-in refused: the account is in use on another device",
+      "approval_requested": "Asks to change device",
+      "reset_requested": "Asks for a login reset",
+      "switched": "Changed device"
+    },
+    "move": "From {from} to {to}",
+    "title": "Student devices ({total})"
+  },
+  "open_monitoring": "Open Live Monitoring",
+  "system": {
+    "announce": "System action: {total} exams submitted automatically in {title}.",
+    "auto_submit": "{total} exams submitted automatically.",
+    "title": "System action"
+  },
+  "title": "Notification cards",
+  "violation": {
+    "announce": "{name}: {type}.",
+    "announce_blocked": "{name} blocked: {type}.",
+    "blocked": "Exam blocked.",
+    "count": "{strike} of max. {limit}",
+    "more": "+{total} more",
+    "title": "Violations",
+    "total": "{total} violations",
+    "type": {
+      "fullscreen_exit": "Left full screen",
+      "tab_hidden": "Switched tab or app",
+      "window_blur": "Left the exam window"
+    },
+    "unblock": "Unblock in Live Monitoring"
+  }
+}

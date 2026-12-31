@@ -6,6 +6,7 @@ import { Route, Routes } from "react-router";
 import { Loading } from "@/app/guards/Loading";
 import { RequirePermission } from "@/app/guards/RequirePermission";
 import { NotFoundPage, UnderConstruction } from "@/areas/public/StatusPages";
+import { StaffNotices } from "@/features/notices/StaffNotices";
 import { AppLayout } from "@/layouts/tailadmin/AppLayout";
 import type { NavItem } from "@/layouts/tailadmin/nav";
 import "@/shared/i18n/staff";
@@ -106,50 +107,61 @@ const NAV: NavItem[] = [
 export default function AdminArea({ title, timeZone }: { title: string; timeZone?: string }) {
   const { t } = useTranslation();
   return (
-    <Routes>
-      <Route element={<AppLayout title={title || t("common.app.name")} items={NAV} />}>
-        <Route index element={<UnderConstruction titleKey="common.pages.admin_home" />} />
-        <Route element={<RequirePermission perm={QUESTIONS_PERM} />}>
-          <Route
-            path="question-packages"
-            element={
-              <Suspense fallback={<Loading />}>
-                <PackagesPage timeZone={timeZone} />
-              </Suspense>
-            }
-          />
-          <Route
-            path="question-packages/:id"
-            element={
-              <Suspense fallback={<Loading />}>
-                <PackagePage timeZone={timeZone} />
-              </Suspense>
-            }
-          />
-          {QUESTION_PATHS.map((path) => (
+    <>
+      <StaffNotices />
+      <Routes>
+        <Route element={<AppLayout title={title || t("common.app.name")} items={NAV} />}>
+          <Route index element={<UnderConstruction titleKey="common.pages.admin_home" />} />
+          <Route element={<RequirePermission perm={QUESTIONS_PERM} />}>
             <Route
-              key={path}
-              path={path}
+              path="question-packages"
               element={
                 <Suspense fallback={<Loading />}>
-                  <QuestionPage />
+                  <PackagesPage timeZone={timeZone} />
                 </Suspense>
               }
             />
-          ))}
-        </Route>
-        <Route element={<RequirePermission perm={EXAMS_PERM} />}>
-          <Route
-            path="exams"
-            element={
-              <Suspense fallback={<Loading />}>
-                <ExamsPage />
-              </Suspense>
-            }
-          />
-          <Route element={<RequirePermission perm={EXAMS_CREATE_PERM} />}>
             <Route
-              path="exams/new"
+              path="question-packages/:id"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <PackagePage timeZone={timeZone} />
+                </Suspense>
+              }
+            />
+            {QUESTION_PATHS.map((path) => (
+              <Route
+                key={path}
+                path={path}
+                element={
+                  <Suspense fallback={<Loading />}>
+                    <QuestionPage />
+                  </Suspense>
+                }
+              />
+            ))}
+          </Route>
+          <Route element={<RequirePermission perm={EXAMS_PERM} />}>
+            <Route
+              path="exams"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <ExamsPage />
+                </Suspense>
+              }
+            />
+            <Route element={<RequirePermission perm={EXAMS_CREATE_PERM} />}>
+              <Route
+                path="exams/new"
+                element={
+                  <Suspense fallback={<Loading />}>
+                    <ExamFormPage timeZone={timeZone} />
+                  </Suspense>
+                }
+              />
+            </Route>
+            <Route
+              path="exams/:id"
               element={
                 <Suspense fallback={<Loading />}>
                   <ExamFormPage timeZone={timeZone} />
@@ -157,75 +169,67 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
               }
             />
           </Route>
-          <Route
-            path="exams/:id"
-            element={
-              <Suspense fallback={<Loading />}>
-                <ExamFormPage timeZone={timeZone} />
-              </Suspense>
-            }
-          />
+          <Route element={<RequirePermission perm={MONITOR_PERM} />}>
+            <Route
+              path="exams/:id/monitoring"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <MonitoringPage timeZone={timeZone} />
+                </Suspense>
+              }
+            />
+          </Route>
+          <Route element={<RequirePermission perm={MASTER_PERM} />}>
+            <Route
+              path="master"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <MasterDataPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="students"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <StudentsPage />
+                </Suspense>
+              }
+            />
+          </Route>
+          <Route element={<RequirePermission perm={STAFF_PERM} />}>
+            <Route
+              path="system-users"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <StaffPage />
+                </Suspense>
+              }
+            />
+          </Route>
+          <Route element={<RequirePermission perm={ACCESS_PERMS} />}>
+            <Route
+              path="access-control"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <AccessControlPage />
+                </Suspense>
+              }
+            />
+          </Route>
+          <Route element={<RequirePermission perm={SETTINGS_PERM} />}>
+            <Route
+              path="settings"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <SettingsPage />
+                </Suspense>
+              }
+            />
+          </Route>
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
-        <Route element={<RequirePermission perm={MONITOR_PERM} />}>
-          <Route
-            path="exams/:id/monitoring"
-            element={
-              <Suspense fallback={<Loading />}>
-                <MonitoringPage timeZone={timeZone} />
-              </Suspense>
-            }
-          />
-        </Route>
-        <Route element={<RequirePermission perm={MASTER_PERM} />}>
-          <Route
-            path="master"
-            element={
-              <Suspense fallback={<Loading />}>
-                <MasterDataPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="students"
-            element={
-              <Suspense fallback={<Loading />}>
-                <StudentsPage />
-              </Suspense>
-            }
-          />
-        </Route>
-        <Route element={<RequirePermission perm={STAFF_PERM} />}>
-          <Route
-            path="system-users"
-            element={
-              <Suspense fallback={<Loading />}>
-                <StaffPage />
-              </Suspense>
-            }
-          />
-        </Route>
-        <Route element={<RequirePermission perm={ACCESS_PERMS} />}>
-          <Route
-            path="access-control"
-            element={
-              <Suspense fallback={<Loading />}>
-                <AccessControlPage />
-              </Suspense>
-            }
-          />
-        </Route>
-        <Route element={<RequirePermission perm={SETTINGS_PERM} />}>
-          <Route
-            path="settings"
-            element={
-              <Suspense fallback={<Loading />}>
-                <SettingsPage />
-              </Suspense>
-            }
-          />
-        </Route>
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+      </Routes>
+    </>
   );
 }
