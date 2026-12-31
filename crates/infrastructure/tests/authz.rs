@@ -961,7 +961,7 @@ fn evaluasi_kebijakan_p99_di_bawah_1_ms() {
     };
     let environment = Environment {
         tenant_status: "active".to_owned(),
-        proctor_scope: "all".to_owned(),
+        proctor_scope: "all_exams".to_owned(),
     };
     let input = DecisionInput {
         principal: &who,
