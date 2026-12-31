@@ -1,5 +1,6 @@
 // Header TailAdmin (diadaptasi dari `components/layout/app-layout/header` TailAdmin React 2.5.1,
 // MIT, lihat LICENSE.md): tanpa kotak pencarian, notifikasi demo, dan pilihan bahasa demo.
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
@@ -104,7 +105,7 @@ function UserMenu() {
   );
 }
 
-export function AppHeader() {
+export function AppHeader({ actions }: { actions?: ReactNode }) {
   const { t } = useTranslation();
   const { openMobile, toggleSidebar } = useSidebar();
   return (
@@ -125,6 +126,7 @@ export function AppHeader() {
         </Button>
         <div className="flex items-center gap-3">
           <RoleSwitcher />
+          {actions}
           <ThemeToggleButton />
           <UserMenu />
         </div>

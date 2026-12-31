@@ -29,6 +29,9 @@ test.use({ actionTimeout: 15_000 });
 const panel = (page: Page) => page.getByRole("region", { name: /^Siswa Login di Perangkat Lain/ });
 /** Kartu di halaman staf mana pun (PRD NTF-03). */
 const notices = (page: Page) => page.getByRole("list", { name: /^Perangkat siswa/ });
+/** Isi lonceng yang dibuka (PRD NTF-05). */
+const bell = (page: Page) => page.getByRole("region", { name: "Notifikasi", exact: true });
+const openBell = (page: Page, name: RegExp) => page.getByRole("button", { name }).click();
 const waiting = (page: Page) => page.getByRole("dialog", { name: "Menunggu Izin Pengawas" });
 /** Halaman login mencoba lagi tiap 5 detik. */
 const RETRY = { timeout: 20_000 };
@@ -128,9 +131,14 @@ test("Keluarkan sesi lama dari notifikasi login ditolak (AUTH-07)", async ({ bro
 
 test("pindah perangkat saat ujian: ditolak massal dengan alasan, lalu diizinkan dan dilanjutkan", async ({
   browser,
+  browserName,
   page,
 }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
+  const other = await (await browser.newContext()).newPage();
+  const listening = deviceConnected(other);
+  await login(other, PENGAWAS);
+  await listening;
   const loads = await openMonitoring(page, exam, ADMIN, SISWA_B_NAME);
   const first = await student(browser, DEVICE_A);
   await enterExam(first, exam, "Mulai");
@@ -150,6 +158,27 @@ test("pindah perangkat saat ujian: ditolak massal dengan alasan, lalu diizinkan 
   await expect(waiting(third)).toBeVisible();
   await expect(panel(page)).toContainText("Siswa Login di Perangkat Lain (2)");
   await expect(panel(page).getByText("Pindah perangkat saat ujian")).toHaveCount(2);
+
+  // Kartu yang ditutup tetap ada di lonceng, juga sesudah halaman dimuat ulang (NTF-02, NTF-05).
+  await other.getByRole("button", { name: `Tutup notifikasi ${SISWA_B_NAME}` }).click();
+  await expect(notices(other)).toBeHidden();
+  const entry = bell(other)
+    .getByRole("listitem")
+    .filter({ hasText: "Minta izin pindah perangkat" })
+    .filter({ hasText: exam.title });
+  await expectAccessible(other);
+  await openBell(other, /^Buka notifikasi, .*belum dibaca$/);
+  await expect(entry).toHaveCount(2, RETRY);
+  await expectAccessible(other);
+  // Cookie sesi tidak bertahan di WebKit lewat http, jadi di sana memuat ulang berarti masuk lagi.
+  if (browserName === "webkit") await login(other, PENGAWAS);
+  else await other.reload();
+  await openBell(other, /^Buka notifikasi/);
+  await expect(entry).toHaveCount(2);
+  await entry.first().getByRole("link").click();
+  await expect(other).toHaveURL(new RegExp(`/admin/exams/${exam.id}/monitoring$`));
+  await expect(bell(other)).toBeHidden();
+  await other.context().close();
 
   await panel(page).getByRole("button", { name: "Pilih Banyak" }).click();
   await panel(page).getByRole("checkbox", { name: "Pilih semua hasil (2)" }).click();

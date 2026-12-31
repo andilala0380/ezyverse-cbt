@@ -1,6 +1,7 @@
 // Ikon dari TailAdmin React 2.5.1 (MIT, lihat layouts/tailadmin/LICENSE.md); hanya yang dipakai.
 export type { IconProps } from "./types";
 export { AlertIcon } from "./alert";
+export { BellIcon } from "./bell";
 export { CheckCircleIcon } from "./check-circle";
 export { CheckIcon } from "./check";
 export { EyeIcon } from "./eye";

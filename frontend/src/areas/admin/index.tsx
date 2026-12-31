@@ -6,6 +6,7 @@ import { Route, Routes } from "react-router";
 import { Loading } from "@/app/guards/Loading";
 import { RequirePermission } from "@/app/guards/RequirePermission";
 import { NotFoundPage, UnderConstruction } from "@/areas/public/StatusPages";
+import { NotificationBell } from "@/features/notices/NotificationBell";
 import { StaffNotices } from "@/features/notices/StaffNotices";
 import { AppLayout } from "@/layouts/tailadmin/AppLayout";
 import type { NavItem } from "@/layouts/tailadmin/nav";
@@ -110,7 +111,15 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
     <>
       <StaffNotices />
       <Routes>
-        <Route element={<AppLayout title={title || t("common.app.name")} items={NAV} />}>
+        <Route
+          element={
+            <AppLayout
+              title={title || t("common.app.name")}
+              items={NAV}
+              actions={<NotificationBell timeZone={timeZone} />}
+            />
+          }
+        >
           <Route index element={<UnderConstruction titleKey="common.pages.admin_home" />} />
           <Route element={<RequirePermission perm={QUESTIONS_PERM} />}>
             <Route
