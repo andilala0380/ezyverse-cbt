@@ -51,4 +51,4 @@ ABAC-05 di BE §9.6 hanya mengecualikan cabang Operator dan Admin Sekolah. `viol
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-31.
