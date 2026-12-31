@@ -20,12 +20,15 @@ import {
   deviceContext,
   expectAccessible,
   login,
+  PENGAWAS,
   SISWA_B,
 } from "./support";
 
 test.use({ actionTimeout: 15_000 });
 
 const panel = (page: Page) => page.getByRole("region", { name: /^Siswa Login di Perangkat Lain/ });
+/** Kartu di halaman staf mana pun (PRD NTF-03). */
+const notices = (page: Page) => page.getByRole("list", { name: /^Perangkat siswa/ });
 const waiting = (page: Page) => page.getByRole("dialog", { name: "Menunggu Izin Pengawas" });
 /** Halaman login mencoba lagi tiap 5 detik. */
 const RETRY = { timeout: 20_000 };
@@ -54,6 +57,11 @@ test("alur 1: reset login diajukan siswa, disetujui pengawas, lalu siswa masuk",
   test.setTimeout(120_000);
   const loads = await openMonitoring(page, exam, ADMIN, SISWA_B_NAME);
   await expect(panel(page)).toBeHidden();
+  // Pengawas lain sedang membuka halaman yang bukan Live Monitoring.
+  const other = await (await browser.newContext()).newPage();
+  const listening = deviceConnected(other);
+  await login(other, PENGAWAS);
+  await listening;
 
   const first = await (await deviceContext(browser, DEVICE_A)).newPage();
   const connected = deviceConnected(first);
@@ -66,6 +74,9 @@ test("alur 1: reset login diajukan siswa, disetujui pengawas, lalu siswa masuk",
   await expect(waiting(second)).toBeVisible();
   await expectAccessible(second);
 
+  await expect(notices(other)).toContainText(SISWA_B_NAME);
+  await expect(notices(other)).toContainText("Minta reset login");
+  await expectAccessible(other);
   await expect(panel(page)).toContainText("Siswa Login di Perangkat Lain (1)");
   await expect(panel(page)).toContainText("Minta reset login");
   await expect(panel(page)).not.toContainText("Menunggu > 15 menit");
@@ -73,10 +84,44 @@ test("alur 1: reset login diajukan siswa, disetujui pengawas, lalu siswa masuk",
   await page.getByRole("button", { name: `Izinkan ${SISWA_B_NAME}` }).click();
   await expect(page.getByText(`${SISWA_B_NAME} diizinkan.`)).toBeVisible();
   await expect(panel(page)).toBeHidden();
+  await expect(other.getByText("Minta reset login")).toBeHidden();
+  await other.context().close();
 
   await expect(second).toHaveURL(/\/exam$/, RETRY);
   await expect(first.getByRole("alertdialog", { name: "Sesi berakhir" })).toBeVisible();
   expect(loads()).toBe(0);
+  await first.context().close();
+  await second.context().close();
+});
+
+test("Keluarkan sesi lama dari notifikasi login ditolak (AUTH-07)", async ({ browser, page }) => {
+  test.setTimeout(150_000);
+  const listening = deviceConnected(page);
+  await login(page, ADMIN);
+  await listening;
+  const first = await (await deviceContext(browser, DEVICE_A)).newPage();
+  const connected = deviceConnected(first);
+  await login(first, SISWA_B);
+  await expect(first).toHaveURL(/\/exam$/);
+  await connected;
+
+  // Login ditolak dikabarkan paling sering sekali per menit per siswa (Q-157), dan tes sebelumnya bisa
+  // baru saja memicunya.
+  const second = await student(browser, DEVICE_B);
+  await expect(async () => {
+    await login(second, SISWA_B);
+    await expect(notices(page)).toContainText("Login ditolak", { timeout: 3_000 });
+  }).toPass({ timeout: 90_000, intervals: [10_000] });
+  await page.getByRole("button", { name: `Keluarkan sesi lama ${SISWA_B_NAME}` }).click();
+  const dialog = page.getByRole("alertdialog", { name: `Keluarkan sesi lama ${SISWA_B_NAME}?` });
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Keluarkan sesi lama" }).click();
+  await expect(page.getByText("Sesi lama diakhiri. Siswa dapat masuk kembali.")).toBeVisible();
+  await expect(notices(page)).toBeHidden();
+  await expect(first.getByRole("alertdialog", { name: "Sesi berakhir" })).toBeVisible();
+
+  await login(second, SISWA_B);
+  await expect(second).toHaveURL(/\/exam$/);
   await first.context().close();
   await second.context().close();
 });
