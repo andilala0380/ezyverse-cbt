@@ -33,4 +33,4 @@ Kartu notifikasi tampil di semua halaman staf, tanpa daftar peserta di belakangn
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2026-12-31.
