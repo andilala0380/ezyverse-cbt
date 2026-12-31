@@ -402,7 +402,9 @@ mod tests {
 
     use std::net::Ipv4Addr;
 
-    use application::ports::authz::{ExamRef, Grant, ParticipantRef, QuestionPackageRef, UserRef};
+    use application::ports::authz::{
+        ExamRef, Grant, ParticipantRef, QuestionPackageRef, UserExamRef, UserRef,
+    };
     use domain::authz::catalog::permission;
     use domain::authz::constraints::AssignmentScope;
     use domain::identity::SessionId;
@@ -471,7 +473,7 @@ mod tests {
     fn env(status: &str) -> Environment {
         Environment {
             tenant_status: status.to_owned(),
-            proctor_scope: "all".to_owned(),
+            proctor_scope: "all_exams".to_owned(),
         }
     }
 
@@ -488,8 +490,15 @@ mod tests {
             && input.action.resources.contains(&input.resource.kind())
         {
             let (request, entities, rbac) = build(input, Some(library.schema())).unwrap();
-            let typed = decide(&engine, &request, &policies.enforce, &entities);
-            assert_eq!(typed, evaluation.enforce, "opsi A dan B berbeda");
+            let typed = |policies| decide(&engine, &request, policies, &entities);
+            assert_eq!(
+                (
+                    typed(&policies.enforce),
+                    policies.shadow.as_ref().map(typed)
+                ),
+                (evaluation.enforce.clone(), evaluation.shadow.clone()),
+                "opsi A dan B berbeda"
+            );
             assert_eq!(rbac, evaluation.rbac_granted);
         }
         evaluation
@@ -501,6 +510,7 @@ mod tests {
         action: &'a str,
         resource: Resource,
         status: &'a str,
+        proctor_scope: &'a str,
     }
 
     impl Case<'_> {
@@ -515,11 +525,15 @@ mod tests {
                 action,
                 resource,
                 status: "active",
+                proctor_scope: "all_exams",
             }
         }
 
-        fn verdict(&self) -> Verdict {
-            let environment = env(self.status);
+        fn evaluation(&self) -> Evaluation {
+            let environment = Environment {
+                proctor_scope: self.proctor_scope.to_owned(),
+                ..env(self.status)
+            };
             let input = DecisionInput {
                 principal: &self.who,
                 permissions: &self.permissions,
@@ -527,7 +541,11 @@ mod tests {
                 resource: &self.resource,
                 environment: &environment,
             };
-            decide_both(&library(), &input).enforce
+            decide_both(&library(), &input)
+        }
+
+        fn verdict(&self) -> Verdict {
+            self.evaluation().enforce
         }
     }
 
@@ -653,6 +671,7 @@ mod tests {
             on(Target::User(UserRef {
                 id: OTHER,
                 class_id: None,
+                exam: None,
             }))
         };
         let own_exam = || on(Target::Exam(exam(ME)));
@@ -676,11 +695,133 @@ mod tests {
         assert_eq!(impersonated("accounts:unlock", other()), allowed(&["BASE"]));
     }
 
+    const SLOT: Uuid = Uuid::from_u128(0x71);
+    const ROOM: Uuid = Uuid::from_u128(0x72);
+
+    fn scoped(key: &str, scope: AssignmentScope) -> EffectivePermissions {
+        let mut permissions = grants(&[key], false);
+        permissions.grants[0].scope = scope;
+        permissions
+    }
+
+    /// Sumber daya `action` pengawasan: siswa di sesi [`SLOT`] dan ruang [`ROOM`] ujian [`EXAM`].
+    fn proctored(def: Action) -> Resource {
+        on(match def.resources[0] {
+            ResourceKind::Exam => Target::Exam(exam(OTHER)),
+            ResourceKind::Participant => Target::Participant(ParticipantRef {
+                id: Uuid::from_u128(0x61),
+                exam: exam(OTHER),
+                session_slot_id: Some(SLOT),
+                room_id: Some(ROOM),
+                class_id: None,
+            }),
+            _ => Target::User(UserRef {
+                id: OTHER,
+                class_id: None,
+                exam: Some(UserExamRef {
+                    id: EXAM,
+                    session_slot_id: Some(SLOT),
+                    room_id: Some(ROOM),
+                }),
+            }),
+        })
+    }
+
+    /// Hasil bila ABAC-05 ditegakkan; mode bawaannya `shadow`, jadi keputusannya sendiri tetap izin.
+    fn assigned_only(mut case: Case<'_>) -> Verdict {
+        case.proctor_scope = "assigned_only";
+        let evaluation = case.evaluation();
+        assert_eq!(evaluation.enforce, allowed(&["BASE"]), "{}", case.action);
+        evaluation.shadow.unwrap()
+    }
+
+    #[test]
+    fn abac_05_aksi_pengawasan_butuh_penugasan_saat_assigned_only() {
+        for def in ActionGroup::ProctoringActions.members() {
+            let key = def.key;
+            let tenant_wide = || Case::new(key, grants(&[key], false), proctored(def));
+            assert_eq!(assigned_only(tenant_wide()), denied(&["ABAC-05"]), "{key}");
+            let bawaan = tenant_wide().evaluation();
+            assert_eq!(bawaan.divergence(), None, "{key}");
+            assert_eq!(bawaan.enforce, allowed(&["BASE"]), "{key}");
+
+            let assigned = |scope| Case::new(key, scoped(key, scope), proctored(def));
+            let in_exam = AssignmentScope::Exam { exam_id: EXAM };
+            assert_eq!(
+                assigned_only(assigned(in_exam)),
+                allowed(&["BASE"]),
+                "{key}"
+            );
+            // Penugasan sesi atau ruang tidak mencakup sebuah ujian utuh (F2-09.3).
+            if def.resources[0] == ResourceKind::Exam {
+                continue;
+            }
+            for scope in [
+                AssignmentScope::ExamSession {
+                    exam_id: EXAM,
+                    session_slot_id: SLOT,
+                },
+                AssignmentScope::ExamRoom {
+                    exam_id: EXAM,
+                    room_id: ROOM,
+                },
+            ] {
+                assert_eq!(assigned_only(assigned(scope)), allowed(&["BASE"]), "{key}");
+            }
+            for scope in [
+                AssignmentScope::Exam { exam_id: SLOT },
+                AssignmentScope::ExamSession {
+                    exam_id: EXAM,
+                    session_slot_id: ROOM,
+                },
+                AssignmentScope::ExamRoom {
+                    exam_id: EXAM,
+                    room_id: SLOT,
+                },
+            ] {
+                assert_eq!(assigned(scope).verdict(), denied(&[]), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn abac_05_tidak_membatasi_operator_impersonasi_dan_laporan_pembuat_ujian() {
+        for def in ActionGroup::ProctoringActions.members() {
+            let mut operator = Case::new(def.key, grants(&[def.key], true), proctored(def));
+            operator.permissions.grants[0].via_admin_branch = true;
+            assert_eq!(assigned_only(operator), allowed(&["BASE"]), "{}", def.key);
+        }
+        let mut support = Case::new(
+            "exams:monitor",
+            grants(&["exams:monitor"], false),
+            on(Target::Exam(exam(OTHER))),
+        );
+        support.who.impersonating = true;
+        assert_eq!(assigned_only(support), allowed(&["BASE"]));
+
+        let of = |key, curriculum, owner| {
+            assigned_only(Case::new(
+                key,
+                grants(&[key], curriculum),
+                on(Target::Exam(exam(owner))),
+            ))
+        };
+        assert_eq!(of("violations:view", true, OTHER), allowed(&["BASE"]));
+        assert_eq!(of("violations:view", false, ME), allowed(&["BASE"]));
+        assert_eq!(of("violations:view", false, OTHER), denied(&["ABAC-05"]));
+        // Hanya laporannya: membuat ujian bukan berarti boleh mengawasinya.
+        assert_eq!(of("exams:monitor", false, ME), denied(&["ABAC-05"]));
+        assert_eq!(of("exams:monitor", true, OTHER), denied(&["ABAC-05"]));
+        // Aksi di luar pengawasan tidak tersentuh.
+        assert_eq!(of("exams:view", false, OTHER), allowed(&["BASE"]));
+    }
+
     #[test]
     fn sumber_daya_principal_sendiri_tidak_digandakan() {
         let own = on(Target::User(UserRef {
             id: ME,
             class_id: None,
+            exam: None,
         }));
         assert_eq!(
             Case::new("accounts:unlock", grants(&["accounts:unlock"], false), own).verdict(),
