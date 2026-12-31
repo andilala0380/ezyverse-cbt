@@ -1968,7 +1968,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - Lembar *Rekap Siswa* dapat ditambahkan pada (a) dan (b), dihitung dari kejadian yang lolos saringan.
 - Jawaban: (a), satu lembar tanpa rekap — pemilik produk, 2026-12-31.
 
-## Q-177 · OPEN · 2026-12-31
+## Q-177 · ANSWERED · 2026-12-31
 - Tugas: F2-09.1; memengaruhi F2-09.2, F2-09.3 (cakupan daftar, langganan, notifikasi), dan F2-09.4 (`enforce`)
 - Dokumen: PRD 3.2 (Koordinator: "semua Laporan Pelanggaran"; Support: melihat data tenant lewat impersonasi), 3.3 (`proctor_scope`; "Pengawas Ruang 3" adalah satu penugasan), ABAC-05, AUTH-07, PRC-13; BE §9.3 (cakupan ruang mencocokkan ujian dan ruang), §9.6 (teks ABAC-05; hanya cabang Operator dan Admin Sekolah yang dikecualikan), §11.3; ADR-0022 (keputusan perangkat bagi penugasan ruang "perlu ditinjau di tugas itu"); katalog izin (`violations:view` termasuk `proctoring_actions`, `students:end_session` bersumber daya `User`)
 - Pertanyaan: saat sekolah memilih `assigned_only`, (1) apakah Koordinator Kurikulum, Guru, dan Support tetap dapat membuka Laporan Pelanggaran tanpa penugasan? (2) Siapa yang boleh memakai *Keluarkan sesi lama*, yang rutenya tidak menyebut ujian? (3) Apa yang dapat dibuka staf yang penugasannya hanya satu ruang atau satu sesi, padahal halaman pengawasan berlaku untuk seluruh ujian?
@@ -1986,3 +1986,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi Guru tetap melihat laporan semua ujian, seperti sekarang.
   - (c) **Teks BE apa adanya.** Tanpa penugasan, hanya Operator dan Admin Sekolah yang dapat membuka Laporan Pelanggaran dan memakai *Keluarkan sesi lama*. Penugasan ruang atau sesi hanya berguna untuk aksi per peserta, sehingga PRC-13 dan kriteria F2-09.3 tidak terpenuhi.
 - Catatan: di semua opsi, perilaku bawaan (semua ujian) tidak berubah, dan ABAC-05 berjalan `shadow` sampai F2-09.4. Nilai `all` di database diganti `all_exams` lewat migrasi, mengikuti PRD. Opsi (a) dan (b) mengubah teks ABAC-05 di BE §9.6, sehingga membutuhkan ADR-0034.
+- Jawaban: (a) — pemilik produk, 2026-12-31.
