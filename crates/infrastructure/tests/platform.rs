@@ -322,7 +322,7 @@ async fn tenant_settings_bawaan_dan_rls() {
         strike_limit: 5,
         answer_grace_minutes: 5,
         auto_submit_expired: false,
-        proctor_scope: "all".to_owned(),
+        proctor_scope: "all_exams".to_owned(),
         proctor_assignment_before_minutes: 30,
         proctor_assignment_after_minutes: 60,
         mfa_max_age_minutes: 15,

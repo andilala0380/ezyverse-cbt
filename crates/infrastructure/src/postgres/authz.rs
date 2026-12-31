@@ -61,7 +61,7 @@ pub async fn tenant_state(
 ) -> Result<TenantAuthzState, sqlx::Error> {
     let tenant = tx.tenant_id().as_uuid();
     let row = sqlx::query!(
-        r#"SELECT t.authz_epoch, t.status, coalesce(s.proctor_scope, 'all') AS "proctor_scope!",
+        r#"SELECT t.authz_epoch, t.status, coalesce(s.proctor_scope, 'all_exams') AS "proctor_scope!",
                   coalesce(se.authz_epoch, 0) AS "session_epoch!"
              FROM tenants t
              LEFT JOIN tenant_settings s ON s.tenant_id = t.id

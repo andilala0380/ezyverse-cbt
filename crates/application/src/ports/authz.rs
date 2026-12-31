@@ -69,6 +69,16 @@ pub struct QuestionPackageRef {
 pub struct UserRef {
     pub id: UserId,
     pub class_id: Option<Uuid>,
+    /// Ujian siswa saat ini, untuk aksi pengawasan atas akunnya (ADR-0034).
+    pub exam: Option<UserExamRef>,
+}
+
+/// Ujian siswa saat ini beserta sesi dan ruangnya.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UserExamRef {
+    pub id: Uuid,
+    pub session_slot_id: Option<Uuid>,
+    pub room_id: Option<Uuid>,
 }
 
 /// Sasaran sebuah action, satu varian per [`ResourceKind`].
@@ -140,8 +150,11 @@ impl Resource {
                 ..ScopeRefs::default()
             },
             Target::User(user) => ScopeRefs {
+                exam_id: user.exam.map(|exam| exam.id),
+                session_slot_id: user.exam.and_then(|exam| exam.session_slot_id),
+                room_id: user.exam.and_then(|exam| exam.room_id),
                 class_id: user.class_id,
-                ..ScopeRefs::default()
+                subject_id: None,
             },
         }
     }

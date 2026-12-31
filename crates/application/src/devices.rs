@@ -2,7 +2,8 @@
 //! PRC-12, AUTH-04..07; Q-158 opsi a, ADR-0022).
 //!
 //! - **Izin:** `devices:decide` diperiksa pada ujian, untuk melihat daftar maupun memutuskan;
-//!   `students:end_session` pada akun siswanya.
+//!   `students:end_session` pada akun siswanya, dengan ujiannya saat itu sebagai cakupan penugasan
+//!   (ADR-0034).
 //! - **Setujui massal** melewati permintaan yang menunggu lebih dari 15 menit; satu permintaan yang
 //!   dikirim sendirian tetap bisa disetujui. Menolak tidak melewatinya.
 //! - **Keputusan bersamaan:** baris permintaan dikunci, sehingga hanya satu pengawas yang
@@ -280,7 +281,7 @@ where
     /// *Keluarkan sesi lama* (AUTH-07): semua perangkat siswa diputus dan perangkat ujiannya
     /// dilepas; status ujian tidak berubah. Berhasil juga bila siswa tidak punya sesi.
     pub async fn end_session(&self, who: &Principal, student: StudentId) -> Result<(), AppError> {
-        let (user, class) = self
+        let account = self
             .requests
             .student_account(who.tenant, student)
             .await?
@@ -288,8 +289,9 @@ where
         let resource = Resource {
             tenant: who.tenant,
             target: Target::User(UserRef {
-                id: user,
-                class_id: Some(class.as_uuid()),
+                id: account.user,
+                class_id: Some(account.class.as_uuid()),
+                exam: account.exam,
             }),
         };
         self.authorizer
@@ -302,7 +304,9 @@ where
         );
         entry.resource_type = Some("student".to_owned());
         entry.resource_id = Some(student.to_string());
-        self.sessions.end(who.tenant, user, Some(&entry)).await
+        self.sessions
+            .end(who.tenant, account.user, Some(&entry))
+            .await
     }
 }
 
@@ -320,7 +324,8 @@ mod tests {
     use shared::error::{DenyReason, ErrorCode};
 
     use super::*;
-    use crate::ports::authz::{Action, EffectivePermissions};
+    use crate::ports::authz::{Action, EffectivePermissions, UserExamRef};
+    use crate::ports::devices::StudentAccount;
     use crate::ports::exams::{
         Exam, ExamBody, ExamPortError, ExamQuery, ExamSaved, ExamScope, NewExam,
     };
@@ -333,6 +338,11 @@ mod tests {
     const STUDENT_USER: UserId = UserId::from_uuid(Uuid::from_u128(6));
     const CLASS: ClassId = ClassId::from_uuid(Uuid::from_u128(7));
     const KEY: Uuid = Uuid::from_u128(8);
+    const SITTING: UserExamRef = UserExamRef {
+        id: EXAM.as_uuid(),
+        session_slot_id: Some(Uuid::from_u128(20)),
+        room_id: Some(Uuid::from_u128(21)),
+    };
 
     fn who() -> Principal {
         Principal {
@@ -500,8 +510,12 @@ mod tests {
             &self,
             _: TenantId,
             student: StudentId,
-        ) -> Result<Option<(UserId, ClassId)>, DevicePortError> {
-            Ok((student == STUDENT).then_some((STUDENT_USER, CLASS)))
+        ) -> Result<Option<StudentAccount>, DevicePortError> {
+            Ok((student == STUDENT).then_some(StudentAccount {
+                user: STUDENT_USER,
+                class: CLASS,
+                exam: Some(SITTING),
+            }))
         }
     }
 
@@ -732,6 +746,7 @@ mod tests {
                 Target::User(UserRef {
                     id: STUDENT_USER,
                     class_id: Some(CLASS.as_uuid()),
+                    exam: Some(SITTING),
                 })
             )]
         );

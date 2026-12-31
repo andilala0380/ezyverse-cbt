@@ -447,7 +447,17 @@ async fn batasan_dan_mode_kebijakan() {
         .iter()
         .filter_map(|item| item["id"].as_str())
         .collect();
-    assert_eq!(ids, ["ABAC-02", "ABAC-03", "ABAC-04", "BASE", TEST_POLICY]);
+    assert_eq!(
+        ids,
+        [
+            "ABAC-02",
+            "ABAC-03",
+            "ABAC-04",
+            "ABAC-05",
+            "BASE",
+            TEST_POLICY
+        ]
+    );
 
     let changed = call(
         &env,

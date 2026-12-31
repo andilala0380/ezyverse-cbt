@@ -1519,12 +1519,15 @@ async fn katalog_batasan_dan_kebijakan() {
     .expect("kebijakan");
     let policies = catalog.policies(A).await.expect("kebijakan");
     let ids: Vec<&str> = policies.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["ABAC-02", "ABAC-03", "ABAC-04", "BASE"]);
-    assert!(
-        policies
-            .iter()
-            .all(|p| p.locked && p.mode == PolicyMode::Enforce)
-    );
+    assert_eq!(ids, ["ABAC-02", "ABAC-03", "ABAC-04", "ABAC-05", "BASE"]);
+    for policy in &policies {
+        let expected = if policy.id == "ABAC-05" {
+            (false, PolicyMode::Shadow)
+        } else {
+            (true, PolicyMode::Enforce)
+        };
+        assert_eq!((policy.locked, policy.mode), expected, "{}", policy.id);
+    }
     assert_eq!(policies[0].params.get("batas"), Some(&serde_json::json!(3)));
     assert!(policies[3].params.is_empty());
 }

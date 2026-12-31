@@ -36,6 +36,10 @@ pub const POLICY_FILES: &[(&str, &str)] = &[
         "abac/04-impersonation.cedar",
         include_str!("../../../../policies/abac/04-impersonation.cedar"),
     ),
+    (
+        "abac/05-proctor-scope.cedar",
+        include_str!("../../../../policies/abac/05-proctor-scope.cedar"),
+    ),
 ];
 
 /// `policies/schema.cedarschema`.
@@ -419,6 +423,7 @@ mod tests {
                 ("ABAC-02", Enforce, Enforce, true, 0),
                 ("ABAC-03", Enforce, Enforce, true, 0),
                 ("ABAC-04", Enforce, Enforce, true, 0),
+                ("ABAC-05", Shadow, Shadow, false, 0),
                 ("BASE", Enforce, Enforce, true, 0),
                 ("UJI-01", Shadow, Off, false, 1),
             ]
@@ -495,7 +500,16 @@ mod tests {
             ids(&bawaan.enforce),
             ["ABAC-02", "ABAC-03", "ABAC-04", "BASE"]
         );
-        assert!(bawaan.shadow.is_none());
+        assert_eq!(
+            bawaan.shadow.as_ref().map(ids),
+            Some(
+                ["ABAC-02", "ABAC-03", "ABAC-04", "ABAC-05", "BASE"]
+                    .map(String::from)
+                    .into()
+            )
+        );
+        let off = HashMap::from([("ABAC-05".to_owned(), PolicyMode::Off)]);
+        assert!(library.compose(&off).unwrap().shadow.is_none());
 
         let overrides = HashMap::from([
             ("TEST-SHADOW".to_owned(), PolicyMode::Shadow),

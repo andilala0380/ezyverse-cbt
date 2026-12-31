@@ -172,7 +172,11 @@ impl<R: AccessReview, A: Authorizer> ReviewAccess<R, A> {
                 if !self.review.user_exists(who.tenant, id).await? {
                     return Err(invalid(&["resource"]));
                 }
-                Target::User(UserRef { id, class_id: None })
+                Target::User(UserRef {
+                    id,
+                    class_id: None,
+                    exam: None,
+                })
             }
         };
         let resource = Resource {
@@ -558,7 +562,8 @@ mod tests {
             resource.target,
             Target::User(UserRef {
                 id: ADMIN,
-                class_id: None
+                class_id: None,
+                exam: None,
             })
         );
     }

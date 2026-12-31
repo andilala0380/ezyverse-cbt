@@ -4,9 +4,10 @@
 use std::collections::{BTreeSet, HashMap};
 
 use application::ports::audit::AuditEntry;
+use application::ports::authz::UserExamRef;
 use application::ports::devices::{
     DecideOutcome, Decided, Decision, DevicePortError, DeviceRequestQuery, DeviceRequestRow,
-    DeviceRequestStore,
+    DeviceRequestStore, StudentAccount,
 };
 use application::ports::job_runs::{IdempotentRequest, Replay};
 use domain::device::{
@@ -23,6 +24,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
+use super::devices::login_exam;
 use super::{PgTenantUnitOfWork, idempotency};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> DevicePortError {
@@ -263,10 +265,10 @@ impl DeviceRequestStore for PgDeviceRequests {
         &self,
         tenant: TenantId,
         student: StudentId,
-    ) -> Result<Option<(UserId, ClassId)>, DevicePortError> {
+    ) -> Result<Option<StudentAccount>, DevicePortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let row = sqlx::query!(
-            "SELECT user_id, class_id FROM students
+            "SELECT user_id, class_id, session_slot_id, room_id FROM students
               WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
             tenant.as_uuid(),
             student.as_uuid()
@@ -274,12 +276,19 @@ impl DeviceRequestStore for PgDeviceRequests {
         .fetch_optional(tx.conn())
         .await
         .map_err(port)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let exam = login_exam(&mut tx, student).await.map_err(port)?;
         tx.commit().await.map_err(port)?;
-        Ok(row.map(|row| {
-            (
-                UserId::from_uuid(row.user_id),
-                ClassId::from_uuid(row.class_id),
-            )
+        Ok(Some(StudentAccount {
+            user: UserId::from_uuid(row.user_id),
+            class: ClassId::from_uuid(row.class_id),
+            exam: exam.map(|exam| UserExamRef {
+                id: exam.id.as_uuid(),
+                session_slot_id: row.session_slot_id,
+                room_id: row.room_id,
+            }),
         }))
     }
 }
