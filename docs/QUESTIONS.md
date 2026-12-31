@@ -1937,7 +1937,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **Seperti v1.6:** `violation` dilengkapi seperti (a), tetapi kartu permintaan izin bertahan sampai ditutup sendiri dan pelanggaran tidak berbunyi. Perubahannya paling kecil, tetapi tidak memenuhi "sampai ditangani" dan "bunyi terdengar sekali".
 - Jawaban: (a), dengan ADR karena mengubah isi `violation` dan penerima `decided` — pemilik produk, 2026-12-31.
 
-## Q-175 · OPEN · 2026-12-31
+## Q-175 · ANSWERED · 2026-12-31
 - Tugas: F2-08.1; memengaruhi F2-08.2 (halaman Laporan Pelanggaran dan ekspor Excel) dan F2-09.3 (cakupan penugasan)
 - Dokumen: PRD AUD-01 (satu linimasa untuk enam jenis kejadian; filter jenis, kelas, peserta), AC-03 (penanda `resolved_at/by` dan `unblocked_at/by`), PRC-12, 9 (dua rute: `/violations` dan `/focus-indicators`, izin `violations:view`; paginasi cursor); TASKLIST F2-08.1 (paginasi cursor tetap urut lintas jenis); Q-157 (permintaan perangkat menjadi catatan di Laporan Pelanggaran), Q-166 (tambahan waktu dicatat satu baris per sesi)
 - Pertanyaan: (1) Linimasanya satu, tetapi rutenya dua. Apa isi masing-masing? (2) Tambahan waktu untuk semua peserta dicatat satu baris per sesi, tanpa siswa dan kelas. Bagaimana baris itu tampil, dan apakah ikut muncul saat disaring menurut kelas atau peserta? (3) Buka Blokir, Buka Kembali, dan Keluarkan tidak termasuk enam jenis di AUD-01. Apakah tampil sebagai baris sendiri? (4) Urutannya dari yang terlama atau yang terbaru?
@@ -1952,4 +1952,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi Buka Blokir, Buka Kembali, dan Keluarkan juga tampil sebagai baris sendiri dengan pelakunya. Laporannya lebih lengkap, tetapi melampaui AUD-01 sehingga butuh ADR.
   - (c) **Seperti v1.6:** `/violations` tanpa indikasi fokus, `/focus-indicators` terpisah, dan browser yang menggabungkan. Halaman harus memuat kedua daftar sampai habis sebelum dapat mengurutkannya, sehingga kriteria "cursor tetap urut lintas jenis" hanya terpenuhi di masing-masing rute.
 - Catatan: di semua opsi, izinnya `violations:view` pada ujiannya, dan pelaku ditulis `staff` beserta namanya atau `system`. Alamat IP perangkat tidak disertakan, karena laporan ini juga dapat dibuka Guru; panel perangkat (`devices:decide`) tetap menampilkannya.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2026-12-31.
