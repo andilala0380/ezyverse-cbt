@@ -1953,3 +1953,17 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **Seperti v1.6:** `/violations` tanpa indikasi fokus, `/focus-indicators` terpisah, dan browser yang menggabungkan. Halaman harus memuat kedua daftar sampai habis sebelum dapat mengurutkannya, sehingga kriteria "cursor tetap urut lintas jenis" hanya terpenuhi di masing-masing rute.
 - Catatan: di semua opsi, izinnya `violations:view` pada ujiannya, dan pelaku ditulis `staff` beserta namanya atau `system`. Alamat IP perangkat tidak disertakan, karena laporan ini juga dapat dibuka Guru; panel perangkat (`devices:decide`) tetap menampilkannya.
 - Jawaban: (a) — pemilik produk, 2026-12-31.
+
+## Q-176 · OPEN · 2026-12-31
+- Tugas: F2-08.2; memengaruhi F3-01 (ekspor Excel daftar nilai)
+- Dokumen: PRD AUD-01 (ekspor Excel, tanpa menyebut izinnya), AUD-02 (ekspor data dicatat di audit), 3.2 (`exports:create` izin sensitif: "setiap pemakaian tercatat di audit"), ABAC-04 (ekspor ditolak saat impersonasi), 4 (Excel ditulis dengan `rust_xlsxwriter`), 9 (rute ekspor laporan tidak ada; operasi panjang menjawab `202` + `job_id`); katalog izin; TASKLIST F2-08.2 (isi Excel sama dengan daftar setelah difilter); Q-156 (ekspor Word paket soal disusun browser tanpa `exports:create` dan tanpa audit)
+- Pertanyaan: (1) Excel disusun di server atau di browser, dan dengan izin apa? (2) Apakah berkasnya hanya berisi daftar kejadian, atau juga lembar rekap per siswa seperti v1.6?
+- Fakta: `violations:view` dipegang Pengawas, Proktor, Guru, dan peran di atasnya, sedangkan `exports:create` tidak dipegang Pengawas dan Proktor. Ekspor yang disusun browser tidak dapat dicatat atau ditolak server. Frontend belum punya pustaka Excel; server sudah memakai `rust_xlsxwriter`.
+- Fakta v1.6: browser yang menyusun, siapa pun yang dapat membuka laporan dapat mengekspor, dan tidak dicatat. Berkasnya berisi dua lembar: *Rekap Siswa* (jumlah pelanggaran, teguran, tambahan waktu, dan seterusnya per siswa) dan *Detail Kejadian*.
+- Dampak bila salah: data pelanggaran siswa keluar tanpa jejak, atau dapat diekspor staf platform yang sedang impersonasi; atau pengawas yang biasa mencetak laporan di v1.6 tidak lagi bisa melakukannya.
+- Opsi yang terlihat:
+  - (a) **Server, dengan `exports:create`.** Rute baru `POST /admin/exams/{id}/violations/export` menerima saringan yang sama dengan daftarnya dan langsung menjawab berkas `.xlsx`, tanpa job. Setiap ekspor dicatat di audit beserta pelaku, ujian, dan saringannya, dan ditolak saat impersonasi. Pengawas dan Proktor tetap dapat membuka laporannya, tetapi tidak melihat tombol ekspor. Isinya satu lembar: baris dan urutan yang sama dengan daftar.
+  - (b) **Server, dengan `violations:view`.** Seperti (a), termasuk audit dan penolakan saat impersonasi, tetapi semua yang dapat membuka laporan dapat mengekspornya, seperti v1.6.
+  - (c) **Browser, dengan `violations:view`**, seperti v1.6 dan Q-156. Tanpa rute baru, tetapi ekspornya tidak tercatat dan tetap bisa dilakukan saat impersonasi, sehingga menyimpang dari AUD-02 dan ABAC-04.
+  - Lembar *Rekap Siswa* dapat ditambahkan pada (a) dan (b), dihitung dari kejadian yang lolos saringan.
+- Jawaban: (diisi pemilik produk)
