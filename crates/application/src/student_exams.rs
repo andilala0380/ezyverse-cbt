@@ -632,6 +632,10 @@ where
                     kind: report.kind,
                     strikes: receipt.strikes,
                     strike_limit: receipt.strike_limit,
+                    blocked: receipt.status == ParticipantStatus::Diblokir,
+                    student_name: exam.student_name.clone(),
+                    class_name: exam.class_name.clone(),
+                    exam_title: exam.title.clone(),
                 };
                 self.events.publish(who.tenant, &event).await;
             }
@@ -735,6 +739,7 @@ mod tests {
             id: EXAM,
             student: STUDENT,
             student_name: "Siswa Sintetis".to_owned(),
+            class_name: "X-1".to_owned(),
             student_photo: Some(PHOTO),
             title: "PAS Matematika".to_owned(),
             subject_id: SubjectId::from_uuid(Uuid::from_u128(8)),
@@ -1100,9 +1105,16 @@ mod tests {
             published.iter().map(Event::topic).collect::<Vec<_>>(),
             vec![format!("exam:{EXAM}:staff"), "staff".to_owned()]
         );
-        assert_eq!(published[0].kind(), "violation");
-        assert_eq!(published[0].data()["strikes"], 2);
-        assert_eq!(published[0].data()["type"], "tab_hidden");
+        for event in published.iter() {
+            assert_eq!(event.kind(), "violation");
+            let data = event.data();
+            assert_eq!(data["strikes"], 2);
+            assert_eq!(data["type"], "tab_hidden");
+            assert_eq!(data["blocked"], false);
+            assert_eq!(data["student_name"], "Siswa Sintetis");
+            assert_eq!(data["class_name"], "X-1");
+            assert_eq!(data["exam_title"], "PAS Matematika");
+        }
         assert_eq!(
             *fake.authorized.lock().unwrap(),
             vec![("exams:take", Some(GURU))]
@@ -1125,6 +1137,7 @@ mod tests {
         assert_eq!(receipt.status, ParticipantStatus::Diblokir);
         let published = fake.published.lock().unwrap();
         assert_eq!(published.len(), 3);
+        assert_eq!(published[1].data()["blocked"], true);
         assert_eq!(
             published[2],
             Event::ParticipantStatus {

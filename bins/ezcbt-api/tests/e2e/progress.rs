@@ -109,6 +109,12 @@ async fn progres_sampai_ke_pengawas_tanpa_menaikkan_seq() {
         let event = staff.recv().await.json();
         if event["topic"] == topic {
             assert_eq!(event["type"], "violation");
+            // Cukup untuk kartu di halaman staf mana pun (ADR-0033).
+            let data = &event["data"];
+            assert_eq!(data["student_name"], "Siswa Sintetis");
+            assert_eq!(data["class_name"], "X-1");
+            assert_eq!(data["exam_title"], "PSAT perangkat");
+            assert_eq!(data["blocked"], false);
             assert_eq!(event["seq"], seq.unwrap_or_default() + 1);
             break;
         }

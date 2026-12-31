@@ -118,6 +118,12 @@ pub enum Event {
         kind: ViolationKind,
         strikes: i64,
         strike_limit: i64,
+        /// Pelanggaran ini memblokir siswa.
+        blocked: bool,
+        /// Nama ikut dikirim karena kartunya tampil di semua halaman staf (ADR-0033).
+        student_name: String,
+        class_name: String,
+        exam_title: String,
     },
     /// Indikasi fokus tercatat untuk staf ujian (PRD 7.3; Q-134).
     FocusIndicator {
@@ -132,9 +138,13 @@ pub enum Event {
         exam: Option<ExamId>,
         notice: DeviceNotice,
     },
-    /// Permintaan perangkat di `exam` diputuskan (ADR-0022): layar pengawas ujian itu memuat ulang
-    /// daftarnya. Tidak dikirim ke kanal staf tenant, sehingga lonceng tidak berbunyi.
-    DeviceDecided { exam: ExamId },
+    /// Permintaan perangkat `students` di `exam` diputuskan (ADR-0022, ADR-0033), dikirim sekali per
+    /// penerima: layar pengawas ujian itu memuat ulang daftarnya, kartu staf lain menghapus barisnya.
+    DeviceDecided {
+        audience: StaffAudience,
+        exam: ExamId,
+        students: Vec<StudentId>,
+    },
     /// Teguran pengawas untuk siswa `user` (PRC-03, STU-11; ADR-0028).
     ProctorWarning {
         user: UserId,
@@ -254,12 +264,20 @@ impl Event {
             | Self::Device {
                 exam: Some(exam), ..
             }
-            | Self::DeviceDecided { exam } => format!("exam:{exam}:staff"),
+            | Self::DeviceDecided {
+                audience: StaffAudience::ExamStaff,
+                exam,
+                ..
+            } => format!("exam:{exam}:staff"),
             Self::Violation {
                 audience: StaffAudience::Staff,
                 ..
             }
             | Self::AutoSubmitted {
+                audience: StaffAudience::Staff,
+                ..
+            }
+            | Self::DeviceDecided {
                 audience: StaffAudience::Staff,
                 ..
             }
@@ -316,6 +334,10 @@ impl Event {
                 kind,
                 strikes,
                 strike_limit,
+                blocked,
+                student_name,
+                class_name,
+                exam_title,
                 ..
             } => json!({
                 "exam_id": exam.to_string(),
@@ -324,6 +346,10 @@ impl Event {
                 "type": kind.as_str(),
                 "strikes": strikes,
                 "strike_limit": strike_limit,
+                "blocked": blocked,
+                "student_name": student_name,
+                "class_name": class_name,
+                "exam_title": exam_title,
             }),
             Self::FocusIndicator {
                 exam,
@@ -348,9 +374,10 @@ impl Event {
                 "device_label": notice.device_label,
                 "previous_device_label": notice.previous_device_label,
             }),
-            Self::DeviceDecided { exam } => json!({
+            Self::DeviceDecided { exam, students, .. } => json!({
                 "kind": DeviceEventKind::Decided.as_str(),
                 "exam_id": exam.to_string(),
+                "student_ids": students.iter().map(ToString::to_string).collect::<Vec<_>>(),
             }),
             Self::ProctorWarning {
                 exam,

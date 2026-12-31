@@ -1,0 +1,44 @@
+{
+  "announce_many": "{total} notifikasi baru. Terbaru: {latest}",
+  "close_all": "Tutup semua",
+  "close_name": "Tutup notifikasi {name}",
+  "device": {
+    "announce": "{name}: {kind}.",
+    "end_description": "Perangkat lain yang masih memakai akun {name} akan dikeluarkan, lalu siswa dapat masuk di perangkat yang dipegangnya. Jawaban yang sudah tersimpan tetap ada.",
+    "end_session": "Keluarkan sesi lama",
+    "end_session_name": "Keluarkan sesi lama {name}",
+    "end_title": "Keluarkan sesi lama {name}?",
+    "ended": "Sesi lama diakhiri. Siswa dapat masuk kembali.",
+    "enter": "Masuk dari {to}",
+    "kind": {
+      "account_in_use": "Login ditolak: akun sedang dipakai di perangkat lain",
+      "approval_requested": "Minta izin pindah perangkat",
+      "reset_requested": "Minta reset login",
+      "switched": "Pindah perangkat"
+    },
+    "move": "Dari {from} ke {to}",
+    "title": "Perangkat siswa ({total})"
+  },
+  "open_monitoring": "Buka Live Monitoring",
+  "system": {
+    "announce": "Tindakan Sistem: {total} ujian dikumpulkan otomatis di {title}.",
+    "auto_submit": "{total} ujian dikumpulkan otomatis.",
+    "title": "Tindakan Sistem"
+  },
+  "title": "Kartu notifikasi",
+  "violation": {
+    "announce": "{name}: {type}.",
+    "announce_blocked": "{name} diblokir: {type}.",
+    "blocked": "Ujian diblokir.",
+    "count": "ke-{strike} dari maks. {limit}",
+    "more": "+{total} lainnya",
+    "title": "Pelanggaran",
+    "total": "{total} pelanggaran",
+    "type": {
+      "fullscreen_exit": "Keluar dari layar penuh",
+      "tab_hidden": "Berpindah tab atau aplikasi",
+      "window_blur": "Meninggalkan jendela ujian"
+    },
+    "unblock": "Buka blokir di Live Monitoring"
+  }
+}

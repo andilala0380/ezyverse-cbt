@@ -81,7 +81,11 @@ pub struct Decided {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecideOutcome {
-    Decided(Decided),
+    Decided {
+        decided: Decided,
+        /// Siswa yang permintaannya diproses, tanpa ganda.
+        students: Vec<StudentId>,
+    },
     /// Kunci yang sama sudah diproses; tidak ada yang berubah.
     Replayed(Decided),
     KeyConflict,

@@ -1,7 +1,7 @@
 //! Permintaan perangkat di sisi pengawas (PRD PRC-09, AUTH-04..07; Q-158 opsi a, ADR-0022) lewat
 //! [`TenantTx`](super::TenantTx). Pembuatan dan pemakaiannya saat login ada di `devices.rs`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use application::ports::audit::AuditEntry;
 use application::ports::devices::{
@@ -164,7 +164,7 @@ impl DeviceRequestStore for PgDeviceRequests {
         // Keputusan lain atas permintaan yang sama menunggu di sini. Urut ID agar dua aksi massal
         // tidak saling mengunci.
         let locked = sqlx::query!(
-            r#"SELECT id, status, requested_at, clock_timestamp() AS "now!"
+            r#"SELECT id, student_id, status, requested_at, clock_timestamp() AS "now!"
                  FROM device_change_requests
                 WHERE tenant_id = $1 AND exam_id = $2 AND id = ANY($3)
                 ORDER BY id
@@ -187,9 +187,13 @@ impl DeviceRequestStore for PgDeviceRequests {
 
         let alone = decision.requests.len() == 1;
         let mut verdicts = HashMap::with_capacity(locked.len());
+        let mut students = BTreeSet::new();
         for row in locked {
             let status = DeviceRequestStatus::parse(&row.status).map_err(port)?;
             let verdict = decidable(status, row.requested_at, row.now, decision.approve, alone);
+            if verdict.is_ok() {
+                students.insert(row.student_id);
+            }
             verdicts.insert(row.id, verdict);
         }
         let mut decided = Decided::default();
@@ -249,7 +253,10 @@ impl DeviceRequestStore for PgDeviceRequests {
             };
         }
         tx.commit().await.map_err(port)?;
-        Ok(DecideOutcome::Decided(decided))
+        Ok(DecideOutcome::Decided {
+            decided,
+            students: students.into_iter().map(StudentId::from_uuid).collect(),
+        })
     }
 
     async fn student_account(

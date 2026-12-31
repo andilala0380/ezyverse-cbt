@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use application::exam_channels::ExamChannels;
 use application::ports::authz::{Action, Authorizer, EffectivePermissions, Principal, Resource};
-use application::ports::realtime::{Event, EventPublisher as _};
+use application::ports::realtime::{Event, EventPublisher as _, StaffAudience};
 use application::realtime::ConnCtx;
 use axum::http::{Method, StatusCode};
 use domain::exam::ExamId;
@@ -43,8 +43,13 @@ impl Room {
     /// Event staf ujian ini.
     async fn announce(&self) {
         let exam = ExamId::from_uuid(Uuid::parse_str(&self.exam).expect("uuid"));
+        let event = Event::DeviceDecided {
+            audience: StaffAudience::ExamStaff,
+            exam,
+            students: Vec::new(),
+        };
         DragonflyPublisher::new(self.env().redis.clone())
-            .publish(tenant(A), &Event::DeviceDecided { exam })
+            .publish(tenant(A), &event)
             .await;
     }
 }

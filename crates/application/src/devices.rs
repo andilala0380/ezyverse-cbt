@@ -33,7 +33,7 @@ use crate::ports::devices::{
 };
 use crate::ports::exams::ExamStore;
 use crate::ports::job_runs::IdempotentRequest;
-use crate::ports::realtime::{Event, EventPublisher};
+use crate::ports::realtime::{Event, EventPublisher, StaffAudience};
 use crate::ports::students::StudentSessions;
 use crate::upload_job::request_hash;
 
@@ -256,11 +256,16 @@ where
             .decide(who.tenant, &decision, &request, &entry)
             .await?
         {
-            DecideOutcome::Decided(decided) => {
+            DecideOutcome::Decided { decided, students } => {
                 if !decided.processed.is_empty() {
-                    self.publisher
-                        .publish(who.tenant, &Event::DeviceDecided { exam })
-                        .await;
+                    for audience in [StaffAudience::ExamStaff, StaffAudience::Staff] {
+                        let event = Event::DeviceDecided {
+                            audience,
+                            exam,
+                            students: students.clone(),
+                        };
+                        self.publisher.publish(who.tenant, &event).await;
+                    }
                 }
                 Ok(decided)
             }
@@ -479,12 +484,16 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((decision.clone(), request.clone(), audit.clone()));
-            Ok(self.outcome.clone().unwrap_or_else(|| {
-                DecideOutcome::Decided(Decided {
-                    processed: decision.requests.clone(),
-                    skipped: Vec::new(),
-                })
-            }))
+            Ok(self
+                .outcome
+                .clone()
+                .unwrap_or_else(|| DecideOutcome::Decided {
+                    decided: Decided {
+                        processed: decision.requests.clone(),
+                        skipped: Vec::new(),
+                    },
+                    students: vec![STUDENT],
+                }))
         }
 
         async fn student_account(
@@ -607,7 +616,13 @@ mod tests {
         }
         assert_eq!(
             *fake.published.lock().unwrap(),
-            vec![Event::DeviceDecided { exam: EXAM }]
+            [StaffAudience::ExamStaff, StaffAudience::Staff].map(|audience| {
+                Event::DeviceDecided {
+                    audience,
+                    exam: EXAM,
+                    students: vec![STUDENT],
+                }
+            })
         );
     }
 
@@ -622,7 +637,10 @@ mod tests {
             skipped: Vec::new(),
         };
         for outcome in [
-            DecideOutcome::Decided(skipped),
+            DecideOutcome::Decided {
+                decided: skipped,
+                students: Vec::new(),
+            },
             DecideOutcome::Replayed(replayed),
         ] {
             let fake = Fake {

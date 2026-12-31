@@ -3,6 +3,7 @@ import enAccess from "./en/access.json";
 import enExams from "./en/exams.json";
 import enMaster from "./en/master.json";
 import enMonitoring from "./en/monitoring.json";
+import enNotices from "./en/notices.json";
 import enQuestionBank from "./en/question_bank.json";
 import enSettings from "./en/settings.json";
 import enStaff from "./en/staff.json";
@@ -12,6 +13,7 @@ import idAccess from "./id/access.json";
 import idExams from "./id/exams.json";
 import idMaster from "./id/master.json";
 import idMonitoring from "./id/monitoring.json";
+import idNotices from "./id/notices.json";
 import idQuestionBank from "./id/question_bank.json";
 import idSettings from "./id/settings.json";
 import idStaff from "./id/staff.json";
@@ -25,6 +27,7 @@ const RESOURCES = {
     exams: enExams,
     master: enMaster,
     monitoring: enMonitoring,
+    notices: enNotices,
     question_bank: enQuestionBank,
     settings: enSettings,
     staff: enStaff,
@@ -36,6 +39,7 @@ const RESOURCES = {
     exams: idExams,
     master: idMaster,
     monitoring: idMonitoring,
+    notices: idNotices,
     question_bank: idQuestionBank,
     settings: idSettings,
     staff: idStaff,
