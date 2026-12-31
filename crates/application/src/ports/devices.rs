@@ -11,6 +11,7 @@ use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
 use super::audit::AuditEntry;
+use super::authz::UserExamRef;
 use super::job_runs::IdempotentRequest;
 
 /// Galat adapter; isinya hanya untuk log.
@@ -91,6 +92,15 @@ pub enum DecideOutcome {
     KeyConflict,
 }
 
+/// Akun siswa beserta cakupan pengawasannya.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StudentAccount {
+    pub user: UserId,
+    pub class: ClassId,
+    /// Ujian yang sedang dikerjakan; bila tidak ada, ujian hari itu yang belum berakhir (Q-157).
+    pub exam: Option<UserExamRef>,
+}
+
 pub trait DeviceRequestStore: Send + Sync {
     /// Permintaan `exam`, urut [`DeviceRequestKey`], paling banyak `query.fetch` baris.
     fn list(
@@ -111,10 +121,10 @@ pub trait DeviceRequestStore: Send + Sync {
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<DecideOutcome, DevicePortError>> + Send;
 
-    /// Akun dan kelas siswa yang belum dihapus.
+    /// Akun siswa yang belum dihapus.
     fn student_account(
         &self,
         tenant: TenantId,
         student: StudentId,
-    ) -> impl Future<Output = Result<Option<(UserId, ClassId)>, DevicePortError>> + Send;
+    ) -> impl Future<Output = Result<Option<StudentAccount>, DevicePortError>> + Send;
 }

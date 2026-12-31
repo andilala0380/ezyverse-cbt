@@ -79,7 +79,7 @@ pub(super) async fn login_devices(
 /// Ujian yang sedang dikerjakan `student`; bila tidak ada, ujian hari itu yang belum berakhir dan
 /// paling awal (Q-157). "Hari itu" memakai zona waktu tenant. Siapa peserta sama dengan
 /// `GET /student/exams` (Q-131).
-async fn login_exam(
+pub(super) async fn login_exam(
     tx: &mut TenantTx<'_>,
     student: StudentId,
 ) -> Result<Option<LoginExam>, PortError> {
