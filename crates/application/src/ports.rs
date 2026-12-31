@@ -13,6 +13,7 @@ pub mod jobs;
 pub mod logins;
 pub mod master;
 pub mod monitoring;
+pub mod notifications;
 pub mod participants;
 pub mod passages;
 pub mod platform;

@@ -9,5 +9,6 @@ pub mod import_staff;
 pub mod import_students;
 pub mod partition;
 pub mod presence_sweep;
+pub mod retention;
 pub mod runner;
 pub mod scheduler;

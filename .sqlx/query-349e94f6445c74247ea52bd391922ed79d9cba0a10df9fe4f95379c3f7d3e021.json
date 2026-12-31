@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notification_reads (tenant_id, user_id, read_through)\n             SELECT n.tenant_id, $2, n.id\n               FROM notifications n\n              WHERE n.tenant_id = $1 AND n.id = $3\n             ON CONFLICT (tenant_id, user_id) DO UPDATE\n                SET read_through = GREATEST(notification_reads.read_through, EXCLUDED.read_through)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "349e94f6445c74247ea52bd391922ed79d9cba0a10df9fe4f95379c3f7d3e021"
+}

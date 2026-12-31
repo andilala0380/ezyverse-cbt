@@ -19,7 +19,7 @@ use infrastructure::dragonfly::{
 use infrastructure::observability::{self, ObservabilityConfig};
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    PgAuthzEpochs, PgCardCredentials, PgExpiredExams, PgJobQueue, PgLoginRosters,
+    PgAuthzEpochs, PgCardCredentials, PgExpiredExams, PgJobQueue, PgLoginRosters, PgNotifications,
     PgPartitionMaintenance, PgQuestions, PgStaff, PgStudents, PgTenantJobs, connect_pool,
 };
 use infrastructure::s3::S3Storage;
@@ -33,6 +33,7 @@ use worker::import_staff::ImportStaffJob;
 use worker::import_students::ImportStudentsJob;
 use worker::partition::PartitionMaintenanceJob;
 use worker::presence_sweep;
+use worker::retention::RetentionPurgeJob;
 use worker::runner::{JobHandler, Runner, RunnerSettings};
 
 fn main() -> ExitCode {
@@ -152,9 +153,10 @@ async fn run(config: WorkerConfig) -> anyhow::Result<()> {
             DragonflyPublisher::new(dragonfly.clone()),
         )),
         Arc::new(AutoSubmitJob::new(
-            PgExpiredExams::new(app_pool),
+            PgExpiredExams::new(app_pool.clone()),
             DragonflyPublisher::new(dragonfly),
         )),
+        Arc::new(RetentionPurgeJob::new(PgNotifications::new(app_pool))),
         Arc::new(ImportStudentsJob::new(import_students)),
         Arc::new(ImportStaffJob::new(import_staff)),
         Arc::new(ImportPhotosJob::new(import_photos)),

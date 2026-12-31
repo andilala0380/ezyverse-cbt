@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications\n              WHERE tenant_id = $1\n                AND id IN (SELECT id FROM notifications\n                            WHERE tenant_id = $1\n                              AND created_at < now() - make_interval(hours => $2)\n                            ORDER BY created_at\n                            LIMIT $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a12084a67e810236628e2d83e090d838b7002793d3b9527ea7aae5368525140"
+}
