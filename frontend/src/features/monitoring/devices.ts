@@ -1,5 +1,4 @@
-// Permintaan perangkat siswa (PRD PRC-09, AUTH-04..06; Q-158): pencarian, batas 15 menit, dan jeda
-// pemuatan ulang.
+// Permintaan perangkat siswa (PRD PRC-09, AUTH-04..06; Q-158): pencarian, dan batas 15 menit.
 import { z } from "zod";
 
 import { REASON_MAX } from "./actions";
@@ -33,23 +32,3 @@ export const rejectSchema = z.object({
     .trim()
     .refine((text) => [...text].length <= REASON_MAX, "invalid"),
 });
-
-/**
- * `run` paling sering sekali per `gap` dan tidak pernah tumpang tindih. Permintaan yang datang saat
- * `run` berjalan memicu satu `run` lagi sesudahnya, sehingga perubahan terakhir tidak terlewat.
- */
-export function coalesced(run: () => Promise<unknown>, gap: number): () => void {
-  let busy = false;
-  let wanted = false;
-  const start = () => {
-    wanted = busy;
-    if (busy) return;
-    busy = true;
-    const rest = new Promise((resolve) => setTimeout(resolve, gap));
-    void Promise.allSettled([run(), rest]).then(() => {
-      busy = false;
-      if (wanted) start();
-    });
-  };
-  return start;
-}

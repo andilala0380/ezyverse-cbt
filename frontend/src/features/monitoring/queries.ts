@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 
+import { coalesced } from "@/shared/lib/coalesced";
 import { examStaffTopic, useTopic, type ServerEvent } from "@/shared/lib/realtime";
 
 import {
@@ -11,7 +12,6 @@ import {
   listPendingDevices,
   type DeviceRequest,
 } from "./api";
-import { coalesced } from "./devices";
 import { applyEvent, toRoster, type Roster } from "./roster";
 
 export const monitoringKeys = {
