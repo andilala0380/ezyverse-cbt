@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\"\n                     FROM (SELECT 1 FROM notifications\n                            WHERE tenant_id = $1 AND created_at >= $2 AND id > $3\n                            LIMIT $4) unread",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7a0156ef4c9492abc555854814773407084dfcd6e77b7f6231220d94197af62c"
+}

@@ -12,6 +12,7 @@ use std::time::Duration;
 use domain::audit::{Actor, AuditAction, LoginOutcome};
 use domain::device::{DEVICE_LABEL_MAX_CHARS, DeviceEventKind, DeviceRequestKind, Permit, permit};
 use domain::identity::{SessionId, UserId, UserRole, UserStatus, looks_like_password_hash};
+use domain::notification::Notice;
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
 use shared::error::{AppError, DenyReason, FieldError, UnauthorizedCode};
@@ -22,6 +23,7 @@ use crate::ports::identity::{
     LoginRateLimiter, LoginRecord, NewDeviceRequest, NewSession, PortError, RevocationCache,
     SessionAdmission, SessionRegistry, SessionStore, SessionUpdate, Verified,
 };
+use crate::ports::notifications::{NewNotification, NotificationLog};
 use crate::ports::realtime::{DeviceNotice, Event, EventPublisher};
 
 impl From<PortError> for AppError {
@@ -139,7 +141,7 @@ impl<I, L, S, G, R, P> Login<I, L, S, G, R, P>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
-    S: SessionStore + LoginLogs,
+    S: SessionStore + LoginLogs + NotificationLog,
     G: SessionRegistry,
     R: RevocationCache,
     P: EventPublisher,
@@ -277,6 +279,17 @@ where
                     && (notice.kind != DeviceEventKind::AccountInUse
                         || self.registry.in_use_notice_due(tenant, account.id).await)
                 {
+                    let notification = NewNotification {
+                        exam: notice.exam,
+                        student: Some(notice.student),
+                        participant: notice.participant,
+                        notice: Notice::Device {
+                            kind: notice.kind,
+                            device_label: notice.device_label.clone(),
+                            previous_device_label: notice.previous_device_label.clone(),
+                        },
+                    };
+                    self.sessions.record(tenant, &notification).await;
                     self.notice.device_event(tenant, notice).await;
                 }
                 if let Some(refused) = verdict.refused {
@@ -742,6 +755,8 @@ mod tests {
         marked: Arc<Mutex<Option<Vec<SessionId>>>>,
         answers: Arc<Mutex<Vec<SessionId>>>,
         published: Arc<Mutex<Vec<Event>>>,
+        /// `NotificationLog::record`, beserta jumlah event yang sudah dikirim saat itu.
+        stored: Arc<Mutex<Vec<(usize, NewNotification)>>>,
         /// Sesi yang berhasil dibuat, apa adanya.
         created: Arc<Mutex<Vec<NewSession>>>,
         /// `LoginLogs::record_failure`.
@@ -770,6 +785,7 @@ mod tests {
                 marked: Arc::new(Mutex::new(Some(Vec::new()))),
                 answers: Arc::default(),
                 published: Arc::default(),
+                stored: Arc::default(),
                 created: Arc::default(),
                 login_failures: Arc::default(),
                 devices: Arc::default(),
@@ -947,6 +963,13 @@ mod tests {
     impl LoginLogs for Fake {
         async fn record_failure(&self, _: TenantId, record: &LoginRecord) {
             lock(&self.login_failures).push(record.clone());
+        }
+    }
+
+    impl NotificationLog for Fake {
+        async fn record(&self, _: TenantId, notification: &NewNotification) {
+            let sent = lock(&self.published).len();
+            lock(&self.stored).push((sent, notification.clone()));
         }
     }
 
@@ -1583,6 +1606,27 @@ mod tests {
                 (DeviceEventKind::ResetRequested, None),
             ]
         );
+        // Lonceng mendapat satu notifikasi per kejadian, tersimpan sebelum event-nya dikirim.
+        let stored = |sent, kind| {
+            let notification = NewNotification {
+                exam: Some(EXAM),
+                student: Some(STUDENT),
+                participant: None,
+                notice: Notice::Device {
+                    kind,
+                    device_label: None,
+                    previous_device_label: Some("Chrome · Windows".to_owned()),
+                },
+            };
+            (sent, notification)
+        };
+        assert_eq!(
+            *lock(&fake.stored),
+            [
+                stored(0, DeviceEventKind::AccountInUse),
+                stored(2, DeviceEventKind::ResetRequested)
+            ]
+        );
 
         let without_exam = student(None, None);
         *lock(&without_exam.claim) = Some(Claimed::AccountInUse);
@@ -1604,6 +1648,7 @@ mod tests {
         *lock(&without_exam.notice_due) = false;
         from_b(&without_exam, MANUAL).await;
         assert_eq!(notices(&without_exam).len(), 1);
+        assert_eq!(lock(&without_exam.stored).len(), 1);
     }
 
     #[tokio::test]

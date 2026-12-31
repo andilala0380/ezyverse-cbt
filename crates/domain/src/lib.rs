@@ -59,6 +59,7 @@ pub mod exam_time;
 pub mod identity;
 pub mod master;
 pub mod media;
+pub mod notification;
 pub mod participant;
 pub mod photo_import;
 pub mod platform;

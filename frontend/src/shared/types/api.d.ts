@@ -578,6 +578,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mark_notifications_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/passages": {
         parameters: {
             query?: never;
@@ -2245,6 +2277,14 @@ export interface components {
             valid_from: string;
             valid_until?: string | null;
         };
+        /** @description Body `POST /admin/notifications/read`. Field yang tidak dikirim dianggap kosong. */
+        MarkReadRequest: {
+            /**
+             * @description ID notifikasi terbaru yang sudah tampil; semua sampai notifikasi itu menjadi dibaca.
+             * @default
+             */
+            up_to?: string;
+        };
         /** @description Respons `GET /auth/me` (FE §9, Q-077). */
         MeResponse: {
             impersonation?: components["schemas"]["ImpersonationResponse"] | null;
@@ -2351,6 +2391,67 @@ export interface components {
             participant_id: string;
             /** @description Status sesudah tindakan: `berlangsung`, `selesai`, atau `terjadwal`. */
             status: string;
+        };
+        /** @description Jenis dan isi notifikasi. */
+        NotificationContent: {
+            /** @description Pelanggaran siswa. */
+            data: {
+                /** @description Pelanggaran ini memblokir peserta. */
+                blocked: boolean;
+                /** Format: int64 */
+                strike_limit: number;
+                /** Format: int64 */
+                strikes: number;
+                /** @description `fullscreen_exit`, `tab_hidden`, atau `window_blur`. */
+                type: string;
+            };
+            /** @enum {string} */
+            kind: "violation";
+        } | {
+            /** @description Kejadian perangkat siswa. */
+            data: {
+                device_label?: string | null;
+                /** @description `account_in_use`, `approval_requested`, `reset_requested`, atau `switched`. */
+                kind: string;
+                previous_device_label?: string | null;
+            };
+            /** @enum {string} */
+            kind: "device_event";
+        } | {
+            /** @description *Tindakan Sistem*. */
+            data: {
+                /**
+                 * Format: int32
+                 * @description Peserta yang dikumpulkan otomatis.
+                 */
+                count: number;
+                /** @description `auto_submit`. */
+                kind: string;
+            };
+            /** @enum {string} */
+            kind: "system_notice";
+        };
+        /** @description Isi lonceng, terbaru lebih dulu. */
+        NotificationListResponse: {
+            items: components["schemas"]["NotificationResponse"][];
+            next_cursor?: string | null;
+            /**
+             * Format: int32
+             * @description Belum dibaca, berhenti di 100.
+             */
+            unread: number;
+        };
+        NotificationResponse: components["schemas"]["NotificationContent"] & {
+            class_name?: string | null;
+            /** @description RFC 3339, UTC. */
+            created_at: string;
+            exam_id?: string | null;
+            exam_title?: string | null;
+            id: string;
+            participant_id?: string | null;
+            read: boolean;
+            student_id?: string | null;
+            student_name?: string | null;
         };
         /** @description Satu paket soal. */
         PackageResponse: {
@@ -5112,6 +5213,71 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `questions:create` pada tenant, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_notifications: {
+        parameters: {
+            query?: {
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1 s.d. 200, bawaan 50. */
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notifikasi 30 hari terakhir sejak akun pemanggil dibuat. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa peran staf aktif, `validation_failed`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    mark_notifications_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Ditandai. Penanda tidak pernah mundur; saat impersonasi tidak ada yang berubah. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa peran staf aktif, `not_found`, `validation_failed`. */
             default: {
                 headers: {
                     [name: string]: unknown;

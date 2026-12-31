@@ -318,6 +318,8 @@ mod tests {
                 "login_attempts",
                 "login_logs",
                 "media_assets",
+                "notification_reads",
+                "notifications",
                 "participant_question_orders",
                 "participant_status_history",
                 "passages",

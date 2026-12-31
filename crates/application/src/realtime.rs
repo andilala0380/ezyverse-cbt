@@ -56,7 +56,7 @@ pub fn is_staff(active_roles: &[String]) -> bool {
         .any(|key| key != UserRole::Siswa.as_str())
 }
 
-fn active_keys(roles: SessionRoles) -> Vec<String> {
+pub(crate) fn active_keys(roles: SessionRoles) -> Vec<String> {
     roles
         .roles
         .into_iter()

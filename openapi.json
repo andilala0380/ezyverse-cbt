@@ -2226,6 +2226,99 @@
         ]
       }
     },
+    "/api/v1/admin/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 s.d. 200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notifikasi 30 hari terakhir sejak akun pemanggil dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa peran staf aktif, `validation_failed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/notifications/read": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "mark_notifications_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Ditandai. Penanda tidak pernah mundur; saat impersonasi tidak ada yang berubah."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa peran staf aktif, `not_found`, `validation_failed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/passages": {
       "get": {
         "tags": [
@@ -7572,6 +7665,17 @@
           }
         }
       },
+      "MarkReadRequest": {
+        "type": "object",
+        "description": "Body `POST /admin/notifications/read`. Field yang tidak dikirim dianggap kosong.",
+        "properties": {
+          "up_to": {
+            "type": "string",
+            "description": "ID notifikasi terbaru yang sudah tampil; semua sampai notifikasi itu menjadi dibaca.",
+            "default": ""
+          }
+        }
+      },
       "MeResponse": {
         "type": "object",
         "description": "Respons `GET /auth/me` (FE §9, Q-077).",
@@ -7841,6 +7945,223 @@
             "description": "Status sesudah tindakan: `berlangsung`, `selesai`, atau `terjadwal`."
           }
         }
+      },
+      "NotificationContent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Pelanggaran siswa.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Pelanggaran siswa.",
+                "required": [
+                  "type",
+                  "strikes",
+                  "strike_limit",
+                  "blocked"
+                ],
+                "properties": {
+                  "blocked": {
+                    "type": "boolean",
+                    "description": "Pelanggaran ini memblokir peserta."
+                  },
+                  "strike_limit": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "strikes": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "`fullscreen_exit`, `tab_hidden`, atau `window_blur`."
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "violation"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Kejadian perangkat siswa.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Kejadian perangkat siswa.",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "device_label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "`account_in_use`, `approval_requested`, `reset_requested`, atau `switched`."
+                  },
+                  "previous_device_label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "device_event"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "*Tindakan Sistem*.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "*Tindakan Sistem*.",
+                "required": [
+                  "kind",
+                  "count"
+                ],
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "Peserta yang dikumpulkan otomatis.",
+                    "minimum": 0
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "`auto_submit`."
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "system_notice"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Jenis dan isi notifikasi."
+      },
+      "NotificationListResponse": {
+        "type": "object",
+        "description": "Isi lonceng, terbaru lebih dulu.",
+        "required": [
+          "items",
+          "unread"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Belum dibaca, berhenti di 100.",
+            "minimum": 0
+          }
+        }
+      },
+      "NotificationResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NotificationContent"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "created_at",
+              "read"
+            ],
+            "properties": {
+              "class_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "description": "RFC 3339, UTC."
+              },
+              "exam_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exam_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "participant_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read": {
+                "type": "boolean"
+              },
+              "student_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "student_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
       },
       "PackageResponse": {
         "type": "object",

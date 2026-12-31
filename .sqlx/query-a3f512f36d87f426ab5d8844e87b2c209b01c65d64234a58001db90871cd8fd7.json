@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.created_at,\n                            (SELECT r.read_through FROM notification_reads r\n                              WHERE r.tenant_id = u.tenant_id AND r.user_id = u.id) AS read_through\n                       FROM users u\n                      WHERE u.tenant_id = $1 AND u.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "read_through",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "a3f512f36d87f426ab5d8844e87b2c209b01c65d64234a58001db90871cd8fd7"
+}

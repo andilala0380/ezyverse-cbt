@@ -326,6 +326,14 @@ async fn tiga_worker_mengumpulkan_setiap_peserta_tepat_sekali() {
     .await
     .expect("jejak");
     assert_eq!((participants, history), (2 * half, 2 * half));
+    let noted: i64 = sqlx::query_scalar(
+        "SELECT sum((data->>'count')::bigint)::bigint FROM notifications
+          WHERE kind = 'system_notice' AND data->>'kind' = 'auto_submit' AND exam_id IS NOT NULL",
+    )
+    .fetch_one(&mut su)
+    .await
+    .expect("notifikasi");
+    assert_eq!(noted, 2 * half, "tersimpan untuk lonceng staf");
 
     let events = events.take();
     let mut told: Vec<&str> = events
