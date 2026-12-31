@@ -406,7 +406,7 @@ async fn dua_pengawas_bersamaan_hanya_satu_yang_memutuskan() {
 }
 
 #[tokio::test]
-async fn keputusan_dikabarkan_hanya_ke_staf_ujian() {
+async fn keputusan_dikabarkan_ke_staf_ujian_dan_semua_staf() {
     let room = room().await;
     room.start().await;
     let id = room.asks("hp").await;
@@ -430,7 +430,7 @@ async fn keputusan_dikabarkan_hanya_ke_staf_ujian() {
     room.enters("hp", retry()).await;
 
     let mut events = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..4 {
         let message = tokio::time::timeout(Duration::from_secs(5), messages.recv())
             .await
             .expect("event tiba")
@@ -440,12 +440,15 @@ async fn keputusan_dikabarkan_hanya_ke_staf_ujian() {
         assert_eq!(envelope["type"], "device_event");
         events.push(envelope);
     }
-    assert_eq!(events[0]["topic"], exam_staff.as_str());
-    assert_eq!(
-        events[0]["data"],
-        json!({ "kind": "decided", "exam_id": room.exam })
-    );
-    for event in &events[1..] {
+    let student = room.student_id().await;
+    for (event, topic) in events.iter().zip([exam_staff.as_str(), "staff"]) {
+        assert_eq!(event["topic"], topic);
+        assert_eq!(
+            event["data"],
+            json!({ "kind": "decided", "exam_id": room.exam, "student_ids": [student] })
+        );
+    }
+    for event in &events[2..] {
         assert_eq!(event["data"]["kind"], "switched");
     }
     assert!(messages.try_recv().is_err(), "tidak ada event lain");
@@ -562,10 +565,13 @@ async fn reset_login_sebelum_mulai_dan_batas_ujian_serta_sekolah() {
         .expect("keputusan");
     assert_eq!(
         outcome,
-        DecideOutcome::Decided(Decided {
-            processed: vec![],
-            skipped: vec![(request, DecisionSkip::NotFound)],
-        })
+        DecideOutcome::Decided {
+            decided: Decided {
+                processed: vec![],
+                skipped: vec![(request, DecisionSkip::NotFound)],
+            },
+            students: vec![],
+        }
     );
     assert_eq!(room.list("").await["items"][0]["status"], "pending");
 

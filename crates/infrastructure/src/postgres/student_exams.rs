@@ -60,6 +60,7 @@ impl PgStudentExams {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let rows = sqlx::query!(
             r#"SELECT e.id, s.id AS student_id, s.name AS student_name,
+                      c.class_code,
                       s.photo_asset_id AS "student_photo?", e.title, e.subject_id,
                       sub.name AS subject_name, et.name AS exam_type_name, e.duration_minutes,
                       (SELECT count(*)
@@ -77,6 +78,7 @@ impl PgStudentExams {
                       p.final_score AS "final_score?"
                  FROM students s
                  JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+                 JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id
                  JOIN exam_classes ec ON ec.tenant_id = s.tenant_id AND ec.class_id = s.class_id
                  JOIN exams e ON e.tenant_id = ec.tenant_id AND e.id = ec.exam_id
                  JOIN exam_session_windows w
@@ -108,6 +110,7 @@ impl PgStudentExams {
                     id: ExamId::from_uuid(row.id),
                     student: StudentId::from_uuid(row.student_id),
                     student_name: row.student_name,
+                    class_name: row.class_code,
                     student_photo: row.student_photo.map(MediaAssetId::from_uuid),
                     title: row.title,
                     subject_id: SubjectId::from_uuid(row.subject_id),
