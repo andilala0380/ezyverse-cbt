@@ -1,5 +1,15 @@
 {
   "announce_many": "{total} notifikasi baru. Terbaru: {latest}",
+  "bell": {
+    "empty": "Belum ada notifikasi. Pelanggaran, kejadian perangkat, dan Tindakan Sistem 30 hari terakhir tampil di sini.",
+    "load_failed": "Notifikasi gagal dimuat. {message}",
+    "more": "Muat lagi",
+    "new": "Baru",
+    "open": "Buka notifikasi",
+    "title": "Notifikasi",
+    "unread": "{total} belum dibaca",
+    "unread_many": "Lebih dari 99 belum dibaca"
+  },
   "close_all": "Tutup semua",
   "close_name": "Tutup notifikasi {name}",
   "device": {

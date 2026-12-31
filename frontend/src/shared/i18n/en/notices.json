@@ -1,5 +1,15 @@
 {
   "announce_many": "{total} new notifications. Latest: {latest}",
+  "bell": {
+    "empty": "No notifications yet. Violations, device events, and system actions from the last 30 days appear here.",
+    "load_failed": "Notifications failed to load. {message}",
+    "more": "Load more",
+    "new": "New",
+    "open": "Open notifications",
+    "title": "Notifications",
+    "unread": "{total} unread",
+    "unread_many": "More than 99 unread"
+  },
   "close_all": "Close all",
   "close_name": "Close notification for {name}",
   "device": {
