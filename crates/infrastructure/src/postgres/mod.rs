@@ -36,6 +36,7 @@ pub mod student_exams;
 pub mod students;
 pub mod tenancy;
 pub mod tenant_tx;
+pub mod violation_report;
 
 use std::str::FromStr;
 
@@ -71,6 +72,7 @@ pub use student_exams::PgStudentExams;
 pub use students::{PgCardCredentials, PgStudents};
 pub use tenancy::PgTenantDirectory;
 pub use tenant_tx::{PgTenantUnitOfWork, TenantTx};
+pub use violation_report::PgViolationReport;
 
 /// Galat adapter PostgreSQL (BE §5.4).
 #[derive(Debug, thiserror::Error)]

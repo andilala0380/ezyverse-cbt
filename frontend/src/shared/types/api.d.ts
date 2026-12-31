@@ -409,6 +409,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/focus-indicators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Linimasa yang sama, hanya indikasi fokusnya. */
+        get: operations["list_focus_indicators"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/exams/{id}/participants": {
         parameters: {
             query?: never;
@@ -556,6 +573,26 @@ export interface paths {
         put?: never;
         /** *Peringatkan*: teguran tampil di layar siswa sampai ia menekan *Saya Mengerti* (PRC-03). */
         post: operations["warn_participant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exams/{id}/violations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Linimasa pelanggaran, indikasi fokus, teguran, paksa kumpul, tambahan waktu, dan permintaan
+         *     perangkat satu ujian (AUD-01).
+         */
+        get: operations["list_violations"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3519,6 +3556,107 @@ export interface components {
             /** @description 64 karakter hex, sekali pakai, berlaku 30 detik di host tenant penerbitnya. */
             ticket: string;
         };
+        /** @description Pelaku selain siswanya sendiri. */
+        TimelineActorResponse: {
+            /** @description Nama staf; username bila profilnya belum bernama. */
+            name: string;
+            /** @enum {string} */
+            type: "staff";
+        } | {
+            /** @enum {string} */
+            type: "system";
+        };
+        /** @description Jenis dan isi kejadian. */
+        TimelineContent: {
+            /** @description Pelanggaran siswa. */
+            data: {
+                /** @description Waktu perangkat siswa. */
+                occurred_at: string;
+                resolved?: components["schemas"]["ViolationMarkResponse"] | null;
+                /** @description `fullscreen_exit`, `tab_hidden`, atau `window_blur`. */
+                type: string;
+                unblocked?: components["schemas"]["ViolationMarkResponse"] | null;
+            };
+            /** @enum {string} */
+            kind: "violation";
+        } | {
+            /** @description Indikasi fokus; bukan strike. */
+            data: {
+                /** @description Waktu perangkat siswa. */
+                occurred_at: string;
+                /** @description `focus_api_spoofed`, `focus_lost_without_blur`, atau `render_stalled`. */
+                type: string;
+            };
+            /** @enum {string} */
+            kind: "focus_indicator";
+        } | {
+            /** @description Teguran pengawas. */
+            data: {
+                /** @description Siswa menekan *Saya Mengerti*. */
+                acknowledged_at?: string | null;
+                message: string;
+            };
+            /** @enum {string} */
+            kind: "warning";
+        } | {
+            /** @description Paksa kumpul oleh staf atau sistem. */
+            data: {
+                /** @description `berlangsung` atau `diblokir`. */
+                previous_status: string;
+                /** @description `time_over`; hanya bila oleh sistem. */
+                reason?: string | null;
+            };
+            /** @enum {string} */
+            kind: "force_submit";
+        } | {
+            /** @description Tambahan waktu. */
+            data: {
+                /** Format: int32 */
+                minutes: number;
+                reason?: string | null;
+                /** @description Terisi bila tambahannya untuk semua peserta sesi itu; `student` kosong. */
+                session_slot_name?: string | null;
+            };
+            /** @enum {string} */
+            kind: "time_extension";
+        } | {
+            /** @description Permintaan pindah perangkat atau reset login. */
+            data: {
+                decided_at?: string | null;
+                device_label?: string | null;
+                /** @description `device_change` atau `login_reset`. */
+                kind: string;
+                previous_device_label?: string | null;
+                /** @description Alasan penolakan. */
+                reason?: string | null;
+                /** @description `pending`, `approved`, atau `rejected`. */
+                status: string;
+                /** @description Izinnya dipakai: siswa sudah pindah perangkat. */
+                used_at?: string | null;
+            };
+            /** @enum {string} */
+            kind: "device_request";
+        };
+        /** @description Satu kejadian di linimasa. */
+        TimelineEntryResponse: components["schemas"]["TimelineContent"] & {
+            actor?: components["schemas"]["TimelineActorResponse"] | null;
+            /** @description Waktu server, RFC 3339, UTC; kunci urutnya. */
+            at: string;
+            id: string;
+            student?: components["schemas"]["TimelineStudentResponse"] | null;
+        };
+        /** @description Satu halaman linimasa, terlama lebih dulu. */
+        TimelineResponse: {
+            items: components["schemas"]["TimelineEntryResponse"][];
+            /** @description `null` di halaman terakhir. */
+            next_cursor?: string | null;
+        };
+        TimelineStudentResponse: {
+            class_name: string;
+            id: string;
+            name: string;
+            nisn?: string | null;
+        };
         /** @description Respons login dan refresh (Q-036). Refresh token hanya di cookie. */
         TokenResponse: {
             access_token: string;
@@ -3709,6 +3847,12 @@ export interface components {
             /** @description Kode peran `users.role` (Q-037). */
             role: string;
             username: string;
+        };
+        /** @description Kapan dan oleh staf siapa sebuah pelanggaran ditandai. */
+        ViolationMarkResponse: {
+            /** @description RFC 3339, UTC. */
+            at: string;
+            by_name: string;
         };
         /** @description Laporan pelanggaran (Q-134). */
         ViolationRequest: {
@@ -4859,6 +5003,45 @@ export interface operations {
             };
         };
     };
+    list_focus_indicators: {
+        parameters: {
+            query?: {
+                class_id?: string;
+                student_id?: string;
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1–200, bawaan 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Indikasi fokus yang lolos saringan, terlama lebih dulu; `kind` selalu `focus_indicator`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `violations:view` pada ujian ini, `not_found` (`exam`), `validation_failed` (`class_id`, `student_id`, `cursor`, `limit`: `invalid`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     list_participants: {
         parameters: {
             query?: {
@@ -5180,6 +5363,52 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `participants:warn` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`message`: `required`, `invalid`); `invalid_transition` (`details.status`) bila peserta tidak `berlangsung` atau `diblokir`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_violations: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Satu jenis atau lebih, dipisah koma: `violation`, `focus_indicator`, `warning`,
+                 *     `force_submit`, `time_extension`, `device_request`. Bawaan: semuanya.
+                 */
+                kind?: string;
+                /** @description Tambahan waktu satu sesi ikut bila kelas ini punya peserta di sesi itu. */
+                class_id?: string;
+                /** @description Tambahan waktu satu sesi ikut bila siswa ini peserta di sesi itu. */
+                student_id?: string;
+                /** @description `next_cursor` halaman sebelumnya. */
+                cursor?: string;
+                /** @description 1–200, bawaan 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kejadian yang lolos saringan, terlama lebih dulu. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `violations:view` pada ujian ini, `not_found` (`exam`), `validation_failed` (`kind`, `class_id`, `student_id`, `cursor`, `limit`: `invalid`). */
             default: {
                 headers: {
                     [name: string]: unknown;

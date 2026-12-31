@@ -3,7 +3,7 @@
 Dihasilkan tes `laporan_cakupan_rute_mutakhir` di `tests/authz/routes.rs` dari registri rute dan kasus suite otorisasi;
 jangan disunting tangan. Perbarui dengan `UPDATE_AUTHZ_COVERAGE=1 cargo test -p ezcbt-api --test e2e authz::laporan`.
 
-Jumlah rute: 117 (publik 5, terautentikasi 8, berizin 99, platform 5). Setiap rute punya kasus positif dan negatif.
+Jumlah rute: 119 (publik 5, terautentikasi 8, berizin 101, platform 5). Setiap rute punya kasus positif dan negatif.
 
 | Metode | Path | Akses | Positif (2xx) | Negatif |
 | --- | --- | --- | --- | --- |
@@ -96,6 +96,8 @@ Jumlah rute: 117 (publik 5, terautentikasi 8, berizin 99, platform 5). Setiap ru
 | GET | `/api/v1/admin/exams/{id}/device-requests` | izin `devices:decide` | `proktor`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/exams/{id}/device-requests/decide` | izin `devices:decide` | `proktor`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/students/{id}/end-session` | izin `students:end_session` | `proktor`, `operator`, `admin_sekolah` | tanpa token: 401; `pengawas`, `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/exams/{id}/violations` | izin `violations:view` | `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `siswa`: 403 `forbidden` + `authz_decision_logs` |
+| GET | `/api/v1/admin/exams/{id}/focus-indicators` | izin `violations:view` | `pengawas`, `proktor`, `guru`, `koordinator_kurikulum`, `operator`, `admin_sekolah` | tanpa token: 401; `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/admin/exams/{id}/participants` | izin `exams:monitor` | `pengawas`, `proktor`, `operator`, `admin_sekolah` | tanpa token: 401; `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | GET | `/api/v1/admin/exams/{id}/participants/{pid}/answers` | izin `exams:monitor` | `pengawas`, `proktor`, `operator`, `admin_sekolah` | tanpa token: 401; `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |
 | POST | `/api/v1/admin/exams/{id}/participants/{pid}/warn` | izin `participants:warn` | `pengawas`, `proktor`, `operator`, `admin_sekolah` | tanpa token: 401; `guru`, `koordinator_kurikulum`, `siswa`: 403 `forbidden` + `authz_decision_logs` |

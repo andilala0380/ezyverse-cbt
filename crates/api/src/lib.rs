@@ -34,4 +34,5 @@ pub mod student;
 pub mod student_import;
 pub mod tenancy;
 pub mod upload;
+pub mod violation_report;
 pub mod ws;

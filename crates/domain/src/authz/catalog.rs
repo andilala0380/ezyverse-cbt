@@ -83,6 +83,7 @@ pub mod perm {
     pub const EXAMS_UPDATE: &PermissionDef = &p("exams:update", Normal, EXAM_OWNED, ON_EXAM);
     pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ON_EXAM);
     pub const EXAMS_MONITOR: &PermissionDef = &p("exams:monitor", Normal, PROCTORING, ON_EXAM);
+    pub const VIOLATIONS_VIEW: &PermissionDef = &p("violations:view", Normal, PROCTORING, ON_EXAM);
     pub const PARTICIPANTS_WARN: &PermissionDef =
         &p("participants:warn", Normal, PROCTORING, ON_PARTICIPANT);
     pub const PARTICIPANTS_EXTEND_TIME: &PermissionDef = &p(
@@ -134,7 +135,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     *perm::PARTICIPANTS_EXTEND_TIME,
     p("administration:view", Normal, PROCTORING, ON_EXAM),
     p("administration:update", Normal, PROCTORING, ON_EXAM),
-    p("violations:view", Normal, PROCTORING, ON_EXAM),
+    *perm::VIOLATIONS_VIEW,
     // Tindakan proktor.
     *perm::DEVICES_DECIDE,
     *perm::STUDENTS_END_SESSION,

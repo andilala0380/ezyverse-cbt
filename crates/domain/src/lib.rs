@@ -72,4 +72,5 @@ pub mod staff_import;
 pub mod student;
 pub mod student_import;
 pub mod tenant;
+pub mod violation_report;
 pub mod warning;

@@ -35,6 +35,7 @@ use api::staff_import::{self, StaffImportState};
 use api::student::{self, StudentExamState};
 use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
+use api::violation_report::{self, ViolationReportState};
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
 use application::answer_review::ReviewAnswers;
@@ -67,6 +68,7 @@ use application::staff_import::StartStaffImport;
 use application::student_exams::TakeExams;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
+use application::violation_report::ReadViolationReport;
 use axum::Router;
 use infrastructure::archive::ZipArchives;
 use infrastructure::cedar::{
@@ -87,7 +89,7 @@ use infrastructure::postgres::{
     PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgProctoring,
     PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots,
     PgSessionStore, PgSettings, PgStaff, PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory,
-    PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
+    PgTenantJobs, PgTenantProvisioner, PgTenantRegistry, PgViolationReport,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -413,6 +415,14 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let violation_report_state = ViolationReportState::new(
+        ReadViolationReport::new(
+            PgExams::new(pool.clone()),
+            PgViolationReport::new(pool.clone()),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let proctoring_state = ProctoringState::new(
         ProctorParticipants::new(
             PgExams::new(pool.clone()),
@@ -488,6 +498,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(exams::routes(exam_state))
         .merge(devices::routes(device_state))
         .merge(monitoring::routes(monitoring_state))
+        .merge(violation_report::routes(violation_report_state))
         .merge(proctoring::routes(proctoring_state))
         .merge(answer_review::routes(answer_review_state))
         .merge(student::routes(student_exam_state))

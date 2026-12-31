@@ -34,3 +34,4 @@ pub mod student_exams;
 pub mod student_import;
 pub mod tenancy;
 pub mod upload_job;
+pub mod violation_report;
