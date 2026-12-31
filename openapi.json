@@ -2358,6 +2358,68 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/violations/export": {
+      "post": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Seluruh linimasa yang lolos saringan sebagai berkas Excel satu lembar, dalam bahasa Indonesia dan\nzona waktu sekolah (AUD-01). Setiap pemakaian dicatat di audit (AUD-02) dan ditolak saat\nimpersonasi (ABAC-04).",
+        "operationId": "export_violations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportViolationsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Berkas `.xlsx`; namanya di `Content-Disposition`.",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `exports:create` atau `violations:view` pada ujian ini, atau saat impersonasi; `not_found` (`exam`); `validation_failed` (`kind`, `class_id`, `student_id`: `invalid`; `kind`: `too_large` bila barisnya melebihi satu lembar Excel).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/media": {
       "post": {
         "tags": [
@@ -7408,6 +7470,34 @@
               "null"
             ],
             "description": "`null` bila tidak ada halaman berikutnya."
+          }
+        }
+      },
+      "ExportViolationsRequest": {
+        "type": "object",
+        "description": "Saringan `POST /admin/exams/{id}/violations/export`, sama dengan saringan daftarnya; semuanya\nopsional.",
+        "properties": {
+          "class_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Satu jenis atau lebih, dipisah koma. Bawaan: semuanya.",
+            "default": null
+          },
+          "student_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           }
         }
       },

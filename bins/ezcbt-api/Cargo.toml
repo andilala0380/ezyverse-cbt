@@ -20,6 +20,8 @@ tracing.workspace = true
 # Memeriksa isi bucket Garage uji (tests/e2e/media.rs).
 aws-sdk-s3.workspace = true
 aws-smithy-http-client.workspace = true
+# Membaca Excel Laporan Pelanggaran (tests/e2e/violation_report.rs).
+calamine.workspace = true
 domain.workspace = true
 fred.workspace = true
 jsonwebtoken.workspace = true

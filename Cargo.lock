@@ -1522,6 +1522,7 @@ dependencies = [
  "aws-sdk-s3",
  "aws-smithy-http-client",
  "axum",
+ "calamine",
  "domain",
  "fred",
  "infrastructure",

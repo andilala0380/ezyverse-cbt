@@ -69,6 +69,7 @@ use application::student_exams::TakeExams;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
 use application::violation_report::ReadViolationReport;
+use application::violation_report::export::ExportViolationReport;
 use axum::Router;
 use infrastructure::archive::ZipArchives;
 use infrastructure::cedar::{
@@ -92,7 +93,7 @@ use infrastructure::postgres::{
     PgTenantJobs, PgTenantProvisioner, PgTenantRegistry, PgViolationReport,
 };
 use infrastructure::s3::S3Storage;
-use infrastructure::spreadsheet::CalamineSheets;
+use infrastructure::spreadsheet::{CalamineSheets, XlsxWriterSheets};
 
 /// Koneksi dan konfigurasi yang sudah divalidasi.
 pub struct Deps<'a> {
@@ -420,6 +421,13 @@ pub fn app(deps: Deps<'_>) -> App {
             PgExams::new(pool.clone()),
             PgViolationReport::new(pool.clone()),
             Arc::clone(&authorizer),
+        ),
+        ExportViolationReport::new(
+            PgExams::new(pool.clone()),
+            PgViolationReport::new(pool.clone()),
+            Arc::clone(&authorizer),
+            XlsxWriterSheets,
+            PgAuditLog::new(pool.clone()),
         ),
         auth.authenticator(),
     );
