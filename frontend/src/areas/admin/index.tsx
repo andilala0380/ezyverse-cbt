@@ -29,6 +29,7 @@ const PackagePage = lazy(() => import("@/features/question-bank/pages/PackagePag
 const QuestionPage = lazy(() => import("@/features/question-bank/pages/QuestionPage"));
 const ExamsPage = lazy(() => import("@/features/exams/pages/ExamsPage"));
 const MonitoringPage = lazy(() => import("@/features/monitoring/pages/MonitoringPage"));
+const ViolationsPage = lazy(() => import("@/features/violations/pages/ViolationsPage"));
 const SettingsPage = lazy(() => import("@/features/settings/pages/SettingsPage"));
 const ExamFormPage = lazy(() => import("@/features/exams/pages/ExamFormPage"));
 
@@ -47,6 +48,9 @@ const EXAMS_CREATE_PERM = "exams:create";
 
 /** Live Monitoring (PRD PRC-01, ADR-0025). */
 const MONITOR_PERM = "exams:monitor";
+
+/** Laporan Pelanggaran (PRD AUD-01, Q-176); ekspornya `exports:create`, diatur di halaman. */
+const VIOLATIONS_PERM = "violations:view";
 
 /** Pengaturan (PRD SET-02, Q-172): lihat dengan `settings:view`, izin mengubah diatur di halaman. */
 const SETTINGS_PERM = "settings:view";
@@ -184,6 +188,16 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
               element={
                 <Suspense fallback={<Loading />}>
                   <MonitoringPage timeZone={timeZone} />
+                </Suspense>
+              }
+            />
+          </Route>
+          <Route element={<RequirePermission perm={VIOLATIONS_PERM} />}>
+            <Route
+              path="exams/:id/violations"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <ViolationsPage timeZone={timeZone} />
                 </Suspense>
               }
             />

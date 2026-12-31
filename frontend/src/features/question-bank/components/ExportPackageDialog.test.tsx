@@ -20,7 +20,7 @@ vi.mock("../api", () => ({
   listExamTypes: () => Promise.resolve([{ id: "t1", name: "PSAT" }]),
 }));
 vi.mock("../docx-export", () => ({ exportQuestions: mocks.exportQuestions }));
-vi.mock("../download", () => ({ downloadBlob: mocks.downloadBlob }));
+vi.mock("@/shared/lib/download", () => ({ downloadBlob: mocks.downloadBlob }));
 
 const PKG = {
   id: "p1",

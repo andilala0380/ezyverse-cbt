@@ -9,6 +9,7 @@ import enSettings from "./en/settings.json";
 import enStaff from "./en/staff.json";
 import enStudents from "./en/students.json";
 import enTenants from "./en/tenants.json";
+import enViolations from "./en/violations.json";
 import idAccess from "./id/access.json";
 import idExams from "./id/exams.json";
 import idMaster from "./id/master.json";
@@ -19,6 +20,7 @@ import idSettings from "./id/settings.json";
 import idStaff from "./id/staff.json";
 import idStudents from "./id/students.json";
 import idTenants from "./id/tenants.json";
+import idViolations from "./id/violations.json";
 import { i18n, LANGUAGES } from "./index";
 
 const RESOURCES = {
@@ -33,6 +35,7 @@ const RESOURCES = {
     staff: enStaff,
     students: enStudents,
     tenants: enTenants,
+    violations: enViolations,
   },
   id: {
     access: idAccess,
@@ -45,6 +48,7 @@ const RESOURCES = {
     staff: idStaff,
     students: idStudents,
     tenants: idTenants,
+    violations: idViolations,
   },
 };
 

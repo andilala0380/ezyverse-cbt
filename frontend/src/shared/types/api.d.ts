@@ -599,6 +599,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exams/{id}/violations/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seluruh linimasa yang lolos saringan sebagai berkas Excel satu lembar, dalam bahasa Indonesia dan
+         *     zona waktu sekolah (AUD-01). Setiap pemakaian dicatat di audit (AUD-02) dan ditolak saat
+         *     impersonasi (ABAC-04).
+         */
+        post: operations["export_violations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/media": {
         parameters: {
             query?: never;
@@ -2117,6 +2138,21 @@ export interface components {
             items: components["schemas"]["ExamResponse"][];
             /** @description `null` bila tidak ada halaman berikutnya. */
             next_cursor?: string | null;
+        };
+        /**
+         * @description Saringan `POST /admin/exams/{id}/violations/export`, sama dengan saringan daftarnya; semuanya
+         *     opsional.
+         */
+        ExportViolationsRequest: {
+            /** @default null */
+            class_id?: string | null;
+            /**
+             * @description Satu jenis atau lebih, dipisah koma. Bawaan: semuanya.
+             * @default null
+             */
+            kind?: string | null;
+            /** @default null */
+            student_id?: string | null;
         };
         /** @description Tepat satu dari `participant_id` dan `all`. */
         ExtendTimeRequest: {
@@ -5409,6 +5445,42 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `violations:view` pada ujian ini, `not_found` (`exam`), `validation_failed` (`kind`, `class_id`, `student_id`, `cursor`, `limit`: `invalid`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    export_violations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID ujian. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportViolationsRequest"];
+            };
+        };
+        responses: {
+            /** @description Berkas `.xlsx`; namanya di `Content-Disposition`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": number[];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `exports:create` atau `violations:view` pada ujian ini, atau saat impersonasi; `not_found` (`exam`); `validation_failed` (`kind`, `class_id`, `student_id`: `invalid`; `kind`: `too_large` bila barisnya melebihi satu lembar Excel). */
             default: {
                 headers: {
                     [name: string]: unknown;

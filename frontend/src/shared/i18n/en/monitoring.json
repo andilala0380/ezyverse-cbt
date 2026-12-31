@@ -184,5 +184,6 @@
     "cards": "Card view",
     "label": "View",
     "table": "Table view"
-  }
+  },
+  "violation_report": "Violation Report"
 }

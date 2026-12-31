@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
 import { ApiError, errorMessage } from "@/shared/lib/api-client";
+import { useCan } from "@/shared/lib/authz";
 import { pageLocally, useCursorPager } from "@/shared/lib/cursor";
 import { useSession } from "@/shared/lib/session";
 import { Button, buttonVariants } from "@/shared/ui/button";
@@ -242,6 +243,7 @@ export default function MonitoringPage({ timeZone }: { timeZone?: string }) {
   const { id = "" } = useParams();
   const title = useExamTitle(id);
   const { data: roster, error, load, reload, disconnected } = useRoster(id);
+  const canReport = useCan("violations:view");
   const blocked = error !== null && (roster === undefined || isFinal(error));
 
   return (
@@ -254,9 +256,19 @@ export default function MonitoringPage({ timeZone }: { timeZone?: string }) {
           </div>
           <p className="text-sm text-muted-foreground">{title.data}</p>
         </div>
-        <Link to="/admin/exams" className={buttonVariants({ variant: "outline" })}>
-          {t("monitoring.back")}
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {canReport ? (
+            <Link
+              to={`/admin/exams/${id}/violations`}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              {t("monitoring.violation_report")}
+            </Link>
+          ) : null}
+          <Link to="/admin/exams" className={buttonVariants({ variant: "outline" })}>
+            {t("monitoring.back")}
+          </Link>
+        </div>
       </div>
       {blocked ? (
         <div className="flex flex-col items-center gap-3 py-10">

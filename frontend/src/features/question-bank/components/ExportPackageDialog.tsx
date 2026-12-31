@@ -24,7 +24,7 @@ import {
   listSubjects,
   type QuestionPackage,
 } from "../api";
-import { downloadBlob } from "../download";
+import { downloadBlob } from "@/shared/lib/download";
 import { questionPath } from "../paths";
 
 type State =

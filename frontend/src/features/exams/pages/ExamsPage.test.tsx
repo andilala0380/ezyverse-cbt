@@ -24,6 +24,7 @@ function setup(...permissions: string[]) {
       { path: "/admin/exams", element: <ExamsPage /> },
       { path: "/admin/exams/new", element: "form-baru" },
       { path: "/admin/exams/:id", element: "form-ubah" },
+      { path: "/admin/exams/:id/violations", element: "laporan" },
     ],
     "/admin/exams",
   );
@@ -68,6 +69,13 @@ describe("ExamsPage (PRD EXM-01, Q-139)", () => {
     setup("exams:view", "exams:monitor");
     const link = await screen.findByRole("link", { name: "Pantau PTS Matematika" });
     expect(link.getAttribute("href")).toBe("/admin/exams/e1/monitoring");
+  });
+
+  it("Laporan Pelanggaran hanya untuk pemilik violations:view", async () => {
+    const { router } = setup("exams:view", "violations:view");
+    fireEvent.click(await screen.findByRole("button", { name: "Aksi untuk PTS Matematika" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Laporan Pelanggaran" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/admin/exams/e1/violations"));
   });
 
   it("buat ujian membuka form; hapus lewat konfirmasi", async () => {
