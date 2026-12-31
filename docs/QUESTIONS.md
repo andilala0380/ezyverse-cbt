@@ -1967,3 +1967,22 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **Browser, dengan `violations:view`**, seperti v1.6 dan Q-156. Tanpa rute baru, tetapi ekspornya tidak tercatat dan tetap bisa dilakukan saat impersonasi, sehingga menyimpang dari AUD-02 dan ABAC-04.
   - Lembar *Rekap Siswa* dapat ditambahkan pada (a) dan (b), dihitung dari kejadian yang lolos saringan.
 - Jawaban: (a), satu lembar tanpa rekap — pemilik produk, 2026-12-31.
+
+## Q-177 · OPEN · 2026-12-31
+- Tugas: F2-09.1; memengaruhi F2-09.2, F2-09.3 (cakupan daftar, langganan, notifikasi), dan F2-09.4 (`enforce`)
+- Dokumen: PRD 3.2 (Koordinator: "semua Laporan Pelanggaran"; Support: melihat data tenant lewat impersonasi), 3.3 (`proctor_scope`; "Pengawas Ruang 3" adalah satu penugasan), ABAC-05, AUTH-07, PRC-13; BE §9.3 (cakupan ruang mencocokkan ujian dan ruang), §9.6 (teks ABAC-05; hanya cabang Operator dan Admin Sekolah yang dikecualikan), §11.3; ADR-0022 (keputusan perangkat bagi penugasan ruang "perlu ditinjau di tugas itu"); katalog izin (`violations:view` termasuk `proctoring_actions`, `students:end_session` bersumber daya `User`)
+- Pertanyaan: saat sekolah memilih `assigned_only`, (1) apakah Koordinator Kurikulum, Guru, dan Support tetap dapat membuka Laporan Pelanggaran tanpa penugasan? (2) Siapa yang boleh memakai *Keluarkan sesi lama*, yang rutenya tidak menyebut ujian? (3) Apa yang dapat dibuka staf yang penugasannya hanya satu ruang atau satu sesi, padahal halaman pengawasan berlaku untuk seluruh ujian?
+- Fakta:
+  - Dengan teks ABAC-05 di BE, Koordinator, Guru, dan Support yang bercakupan tenant ditolak membuka Laporan Pelanggaran; Support juga ditolak di Live Monitoring.
+  - Penugasan bercakupan ujian, sesi, atau ruang tidak pernah cocok dengan akun siswa, sehingga *Keluarkan sesi lama* hanya tersisa bagi Operator dan Admin Sekolah.
+  - Penugasan ruang atau sesi sudah berlaku untuk aksi per peserta (peringatkan, tambah waktu, buka blokir, buka kembali, keluarkan, paksa kumpul, termasuk yang massal). Daftar peserta, detail jawaban, langganan, permintaan perangkat, dan Laporan Pelanggaran memeriksa seluruh ujian, sehingga dijawab 403. Kebijakan ABAC hanya mempersempit izin, jadi ABAC-05 tidak dapat membukanya.
+- Dampak bila salah: setelah `enforce`, Koordinator kehilangan laporan yang dijanjikan PRD, Proktor tidak dapat menolong siswa yang akunnya masih terpakai di perangkat lain, atau Pengawas Ruang 3 tidak dapat membuka Live Monitoring sama sekali. Sebaliknya, bila dibuka tanpa saringan, ia melihat siswa ruang lain.
+- Opsi yang terlihat:
+  - (a) **Cakupan mengikuti tugas tiap peran.**
+    - **Laporan Pelanggaran.** Koordinator tetap melihat semuanya. Guru hanya melihat laporan ujian yang ia buat. Support tetap dapat melihat, tanpa mengubah apa pun.
+    - ***Keluarkan sesi lama*** boleh dipakai bila ujian siswa saat itu termasuk penugasannya. Ujiannya dicari seperti pada pengajuan reset login: yang sedang dikerjakan, atau ujian hari itu.
+    - **Penugasan ruang atau sesi.** Halaman pengawasan terbuka, tetapi isinya hanya siswa ruang atau sesi itu: daftar peserta, detail jawaban, langganan, permintaan perangkat, dan Laporan Pelanggaran. *Tambah Waktu* untuk semua peserta tetap membutuhkan penugasan satu ujian penuh.
+    - **Pembagian kerja.** F2-09.1 mengerjakan kebijakan, laporan, dan *Keluarkan sesi lama*. Halaman bagi penugasan ruang atau sesi tetap 403 sampai saringannya selesai di F2-09.3, yang diperluas dengan detail jawaban, permintaan perangkat, dan Laporan Pelanggaran.
+  - (b) Seperti (a), tetapi Guru tetap melihat laporan semua ujian, seperti sekarang.
+  - (c) **Teks BE apa adanya.** Tanpa penugasan, hanya Operator dan Admin Sekolah yang dapat membuka Laporan Pelanggaran dan memakai *Keluarkan sesi lama*. Penugasan ruang atau sesi hanya berguna untuk aksi per peserta, sehingga PRC-13 dan kriteria F2-09.3 tidak terpenuhi.
+- Catatan: di semua opsi, perilaku bawaan (semua ujian) tidak berubah, dan ABAC-05 berjalan `shadow` sampai F2-09.4. Nilai `all` di database diganti `all_exams` lewat migrasi, mengikuti PRD. Opsi (a) dan (b) mengubah teks ABAC-05 di BE §9.6, sehingga membutuhkan ADR-0034.
