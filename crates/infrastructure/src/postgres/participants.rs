@@ -22,12 +22,14 @@
 //!   sudah ada tidak dicatat ulang (tabel berpartisi tidak bisa UNIQUE tanpa `created_at`), lalu
 //!   peserta harus `berlangsung`. `created_at` diisi `clock_timestamp()` sesudah kunci didapat,
 //!   sehingga laporan yang menunggu di belakang Buka blokir tercatat sesudah `strike_reset_at`.
-//!   Strike mencapai batas tenant → `block` oleh sistem dalam transaksi yang sama.
+//!   Strike mencapai batas tenant → `block` oleh sistem dalam transaksi yang sama, begitu juga
+//!   notifikasi stafnya (ADR-0032).
 //! - **Buka blokir dan Buka Kembali** (Q-167, ADR-0030) menghitung strike ulang dari 0 dan menandai
 //!   pelanggarannya: penyebab blokir `unblocked_at/by`, atau semua yang tersisa `resolved_at/by`.
 //! - **Paksa Kumpul dan kumpul otomatis** (ADR-0031) dicatat juga di `exam_force_submits`.
 
 use application::ports::job_runs::{IdempotentRequest, Replay};
+use application::ports::notifications::NewNotification;
 use application::ports::participants::{
     IndicatorOutcome, ParticipantPortError, ParticipantStore, Report, StartOutcome, Submission,
     SubmitOutcome, TransitionOutcome, ViolationOutcome,
@@ -38,6 +40,7 @@ use domain::anticheat::{
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
+use domain::notification::Notice;
 use domain::participant::{
     Begin, OrderSource, ParticipantActor, ParticipantEvent, ParticipantId, ParticipantStatus,
     TIME_OVER, begin, build_order, transition,
@@ -51,7 +54,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use super::{PgTenantUnitOfWork, idempotency, scoring};
+use super::{PgTenantUnitOfWork, idempotency, notifications, scoring};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> ParticipantPortError {
     ParticipantPortError::new(err)
@@ -312,6 +315,22 @@ impl ParticipantStore for PgParticipants {
             .await?;
             status = to;
         }
+        if !duplicate {
+            let notification = NewNotification {
+                exam: Some(ExamId::from_uuid(locked.exam)),
+                student: Some(StudentId::from_uuid(locked.student)),
+                participant: Some(participant),
+                notice: Notice::Violation {
+                    kind: report.kind,
+                    strikes,
+                    strike_limit,
+                    blocked: status == ParticipantStatus::Diblokir,
+                },
+            };
+            notifications::insert(tx.conn(), tenant, &notification)
+                .await
+                .map_err(port)?;
+        }
         tx.commit().await.map_err(port)?;
         Ok(ViolationOutcome::Done {
             recorded: !duplicate,
@@ -384,6 +403,7 @@ pub(super) struct Locked {
     pub(super) started_at: Option<OffsetDateTime>,
     strike_reset_at: Option<OffsetDateTime>,
     pub(super) exam: Uuid,
+    student: Uuid,
 }
 
 pub(super) async fn lock(
@@ -392,7 +412,7 @@ pub(super) async fn lock(
     participant: ParticipantId,
 ) -> Result<Option<Locked>, ParticipantPortError> {
     let Some(row) = sqlx::query!(
-        "SELECT status, started_at, strike_reset_at, exam_id
+        "SELECT status, started_at, strike_reset_at, exam_id, student_id
            FROM exam_participants
           WHERE tenant_id = $1 AND id = $2
             FOR UPDATE",
@@ -410,6 +430,7 @@ pub(super) async fn lock(
         started_at: row.started_at,
         strike_reset_at: row.strike_reset_at,
         exam: row.exam_id,
+        student: row.student_id,
     }))
 }
 

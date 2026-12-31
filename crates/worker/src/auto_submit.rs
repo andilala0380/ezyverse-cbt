@@ -5,6 +5,7 @@ use std::sync::Arc;
 use application::auto_submit::CollectExpired;
 use application::ports::auto_submit::ExpiredExams;
 use application::ports::jobs::ClaimedJob;
+use application::ports::notifications::NotificationLog;
 use application::ports::realtime::EventPublisher;
 
 use crate::runner::{HandlerFuture, JobHandler, error_chain};
@@ -15,7 +16,7 @@ pub struct AutoSubmitJob<S, P> {
     use_case: CollectExpired<S, P>,
 }
 
-impl<S: ExpiredExams, P: EventPublisher> AutoSubmitJob<S, P> {
+impl<S: ExpiredExams + NotificationLog, P: EventPublisher> AutoSubmitJob<S, P> {
     pub fn new(store: S, publisher: P) -> Self {
         Self {
             use_case: CollectExpired::new(store, publisher),
@@ -25,7 +26,7 @@ impl<S: ExpiredExams, P: EventPublisher> AutoSubmitJob<S, P> {
 
 impl<S, P> JobHandler for AutoSubmitJob<S, P>
 where
-    S: ExpiredExams + 'static,
+    S: ExpiredExams + NotificationLog + 'static,
     P: EventPublisher + 'static,
 {
     fn kind(&self) -> &'static str {

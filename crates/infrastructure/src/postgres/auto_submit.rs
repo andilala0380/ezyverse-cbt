@@ -5,6 +5,7 @@
 
 use application::ports::auto_submit::{ExpiredExam, ExpiredExams, ExpiredParticipant};
 use application::ports::identity::PortError;
+use application::ports::notifications::{NewNotification, NotificationLog};
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
@@ -14,7 +15,7 @@ use domain::tenant::TenantId;
 use sqlx::PgPool;
 
 use super::tenancy::live_tenants;
-use super::{PgTenantUnitOfWork, participants, proctoring};
+use super::{PgTenantUnitOfWork, notifications, participants, proctoring};
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> PortError {
     PortError::new(err)
@@ -141,5 +142,11 @@ impl ExpiredExams for PgExpiredExams {
             .map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(true)
+    }
+}
+
+impl NotificationLog for PgExpiredExams {
+    async fn record(&self, tenant: TenantId, notification: &NewNotification) {
+        notifications::record(&self.uow, tenant, notification).await;
     }
 }

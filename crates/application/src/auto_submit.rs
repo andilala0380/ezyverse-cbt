@@ -1,12 +1,14 @@
 //! Job `auto_submit_expired` (PRD PRC-10, NTF-04, 7.3; BE §12; Q-171 opsi a): peserta yang waktunya
 //! habis tanpa mengumpulkan dikumpulkan sistem, seperti `AutoSubmitExpired` v1.6.
 
+use domain::notification::Notice;
 use domain::participant::{MonitorStatus, ParticipantStatus};
 use domain::tenant::TenantId;
 use shared::error::AppError;
 
 use crate::ports::auto_submit::{ExpiredExam, ExpiredExams, ExpiredParticipant};
 use crate::ports::identity::PortError;
+use crate::ports::notifications::{NewNotification, NotificationLog};
 use crate::ports::realtime::{Event, EventPublisher, StaffAudience};
 
 #[derive(Clone)]
@@ -15,7 +17,7 @@ pub struct CollectExpired<S, P> {
     events: P,
 }
 
-impl<S: ExpiredExams, P: EventPublisher> CollectExpired<S, P> {
+impl<S: ExpiredExams + NotificationLog, P: EventPublisher> CollectExpired<S, P> {
     pub fn new(store: S, events: P) -> Self {
         Self { store, events }
     }
@@ -96,6 +98,13 @@ impl<S: ExpiredExams, P: EventPublisher> CollectExpired<S, P> {
     }
 
     async fn notify_staff(&self, tenant: TenantId, expired: &ExpiredExam, count: u32) {
+        let notification = NewNotification {
+            exam: Some(expired.exam),
+            student: None,
+            participant: None,
+            notice: Notice::AutoSubmitted { count },
+        };
+        self.store.record(tenant, &notification).await;
         for audience in [StaffAudience::ExamStaff, StaffAudience::Staff] {
             let event = Event::AutoSubmitted {
                 audience,
@@ -191,6 +200,19 @@ mod tests {
         }
     }
 
+    impl NotificationLog for &Fake {
+        async fn record(&self, tenant: TenantId, new: &NewNotification) {
+            assert_eq!(tenant, A);
+            assert_eq!((new.student, new.participant), (None, None));
+            let Notice::AutoSubmitted { count } = new.notice else {
+                panic!("{new:?}");
+            };
+            let exam = new.exam.expect("ujian").to_string();
+            let stored = ("notifikasi".to_owned(), json!([exam, count]));
+            self.published.lock().unwrap().push(stored);
+        }
+    }
+
     impl EventPublisher for &Fake {
         async fn publish(&self, tenant: TenantId, event: &Event) {
             assert_eq!(tenant, A);
@@ -225,6 +247,8 @@ mod tests {
                 json!({ "exam_id": exam, "reason": "time_over" }),
             ));
         }
+        // Tersimpan lebih dulu, agar lonceng yang dimuat ulang karena event sudah berisi.
+        expected.push(("notifikasi".to_owned(), json!([exam, 2])));
         for topic in [format!("exam:{exam}:staff"), "staff".to_owned()] {
             expected.push((
                 format!("system_notice@{topic}"),
@@ -253,7 +277,7 @@ mod tests {
             .collect();
         // Ujian e2 tanpa peserta yang dikumpulkan: tidak ada pemberitahuan.
         assert_eq!(notices, vec![(json!(text(0xe1)), json!(1)); 2]);
-        assert_eq!(published.len(), 4, "{published:?}");
+        assert_eq!(published.len(), 5, "{published:?}");
     }
 
     #[tokio::test]
@@ -264,6 +288,6 @@ mod tests {
             ..Fake::default()
         };
         assert!(run(&fake).await.is_err());
-        assert_eq!(fake.published.lock().unwrap().len(), 4);
+        assert_eq!(fake.published.lock().unwrap().len(), 5);
     }
 }

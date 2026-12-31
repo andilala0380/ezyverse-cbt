@@ -9,6 +9,7 @@ use application::ports::identity::{
     Account, IdentityProvider, LoginDevices, LoginLogs, LoginRecord, NewSession, PortError,
     SessionAdmission, SessionDevices, SessionState, SessionStore, SessionUpdate, Verified,
 };
+use application::ports::notifications::{NewNotification, NotificationLog};
 use domain::audit::LoginOutcome;
 use domain::identity::{
     LOGIN_FAILURE_WINDOW, LOGIN_LOCK, LOGIN_MAX_FAILURES, SessionId, UserId, UserRole, UserStatus,
@@ -17,7 +18,7 @@ use domain::tenant::TenantId;
 use sqlx::PgPool;
 
 use super::audit::{insert_audit_entry, insert_login_record};
-use super::{PgTenantUnitOfWork, TenantTx, devices};
+use super::{PgTenantUnitOfWork, TenantTx, devices, notifications};
 use crate::password::{PasswordHasher, Verification};
 
 fn port(err: impl std::error::Error + Send + Sync + 'static) -> PortError {
@@ -400,6 +401,12 @@ impl LoginLogs for PgSessionStore {
                 "login gagal tidak tercatat di login_logs"
             );
         }
+    }
+}
+
+impl NotificationLog for PgSessionStore {
+    async fn record(&self, tenant: TenantId, notification: &NewNotification) {
+        notifications::record(&self.uow, tenant, notification).await;
     }
 }
 

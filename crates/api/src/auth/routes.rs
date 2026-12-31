@@ -14,6 +14,7 @@ use application::ports::identity::{
     Account, IdentityProvider, LoginLogs, LoginRateLimiter, RevocationCache, SessionRegistry,
     SessionStore,
 };
+use application::ports::notifications::NotificationLog;
 use application::ports::realtime::EventPublisher;
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::header::SET_COOKIE;
@@ -113,7 +114,7 @@ impl<I, L, S, R, G, P, Z, A> AuthState<I, L, S, R, G, P, Z, A>
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
-    S: SessionStore + LoginLogs + Clone + 'static,
+    S: SessionStore + LoginLogs + NotificationLog + Clone + 'static,
     R: RevocationCache + Clone + 'static,
     G: SessionRegistry + Clone + 'static,
     P: EventPublisher + Clone,
@@ -170,7 +171,7 @@ pub fn routes<I, L, S, R, G, P, Z, A>(auth: AuthState<I, L, S, R, G, P, Z, A>) -
 where
     I: IdentityProvider + Clone + 'static,
     L: LoginRateLimiter + Clone + 'static,
-    S: SessionStore + LoginLogs + Clone + 'static,
+    S: SessionStore + LoginLogs + NotificationLog + Clone + 'static,
     R: RevocationCache + Clone + 'static,
     G: SessionRegistry + Clone + 'static,
     P: EventPublisher + Clone + 'static,
@@ -316,7 +317,7 @@ pub async fn login<I, L, S, R, G, P, Z, A>(
 where
     I: IdentityProvider,
     L: LoginRateLimiter,
-    S: SessionStore + LoginLogs,
+    S: SessionStore + LoginLogs + NotificationLog,
     R: RevocationCache,
     G: SessionRegistry,
     P: EventPublisher,
