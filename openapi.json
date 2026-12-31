@@ -1620,6 +1620,89 @@
         ]
       }
     },
+    "/api/v1/admin/exams/{id}/focus-indicators": {
+      "get": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Linimasa yang sama, hanya indikasi fokusnya.",
+        "operationId": "list_focus_indicators",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "class_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "student_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indikasi fokus yang lolos saringan, terlama lebih dulu; `kind` selalu `focus_indicator`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `violations:view` pada ujian ini, `not_found` (`exam`), `validation_failed` (`class_id`, `student_id`, `cursor`, `limit`: `invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/exams/{id}/participants": {
       "get": {
         "tags": [
@@ -2165,6 +2248,100 @@
           },
           "default": {
             "description": "Galat (BE §7.1): `forbidden` tanpa `participants:warn` atas peserta ini; `not_found` (`exam`, `participant`); `validation_failed` (`message`: `required`, `invalid`); `invalid_transition` (`details.status`) bila peserta tidak `berlangsung` atau `diblokir`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}/violations": {
+      "get": {
+        "tags": [
+          "exams"
+        ],
+        "summary": "Linimasa pelanggaran, indikasi fokus, teguran, paksa kumpul, tambahan waktu, dan permintaan\nperangkat satu ujian (AUD-01).",
+        "operationId": "list_violations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ujian.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Satu jenis atau lebih, dipisah koma: `violation`, `focus_indicator`, `warning`,\n`force_submit`, `time_extension`, `device_request`. Bawaan: semuanya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "class_id",
+            "in": "query",
+            "description": "Tambahan waktu satu sesi ikut bila kelas ini punya peserta di sesi itu.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "student_id",
+            "in": "query",
+            "description": "Tambahan waktu satu sesi ikut bila siswa ini peserta di sesi itu.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` halaman sebelumnya.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–200, bawaan 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Kejadian yang lolos saringan, terlama lebih dulu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `violations:view` pada ujian ini, `not_found` (`exam`), `validation_failed` (`kind`, `class_id`, `student_id`, `cursor`, `limit`: `invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10807,6 +10984,411 @@
           }
         }
       },
+      "TimelineActorResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Nama staf; username bila profilnya belum bernama."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "staff"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "system"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Pelaku selain siswanya sendiri."
+      },
+      "TimelineContent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Pelanggaran siswa.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Pelanggaran siswa.",
+                "required": [
+                  "type",
+                  "occurred_at"
+                ],
+                "properties": {
+                  "occurred_at": {
+                    "type": "string",
+                    "description": "Waktu perangkat siswa."
+                  },
+                  "resolved": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/ViolationMarkResponse",
+                        "description": "*Buka Kembali* sesudah pelanggaran ini."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "`fullscreen_exit`, `tab_hidden`, atau `window_blur`."
+                  },
+                  "unblocked": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/ViolationMarkResponse",
+                        "description": "*Buka Blokir* atas pelanggaran penyebab blokir."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "violation"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Indikasi fokus; bukan strike.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Indikasi fokus; bukan strike.",
+                "required": [
+                  "type",
+                  "occurred_at"
+                ],
+                "properties": {
+                  "occurred_at": {
+                    "type": "string",
+                    "description": "Waktu perangkat siswa."
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "`focus_api_spoofed`, `focus_lost_without_blur`, atau `render_stalled`."
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "focus_indicator"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Teguran pengawas.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Teguran pengawas.",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "acknowledged_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Siswa menekan *Saya Mengerti*."
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Paksa kumpul oleh staf atau sistem.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Paksa kumpul oleh staf atau sistem.",
+                "required": [
+                  "previous_status"
+                ],
+                "properties": {
+                  "previous_status": {
+                    "type": "string",
+                    "description": "`berlangsung` atau `diblokir`."
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "`time_over`; hanya bila oleh sistem."
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "force_submit"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Tambahan waktu.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Tambahan waktu.",
+                "required": [
+                  "minutes"
+                ],
+                "properties": {
+                  "minutes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "session_slot_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Terisi bila tambahannya untuk semua peserta sesi itu; `student` kosong."
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "time_extension"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Permintaan pindah perangkat atau reset login.",
+            "required": [
+              "data",
+              "kind"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Permintaan pindah perangkat atau reset login.",
+                "required": [
+                  "kind",
+                  "status"
+                ],
+                "properties": {
+                  "decided_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "device_label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "`device_change` atau `login_reset`."
+                  },
+                  "previous_device_label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Alasan penolakan."
+                  },
+                  "status": {
+                    "type": "string",
+                    "description": "`pending`, `approved`, atau `rejected`."
+                  },
+                  "used_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Izinnya dipakai: siswa sudah pindah perangkat."
+                  }
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "device_request"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Jenis dan isi kejadian."
+      },
+      "TimelineEntryResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TimelineContent"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "at"
+            ],
+            "properties": {
+              "actor": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TimelineActorResponse",
+                    "description": "`null` bila kejadiannya dari siswa atau permintaannya belum diputuskan."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "at": {
+                "type": "string",
+                "description": "Waktu server, RFC 3339, UTC; kunci urutnya."
+              },
+              "id": {
+                "type": "string"
+              },
+              "student": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TimelineStudentResponse",
+                    "description": "`null` untuk tambahan waktu satu sesi."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Satu kejadian di linimasa."
+      },
+      "TimelineResponse": {
+        "type": "object",
+        "description": "Satu halaman linimasa, terlama lebih dulu.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntryResponse"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` di halaman terakhir."
+          }
+        }
+      },
+      "TimelineStudentResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "class_name"
+        ],
+        "properties": {
+          "class_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nisn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "TokenResponse": {
         "type": "object",
         "description": "Respons login dan refresh (Q-036). Refresh token hanya di cookie.",
@@ -11244,6 +11826,23 @@
             "description": "Kode peran `users.role` (Q-037)."
           },
           "username": {
+            "type": "string"
+          }
+        }
+      },
+      "ViolationMarkResponse": {
+        "type": "object",
+        "description": "Kapan dan oleh staf siapa sebuah pelanggaran ditandai.",
+        "required": [
+          "at",
+          "by_name"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "RFC 3339, UTC."
+          },
+          "by_name": {
             "type": "string"
           }
         }

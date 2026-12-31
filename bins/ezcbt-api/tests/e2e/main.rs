@@ -41,5 +41,6 @@ mod student_import;
 mod students;
 mod support;
 mod system_users;
+mod violation_report;
 mod warnings;
 mod ws_client;
