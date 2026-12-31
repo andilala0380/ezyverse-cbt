@@ -1,6 +1,6 @@
 // Daftar ujian (PRD EXM-01; Q-139 opsi a): judul, mapel, jenis ujian, durasi, jumlah soal, dan
 // token, ber-cursor dari server. Buat dengan `exams:create`, hapus dengan `exams:delete`, pantau
-// dengan `exams:monitor`; server tetap memeriksa cakupan setiap ujian (ABAC-02).
+// dengan `exams:monitor`, laporan pelanggaran dengan `violations:view`; server tetap memeriksa cakupan setiap ujian (ABAC-02).
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -30,11 +30,13 @@ function RowActions({
   exam,
   canDelete,
   canMonitor,
+  canReport,
   onDelete,
 }: {
   exam: Exam;
   canDelete: boolean;
   canMonitor: boolean;
+  canReport: boolean;
   onDelete: (exam: Exam) => void;
 }) {
   const { t } = useTranslation();
@@ -61,6 +63,11 @@ function RowActions({
           <DropdownMenuItem onClick={() => void navigate(examPath(exam.id))}>
             {t("exams.actions.edit")}
           </DropdownMenuItem>
+          {canReport ? (
+            <DropdownMenuItem onClick={() => void navigate(`${examPath(exam.id)}/violations`)}>
+              {t("exams.actions.violations")}
+            </DropdownMenuItem>
+          ) : null}
           {canDelete ? (
             <DropdownMenuItem variant="destructive" onClick={() => onDelete(exam)}>
               {t("exams.actions.delete")}
@@ -77,6 +84,7 @@ function useColumns(
   examTypes: readonly CodedItem[],
   canDelete: boolean,
   canMonitor: boolean,
+  canReport: boolean,
   onDelete: (exam: Exam) => void,
 ) {
   const { t } = useTranslation();
@@ -123,12 +131,13 @@ function useColumns(
             exam={row.original}
             canDelete={canDelete}
             canMonitor={canMonitor}
+            canReport={canReport}
             onDelete={onDelete}
           />
         ),
       }),
     ]);
-  }, [subjects, examTypes, canDelete, canMonitor, onDelete, t]);
+  }, [subjects, examTypes, canDelete, canMonitor, canReport, onDelete, t]);
 }
 
 export default function ExamsPage() {
@@ -137,6 +146,7 @@ export default function ExamsPage() {
   const canCreate = useCan("exams:create");
   const canDelete = useCan("exams:delete");
   const canMonitor = useCan("exams:monitor");
+  const canReport = useCan("violations:view");
   const pager = useCursorPager();
   const exams = useExams({ pageSize: pager.pageSize, cursor: pager.cursor });
   const { subjects, examTypes } = useExamOptions();
@@ -147,6 +157,7 @@ export default function ExamsPage() {
     examTypes.data ?? NO_ITEMS,
     canDelete,
     canMonitor,
+    canReport,
     setDeleting,
   );
   const close = () => {

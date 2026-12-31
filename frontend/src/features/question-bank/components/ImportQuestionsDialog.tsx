@@ -32,7 +32,7 @@ import {
   uploadImages,
   withMedia,
 } from "../docx-import";
-import { downloadBlob } from "../download";
+import { downloadBlob } from "@/shared/lib/download";
 import { bankKeys } from "../queries";
 import {
   createQuestionTemplate,

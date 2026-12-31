@@ -1,0 +1,75 @@
+{
+  "back": "Kembali ke daftar ujian",
+  "device": {
+    "device_change": "Pindah perangkat",
+    "login_reset": "Reset login"
+  },
+  "empty": "Belum ada kejadian di ujian ini.",
+  "empty_filtered": "Tidak ada kejadian yang cocok dengan saringan.",
+  "everyone": "Semua peserta sesi",
+  "export": {
+    "action": "Ekspor Excel",
+    "pending": "Menyiapkan…"
+  },
+  "extension": {
+    "one": "+{minutes} menit",
+    "session": "+{minutes} menit untuk semua peserta {session}"
+  },
+  "fields": {
+    "actor": "Oleh",
+    "at": "Waktu",
+    "description": "Keterangan",
+    "kind": "Jenis",
+    "status": "Status",
+    "student": "Peserta"
+  },
+  "filter": {
+    "all_classes": "Semua kelas",
+    "all_students": "Semua peserta",
+    "class": "Saring kelas",
+    "class_first": "Pilih kelas dahulu",
+    "kind": "Saring jenis kejadian",
+    "no_classes": "Kelas tidak ditemukan.",
+    "no_students": "Peserta tidak ditemukan.",
+    "only_student": "Tampilkan kejadian {name} saja",
+    "student": "Saring peserta"
+  },
+  "focus_indicator": {
+    "focus_api_spoofed": "Deteksi fokus di browser diubah",
+    "focus_lost_without_blur": "Fokus hilang tanpa tanda dari browser",
+    "render_stalled": "Tampilan ujian sempat berhenti"
+  },
+  "force": {
+    "blocked": "(saat diblokir)",
+    "staff": "Ujian dikumpulkan paksa",
+    "time_over": "Dikumpulkan otomatis karena waktu habis"
+  },
+  "kind": {
+    "device_request": "Perangkat",
+    "focus_indicator": "Indikasi Fokus",
+    "force_submit": "Paksa Kumpul",
+    "time_extension": "Tambah Waktu",
+    "violation": "Pelanggaran",
+    "warning": "Teguran Pengawas"
+  },
+  "mark": {
+    "resolved": "Dibuka kembali oleh {name} ({time})",
+    "unblocked": "Blokir dibuka oleh {name} ({time})"
+  },
+  "status": {
+    "acknowledged": "Dibaca peserta ({time})",
+    "approved": "Disetujui",
+    "indicator": "Indikasi, bukan strike",
+    "pending": "Menunggu keputusan",
+    "rejected": "Ditolak",
+    "unacknowledged": "Belum dikonfirmasi peserta",
+    "used": "Dipakai"
+  },
+  "system": "Sistem",
+  "title": "Laporan Pelanggaran",
+  "violation": {
+    "fullscreen_exit": "Keluar dari layar penuh",
+    "tab_hidden": "Berpindah tab atau aplikasi",
+    "window_blur": "Meninggalkan jendela ujian"
+  }
+}

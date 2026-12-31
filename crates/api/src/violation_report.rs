@@ -1,20 +1,27 @@
-//! F2-08.1: Laporan Pelanggaran per ujian (PRD AUD-01, 9; Q-175 opsi a).
+//! Laporan Pelanggaran per ujian (PRD AUD-01, 9; Q-175 opsi a) dan ekspor Excel-nya (Q-176 opsi a).
 
 use std::sync::Arc;
 
+use application::ports::audit::AuditLog;
 use application::ports::authz::Authorizer;
 use application::ports::exams::ExamStore;
+use application::ports::sheets::SheetWriter;
 use application::ports::violation_report::{
     Mark, TimelineActor, TimelineDetail, TimelineEntry, TimelineStudent, ViolationReportStore,
 };
+use application::violation_report::export::{ExportInput, ExportViolationReport};
 use application::violation_report::{ReadViolationReport, TimelineInput};
-use axum::Json;
 use axum::extract::{FromRef, Path, State};
-use domain::authz::catalog::perm::VIOLATIONS_VIEW;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use domain::authz::catalog::perm::{EXPORTS_CREATE, VIOLATIONS_VIEW};
 use domain::exam::ExamId;
 use domain::violation_report::TimelineKind;
 use serde::{Deserialize, Serialize};
+use shared::error::AppError;
 use shared::pagination::Page;
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -22,55 +29,71 @@ use crate::access::timestamp;
 use crate::auth::authenticator::{Authenticator, Principal};
 use crate::auth::client::Client;
 use crate::error::ApiError;
+use crate::json::JsonBody;
 use crate::query::QueryParams;
-use crate::routing::{RouteTable, get};
+use crate::routing::{RouteTable, get, post};
+use crate::tenancy::RequestContext;
 
 /// Dependensi rute Laporan Pelanggaran.
-pub struct ViolationReportState<E, R, A> {
+pub struct ViolationReportState<E, R, A, W, L> {
     report: Arc<ReadViolationReport<E, R, A>>,
+    export: Arc<ExportViolationReport<E, R, A, W, L>>,
     authenticator: Authenticator,
 }
 
-impl<E, R, A> Clone for ViolationReportState<E, R, A> {
+impl<E, R, A, W, L> Clone for ViolationReportState<E, R, A, W, L> {
     fn clone(&self) -> Self {
         Self {
             report: Arc::clone(&self.report),
+            export: Arc::clone(&self.export),
             authenticator: self.authenticator.clone(),
         }
     }
 }
 
-impl<E, R, A> ViolationReportState<E, R, A> {
-    pub fn new(report: ReadViolationReport<E, R, A>, authenticator: Authenticator) -> Self {
+impl<E, R, A, W, L> ViolationReportState<E, R, A, W, L> {
+    pub fn new(
+        report: ReadViolationReport<E, R, A>,
+        export: ExportViolationReport<E, R, A, W, L>,
+        authenticator: Authenticator,
+    ) -> Self {
         Self {
             report: Arc::new(report),
+            export: Arc::new(export),
             authenticator,
         }
     }
 }
 
-impl<E, R, A> FromRef<ViolationReportState<E, R, A>> for Authenticator {
-    fn from_ref(state: &ViolationReportState<E, R, A>) -> Self {
+impl<E, R, A, W, L> FromRef<ViolationReportState<E, R, A, W, L>> for Authenticator {
+    fn from_ref(state: &ViolationReportState<E, R, A, W, L>) -> Self {
         state.authenticator.clone()
     }
 }
 
-pub fn routes<E, R, A>(state: ViolationReportState<E, R, A>) -> RouteTable
+pub fn routes<E, R, A, W, L>(state: ViolationReportState<E, R, A, W, L>) -> RouteTable
 where
     E: ExamStore + 'static,
     R: ViolationReportStore + 'static,
     A: Authorizer + 'static,
+    W: SheetWriter + 'static,
+    L: AuditLog + 'static,
 {
     RouteTable::new()
         .register(
             get("/api/v1/admin/exams/{id}/violations")
                 .perm(VIOLATIONS_VIEW)
-                .handler(list_violations::<E, R, A>),
+                .handler(list_violations::<E, R, A, W, L>),
         )
         .register(
             get("/api/v1/admin/exams/{id}/focus-indicators")
                 .perm(VIOLATIONS_VIEW)
-                .handler(list_focus_indicators::<E, R, A>),
+                .handler(list_focus_indicators::<E, R, A, W, L>),
+        )
+        .register(
+            post("/api/v1/admin/exams/{id}/violations/export")
+                .perm(EXPORTS_CREATE)
+                .handler(export_violations::<E, R, A, W, L>),
         )
         .with_state(state)
 }
@@ -343,8 +366,8 @@ fn exam_id(id: &str) -> ExamId {
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `violations:view` pada ujian ini, `not_found` (`exam`), `validation_failed` (`kind`, `class_id`, `student_id`, `cursor`, `limit`: `invalid`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn list_violations<E, R, A>(
-    State(state): State<ViolationReportState<E, R, A>>,
+pub async fn list_violations<E, R, A, W, L>(
+    State(state): State<ViolationReportState<E, R, A, W, L>>,
     principal: Principal,
     Client(client): Client,
     Path(id): Path<String>,
@@ -381,8 +404,8 @@ where
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `violations:view` pada ujian ini, `not_found` (`exam`), `validation_failed` (`class_id`, `student_id`, `cursor`, `limit`: `invalid`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn list_focus_indicators<E, R, A>(
-    State(state): State<ViolationReportState<E, R, A>>,
+pub async fn list_focus_indicators<E, R, A, W, L>(
+    State(state): State<ViolationReportState<E, R, A, W, L>>,
     principal: Principal,
     Client(client): Client,
     Path(id): Path<String>,
@@ -405,4 +428,70 @@ where
         .timeline(&principal.actor(client.ip), exam_id(&id), input)
         .await?;
     Ok(Json(page.into()))
+}
+
+const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/// Saringan `POST /admin/exams/{id}/violations/export`, sama dengan saringan daftarnya; semuanya
+/// opsional.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ExportViolationsRequest {
+    /// Satu jenis atau lebih, dipisah koma. Bawaan: semuanya.
+    pub kind: Option<String>,
+    pub class_id: Option<String>,
+    pub student_id: Option<String>,
+}
+
+/// Seluruh linimasa yang lolos saringan sebagai berkas Excel satu lembar, dalam bahasa Indonesia dan
+/// zona waktu sekolah (AUD-01). Setiap pemakaian dicatat di audit (AUD-02) dan ditolak saat
+/// impersonasi (ABAC-04).
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/exams/{id}/violations/export",
+    tag = "exams",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "ID ujian.")),
+    request_body = ExportViolationsRequest,
+    responses(
+        (status = 200, description = "Berkas `.xlsx`; namanya di `Content-Disposition`.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = Vec<u8>),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `exports:create` atau `violations:view` pada ujian ini, atau saat impersonasi; `not_found` (`exam`); `validation_failed` (`kind`, `class_id`, `student_id`: `invalid`; `kind`: `too_large` bila barisnya melebihi satu lembar Excel).", body = crate::openapi::ErrorEnvelope),
+    )
+)]
+pub async fn export_violations<E, R, A, W, L>(
+    State(state): State<ViolationReportState<E, R, A, W, L>>,
+    principal: Principal,
+    Client(client): Client,
+    Extension(ctx): Extension<RequestContext>,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<ExportViolationsRequest>,
+) -> Result<Response, ApiError>
+where
+    E: ExamStore,
+    R: ViolationReportStore,
+    A: Authorizer,
+    W: SheetWriter,
+    L: AuditLog,
+{
+    let RequestContext::Tenant(tenant) = ctx else {
+        return Err(AppError::not_found("exam").into());
+    };
+    let input = ExportInput {
+        kind: body.kind,
+        class_id: body.class_id,
+        student_id: body.student_id,
+    };
+    let report = state
+        .export
+        .execute(
+            &principal.actor(client.ip),
+            exam_id(&id),
+            input,
+            tenant.timezone,
+            OffsetDateTime::now_utc(),
+        )
+        .await?;
+    let name = format!("attachment; filename=\"{}\"", report.file_name);
+    let headers = [(CONTENT_TYPE, XLSX.to_owned()), (CONTENT_DISPOSITION, name)];
+    Ok((headers, report.bytes).into_response())
 }

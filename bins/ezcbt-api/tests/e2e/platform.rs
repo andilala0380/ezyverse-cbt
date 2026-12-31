@@ -518,6 +518,13 @@ async fn impersonasi_tercatat_hanya_peran_support_dan_tanpa_tulis() {
         .send(tenant(Method::GET, "/api/v1/admin/access/policies", None))
         .await;
     assert_eq!(manage.status, StatusCode::FORBIDDEN, "{}", manage.body);
+    // Ekspor data ditolak (ABAC-04, Q-176), sebelum ujiannya dicari.
+    let export = format!("/api/v1/admin/exams/{}/violations/export", Uuid::now_v7());
+    let export = env
+        .send(tenant(Method::POST, &export, Some(json!({}))))
+        .await;
+    assert_eq!(export.status, StatusCode::FORBIDDEN, "{}", export.body);
+    assert_eq!(export.body["details"]["permission"], "exports:create");
     let ticket = env
         .send(tenant(Method::POST, "/api/v1/ws/ticket", None))
         .await;

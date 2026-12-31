@@ -16,7 +16,10 @@ export const SISWA_B_NAME = "Siswa Perangkat";
 export type Exam = { id: string; title: string; token: string };
 
 /** POST sebagai akun staf yang masuk lewat {@link asAdmin}. */
-type Post = <T>(path: string, body: { data: object } | { multipart: object }) => Promise<T>;
+type Post = <T>(
+  path: string,
+  body: ({ data: object } | { multipart: object }) & { headers?: Record<string, string> },
+) => Promise<T>;
 
 async function signIn(request: APIRequestContext, username: string) {
   const signedIn = await request.post("/api/v1/auth/login", {
@@ -31,8 +34,8 @@ export async function asAdmin(request: APIRequestContext, username = ADMIN): Pro
   const headers = await signIn(request, username);
   return async (path, body) => {
     const response = await request.post(`/api/v1/admin/${path}`, {
-      headers,
       ...(body as object),
+      headers: { ...headers, ...body.headers },
     });
     expect(response.ok(), await response.text()).toBe(true);
     return (await response.json()) as never;

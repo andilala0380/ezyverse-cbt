@@ -1,0 +1,75 @@
+{
+  "back": "Back to exams",
+  "device": {
+    "device_change": "Device change",
+    "login_reset": "Login reset"
+  },
+  "empty": "No events in this exam yet.",
+  "empty_filtered": "No events match the filters.",
+  "everyone": "Everyone in the session",
+  "export": {
+    "action": "Export to Excel",
+    "pending": "Preparing…"
+  },
+  "extension": {
+    "one": "+{minutes} min",
+    "session": "+{minutes} min for everyone in {session}"
+  },
+  "fields": {
+    "actor": "By",
+    "at": "Time",
+    "description": "Details",
+    "kind": "Type",
+    "status": "Status",
+    "student": "Student"
+  },
+  "filter": {
+    "all_classes": "All classes",
+    "all_students": "All students",
+    "class": "Filter by class",
+    "class_first": "Choose a class first",
+    "kind": "Filter by event type",
+    "no_classes": "No class found.",
+    "no_students": "No student found.",
+    "only_student": "Show only {name}'s events",
+    "student": "Filter by student"
+  },
+  "focus_indicator": {
+    "focus_api_spoofed": "Focus detection in the browser was altered",
+    "focus_lost_without_blur": "Focus was lost without a browser signal",
+    "render_stalled": "The exam display stalled"
+  },
+  "force": {
+    "blocked": "(while blocked)",
+    "staff": "Exam submitted by force",
+    "time_over": "Submitted automatically because time ran out"
+  },
+  "kind": {
+    "device_request": "Device",
+    "focus_indicator": "Focus Indicator",
+    "force_submit": "Forced Submission",
+    "time_extension": "Extra Time",
+    "violation": "Violation",
+    "warning": "Proctor Warning"
+  },
+  "mark": {
+    "resolved": "Reopened by {name} ({time})",
+    "unblocked": "Unblocked by {name} ({time})"
+  },
+  "status": {
+    "acknowledged": "Read by the student ({time})",
+    "approved": "Approved",
+    "indicator": "Indicator, not a strike",
+    "pending": "Waiting for a decision",
+    "rejected": "Rejected",
+    "unacknowledged": "Not confirmed by the student yet",
+    "used": "Used"
+  },
+  "system": "System",
+  "title": "Violation Report",
+  "violation": {
+    "fullscreen_exit": "Left full screen",
+    "tab_hidden": "Switched tab or app",
+    "window_blur": "Left the exam window"
+  }
+}

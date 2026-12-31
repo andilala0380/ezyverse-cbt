@@ -5,6 +5,8 @@
 //!   ID, sehingga urutannya tetap lintas jenis.
 //! - Pembacanya termasuk Guru, sehingga alamat IP perangkat tidak ikut.
 
+pub mod export;
+
 use domain::authz::catalog::perm;
 use domain::exam::ExamId;
 use domain::master::ClassId;

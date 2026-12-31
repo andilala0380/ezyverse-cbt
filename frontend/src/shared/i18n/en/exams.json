@@ -6,7 +6,8 @@
     "edit": "Open",
     "monitor": "Monitor",
     "monitor_exam": "Monitor {name}",
-    "open": "Actions for {name}"
+    "open": "Actions for {name}",
+    "violations": "Violation Report"
   },
   "classes": {
     "clear": "Clear Selection",

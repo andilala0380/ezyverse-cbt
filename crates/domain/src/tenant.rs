@@ -107,6 +107,17 @@ text_enum!(TenantError;
     }
 );
 
+impl TenantTimezone {
+    /// Selisih jam dinding dari UTC. Ketiga zona Indonesia tidak mengenal pergantian jam.
+    pub fn utc_offset(&self) -> time::Duration {
+        time::Duration::hours(match self {
+            Self::Wib => 7,
+            Self::Wita => 8,
+            Self::Wit => 9,
+        })
+    }
+}
+
 impl EducationLevel {
     /// Tingkat kelas bawaan jenjang ini, dipakai bila `tenant_settings.grade_levels` kosong (PRD 4.6).
     pub fn default_grade_levels(&self) -> std::ops::RangeInclusive<u8> {
