@@ -25,6 +25,7 @@ mod notifications;
 mod passages;
 mod photo_import;
 mod platform;
+mod proctor_scope;
 mod progress;
 mod question_import;
 mod question_packages;
