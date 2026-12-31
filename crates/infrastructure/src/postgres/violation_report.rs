@@ -169,7 +169,9 @@ impl ViolationReportStore for PgViolationReport {
             .collect();
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         // `matched` hanya dijalankan bila ada saringan kelas atau siswa. Tiap sumber dibatasi satu
-        // halaman, lalu isinya baru dibaca untuk baris halaman yang terpilih.
+        // halaman, lalu isinya baru dibaca untuk baris halaman yang terpilih. Kolom wajib dibaca lewat
+        // subquery, bukan `LEFT JOIN`: sqlx menebak nullability-nya dari rencana query, yang berbeda
+        // di database kosong.
         let rows = sqlx::query_as!(
             Row,
             r#"WITH matched AS (
@@ -196,9 +198,13 @@ impl ViolationReportStore for PgViolationReport {
                     WHERE u.tenant_id = $1
                ),
                page AS (
-                   SELECT kind, at, id
+                   SELECT kind, at, id,
+                          COALESCE(student_id, (SELECT p.student_id FROM exam_participants p
+                                                 WHERE p.tenant_id = $1 AND p.id = participant_id))
+                              AS student_id
                      FROM (
-                       (SELECT 'violation' AS kind, t.created_at AS at, t.id
+                       (SELECT 'violation' AS kind, t.created_at AS at, t.id, t.participant_id,
+                               NULL::uuid AS student_id
                           FROM exam_violations t
                          WHERE 'violation' = ANY($5::text[])
                            AND t.tenant_id = $1 AND t.exam_id = $2
@@ -207,7 +213,7 @@ impl ViolationReportStore for PgViolationReport {
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
-                       (SELECT 'focus_indicator', t.created_at, t.id
+                       (SELECT 'focus_indicator', t.created_at, t.id, t.participant_id, NULL
                           FROM exam_focus_indicators t
                          WHERE 'focus_indicator' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
@@ -216,7 +222,7 @@ impl ViolationReportStore for PgViolationReport {
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
-                       (SELECT 'warning', t.created_at, t.id
+                       (SELECT 'warning', t.created_at, t.id, t.participant_id, NULL
                           FROM exam_warnings t
                          WHERE 'warning' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
@@ -225,7 +231,7 @@ impl ViolationReportStore for PgViolationReport {
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
-                       (SELECT 'force_submit', t.created_at, t.id
+                       (SELECT 'force_submit', t.created_at, t.id, t.participant_id, NULL
                           FROM exam_force_submits t
                          WHERE 'force_submit' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
@@ -234,7 +240,7 @@ impl ViolationReportStore for PgViolationReport {
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
-                       (SELECT 'time_extension', t.created_at, t.id
+                       (SELECT 'time_extension', t.created_at, t.id, t.participant_id, NULL
                           FROM exam_time_extensions t
                          WHERE 'time_extension' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
@@ -245,7 +251,7 @@ impl ViolationReportStore for PgViolationReport {
                                                           WHERE enrolled))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
-                       (SELECT 'device_request', t.requested_at, t.id
+                       (SELECT 'device_request', t.requested_at, t.id, NULL, t.student_id
                           FROM device_change_requests t
                          WHERE 'device_request' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
@@ -258,8 +264,14 @@ impl ViolationReportStore for PgViolationReport {
                     LIMIT $8
                )
                SELECT page.kind AS "kind!", page.at AS "at!", page.id AS "id!",
-                      st.id AS "student_id?", st.name AS "student_name?", st.nisn AS "nisn?",
-                      c.class_code AS "class_code?",
+                      page.student_id AS "student_id?",
+                      (SELECT st.name FROM students st
+                        WHERE st.tenant_id = $1 AND st.id = page.student_id) AS "student_name?",
+                      (SELECT st.nisn FROM students st
+                        WHERE st.tenant_id = $1 AND st.id = page.student_id) AS "nisn?",
+                      (SELECT c.class_code FROM students st
+                         JOIN classes c ON c.tenant_id = st.tenant_id AND c.id = st.class_id
+                        WHERE st.tenant_id = $1 AND st.id = page.student_id) AS "class_code?",
                       COALESCE(fs.actor_type = 'system', false) AS "by_system!",
                       (SELECT name FROM staff
                         WHERE id = COALESCE(w.created_by, fs.actor_id, x.created_by, d.decided_by))
@@ -270,13 +282,18 @@ impl ViolationReportStore for PgViolationReport {
                       (SELECT name FROM staff WHERE id = v.unblocked_by) AS "unblocked_by_name?",
                       v.resolved_at AS "resolved_at?",
                       (SELECT name FROM staff WHERE id = v.resolved_by) AS "resolved_by_name?",
-                      w.message AS "message?", w.acknowledged_at AS "acknowledged_at?",
+                      (SELECT m.message FROM exam_warnings m
+                        WHERE m.tenant_id = $1 AND m.id = w.id) AS "message?",
+                      w.acknowledged_at AS "acknowledged_at?",
                       COALESCE(fs.reason, x.reason, d.reason) AS "reason?",
-                      x.minutes AS "minutes?",
+                      (SELECT m.minutes FROM exam_time_extensions m
+                        WHERE m.tenant_id = $1 AND m.id = x.id) AS "minutes?",
                       (SELECT slot.name FROM exam_session_slots slot
                         WHERE slot.tenant_id = $1 AND slot.id = x.session_slot_id)
                           AS "session_slot_name?",
-                      d.status AS "request_status?", d.device_label AS "device_label?",
+                      (SELECT r.status FROM device_change_requests r
+                        WHERE r.tenant_id = $1 AND r.id = d.id) AS "request_status?",
+                      d.device_label AS "device_label?",
                       d.previous_device_label AS "previous_device_label?",
                       d.decided_at AS "decided_at?", d.used_at AS "used_at?"
                  FROM page
@@ -294,13 +311,6 @@ impl ViolationReportStore for PgViolationReport {
                    ON page.kind = 'time_extension' AND x.tenant_id = $1 AND x.id = page.id
                  LEFT JOIN device_change_requests d
                    ON page.kind = 'device_request' AND d.tenant_id = $1 AND d.id = page.id
-                 LEFT JOIN exam_participants p
-                   ON p.tenant_id = $1
-                  AND p.id = COALESCE(v.participant_id, fi.participant_id, w.participant_id,
-                                      fs.participant_id, x.participant_id)
-                 LEFT JOIN students st
-                   ON st.tenant_id = $1 AND st.id = COALESCE(p.student_id, d.student_id)
-                 LEFT JOIN classes c ON c.tenant_id = $1 AND c.id = st.class_id
                 ORDER BY page.at, page.id"#,
             tenant.as_uuid(),
             exam.as_uuid(),
