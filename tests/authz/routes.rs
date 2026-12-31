@@ -566,6 +566,16 @@ const CASES: &[(Verb, &str, Expect)] = &[
     (Verb::Get, "/api/v1/jobs/{id}", Expect::Authenticated),
     (
         Verb::Get,
+        "/api/v1/admin/notifications",
+        Expect::Authenticated,
+    ),
+    (
+        Verb::Post,
+        "/api/v1/admin/notifications/read",
+        Expect::Authenticated,
+    ),
+    (
+        Verb::Get,
         "/api/v1/platform/plans",
         Expect::Platform(PlatformRole::SuperAdmin),
     ),
@@ -1079,6 +1089,27 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                     .body(Body::from(body))
                     .expect("request"),
             )
+            .await
+        }
+        (Verb::Get, "/api/v1/admin/notifications") => {
+            env.send(empty(request(route.verb, route.path, access)))
+                .await
+        }
+        (Verb::Post, "/api/v1/admin/notifications/read") => {
+            let id: String = sqlx::query_scalar(
+                "INSERT INTO notifications (tenant_id, id, kind, data)
+                 VALUES ($1::uuid, gen_random_uuid(), 'system_notice',
+                         '{\"kind\": \"auto_submit\", \"count\": 1}')
+                 RETURNING id::text",
+            )
+            .bind(A)
+            .fetch_one(&mut env.superuser().await)
+            .await
+            .expect("notifikasi");
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "up_to": id }),
+            ))
             .await
         }
         (Verb::Get, "/api/v1/jobs/{id}") => {

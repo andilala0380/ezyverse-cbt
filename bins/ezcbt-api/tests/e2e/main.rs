@@ -21,6 +21,7 @@ mod force_submit_kick;
 mod media;
 mod media_download;
 mod monitoring;
+mod notifications;
 mod passages;
 mod photo_import;
 mod platform;

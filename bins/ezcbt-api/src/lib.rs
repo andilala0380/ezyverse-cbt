@@ -20,6 +20,7 @@ use api::master::students::StudentState;
 use api::master::{self, MasterState};
 use api::media::{self, MediaState};
 use api::monitoring::{self, MonitoringState};
+use api::notifications::{self, NotificationState};
 use api::passages::{self, PassageState};
 use api::photo_import::{self, PhotoImportState};
 use api::platform::{self, PlatformConsole, PlatformState};
@@ -50,6 +51,7 @@ use application::master::students::ManageStudents;
 use application::media::{DownloadMedia, UploadMedia};
 use application::media_url::MediaUrls;
 use application::monitoring::MonitorExam;
+use application::notifications::ReadNotifications;
 use application::photo_import::StartPhotoImport;
 use application::platform::{Impersonate, PlatformAuth, PlatformTenants};
 use application::proctoring::ProctorParticipants;
@@ -81,11 +83,11 @@ use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses,
     PgDeviceRequests, PgExamTypes, PgExams, PgExpiredExams, PgLoginAttempts, PgMediaAssets,
-    PgMonitoring, PgParticipants, PgPassages, PgPlatformAuditLog, PgPlatformIdentity,
-    PgPlatformUsers, PgPolicyModeStore, PgPool, PgProctoring, PgQuestionPackages, PgQuestions,
-    PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgSettings, PgStaff,
-    PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner,
-    PgTenantRegistry,
+    PgMonitoring, PgNotifications, PgParticipants, PgPassages, PgPlatformAuditLog,
+    PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgProctoring,
+    PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots,
+    PgSessionStore, PgSettings, PgStaff, PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory,
+    PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -323,6 +325,13 @@ pub fn app(deps: Deps<'_>) -> App {
         GetJobRun::new(PgTenantJobs::new(pool.clone())),
         auth.authenticator(),
     );
+    let notification_state = NotificationState::new(
+        ReadNotifications::new(
+            PgNotifications::new(pool.clone()),
+            PgSessionRoleStore::new(pool.clone()),
+        ),
+        auth.authenticator(),
+    );
     let media_state = MediaState::new(
         UploadMedia::new(
             storage.clone(),
@@ -470,6 +479,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(student_import::routes(student_import_state))
         .merge(photo_import::routes(photo_import_state))
         .merge(jobs::routes(job_state))
+        .merge(notifications::routes(notification_state))
         .merge(media::routes(media_state))
         .merge(question_bank::routes(packages))
         .merge(question_bank::question_routes(questions))

@@ -10,6 +10,7 @@ use axum::http::{Method, Request, StatusCode};
 use domain::authz::catalog::SYSTEM_ROLES;
 use domain::identity::UserRole;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::authz::{PASSWORD, login, seed};
 use crate::support::{A, CONSOLE_HOST, Env, HOST_A, HOST_B, Reply, setup};
@@ -522,6 +523,26 @@ async fn impersonasi_tercatat_hanya_peran_support_dan_tanpa_tulis() {
         .await;
     assert_eq!(ticket.status, StatusCode::FORBIDDEN, "{}", ticket.body);
     assert_eq!(ticket.body["code"], "forbidden");
+
+    // Lonceng dapat dibaca, tetapi tidak ada penanda baca untuk staf platform (Q-173).
+    let bell = env
+        .send(tenant(Method::GET, "/api/v1/admin/notifications", None))
+        .await;
+    assert_eq!(bell.status, StatusCode::OK, "{}", bell.body);
+    assert_eq!(bell.body["unread"], 0);
+    let read = env
+        .send(tenant(
+            Method::POST,
+            "/api/v1/admin/notifications/read",
+            Some(json!({ "up_to": Uuid::now_v7().to_string() })),
+        ))
+        .await;
+    assert_eq!(read.status, StatusCode::NO_CONTENT, "{}", read.body);
+    let marks: i64 = sqlx::query_scalar("SELECT count(*) FROM notification_reads")
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("penanda baca");
+    assert_eq!(marks, 0);
 
     // Token impersonasi terikat ke tenantnya.
     let other = env
