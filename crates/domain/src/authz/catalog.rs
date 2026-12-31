@@ -84,6 +84,7 @@ pub mod perm {
     pub const EXAMS_DELETE: &PermissionDef = &p("exams:delete", Normal, EXAM_OWNED, ON_EXAM);
     pub const EXAMS_MONITOR: &PermissionDef = &p("exams:monitor", Normal, PROCTORING, ON_EXAM);
     pub const VIOLATIONS_VIEW: &PermissionDef = &p("violations:view", Normal, PROCTORING, ON_EXAM);
+    pub const EXPORTS_CREATE: &PermissionDef = &p("exports:create", Sensitive, EXAM_READ, ON_EXAM);
     pub const PARTICIPANTS_WARN: &PermissionDef =
         &p("participants:warn", Normal, PROCTORING, ON_PARTICIPANT);
     pub const PARTICIPANTS_EXTEND_TIME: &PermissionDef = &p(
@@ -147,7 +148,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("results:view", Normal, EXAM_READ, ON_EXAM),
     p("results:grade", Normal, EXAM_OWNED, ON_EXAM),
     p("results:recalculate", Sensitive, EXAM_OWNED, ON_EXAM),
-    p("exports:create", Sensitive, EXAM_READ, ON_EXAM),
+    *perm::EXPORTS_CREATE,
     // Data master, akun, dan kredensial siswa.
     p("master:view", Normal, TENANT, ON_TENANT),
     p("master:manage", Normal, TENANT, ON_TENANT),

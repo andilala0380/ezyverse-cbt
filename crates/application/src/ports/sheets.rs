@@ -1,9 +1,11 @@
-//! Pembacaan berkas import `.xlsx` (Q-115, Q-143). Implementasi di `infrastructure`.
+//! Pembacaan berkas import `.xlsx` (Q-115, Q-143) dan penulisan berkas ekspornya (Q-176).
+//! Implementasi di `infrastructure`.
 
 use std::error::Error as StdError;
 use std::future::Future;
 
 use domain::sheet_import::{RawRow, SheetColumn};
+use time::PrimitiveDateTime;
 
 /// Galat membaca berkas import.
 #[derive(Debug, thiserror::Error)]
@@ -32,4 +34,39 @@ pub trait SheetReader<C: SheetColumn>: Send + Sync {
         bytes: Vec<u8>,
         max_rows: usize,
     ) -> impl Future<Output = Result<Vec<RawRow<C>>, SheetError>> + Send;
+}
+
+/// Baris terbanyak satu sheet `.xlsx`.
+pub const MAX_SHEET_ROWS: u32 = 1_048_576;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SheetCell {
+    Empty,
+    /// Selalu ditulis sebagai teks, sehingga isi yang diawali `=` tidak menjadi rumus.
+    Text(String),
+    Number(u32),
+    /// Jam dinding zona tenant.
+    DateTime(PrimitiveDateTime),
+}
+
+/// Satu sheet: baris judul, satu baris kosong, kepala kolom, lalu datanya.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetTable {
+    pub name: &'static str,
+    pub heading: Vec<String>,
+    /// Judul kolom dan lebarnya dalam karakter.
+    pub columns: &'static [(&'static str, u8)],
+    pub rows: Vec<Vec<SheetCell>>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("penulisan berkas xlsx gagal")]
+pub struct SheetWriteError(#[source] pub Box<dyn StdError + Send + Sync>);
+
+/// Penulis berkas `.xlsx`. CPU-berat, sehingga adapter menjalankannya di luar executor async.
+pub trait SheetWriter: Send + Sync {
+    fn write(
+        &self,
+        table: SheetTable,
+    ) -> impl Future<Output = Result<Vec<u8>, SheetWriteError>> + Send;
 }

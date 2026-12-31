@@ -51,6 +51,8 @@ text_enum!(AuditError;
         StudentEndSession => "student:end_session",
         // Pengaturan keamanan (SET-02, Q-172); detailnya nilai lama dan baru.
         SettingsSecurity => "settings:security",
+        // Ekspor Laporan Pelanggaran (AUD-02, Q-176); detailnya saringan dan jumlah baris.
+        ExportsCreate => "exports:create",
         // Akun guru dan staf (F1-03.1, Q-142); detailnya tidak memuat password.
         UserCreate => "user:create",
         UserUpdate => "user:update",

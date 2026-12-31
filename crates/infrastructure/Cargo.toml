@@ -19,6 +19,7 @@ domain.workspace = true
 sqlx.workspace = true
 fred.workspace = true
 rand.workspace = true
+rust_xlsxwriter.workspace = true
 uuid.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
@@ -37,5 +38,4 @@ zip.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-rust_xlsxwriter.workspace = true
 testcontainers.workspace = true

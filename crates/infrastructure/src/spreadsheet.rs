@@ -1,4 +1,5 @@
-//! Pembaca berkas import `.xlsx` dengan `calamine` (BE §3; Q-115).
+//! Pembaca berkas import `.xlsx` dengan `calamine` (BE §3; Q-115), dan penulis berkas ekspor
+//! dengan `rust_xlsxwriter` (Q-176).
 //!
 //! Sel dibaca satu per satu (`worksheet_cells_reader`), bukan sebagai rentang padat, sehingga
 //! dimensi sheet yang dipalsukan tidak memesan memori besar. Hanya sel kolom yang dikenali
@@ -9,10 +10,14 @@
 
 use std::io::Cursor;
 
-use application::ports::sheets::{SheetError, SheetReader};
+use application::ports::sheets::{
+    SheetCell, SheetError, SheetReader, SheetTable, SheetWriteError, SheetWriter,
+};
 use calamine::{DataRef, Reader, Xlsx};
 use domain::archive::ratio_exceeded;
 use domain::sheet_import::{Cell, Header, RawRow, SheetColumn};
+use rust_xlsxwriter::{ExcelDateTime, Format, Workbook, XlsxError};
+use time::PrimitiveDateTime;
 use zip::ZipArchive;
 
 use crate::archive::entry_infos;
@@ -105,10 +110,69 @@ impl<C: SheetColumn> SheetReader<C> for CalamineSheets {
     }
 }
 
+/// Berkas `.xlsx` berisi satu [`SheetTable`].
+pub fn write_table(table: &SheetTable) -> Result<Vec<u8>, XlsxError> {
+    let bold = Format::new().set_bold();
+    let date = Format::new().set_num_format("dd/mm/yyyy hh:mm:ss");
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.set_name(table.name)?;
+    let mut row = 0;
+    for line in &table.heading {
+        sheet.write_string_with_format(row, 0, line, &bold)?;
+        row += 1;
+    }
+    row += 1;
+    for (column, (title, width)) in (0..).zip(table.columns) {
+        sheet.set_column_width(column, f64::from(*width))?;
+        sheet.write_string_with_format(row, column, *title, &bold)?;
+    }
+    sheet.set_freeze_panes(row + 1, 0)?;
+    for cells in &table.rows {
+        row += 1;
+        for (column, cell) in (0..).zip(cells) {
+            match cell {
+                SheetCell::Empty => {}
+                SheetCell::Text(text) => {
+                    sheet.write_string(row, column, text)?;
+                }
+                SheetCell::Number(number) => {
+                    sheet.write_number(row, column, *number)?;
+                }
+                SheetCell::DateTime(at) => {
+                    sheet.write_datetime_with_format(row, column, excel_date(*at)?, &date)?;
+                }
+            }
+        }
+    }
+    book.save_to_buffer()
+}
+
+fn excel_date(at: PrimitiveDateTime) -> Result<ExcelDateTime, XlsxError> {
+    ExcelDateTime::from_ymd(
+        u16::try_from(at.year()).unwrap_or_default(),
+        at.month().into(),
+        at.day(),
+    )?
+    .and_hms(at.hour().into(), at.minute(), at.second())
+}
+
+/// [`SheetWriter`] dengan `rust_xlsxwriter`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct XlsxWriterSheets;
+
+impl SheetWriter for XlsxWriterSheets {
+    async fn write(&self, table: SheetTable) -> Result<Vec<u8>, SheetWriteError> {
+        tokio::task::spawn_blocking(move || write_table(&table))
+            .await
+            .map_err(|error| SheetWriteError(Box::new(error)))?
+            .map_err(|error| SheetWriteError(Box::new(error)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use domain::student_import::Column;
-    use rust_xlsxwriter::Workbook;
 
     use super::*;
 
@@ -132,6 +196,42 @@ mod tests {
             .write_string(0, 0, "sheet kedua")
             .unwrap();
         book.save_to_buffer().unwrap()
+    }
+
+    #[test]
+    fn tabel_ekspor_terbaca_kembali_dan_rumus_tetap_teks() {
+        let at = PrimitiveDateTime::new(
+            time::Date::from_calendar_date(2026, time::Month::December, 31).unwrap(),
+            time::Time::from_hms(8, 15, 2).unwrap(),
+        );
+        let bytes = write_table(&SheetTable {
+            name: "Laporan",
+            heading: vec!["JUDUL".to_owned(), "Dicetak".to_owned()],
+            columns: &[("No", 6), ("Waktu", 20), ("Nama", 30), ("Status", 30)],
+            rows: vec![vec![
+                SheetCell::Number(1),
+                SheetCell::DateTime(at),
+                SheetCell::Text("=1+1".to_owned()),
+                SheetCell::Empty,
+            ]],
+        })
+        .unwrap();
+        let mut book = Xlsx::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(book.sheet_names(), ["Laporan"]);
+        assert!(book.worksheet_formula("Laporan").unwrap().is_empty());
+        let range = book.worksheet_range("Laporan").unwrap();
+        let cell = |row, column| range.get_value((row, column)).cloned();
+        let text = |text: &str| Some(calamine::Data::String(text.to_owned()));
+        assert_eq!((cell(0, 0), cell(1, 0)), (text("JUDUL"), text("Dicetak")));
+        assert_eq!((cell(3, 0), cell(3, 3)), (text("No"), text("Status")));
+        assert_eq!(cell(4, 0), Some(calamine::Data::Float(1.0)));
+        assert_eq!(cell(4, 2), text("=1+1"));
+        // Hari ke-46387 kalender Excel adalah 31 Des 2026.
+        let Some(calamine::Data::DateTime(when)) = cell(4, 1) else {
+            panic!("bukan tanggal: {:?}", cell(4, 1));
+        };
+        let seconds = f64::from(8 * 3600 + 15 * 60 + 2);
+        assert!((when.as_f64() - (46_387.0 + seconds / 86_400.0)).abs() < 1e-6);
     }
 
     fn text(row: &RawRow<Column>, column: Column) -> Option<&str> {
