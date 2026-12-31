@@ -1920,7 +1920,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Tanpa tabel kejadian: lonceng menggabungkan `exam_violations`, `device_change_requests`, `login_logs`, dan `exam_force_submits` saat dibaca. Tidak ada data ganda, tetapi kuerinya berat, `login_logs` memuat setiap penolakan (bukan paling banyak sekali per menit seperti Q-157) tanpa ujiannya, dan PRD 8 menyebut tabel `notifications`.
 - Jawaban: (a), dengan masa simpan 30 hari dan ADR karena menambah tabel, dua rute, dan job — pemilik produk, 2026-12-31.
 
-## Q-174 · OPEN
+## Q-174 · ANSWERED · 2026-12-31
 - Tugas: F2-07.2; memengaruhi F2-07.3 (lonceng) dan F2-09.3 (cakupan penugasan)
 - Dokumen: PRD NTF-01 (satu kartu per siswa per ujian, hitungan *ke-n dari maks*, tautan buka blokir), NTF-02, NTF-03 ("bunyi sekali per gelombang (paling sering tiap 10 detik)"; "permintaan izin bertahan sampai ditangani"), NTF-04, kriteria 6.9 ("200 pelanggaran … bunyi terdengar sekali"), AUTH-07 ("*Keluarkan sesi lama* dari notifikasi"), 7.3; FE §10.4, §16; Q-134 (isi `violation`), Q-157 (isi `device_event`), Q-158 dan ADR-0022 (`decided` hanya ke staf ujian)
 - Pertanyaan: (1) Kartu pelanggaran tampil di semua halaman staf dan menyebut siswanya, tetapi `violation` hanya memuat ID siswa dan ID ujian. Dari mana namanya? (2) Permintaan izin bertahan "sampai ditangani", tetapi `decided` hanya dikirim ke staf ujian itu dan tidak menyebut siswanya. Bagaimana kartu di halaman lain tahu permintaannya sudah diputuskan pengawas lain? (3) NTF-03 mengatur bunyi untuk perangkat saja, sedangkan kriteria penerimaannya menuntut bunyi untuk pelanggaran. Kejadian mana yang berbunyi? (4) Tombol *Keluarkan sesi lama* di notifikasi (AUTH-07) sudah punya rute, tetapi tidak ada tugas untuk tampilannya. Apakah masuk F2-07.2?
@@ -1935,4 +1935,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - Kartu siswa yang diblokir bertahan sampai ditutup atau tautannya dibuka. Butuh ADR karena mengubah isi event.
   - (b) **Event tetap; kartu mengambil isinya dari `GET /admin/notifications`** (F2-07.1), paling sering sekali per detik. Tidak ada event yang berubah, tetapi setiap staf yang terhubung mengirim permintaan REST selama pelanggaran beruntun, kartu tertunda, dan pertanyaan (2) tetap tidak terjawab.
   - (c) **Seperti v1.6:** `violation` dilengkapi seperti (a), tetapi kartu permintaan izin bertahan sampai ditutup sendiri dan pelanggaran tidak berbunyi. Perubahannya paling kecil, tetapi tidak memenuhi "sampai ditangani" dan "bunyi terdengar sekali".
-- Jawaban:
+- Jawaban: (a), dengan ADR karena mengubah isi `violation` dan penerima `decided` — pemilik produk, 2026-12-31.
