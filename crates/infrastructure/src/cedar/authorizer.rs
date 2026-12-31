@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use application::ports::authz::{
-    Action, Authorizer, EffectivePermissions, Principal, Resource, RouteGuard,
+    Action, Authorizer, EffectivePermissions, Principal, Resource, RouteGuard, Target,
 };
-use domain::authz::policy::{PolicyMode, TENANT_SUSPENDED_POLICY};
+use domain::authz::policy::{ActionGroup, PolicyMode, TENANT_SUSPENDED_POLICY};
 use domain::authz::{ResourceKind, Sensitivity};
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ use super::decision::{DecisionInput, Environment, Evaluation, evaluate};
 use super::{ComposedPolicies, GrantCache, PolicyLibrary};
 use crate::postgres::authz::{
     DecisionRecord, DivergenceRecord, TenantAuthzState, insert_decision, insert_divergence,
-    load_modes, load_permissions, load_support_permissions, tenant_state,
+    load_modes, load_permissions, load_support_permissions, proctored_exam, tenant_state,
 };
 use crate::postgres::{PgTenantUnitOfWork, TenantTx};
 
@@ -38,6 +38,36 @@ pub struct CedarAuthorizer<C> {
     library: Arc<PolicyLibrary>,
     engine: cedar_policy::Authorizer,
     tenants: RwLock<HashMap<TenantId, TenantPolicies>>,
+}
+
+/// Lingkungan keputusan `action` atas `resource`. Jadwal ujian hanya dibaca untuk aksi pengawasan
+/// (ADR-0035).
+pub(super) async fn environment(
+    tx: &mut TenantTx<'_>,
+    state: TenantAuthzState,
+    action: Action,
+    resource: &Resource,
+) -> Result<Environment, sqlx::Error> {
+    let exam = resource
+        .scope_refs()
+        .exam_id
+        .filter(|_| ActionGroup::ProctoringActions.contains(action));
+    let student = match &resource.target {
+        Target::Participant(participant) => Some(participant.id),
+        Target::User(user) => Some(user.id.as_uuid()),
+        _ => None,
+    };
+    let proctored = match exam {
+        Some(exam) => Some(proctored_exam(tx, exam, student).await?),
+        None => None,
+    };
+    Ok(Environment {
+        tenant_status: state.status,
+        proctor_scope: state.proctor_scope,
+        assignment_limits: state.assignment_limits,
+        now: state.now,
+        proctored,
+    })
 }
 
 fn internal(error: impl std::error::Error + Send + Sync + 'static) -> AppError {
@@ -204,10 +234,9 @@ impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
         let state = tenant_state(&mut tx, who.session).await.map_err(internal)?;
         let permissions = self.permissions_in(&mut tx, who, &state).await?;
         let policies = self.policies_in(&mut tx, who.tenant, state.epoch).await?;
-        let environment = Environment {
-            tenant_status: state.status,
-            proctor_scope: state.proctor_scope,
-        };
+        let environment = environment(&mut tx, state, action, resource)
+            .await
+            .map_err(internal)?;
         let input = DecisionInput {
             principal: who,
             permissions: &permissions,

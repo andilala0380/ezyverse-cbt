@@ -454,6 +454,8 @@ async fn batasan_dan_mode_kebijakan() {
             "ABAC-03",
             "ABAC-04",
             "ABAC-05",
+            "ABAC-06",
+            "ABAC-07",
             "BASE",
             TEST_POLICY
         ]

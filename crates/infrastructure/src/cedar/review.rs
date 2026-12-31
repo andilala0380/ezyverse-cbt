@@ -15,7 +15,8 @@ use domain::tenant::TenantId;
 use sqlx::PgPool;
 
 use super::PolicyLibrary;
-use super::decision::{DecisionInput, Environment, evaluate};
+use super::authorizer::environment;
+use super::decision::{DecisionInput, evaluate};
 use crate::postgres::PgTenantUnitOfWork;
 use crate::postgres::authz::{load_modes, load_permissions, tenant_state};
 use crate::postgres::authz_review::{self, RoleGraph};
@@ -104,12 +105,11 @@ impl AccessReview for CedarAccessReview {
             .await
             .map_err(port)?;
         let modes = load_modes(&mut tx).await.map_err(port)?;
+        let environment = environment(&mut tx, state, action, resource)
+            .await
+            .map_err(port)?;
         tx.commit().await.map_err(port)?;
         let policies = self.library.compose(&modes).map_err(port)?;
-        let environment = Environment {
-            tenant_status: state.status,
-            proctor_scope: state.proctor_scope,
-        };
         let input = DecisionInput {
             principal: who,
             permissions: &permissions,

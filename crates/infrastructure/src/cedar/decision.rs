@@ -9,14 +9,17 @@ use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use application::ports::authz::{Action, EffectivePermissions, Principal, Resource, Target};
+use application::ports::authz::{Action, EffectivePermissions, Grant, Principal, Resource, Target};
 use cedar_policy::{
     AuthorizationError, Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName,
     EntityUid, PolicySet, Request, RestrictedExpression, Schema,
 };
+use domain::authz::assignment_window::{AssignmentLimits, SessionWindow};
+use domain::authz::constraints::AssignmentScope;
 use domain::authz::policy::{ActionGroup, TENANT_MATCH_POLICY};
 use domain::authz::{ResourceKind, RoleId};
 use domain::identity::UserId;
+use time::OffsetDateTime;
 
 use super::CedarError;
 use super::library::ComposedPolicies;
@@ -28,6 +31,62 @@ pub struct Environment {
     pub tenant_status: String,
     /// `tenant_settings.proctor_scope`.
     pub proctor_scope: String,
+    pub assignment_limits: AssignmentLimits,
+    pub now: OffsetDateTime,
+    /// Ujian yang diawasi; hanya diisi untuk aksi pengawasan atas sebuah ujian.
+    pub proctored: Option<ProctoredExam>,
+}
+
+/// Jadwal dan pemilik paket soal ujian yang diawasi (ABAC-06, ABAC-07; ADR-0035).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProctoredExam {
+    pub windows: Vec<SessionWindow>,
+    pub package_owner: Option<UserId>,
+}
+
+impl Environment {
+    /// Salah satu `grants` berlaku pada jam ini (ABAC-06). Operator ke atas dan, selama
+    /// `all_exams`, penugasan sekolah tidak dibatasi waktu. Tanpa penugasan ujian, sesi, atau ruang
+    /// tidak ada yang dibatasi di sini; itu urusan ABAC-05.
+    fn assignment_window_ok(&self, grants: &[&Grant], action: Action, resource: &Resource) -> bool {
+        let Some(exam) = &self.proctored else {
+            return true;
+        };
+        let unlimited = |grant: &&Grant| {
+            grant.via_admin_branch
+                || (grant.scope == AssignmentScope::Tenant && self.proctor_scope == "all_exams")
+        };
+        if grants.iter().any(unlimited) {
+            return true;
+        }
+        let student_slot = resource.scope_refs().session_slot_id;
+        let mut scoped = grants
+            .iter()
+            .filter(|grant| grant.scope != AssignmentScope::Tenant)
+            .peekable();
+        scoped.peek().is_none()
+            || scoped.any(|grant| {
+                let assigned_slot = match grant.scope {
+                    AssignmentScope::ExamSession {
+                        session_slot_id, ..
+                    } => Some(session_slot_id),
+                    _ => None,
+                };
+                self.assignment_limits.is_open(
+                    action.key,
+                    &exam.windows,
+                    student_slot.or(assigned_slot),
+                    self.now,
+                )
+            })
+    }
+
+    /// Pelaku memiliki paket soal ujian yang diawasi (ABAC-07).
+    fn conflict_of_interest(&self, who: &Principal) -> bool {
+        self.proctored
+            .as_ref()
+            .is_some_and(|exam| exam.package_owner == Some(who.user))
+    }
 }
 
 /// Masukan satu keputusan.
@@ -279,6 +338,16 @@ pub fn build(
             "proctor_scope".to_owned(),
             RestrictedExpression::new_string(environment.proctor_scope.clone()),
         ),
+        (
+            "assignment_window_ok".to_owned(),
+            RestrictedExpression::new_bool(
+                environment.assignment_window_ok(&grants, action, resource),
+            ),
+        ),
+        (
+            "conflict_of_interest".to_owned(),
+            RestrictedExpression::new_bool(environment.conflict_of_interest(principal)),
+        ),
         ("client_ip".to_owned(), ip(principal.client_ip)),
     ])
     .map_err(|error| CedarError::request(error.to_string()))?;
@@ -406,9 +475,10 @@ mod tests {
         ExamRef, Grant, ParticipantRef, QuestionPackageRef, UserExamRef, UserRef,
     };
     use domain::authz::catalog::permission;
-    use domain::authz::constraints::AssignmentScope;
+    use domain::authz::policy::PolicyMode;
     use domain::identity::SessionId;
     use domain::tenant::TenantId;
+    use time::Duration;
     use uuid::Uuid;
 
     use super::*;
@@ -474,6 +544,12 @@ mod tests {
         Environment {
             tenant_status: status.to_owned(),
             proctor_scope: "all_exams".to_owned(),
+            assignment_limits: AssignmentLimits {
+                before: Duration::minutes(30),
+                after: Duration::minutes(60),
+            },
+            now: OffsetDateTime::UNIX_EPOCH,
+            proctored: None,
         }
     }
 
@@ -482,9 +558,13 @@ mod tests {
     }
 
     /// Keputusan enforce lewat [`evaluate`], setelah dipastikan sama dengan evaluasi bertipe skema.
-    fn decide_both(library: &PolicyLibrary, input: &DecisionInput<'_>) -> Evaluation {
+    fn decide_both(
+        library: &PolicyLibrary,
+        modes: &HashMap<String, PolicyMode>,
+        input: &DecisionInput<'_>,
+    ) -> Evaluation {
         let engine = Authorizer::new();
-        let policies = library.compose(&HashMap::new()).unwrap();
+        let policies = library.compose(modes).unwrap();
         let evaluation = evaluate(&engine, &policies, input);
         if input.principal.tenant == input.resource.tenant
             && input.action.resources.contains(&input.resource.kind())
@@ -511,6 +591,8 @@ mod tests {
         resource: Resource,
         status: &'a str,
         proctor_scope: &'a str,
+        proctored: Option<ProctoredExam>,
+        modes: HashMap<String, PolicyMode>,
     }
 
     impl Case<'_> {
@@ -526,12 +608,15 @@ mod tests {
                 resource,
                 status: "active",
                 proctor_scope: "all_exams",
+                proctored: None,
+                modes: HashMap::new(),
             }
         }
 
         fn evaluation(&self) -> Evaluation {
             let environment = Environment {
                 proctor_scope: self.proctor_scope.to_owned(),
+                proctored: self.proctored.clone(),
                 ..env(self.status)
             };
             let input = DecisionInput {
@@ -541,7 +626,7 @@ mod tests {
                 resource: &self.resource,
                 environment: &environment,
             };
-            decide_both(&library(), &input)
+            decide_both(&library(), &self.modes, &input)
         }
 
         fn verdict(&self) -> Verdict {
@@ -814,6 +899,158 @@ mod tests {
         assert_eq!(of("exams:monitor", true, OTHER), denied(&["ABAC-05"]));
         // Aksi di luar pengawasan tidak tersentuh.
         assert_eq!(of("exams:view", false, OTHER), allowed(&["BASE"]));
+    }
+
+    /// Ujian dengan sesi [`SLOT`] yang mulai dan selesai sekian menit dari jam keputusan.
+    fn window(slot: Uuid, starts_in: i64, ends_in: i64) -> SessionWindow {
+        let now = env("active").now;
+        SessionWindow {
+            session_slot_id: slot,
+            starts_at: now + Duration::minutes(starts_in),
+            ends_at: now + Duration::minutes(ends_in),
+        }
+    }
+
+    /// Hasil bila ABAC-06 ditegakkan; mode bawaannya `shadow`.
+    fn in_window(mut case: Case<'_>, window: SessionWindow) -> Verdict {
+        case.proctored = Some(ProctoredExam {
+            windows: vec![window],
+            package_owner: None,
+        });
+        let evaluation = case.evaluation();
+        assert_eq!(evaluation.enforce, allowed(&["BASE"]), "{}", case.action);
+        evaluation.shadow.unwrap()
+    }
+
+    #[test]
+    fn abac_06_penugasan_hanya_berlaku_di_sekitar_jendela() {
+        let soon = window(SLOT, 30, 120);
+        let too_early = window(SLOT, 31, 120);
+        let just_ended = window(SLOT, -120, -59);
+        let over = window(SLOT, -120, -60);
+        for def in ActionGroup::ProctoringActions.members() {
+            let key = def.key;
+            let in_exam = AssignmentScope::Exam { exam_id: EXAM };
+            let assigned = || Case::new(key, scoped(key, in_exam), proctored(def));
+            assert_eq!(in_window(assigned(), soon), allowed(&["BASE"]), "{key}");
+            assert_eq!(
+                in_window(assigned(), just_ended),
+                allowed(&["BASE"]),
+                "{key}"
+            );
+            let denied = denied(&["ABAC-06"]);
+            assert_eq!(in_window(assigned(), too_early), denied, "{key}");
+            let record = key == "violations:view" || key.starts_with("administration:");
+            let expected = if record {
+                allowed(&["BASE"])
+            } else {
+                denied.clone()
+            };
+            assert_eq!(in_window(assigned(), over), expected, "{key}");
+
+            // Penugasan sekolah tidak dibatasi waktu, kecuali saat `assigned_only`: ia tidak
+            // memperpanjang penugasan ujian yang sudah berakhir.
+            let both = || {
+                let mut case = assigned();
+                case.permissions.grants.extend(grants(&[key], false).grants);
+                case
+            };
+            assert_eq!(in_window(both(), too_early), allowed(&["BASE"]), "{key}");
+            let mut assigned_only = both();
+            assigned_only.proctor_scope = "assigned_only";
+            assert_eq!(in_window(assigned_only, too_early), denied, "{key}");
+
+            let mut operator = assigned();
+            operator.permissions.grants[0].via_admin_branch = true;
+            assert_eq!(in_window(operator, too_early), allowed(&["BASE"]), "{key}");
+        }
+    }
+
+    #[test]
+    fn abac_06_tanpa_penugasan_urusan_abac_05_dan_laporan_pembuat_tetap_terbuka() {
+        let too_early = window(SLOT, 31, 120);
+        let mut unassigned = Case::new(
+            "exams:monitor",
+            grants(&["exams:monitor"], false),
+            on(Target::Exam(exam(OTHER))),
+        );
+        unassigned.proctor_scope = "assigned_only";
+        assert_eq!(in_window(unassigned, too_early), denied(&["ABAC-05"]));
+
+        let of = |key, curriculum, owner| {
+            let mut permissions = scoped(key, AssignmentScope::Exam { exam_id: EXAM });
+            permissions.grants[0].via_curriculum_branch = curriculum;
+            let case = Case::new(key, permissions, on(Target::Exam(exam(owner))));
+            in_window(case, too_early)
+        };
+        assert_eq!(of("violations:view", true, OTHER), allowed(&["BASE"]));
+        assert_eq!(of("violations:view", false, ME), allowed(&["BASE"]));
+        assert_eq!(of("exams:monitor", true, ME), denied(&["ABAC-06"]));
+    }
+
+    #[test]
+    fn abac_06_memakai_sesi_siswa_lalu_sesi_penugasan() {
+        let environment = Environment {
+            proctored: Some(ProctoredExam {
+                windows: vec![window(SLOT, -120, -61), window(ROOM, 0, 90)],
+                package_owner: None,
+            }),
+            ..env("active")
+        };
+        let key = "participants:extend_time";
+        let ok = |scope, resource: &Resource| {
+            let permissions = scoped(key, scope);
+            let grants: Vec<&Grant> = permissions.grants.iter().collect();
+            environment.assignment_window_ok(&grants, action(key), resource)
+        };
+        let in_exam = AssignmentScope::Exam { exam_id: EXAM };
+        let in_slot = |session_slot_id| AssignmentScope::ExamSession {
+            exam_id: EXAM,
+            session_slot_id,
+        };
+        // Sesi siswa sudah lewat walau ujiannya masih berjalan.
+        let student = proctored(action("participants:warn"));
+        assert!(!ok(in_exam, &student));
+        let whole = on(Target::Exam(exam(OTHER)));
+        assert!(ok(in_exam, &whole));
+        assert!(!ok(in_slot(SLOT), &whole));
+        assert!(ok(in_slot(ROOM), &whole));
+    }
+
+    #[test]
+    fn abac_07_bawaan_mati_lalu_melarang_pemilik_paket() {
+        let verdict = |mut case: Case<'_>, owner| {
+            case.proctored = Some(ProctoredExam {
+                windows: vec![window(SLOT, 0, 90)],
+                package_owner: Some(owner),
+            });
+            let bawaan = case.evaluation();
+            assert_eq!(bawaan.enforce, allowed(&["BASE"]), "{}", case.action);
+            assert_eq!(bawaan.divergence(), None, "{}", case.action);
+            case.modes = HashMap::from([("ABAC-07".to_owned(), PolicyMode::Enforce)]);
+            case.verdict()
+        };
+        for def in ActionGroup::ProctoringActions.members() {
+            let key = def.key;
+            for scope in [
+                AssignmentScope::Tenant,
+                AssignmentScope::Exam { exam_id: EXAM },
+            ] {
+                let case = || Case::new(key, scoped(key, scope), proctored(def));
+                assert_eq!(verdict(case(), ME), denied(&["ABAC-07"]), "{key}");
+                assert_eq!(verdict(case(), OTHER), allowed(&["BASE"]), "{key}");
+                let mut operator = case();
+                operator.permissions.grants[0].via_admin_branch = true;
+                assert_eq!(verdict(operator, ME), allowed(&["BASE"]), "{key}");
+            }
+        }
+        let of = |key, curriculum, owner| {
+            let resource = on(Target::Exam(exam(owner)));
+            verdict(Case::new(key, grants(&[key], curriculum), resource), ME)
+        };
+        assert_eq!(of("violations:view", true, OTHER), allowed(&["BASE"]));
+        assert_eq!(of("violations:view", false, ME), allowed(&["BASE"]));
+        assert_eq!(of("exams:monitor", true, ME), denied(&["ABAC-07"]));
     }
 
     #[test]
