@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT auto_submit_expired FROM tenant_settings WHERE tenant_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "auto_submit_expired",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tenant_settings",
+            "name": "auto_submit_expired"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f257d12bc795ff8210cfa001bfffdfdd90d6478395b15481da62057267cfdc13"
+}

@@ -13,6 +13,7 @@ import {
   FileTextIcon,
   KeyIcon,
   LayoutGridIcon,
+  SlidersIcon,
   TableIcon,
   UserCircleIcon,
 } from "@/shared/ui/icons";
@@ -26,6 +27,7 @@ const PackagePage = lazy(() => import("@/features/question-bank/pages/PackagePag
 const QuestionPage = lazy(() => import("@/features/question-bank/pages/QuestionPage"));
 const ExamsPage = lazy(() => import("@/features/exams/pages/ExamsPage"));
 const MonitoringPage = lazy(() => import("@/features/monitoring/pages/MonitoringPage"));
+const SettingsPage = lazy(() => import("@/features/settings/pages/SettingsPage"));
 const ExamFormPage = lazy(() => import("@/features/exams/pages/ExamFormPage"));
 
 /** Kontrol Akses (FE §9): kelola dengan `access:manage`, tinjauan juga dengan `access:review`. */
@@ -43,6 +45,9 @@ const EXAMS_CREATE_PERM = "exams:create";
 
 /** Live Monitoring (PRD PRC-01, ADR-0025). */
 const MONITOR_PERM = "exams:monitor";
+
+/** Pengaturan (PRD SET-02, Q-172): lihat dengan `settings:view`, izin mengubah diatur di halaman. */
+const SETTINGS_PERM = "settings:view";
 
 /** Bank soal (PRD 6.4, Q-154): lihat dengan `questions:view`; tindakan lain diatur di halaman. */
 const QUESTIONS_PERM = "questions:view";
@@ -88,6 +93,12 @@ const NAV: NavItem[] = [
     labelKey: "common.nav.access_control",
     icon: <KeyIcon aria-hidden="true" />,
     perm: ACCESS_PERMS,
+  },
+  {
+    path: "/admin/settings",
+    labelKey: "common.nav.settings",
+    icon: <SlidersIcon aria-hidden="true" />,
+    perm: SETTINGS_PERM,
   },
 ];
 
@@ -199,6 +210,16 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
             element={
               <Suspense fallback={<Loading />}>
                 <AccessControlPage />
+              </Suspense>
+            }
+          />
+        </Route>
+        <Route element={<RequirePermission perm={SETTINGS_PERM} />}>
+          <Route
+            path="settings"
+            element={
+              <Suspense fallback={<Loading />}>
+                <SettingsPage />
               </Suspense>
             }
           />

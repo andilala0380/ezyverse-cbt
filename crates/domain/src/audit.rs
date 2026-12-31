@@ -49,6 +49,8 @@ text_enum!(AuditError;
         // Tindakan proktor (F2-11.2, Q-158, PRC-12).
         DeviceRequestDecide => "device_request:decide",
         StudentEndSession => "student:end_session",
+        // Pengaturan keamanan (SET-02, Q-172); detailnya nilai lama dan baru.
+        SettingsSecurity => "settings:security",
         // Akun guru dan staf (F1-03.1, Q-142); detailnya tidak memuat password.
         UserCreate => "user:create",
         UserUpdate => "user:update",

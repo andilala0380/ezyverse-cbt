@@ -28,6 +28,7 @@ use api::question_bank::{self, PackageState, QuestionState};
 use api::question_import::{self, QuestionImportState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
+use api::settings::{self, SettingsState};
 use api::staff::{self, StaffState};
 use api::staff_import::{self, StaffImportState};
 use api::student::{self, StudentExamState};
@@ -58,6 +59,7 @@ use application::question_bank::packages::ManagePackages;
 use application::question_bank::passages::ManagePassages;
 use application::question_bank::questions::ManageQuestions;
 use application::realtime::Realtime;
+use application::settings::ManageSettings;
 use application::staff::ManageStaff;
 use application::staff_import::StartStaffImport;
 use application::student_exams::TakeExams;
@@ -78,11 +80,12 @@ use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
     LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses,
-    PgDeviceRequests, PgExamTypes, PgExams, PgLoginAttempts, PgMediaAssets, PgMonitoring,
-    PgParticipants, PgPassages, PgPlatformAuditLog, PgPlatformIdentity, PgPlatformUsers,
-    PgPolicyModeStore, PgPool, PgProctoring, PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms,
-    PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgStaff, PgStudentExams, PgStudents,
-    PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
+    PgDeviceRequests, PgExamTypes, PgExams, PgExpiredExams, PgLoginAttempts, PgMediaAssets,
+    PgMonitoring, PgParticipants, PgPassages, PgPlatformAuditLog, PgPlatformIdentity,
+    PgPlatformUsers, PgPolicyModeStore, PgPool, PgProctoring, PgQuestionPackages, PgQuestions,
+    PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots, PgSessionStore, PgSettings, PgStaff,
+    PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner,
+    PgTenantRegistry,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::CalamineSheets;
@@ -373,6 +376,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let settings_state = SettingsState::new(
+        ManageSettings::new(
+            PgSettings::new(pool.clone()),
+            PgExpiredExams::new(pool.clone()),
+            DragonflyHostCache::new(dragonfly.clone(), tenant_host_cache_ttl_secs),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
     let device_state = DeviceState::new(
         ManageDevices::new(
             PgExams::new(pool.clone()),
@@ -452,6 +464,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::slots::session_slot_routes(session_slots))
         .merge(master::slots::room_routes(rooms))
         .merge(master::students::routes(students))
+        .merge(settings::routes(settings_state))
         .merge(staff::routes(staff_state))
         .merge(staff_import::routes(staff_import_state))
         .merge(student_import::routes(student_import_state))

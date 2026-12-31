@@ -111,6 +111,9 @@ pub mod perm {
     pub const DEVICES_DECIDE: &PermissionDef = &p("devices:decide", Normal, PROCTORING, ON_EXAM);
     pub const STUDENTS_END_SESSION: &PermissionDef =
         &p("students:end_session", Normal, PROCTORING, ON_USER);
+    pub const SETTINGS_VIEW: &PermissionDef = &p("settings:view", Normal, TENANT, ON_TENANT);
+    pub const SETTINGS_SECURITY: &PermissionDef =
+        &p("settings:security", Locked, TENANT, ON_TENANT);
 }
 
 /// Katalog izin lengkap (40 izin).
@@ -153,9 +156,9 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("credentials:decrypt", Locked, TENANT_CLASS, ON_USER),
     // Pengaturan sekolah, pengguna, kontrol akses, audit.
     *perm::USERS_MANAGE,
-    p("settings:view", Normal, TENANT, ON_TENANT),
+    *perm::SETTINGS_VIEW,
     p("settings:update", Sensitive, TENANT, ON_TENANT),
-    p("settings:security", Locked, TENANT, ON_TENANT),
+    *perm::SETTINGS_SECURITY,
     *perm::ACCESS_REVIEW,
     *perm::ACCESS_MANAGE,
     p("audit:view", Normal, TENANT, ON_TENANT),

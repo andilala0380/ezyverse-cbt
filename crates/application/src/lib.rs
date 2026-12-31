@@ -25,6 +25,7 @@ pub mod rbac;
 pub mod realtime;
 pub mod review;
 pub mod session_roles;
+pub mod settings;
 pub(crate) mod sheet_import;
 pub mod staff;
 pub mod staff_import;

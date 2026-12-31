@@ -829,6 +829,44 @@ export interface paths {
         patch: operations["update_session_slot"];
         trace?: never;
     };
+    "/api/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pengaturan sekolah saat ini. */
+        get: operations["get_settings"];
+        /** Mengubah pengaturan keamanan (SET-02). Perubahannya masuk audit dengan nilai lama dan baru. */
+        put: operations["update_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/auto-submit-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Peserta yang langsung dikumpulkan bila `auto_submit_expired` dinyalakan sekarang (PRC-11),
+         *     dihitung dengan cara yang sama dengan putaran pertama job. Tidak mengubah apa pun.
+         */
+        get: operations["preview_auto_submit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/students": {
         parameters: {
             query?: never;
@@ -1477,6 +1515,17 @@ export interface components {
         AssignmentsResponse: {
             items: components["schemas"]["ManagedAssignmentResponse"][];
             next_cursor?: string | null;
+        };
+        /** @description Ujian yang punya peserta lewat waktu. */
+        AutoSubmitPreviewExam: {
+            count: number;
+            exam_id: string;
+            title: string;
+        };
+        AutoSubmitPreviewResponse: {
+            exams: components["schemas"]["AutoSubmitPreviewExam"][];
+            /** @description Jumlah `count` semua ujian. */
+            total: number;
         };
         BootstrapResponse: {
             /** @description Versi build backend. */
@@ -3005,6 +3054,13 @@ export interface components {
             /** @default [] */
             role_ids?: string[];
         };
+        SettingsResponse: {
+            /**
+             * @description Kumpulkan otomatis saat waktu habis: tiap menit, peserta yang lewat waktu lebih dari 2 menit
+             *     dikumpulkan sistem.
+             */
+            auto_submit_expired: boolean;
+        };
         /** @description Satu guru yang dapat dipilih sebagai penerima berbagi. */
         ShareRecipientResponse: {
             /** @description `null` bila akunnya belum punya nama. */
@@ -3476,6 +3532,10 @@ export interface components {
             content?: string;
             /** @description Wajib, 1–200 karakter setelah dipangkas. */
             title?: string;
+        };
+        /** @description Body `PUT /admin/settings`. Field yang tidak dikirim tidak diubah. */
+        UpdateSettingsRequest: {
+            auto_submit_expired?: boolean | null;
         };
         /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah. */
         UpdateSlotItemRequest: {
@@ -5970,6 +6030,97 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`session_slot`), `validation_failed` (`required`, `invalid`, `taken` untuk `name`; `invalid` untuk `capacity`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pengaturan sekolah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Pengaturan sesudah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:security`, `tenant_suspended`, `validation_failed`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    preview_auto_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Jumlah peserta per ujian; kosong bila tidak ada. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSubmitPreviewResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:security`, `tenant_suspended`. */
             default: {
                 headers: {
                     [name: string]: unknown;

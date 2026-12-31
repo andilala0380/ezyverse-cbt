@@ -18,6 +18,7 @@ export { MenuTwoIcon } from "./menu-two";
 export { MoonIcon } from "./moon";
 export { OctagonAlertIcon } from "./octagon-alert";
 export { ShuffleIcon } from "./shuffle";
+export { SlidersIcon } from "./sliders";
 export { SunIcon } from "./sun";
 export { TableIcon } from "./table";
 export { UserCircleIcon } from "./user-circle";

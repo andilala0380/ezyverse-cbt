@@ -1,0 +1,18 @@
+{
+  "auto_submit": {
+    "affected": "{total} siswa sudah melewati waktunya dan akan langsung dikumpulkan:",
+    "affected_exam": "{title}: {total} siswa",
+    "confirm": "Nyalakan",
+    "confirm_description": "Mulai sekarang, siswa yang melewati waktunya lebih dari 2 menit dikumpulkan sistem dan dinilai dari jawaban yang sudah tersimpan di server.",
+    "confirm_title": "Nyalakan kumpulkan otomatis?",
+    "counting": "Menghitung siswa yang waktunya sudah habis…",
+    "description": "Tiap menit, siswa yang melewati waktunya lebih dari 2 menit dikumpulkan sistem. Bila mati, ujiannya tetap terbuka sampai siswa mengumpulkan atau pengawas memaksa kumpul.",
+    "none": "Saat ini tidak ada siswa yang waktunya sudah habis, jadi tidak ada yang langsung dikumpulkan.",
+    "title": "Kumpulkan otomatis saat waktu habis"
+  },
+  "security": {
+    "read_only": "Anda dapat melihat pengaturan ini, tetapi tidak dapat mengubahnya.",
+    "title": "Keamanan"
+  },
+  "title": "Pengaturan"
+}

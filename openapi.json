@@ -3614,6 +3614,122 @@
         ]
       }
     },
+    "/api/v1/admin/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Pengaturan sekolah saat ini.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "Pengaturan sekolah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Mengubah pengaturan keamanan (SET-02). Perubahannya masuk audit dengan nilai lama dan baru.",
+        "operationId": "update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Pengaturan sesudah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:security`, `tenant_suspended`, `validation_failed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/settings/auto-submit-preview": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Peserta yang langsung dikumpulkan bila `auto_submit_expired` dinyalakan sekarang (PRC-11),\ndihitung dengan cara yang sama dengan putaran pertama job. Tidak mengubah apa pun.",
+        "operationId": "preview_auto_submit",
+        "responses": {
+          "200": {
+            "description": "Jumlah peserta per ujian; kosong bila tidak ada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoSubmitPreviewResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:security`, `tenant_suspended`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/students": {
       "get": {
         "tags": [
@@ -5827,6 +5943,47 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "AutoSubmitPreviewExam": {
+        "type": "object",
+        "description": "Ujian yang punya peserta lewat waktu.",
+        "required": [
+          "exam_id",
+          "title",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "exam_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "AutoSubmitPreviewResponse": {
+        "type": "object",
+        "required": [
+          "total",
+          "exams"
+        ],
+        "properties": {
+          "exams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoSubmitPreviewExam"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Jumlah `count` semua ujian.",
+            "minimum": 0
           }
         }
       },
@@ -9444,6 +9601,18 @@
           }
         }
       },
+      "SettingsResponse": {
+        "type": "object",
+        "required": [
+          "auto_submit_expired"
+        ],
+        "properties": {
+          "auto_submit_expired": {
+            "type": "boolean",
+            "description": "Kumpulkan otomatis saat waktu habis: tiap menit, peserta yang lewat waktu lebih dari 2 menit\ndikumpulkan sistem."
+          }
+        }
+      },
       "ShareRecipientResponse": {
         "type": "object",
         "description": "Satu guru yang dapat dipilih sebagai penerima berbagi.",
@@ -10549,6 +10718,18 @@
           "title": {
             "type": "string",
             "description": "Wajib, 1–200 karakter setelah dipangkas."
+          }
+        }
+      },
+      "UpdateSettingsRequest": {
+        "type": "object",
+        "description": "Body `PUT /admin/settings`. Field yang tidak dikirim tidak diubah.",
+        "properties": {
+          "auto_submit_expired": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
