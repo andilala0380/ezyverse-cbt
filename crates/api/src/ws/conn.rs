@@ -55,14 +55,17 @@ async fn run(
             _ = registration.kill.changed() => return *registration.kill.borrow(),
             () = &mut idle => return Some(close::NORMAL),
             out = registration.outbound.recv() => match out? {
-                Outbound::Text(text) => {
+                Outbound::Close(code) => return Some(code),
+                out => {
+                    let id = registration.id;
                     tokio::select! {
                         biased;
                         _ = registration.kill.changed() => return *registration.kill.borrow(),
-                        sent = socket.send(Message::Text(text)) => sent.ok()?,
+                        sent = forward(hub, id, socket, out) => if let Err(code) = sent {
+                            return code;
+                        },
                     }
                 }
-                Outbound::Close(code) => return Some(code),
             },
             incoming = socket.recv() => {
                 let message = incoming?.ok()?;
@@ -87,6 +90,24 @@ async fn run(
     }
 }
 
+/// Mengirim satu isi antrean; `Err` berisi hasil [`run`] bila koneksi berakhir.
+async fn forward(
+    hub: &Hub,
+    id: ConnId,
+    socket: &mut WebSocket,
+    out: Outbound,
+) -> Result<(), Option<u16>> {
+    let text = match out {
+        Outbound::Text(text) => Some(text),
+        Outbound::Staff(event) => hub.deliver(id, &event).await.map_err(Some)?,
+        Outbound::Close(code) => return Err(Some(code)),
+    };
+    match text {
+        Some(text) => socket.send(Message::Text(text)).await.map_err(|_| None),
+        None => Ok(()),
+    }
+}
+
 fn reply(topic: Option<&str>, code: ErrorCode) -> String {
     frame::error(topic, code, OffsetDateTime::now_utc())
 }
@@ -103,6 +124,7 @@ async fn handle(hub: &Hub, id: ConnId, ctx: &ConnCtx, inbound: Inbound) -> Optio
             if let Err(err) = hub.access().heartbeat(ctx).await {
                 tracing::warn!(error = %err, "presence gagal diperbarui");
             }
+            hub.refresh(id).await;
             None
         }
         Inbound::Ack => None,

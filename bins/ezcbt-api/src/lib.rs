@@ -183,6 +183,7 @@ pub fn app(deps: Deps<'_>) -> App {
     let exam_channels = ExamChannels::new(
         PgExams::new(pool.clone()),
         PgStudentExams::new(pool.clone()),
+        PgMonitoring::new(pool.clone()),
         Arc::clone(&authorizer),
     );
     let hub = Hub::new(realtime, exam_channels, subscriber, hub);
@@ -332,6 +333,7 @@ pub fn app(deps: Deps<'_>) -> App {
         ReadNotifications::new(
             PgNotifications::new(pool.clone()),
             PgSessionRoleStore::new(pool.clone()),
+            Arc::clone(&authorizer),
         ),
         auth.authenticator(),
     );

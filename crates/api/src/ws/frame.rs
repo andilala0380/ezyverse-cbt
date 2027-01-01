@@ -2,9 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use application::exam_channels::WatchedStudents;
 use application::ports::realtime::timestamp;
+use axum::extract::ws::Utf8Bytes;
 use domain::exam::ExamId;
 use domain::identity::UserId;
+use domain::student::StudentId;
 use domain::tenant::TenantId;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -122,15 +125,108 @@ pub(crate) fn reconnect_hint(tenant: TenantId, at: OffsetDateTime) -> String {
     .to_string()
 }
 
+/// Event di kanal staf yang hanya diteruskan menurut cakupan penerimanya (ADR-0036).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct StaffEvent {
+    /// Ujian yang cakupannya diperiksa; `None` bila siswanya tidak punya ujian hari itu.
+    exam: Option<ExamId>,
+    envelope: Value,
+    text: Utf8Bytes,
+}
+
+/// Siswa yang disebut `value.student_id`.
+fn student(value: &Value) -> Option<StudentId> {
+    let id = value.get("student_id")?.as_str()?;
+    Uuid::parse_str(id).ok().map(StudentId::from_uuid)
+}
+
+impl StaffEvent {
+    /// `None` bila pesan kanal ini diteruskan apa adanya: kanal selain staf, dan event kanal
+    /// `staff` yang tidak menyangkut ujian.
+    pub(crate) fn parse(channel: &str, kind: &str, text: &Utf8Bytes) -> Option<Self> {
+        let (_, topic) = channel.strip_prefix("t:")?.split_once(':')?;
+        let topic_exam = match classify(topic) {
+            Topic::ExamStaff(exam) => Some(exam),
+            Topic::Known
+                if topic == "staff"
+                    && matches!(kind, "violation" | "device_event" | "system_notice") =>
+            {
+                None
+            }
+            _ => return None,
+        };
+        let envelope: Value = serde_json::from_str(text.as_str()).ok()?;
+        let exam = topic_exam.or_else(|| {
+            let id = envelope["data"]["exam_id"].as_str()?;
+            Uuid::parse_str(id).ok().map(ExamId::from_uuid)
+        });
+        Some(Self {
+            exam,
+            envelope,
+            text: text.clone(),
+        })
+    }
+
+    pub(crate) fn exam(&self) -> Option<ExamId> {
+        self.exam
+    }
+
+    /// Frame bagi penerima yang mencakup `watched` (`None`: tidak ada siswa ujian itu). Yang tidak
+    /// boleh dilihatnya diganti `withheld` dengan `seq` yang sama, agar klien tidak mengira ada
+    /// event yang hilang; event tanpa `seq` tidak dikirim.
+    pub(crate) fn seen_by(&self, watched: Option<&WatchedStudents>) -> Option<Utf8Bytes> {
+        let only = match watched {
+            Some(WatchedStudents::All) => return Some(self.text.clone()),
+            Some(WatchedStudents::Only(students)) => students,
+            None => return self.withheld(),
+        };
+        let data = &self.envelope["data"];
+        if student(data).is_some_and(|id| only.contains(&id)) {
+            return Some(self.text.clone());
+        }
+        let within = |item: &Value| {
+            let id = item.as_str().and_then(|id| Uuid::parse_str(id).ok());
+            id.map(StudentId::from_uuid)
+                .or_else(|| student(item))
+                .is_some_and(|id| only.contains(&id))
+        };
+        for key in ["student_ids", "participants"] {
+            let Some(items) = data.get(key).and_then(Value::as_array) else {
+                continue;
+            };
+            let kept: Vec<Value> = items.iter().filter(|item| within(item)).cloned().collect();
+            if kept.is_empty() {
+                break;
+            }
+            let mut envelope = self.envelope.clone();
+            envelope["data"][key] = Value::Array(kept);
+            return Some(envelope.to_string().into());
+        }
+        self.withheld()
+    }
+
+    fn withheld(&self) -> Option<Utf8Bytes> {
+        if self.envelope["seq"].is_null() {
+            return None;
+        }
+        let mut envelope = self.envelope.clone();
+        envelope["type"] = json!("withheld");
+        envelope["data"] = json!({});
+        Some(envelope.to_string().into())
+    }
+}
+
 /// `progress_batch` kanal `t:{tid}:exam:{eid}:staff` (ADR-0026): angka terbaru tiap peserta, tanpa
 /// `seq`. `None` bila `channel` bukan kanal itu atau tidak ada peserta.
 pub(crate) fn progress_batch(
     channel: &str,
     participants: BTreeMap<Uuid, Value>,
     at: OffsetDateTime,
-) -> Option<String> {
+) -> Option<StaffEvent> {
     let (tenant, topic) = channel.strip_prefix("t:")?.split_once(':')?;
-    let exam = topic.strip_prefix("exam:")?.strip_suffix(":staff")?;
+    let Topic::ExamStaff(exam) = classify(topic) else {
+        return None;
+    };
     if participants.is_empty() {
         return None;
     }
@@ -141,11 +237,15 @@ pub(crate) fn progress_batch(
         "seq": null,
         "at": timestamp(at),
         "data": {
-            "exam_id": exam,
+            "exam_id": exam.to_string(),
             "participants": participants.into_values().collect::<Vec<_>>(),
         },
     });
-    Some(batch.to_string())
+    Some(StaffEvent {
+        exam: Some(exam),
+        text: batch.to_string().into(),
+        envelope: batch,
+    })
 }
 
 /// Bagian amplop event (BE §11.4) yang dibaca gateway.
