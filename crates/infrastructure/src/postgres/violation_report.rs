@@ -5,6 +5,7 @@ use application::ports::violation_report::{
     ViolationReportPortError, ViolationReportStore,
 };
 use domain::anticheat::{IndicatorKind, ViolationKind};
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::device::{DeviceRequestKind, DeviceRequestStatus};
 use domain::exam::ExamId;
 use domain::participant::ParticipantStatus;
@@ -153,6 +154,7 @@ impl ViolationReportStore for PgViolationReport {
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         query: &TimelineQuery,
     ) -> Result<Vec<TimelineEntry>, ViolationReportPortError> {
         // Tanpa cursor dimulai dari kunci terkecil, bukan `$n IS NULL OR …`, agar indeks per ujian
@@ -167,9 +169,10 @@ impl ViolationReportStore for PgViolationReport {
             .iter()
             .map(|kind| kind.as_str().to_owned())
             .collect();
+        let everyone = query.class.is_none() && query.student.is_none() && coverage.is_whole();
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        // `matched` hanya dijalankan bila ada saringan kelas atau siswa. Tiap sumber dibatasi satu
-        // halaman, lalu isinya baru dibaca untuk baris halaman yang terpilih. Kolom wajib dibaca lewat
+        // `matched` hanya dijalankan bila ada saringan kelas atau siswa, atau cakupannya sebagian.
+        // Tiap sumber dibatasi satu halaman, lalu isinya baru dibaca untuk baris halaman yang terpilih. Kolom wajib dibaca lewat
         // subquery, bukan `LEFT JOIN`: sqlx menebak nullability-nya dari rencana query, yang berbeda
         // di database kosong.
         let rows = sqlx::query_as!(
@@ -189,6 +192,7 @@ impl ViolationReportStore for PgViolationReport {
                     WHERE e.tenant_id = $1 AND e.id = $2
                       AND ($3::uuid IS NULL OR s.class_id = $3)
                       AND ($4::uuid IS NULL OR s.id = $4)
+                      AND ($10 OR s.session_slot_id = ANY($11) OR s.room_id = ANY($12))
                ),
                staff AS (
                    SELECT u.id, COALESCE(sp.name, u.username) AS name
@@ -209,7 +213,7 @@ impl ViolationReportStore for PgViolationReport {
                          WHERE 'violation' = ANY($5::text[])
                            AND t.tenant_id = $1 AND t.exam_id = $2
                            AND t.created_at >= $6 AND (t.created_at, t.id) > ($6, $7::uuid)
-                           AND (($3::uuid IS NULL AND $4::uuid IS NULL)
+                           AND ($9
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
@@ -218,7 +222,7 @@ impl ViolationReportStore for PgViolationReport {
                          WHERE 'focus_indicator' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
                            AND t.created_at >= $6 AND (t.created_at, t.id) > ($6, $7)
-                           AND (($3 IS NULL AND $4 IS NULL)
+                           AND ($9
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
@@ -227,7 +231,7 @@ impl ViolationReportStore for PgViolationReport {
                          WHERE 'warning' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
                            AND (t.created_at, t.id) > ($6, $7)
-                           AND (($3 IS NULL AND $4 IS NULL)
+                           AND ($9
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
@@ -236,7 +240,7 @@ impl ViolationReportStore for PgViolationReport {
                          WHERE 'force_submit' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
                            AND (t.created_at, t.id) > ($6, $7)
-                           AND (($3 IS NULL AND $4 IS NULL)
+                           AND ($9
                                 OR t.participant_id IN (SELECT participant_id FROM matched))
                          ORDER BY t.created_at, t.id LIMIT $8)
                        UNION ALL
@@ -245,7 +249,7 @@ impl ViolationReportStore for PgViolationReport {
                          WHERE 'time_extension' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
                            AND (t.created_at, t.id) > ($6, $7)
-                           AND (($3 IS NULL AND $4 IS NULL)
+                           AND ($9
                                 OR t.participant_id IN (SELECT participant_id FROM matched)
                                 OR t.session_slot_id IN (SELECT session_slot_id FROM matched
                                                           WHERE enrolled))
@@ -256,7 +260,7 @@ impl ViolationReportStore for PgViolationReport {
                          WHERE 'device_request' = ANY($5)
                            AND t.tenant_id = $1 AND t.exam_id = $2
                            AND (t.requested_at, t.id) > ($6, $7)
-                           AND (($3 IS NULL AND $4 IS NULL)
+                           AND ($9
                                 OR t.student_id IN (SELECT student_id FROM matched))
                          ORDER BY t.requested_at, t.id LIMIT $8)
                      ) events
@@ -319,7 +323,11 @@ impl ViolationReportStore for PgViolationReport {
             &kinds,
             at,
             id,
-            i64::from(query.fetch)
+            i64::from(query.fetch),
+            everyone,
+            coverage.is_whole(),
+            &coverage.session_slots(),
+            &coverage.rooms()
         )
         .fetch_all(tx.conn())
         .await

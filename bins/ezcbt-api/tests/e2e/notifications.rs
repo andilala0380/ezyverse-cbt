@@ -27,7 +27,7 @@ impl Room {
         call(self.env(), Method::GET, &path, who, None).await
     }
 
-    async fn opened(&self, who: &Login, query: &str) -> Value {
+    pub(crate) async fn opened(&self, who: &Login, query: &str) -> Value {
         let reply = self.bell(who, query).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
         reply.body
@@ -53,9 +53,9 @@ impl Room {
 #[tokio::test]
 async fn kejadian_saat_staf_tidak_terhubung_tersimpan_dan_dapat_ditandai() {
     let room = room().await;
-    let (guru, admin) = (&room.users.guru, &room.users.admin);
+    let (operator, admin) = (&room.users.operator, &room.users.admin);
     assert_eq!(
-        room.opened(guru, "").await,
+        room.opened(operator, "").await,
         json!({ "items": [], "unread": 0, "next_cursor": null })
     );
 
@@ -67,7 +67,7 @@ async fn kejadian_saat_staf_tidak_terhubung_tersimpan_dan_dapat_ditandai() {
     room.start().await;
     room.reports().await;
 
-    let bell = room.opened(guru, "").await;
+    let bell = room.opened(operator, "").await;
     let items = bell["items"].as_array().expect("items");
     let kinds: Vec<_> = items
         .iter()
@@ -108,19 +108,19 @@ async fn kejadian_saat_staf_tidak_terhubung_tersimpan_dan_dapat_ditandai() {
     assert_eq!(bell["unread"], 3);
 
     // Halaman kecil, lalu lanjutannya.
-    let first = room.opened(guru, "?limit=2").await;
+    let first = room.opened(operator, "?limit=2").await;
     assert_eq!(first["items"].as_array().expect("items")[..], items[..2]);
     let cursor = first["next_cursor"].as_str().expect("cursor");
     let rest = room
-        .opened(guru, &format!("?limit=2&cursor={cursor}"))
+        .opened(operator, &format!("?limit=2&cursor={cursor}"))
         .await;
     assert_eq!(rest["items"].as_array().expect("items")[..], items[2..]);
     assert_eq!(rest["next_cursor"], Value::Null);
 
     // Penanda baca milik masing-masing staf.
-    let done = room.reads(guru, &items[0]["id"]).await;
+    let done = room.reads(operator, &items[0]["id"]).await;
     assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.body);
-    let after = room.opened(guru, "").await;
+    let after = room.opened(operator, "").await;
     assert_eq!(after["unread"], 0);
     assert_eq!(after["items"][2]["read"], true);
     assert_eq!(room.opened(admin, "").await["unread"], 3);

@@ -3,6 +3,7 @@
 
 use std::future::Future;
 
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::exam::ExamId;
 use domain::identity::UserId;
 use domain::notification::{Notice, NotificationId};
@@ -11,6 +12,7 @@ use domain::student::StudentId;
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
 
+use super::authz::ExamRef;
 use super::identity::PortError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +64,15 @@ pub struct NotificationQuery {
     pub fetch: u32,
 }
 
+/// Kejadian yang boleh dilihat pembaca, menurut siswa yang diawasinya (ADR-0036).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Visibility {
+    /// Termasuk kejadian tanpa ujian.
+    pub school: bool,
+    /// Kejadian tanpa siswa hanya terlihat bila ujiannya dicakup seluruhnya.
+    pub exams: Vec<(ExamId, ExamCoverage)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inbox {
     /// Terbaru lebih dulu.
@@ -71,10 +82,17 @@ pub struct Inbox {
 }
 
 pub trait NotificationInbox: Send + Sync {
+    /// Ujian yang punya notifikasi dan belum dihapus.
+    fn exams(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<ExamRef>, PortError>> + Send;
+
     fn list(
         &self,
         tenant: TenantId,
         viewer: Viewer,
+        visibility: &Visibility,
         query: NotificationQuery,
     ) -> impl Future<Output = Result<Inbox, PortError>> + Send;
 

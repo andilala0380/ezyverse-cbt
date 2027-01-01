@@ -10,10 +10,11 @@ use application::monitoring::{ListParticipantsInput, MonitorExam, ParticipantLis
 use application::ports::authz::{Action, Authorizer, EffectivePermissions, Principal, Resource};
 use application::ports::identity::SessionRegistry as _;
 use application::ports::monitoring::{
-    AnswerReviewStore as _, MonitoringStore as _, PresenceReader as _, ProgressStore as _,
-    RosterQuery,
+    AnswerReviewStore as _, AssignedStudents as _, MonitoringStore as _, PresenceReader as _,
+    ProgressStore as _, RosterQuery,
 };
 use application::ports::realtime::ParticipantProgress;
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
 use domain::participant::{MonitorStatus, ParticipantId};
@@ -493,7 +494,7 @@ async fn peserta_hitungan_dan_ringkasan_di_setiap_kombinasi_saringan() {
         .expect_err("tenant lain");
     assert_eq!(err.code(), ErrorCode::NotFound);
     let roster = PgMonitoring::new(pool)
-        .roster(B, UJIAN, &RosterQuery::default())
+        .roster(B, UJIAN, &ExamCoverage::Whole, &RosterQuery::default())
         .await
         .expect("daftar");
     assert_eq!(roster.entries, []);
@@ -506,7 +507,7 @@ async fn detail_jawaban_cocok_dengan_hitungan_daftar_dan_terisolasi() {
     school(&su).await;
     let store = PgMonitoring::new(pool);
     let roster = store
-        .roster(A, UJIAN, &RosterQuery::default())
+        .roster(A, UJIAN, &ExamCoverage::Whole, &RosterQuery::default())
         .await
         .expect("daftar");
     let mut started = 0;
@@ -516,7 +517,7 @@ async fn detail_jawaban_cocok_dengan_hitungan_daftar_dan_terisolasi() {
         };
         started += 1;
         let detail = store
-            .answers(A, UJIAN, participant)
+            .answers(A, UJIAN, &ExamCoverage::Whole, participant)
             .await
             .expect("detail")
             .expect("peserta");
@@ -530,11 +531,74 @@ async fn detail_jawaban_cocok_dengan_hitungan_daftar_dan_terisolasi() {
 
         // Sekolah lain dan ujian lain tidak melihat peserta itu.
         for (tenant, exam) in [(B, UJIAN), (A, ExamId::from_uuid(id(52)))] {
-            let other = store.answers(tenant, exam, participant).await;
+            let other = store
+                .answers(tenant, exam, &ExamCoverage::Whole, participant)
+                .await;
             assert!(other.expect("detail").is_none());
         }
     }
     assert_eq!(started, 6);
+}
+
+/// ADR-0036: daftar, detail jawaban, dan penyaring event memakai siswa yang sama.
+#[tokio::test]
+async fn cakupan_sebagian_hanya_memuat_siswa_sesi_atau_ruang_itu() {
+    let (_pg, su, pool) = postgres().await;
+    school(&su).await;
+    let (a, ruang) = (A.as_uuid(), id(71));
+    exec(
+        &su,
+        &format!(
+            "INSERT INTO rooms (tenant_id, id, name) VALUES ('{a}', '{ruang}', 'Ruang 3');
+             UPDATE students SET room_id = '{ruang}' WHERE name IN ('Budi', 'Ani 2', 'Eka pindah');"
+        ),
+    )
+    .await;
+    let store = PgMonitoring::new(pool);
+    let all = store
+        .roster(A, UJIAN, &ExamCoverage::Whole, &RosterQuery::default())
+        .await
+        .expect("daftar")
+        .entries;
+    assert_eq!(all.len(), 8);
+    for (slots, rooms, expected) in [
+        (vec![], vec![ruang], vec!["Ani 2", "Budi", "Eka pindah"]),
+        (
+            vec![id(41)],
+            vec![],
+            vec![
+                "Ani 2",
+                "Ani 10",
+                "Budi",
+                "Cici",
+                "Dodi",
+                "Fajar nonaktif",
+                "Gita terhapus",
+            ],
+        ),
+        (vec![id(42)], vec![], vec![]),
+    ] {
+        let coverage = ExamCoverage::Parts {
+            session_slots: slots.iter().copied().collect(),
+            rooms: rooms.iter().copied().collect(),
+        };
+        let roster = store
+            .roster(A, UJIAN, &coverage, &RosterQuery::default())
+            .await
+            .expect("daftar");
+        let names: Vec<_> = roster.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, expected, "{slots:?} {rooms:?}");
+        let students = store.students(A, &slots, &rooms).await.expect("siswa");
+        assert_eq!(store.students(B, &slots, &rooms).await.expect("B").len(), 0);
+        for entry in &all {
+            let seen = names.contains(&entry.name.as_str());
+            assert_eq!(students.contains(&entry.student), seen, "{}", entry.name);
+            if let Some(participant) = entry.participant {
+                let detail = store.answers(A, UJIAN, &coverage, participant).await;
+                assert_eq!(detail.expect("detail").is_some(), seen, "{}", entry.name);
+            }
+        }
+    }
 }
 
 #[tokio::test]

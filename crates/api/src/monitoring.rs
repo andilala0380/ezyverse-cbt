@@ -180,6 +180,9 @@ pub struct ParticipantsResponse {
     pub warning_presets: Vec<String>,
     /// `false` bila status masuk siswa tidak diketahui; yang belum mulai tampil `terjadwal`.
     pub presence_available: bool,
+    /// `false` bila pemanggil hanya mengawasi sebagian sesi atau ruang: `participants` dan
+    /// `summary` berisi bagiannya saja.
+    pub whole_exam: bool,
     pub summary: ParticipantSummaryResponse,
     /// Urut kelas lalu nama.
     pub participants: Vec<MonitoredParticipantResponse>,
@@ -192,6 +195,7 @@ impl From<ParticipantList> for ParticipantsResponse {
             strike_limit: list.strike_limit,
             warning_presets: list.warning_presets,
             presence_available: list.presence_available,
+            whole_exam: list.whole_exam,
             summary: list.summary.into(),
             participants: list.participants.into_iter().map(Into::into).collect(),
         }

@@ -6,14 +6,15 @@
 //! Hitungan per peserta dibaca dengan satu query per tabel. Tabel berpartisi dibatasi sejak peserta
 //! pertama mulai, sehingga partisi bulan sebelumnya tidak ikut dibaca.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use application::ports::monitoring::{
-    AnswerReviewStore, MonitoringPortError, MonitoringStore, ParticipantAnswers, ProgressStore,
-    Roster, RosterEntry, RosterQuery,
+    AnswerReviewStore, AssignedStudents, MonitoringPortError, MonitoringStore, ParticipantAnswers,
+    ProgressStore, Roster, RosterEntry, RosterQuery,
 };
 use application::ports::realtime::ParticipantProgress;
 use domain::anticheat::DEFAULT_STRIKE_LIMIT;
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
@@ -169,20 +170,52 @@ impl ProgressStore for PgMonitoring {
     }
 }
 
+impl AssignedStudents for PgMonitoring {
+    async fn students(
+        &self,
+        tenant: TenantId,
+        session_slots: &[Uuid],
+        rooms: &[Uuid],
+    ) -> Result<HashSet<StudentId>, MonitoringPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let ids = sqlx::query_scalar!(
+            "SELECT id FROM students
+              WHERE tenant_id = $1
+                AND (session_slot_id = ANY($2) OR room_id = ANY($3))",
+            tenant.as_uuid(),
+            session_slots,
+            rooms,
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(ids.into_iter().map(StudentId::from_uuid).collect())
+    }
+}
+
 impl AnswerReviewStore for PgMonitoring {
     async fn answers(
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         participant: ParticipantId,
     ) -> Result<Option<ParticipantAnswers>, MonitoringPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
         let enrolled = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM exam_participants
-                               WHERE tenant_id = $1 AND exam_id = $2 AND id = $3) AS "enrolled!""#,
+            r#"SELECT EXISTS (SELECT 1
+                                FROM exam_participants p
+                                JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id
+                               WHERE p.tenant_id = $1 AND p.exam_id = $2 AND p.id = $3
+                                 AND ($4 OR s.session_slot_id = ANY($5) OR s.room_id = ANY($6)))
+                      AS "enrolled!""#,
             tenant.as_uuid(),
             exam.as_uuid(),
             participant.as_uuid(),
+            coverage.is_whole(),
+            &coverage.session_slots(),
+            &coverage.rooms(),
         )
         .fetch_one(tx.conn())
         .await
@@ -206,6 +239,7 @@ impl MonitoringStore for PgMonitoring {
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         query: &RosterQuery,
     ) -> Result<Roster, MonitoringPortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
@@ -259,11 +293,15 @@ impl MonitoringStore for PgMonitoring {
                   AND ($3::uuid IS NULL OR s.class_id = $3)
                   AND ($4::text IS NULL OR s.name ILIKE $4 OR u.username ILIKE $4
                        OR s.nisn LIKE $4)
+                  AND ($5 OR s.session_slot_id = ANY($6) OR s.room_id = ANY($7))
                 ORDER BY c.grade_level, c.class_code COLLATE "C", s.name COLLATE natural_sort, s.id"#,
             tenant.as_uuid(),
             exam.as_uuid(),
             query.class_id.map(|id| id.as_uuid()),
             query.search.as_deref().map(contains_pattern),
+            coverage.is_whole(),
+            &coverage.session_slots(),
+            &coverage.rooms(),
         )
         .fetch_all(tx.conn())
         .await

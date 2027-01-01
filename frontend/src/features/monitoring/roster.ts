@@ -13,6 +13,8 @@ export type Roster = {
   warningPresets: string[];
   /** `false`: siswa yang belum mulai tampil `terjadwal` karena presence tidak diketahui. */
   presenceAvailable: boolean;
+  /** `false`: pengawas ini hanya mencakup sebagian sesi atau ruang (ADR-0036). */
+  wholeExam: boolean;
   clock: ServerClock;
 };
 
@@ -22,6 +24,7 @@ export function toRoster(response: ParticipantsResponse): Roster {
     strikeLimit: response.strike_limit,
     warningPresets: response.warning_presets,
     presenceAvailable: response.presence_available,
+    wholeExam: response.whole_exam,
     clock: syncClock(response.server_now),
   };
 }

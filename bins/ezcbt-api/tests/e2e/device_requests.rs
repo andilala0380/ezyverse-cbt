@@ -27,7 +27,7 @@ pub(crate) const FIRST: &str = "perangkat-authz";
 pub(crate) struct Room {
     pub(crate) users: Users,
     pub(crate) exam: String,
-    token: String,
+    pub(crate) token: String,
     pub(crate) student: crate::authz::Login,
 }
 

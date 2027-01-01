@@ -9,17 +9,21 @@ use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use application::ports::authz::{Action, EffectivePermissions, Grant, Principal, Resource, Target};
+use application::ports::authz::{
+    Action, EffectivePermissions, ExamPartRef, ExamRef, Grant, Principal, Resource, Target,
+};
 use cedar_policy::{
     AuthorizationError, Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName,
     EntityUid, PolicySet, Request, RestrictedExpression, Schema,
 };
 use domain::authz::assignment_window::{AssignmentLimits, SessionWindow};
 use domain::authz::constraints::AssignmentScope;
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::authz::policy::{ActionGroup, TENANT_MATCH_POLICY};
 use domain::authz::{ResourceKind, RoleId};
 use domain::identity::UserId;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::CedarError;
 use super::library::ComposedPolicies;
@@ -38,7 +42,7 @@ pub struct Environment {
 }
 
 /// Jadwal dan pemilik paket soal ujian yang diawasi (ABAC-06, ABAC-07; ADR-0035).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProctoredExam {
     pub windows: Vec<SessionWindow>,
     pub package_owner: Option<UserId>,
@@ -206,7 +210,7 @@ fn resource_entities(
             out.push(Entity::new_no_attrs(id.clone(), HashSet::new()));
             id
         }
-        Target::Exam(exam) => {
+        Target::Exam(exam) | Target::ExamPart(ExamPartRef { exam, .. }) => {
             let id = uid(&names.exam, exam.id);
             out.push(exam_entity(exam)?);
             id
@@ -393,6 +397,97 @@ fn decide(
     Verdict {
         allowed: response.decision() == Decision::Allow,
         policy_ids,
+    }
+}
+
+/// Hasil [`cover`]: cakupannya (`None` bila ditolak) dan keputusan penentunya untuk log.
+pub struct Covered {
+    pub coverage: Option<ExamCoverage>,
+    pub resource: Resource,
+    pub evaluation: Evaluation,
+}
+
+/// Bagian `exam` yang dicakup `action` (ADR-0036). Ujian utuh diputuskan lebih dulu; bila ditolak,
+/// setiap sesi dan ruang yang ditugaskan kepada pelaku diputuskan dengan kebijakan yang sama.
+///
+/// Penentunya adalah keputusan yang hasilnya dipakai. Di antara beberapa bagian, yang divergensinya
+/// ada didahulukan agar kebijakan `shadow` tetap terlihat.
+pub fn cover(
+    engine: &Authorizer,
+    policies: &ComposedPolicies,
+    principal: &Principal,
+    permissions: &EffectivePermissions,
+    action: Action,
+    exam: &ExamRef,
+    environment: &Environment,
+) -> Covered {
+    let decide = |target: Target| {
+        let resource = Resource {
+            tenant: principal.tenant,
+            target,
+        };
+        let evaluation = evaluate(
+            engine,
+            policies,
+            &DecisionInput {
+                principal,
+                permissions,
+                action,
+                resource: &resource,
+                environment,
+            },
+        );
+        (resource, evaluation)
+    };
+    let (resource, evaluation) = decide(Target::Exam(exam.clone()));
+    if evaluation.enforce.allowed {
+        return Covered {
+            coverage: Some(ExamCoverage::Whole),
+            resource,
+            evaluation,
+        };
+    }
+    let assigned: BTreeSet<(Option<Uuid>, Option<Uuid>)> = permissions
+        .grants
+        .iter()
+        .filter(|grant| grant.permission == action.key && grant.scope.exam_id() == Some(exam.id))
+        .map(|grant| (grant.scope.session_slot_id(), grant.scope.room_id()))
+        .filter(|part| *part != (None, None))
+        .collect();
+    let mut session_slots = BTreeSet::new();
+    let mut rooms = BTreeSet::new();
+    // Tanpa penugasan sekolah atau ujian, alasan penolakannya ada di bagiannya.
+    let mut undecided = !evaluation.rbac_granted;
+    let mut deciding = (resource, evaluation);
+    for (session_slot_id, room_id) in assigned {
+        let (resource, evaluation) = decide(Target::ExamPart(ExamPartRef {
+            exam: exam.clone(),
+            session_slot_id,
+            room_id,
+        }));
+        let allowed = evaluation.enforce.allowed;
+        if allowed {
+            session_slots.extend(session_slot_id);
+            rooms.extend(room_id);
+        }
+        let current = &deciding.1;
+        if undecided
+            || (allowed
+                && (!current.enforce.allowed
+                    || (current.divergence().is_none() && evaluation.divergence().is_some())))
+        {
+            deciding = (resource, evaluation);
+            undecided = false;
+        }
+    }
+    let (resource, evaluation) = deciding;
+    Covered {
+        coverage: (!session_slots.is_empty() || !rooms.is_empty()).then_some(ExamCoverage::Parts {
+            session_slots,
+            rooms,
+        }),
+        resource,
+        evaluation,
     }
 }
 
@@ -1051,6 +1146,111 @@ mod tests {
         assert_eq!(of("violations:view", true, OTHER), allowed(&["BASE"]));
         assert_eq!(of("violations:view", false, ME), allowed(&["BASE"]));
         assert_eq!(of("exams:monitor", true, ME), denied(&["ABAC-07"]));
+    }
+
+    /// Cakupan `exams:monitor` di [`EXAM`]; kebijakan `enforced` ditegakkan, yang lain bawaan.
+    fn covered(
+        scopes: &[AssignmentScope],
+        enforced: &[&str],
+        proctor_scope: &str,
+        windows: &[SessionWindow],
+    ) -> Covered {
+        let key = "exams:monitor";
+        let mut permissions = grants(&[], false);
+        for scope in scopes {
+            permissions.grants.extend(scoped(key, *scope).grants);
+        }
+        let modes = enforced
+            .iter()
+            .map(|id| ((*id).to_owned(), PolicyMode::Enforce))
+            .collect();
+        let environment = Environment {
+            proctor_scope: proctor_scope.to_owned(),
+            proctored: Some(ProctoredExam {
+                windows: windows.to_vec(),
+                package_owner: None,
+            }),
+            ..env("active")
+        };
+        cover(
+            &Authorizer::new(),
+            &library().compose(&modes).unwrap(),
+            &principal(false),
+            &permissions,
+            action(key),
+            &exam(OTHER),
+            &environment,
+        )
+    }
+
+    fn parts(session_slots: &[Uuid], rooms: &[Uuid]) -> Option<ExamCoverage> {
+        Some(ExamCoverage::Parts {
+            session_slots: session_slots.iter().copied().collect(),
+            rooms: rooms.iter().copied().collect(),
+        })
+    }
+
+    const IN_SLOT: AssignmentScope = AssignmentScope::ExamSession {
+        exam_id: EXAM,
+        session_slot_id: SLOT,
+    };
+    const IN_ROOM: AssignmentScope = AssignmentScope::ExamRoom {
+        exam_id: EXAM,
+        room_id: ROOM,
+    };
+
+    #[test]
+    fn cakupan_ujian_mengikuti_penugasan() {
+        let now = [window(SLOT, 0, 90)];
+        let elsewhere = AssignmentScope::ExamRoom {
+            exam_id: Uuid::from_u128(0x99),
+            room_id: Uuid::from_u128(0x73),
+        };
+        let found = covered(&[IN_SLOT, IN_ROOM, elsewhere], &[], "all_exams", &now);
+        assert_eq!(found.coverage, parts(&[SLOT], &[ROOM]));
+        let none = covered(&[elsewhere], &[], "all_exams", &now);
+        assert_eq!(none.coverage, None);
+        assert!(none.evaluation.enforce.policy_ids.is_empty());
+
+        // Penugasan sekolah mencakup semuanya sampai ABAC-05 ditegakkan.
+        let both = [AssignmentScope::Tenant, IN_ROOM];
+        let whole = covered(&both, &[], "assigned_only", &now);
+        assert_eq!(whole.coverage, Some(ExamCoverage::Whole));
+        assert_eq!(whole.evaluation.divergence(), Some(&denied(&["ABAC-05"])));
+        let only = covered(&both, &["ABAC-05"], "assigned_only", &now);
+        assert_eq!(only.coverage, parts(&[], &[ROOM]));
+        assert!(only.evaluation.enforce.allowed, "dicatat sebagai diizinkan");
+        let refused = covered(&both[..1], &["ABAC-05"], "assigned_only", &now);
+        assert_eq!(refused.coverage, None);
+        assert_eq!(refused.evaluation.enforce, denied(&["ABAC-05"]));
+
+        let in_exam = AssignmentScope::Exam { exam_id: EXAM };
+        let full = covered(&[in_exam, IN_ROOM], &["ABAC-05"], "assigned_only", &now);
+        assert_eq!(full.coverage, Some(ExamCoverage::Whole));
+    }
+
+    #[test]
+    fn cakupan_ujian_melepas_penugasan_yang_berakhir() {
+        let later = Uuid::from_u128(0x74);
+        let in_later = AssignmentScope::ExamSession {
+            exam_id: EXAM,
+            session_slot_id: later,
+        };
+        let windows = [window(SLOT, -180, -61), window(later, 0, 90)];
+        let scopes = [IN_SLOT, in_later];
+        let shadow = covered(&scopes, &[], "all_exams", &windows);
+        assert_eq!(shadow.coverage, parts(&[SLOT, later], &[]));
+        assert_eq!(
+            shadow.evaluation.divergence(),
+            Some(&denied(&["ABAC-06"])),
+            "yang divergen dicatat"
+        );
+        let enforced = covered(&scopes, &["ABAC-06"], "all_exams", &windows);
+        assert_eq!(enforced.coverage, parts(&[later], &[]));
+        assert!(enforced.evaluation.enforce.allowed);
+        let ended = covered(&[IN_SLOT], &["ABAC-06"], "all_exams", &windows);
+        assert_eq!(ended.coverage, None);
+        assert_eq!(ended.evaluation.enforce, denied(&["ABAC-06"]));
     }
 
     #[test]

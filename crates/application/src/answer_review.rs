@@ -80,13 +80,14 @@ where
             .find(who.tenant, exam)
             .await?
             .ok_or_else(|| AppError::not_found(exams::ENTITY))?;
-        self.packages
+        let coverage = self
+            .packages
             .authorizer
-            .authorize(who, perm::EXAMS_MONITOR, &exams::resource(who, &found))
+            .exam_coverage(who, perm::EXAMS_MONITOR, &exams::exam_ref(&found))
             .await?;
         let stored = self
             .answers
-            .answers(who.tenant, exam, participant)
+            .answers(who.tenant, exam, &coverage, participant)
             .await?
             .ok_or_else(|| AppError::not_found(PARTICIPANT))?;
         let keys_visible = self.packages.is_visible(who, found.body.package_id).await?;

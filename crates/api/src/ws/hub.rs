@@ -9,12 +9,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use application::exam_channels::ExamChannels;
+use application::exam_channels::{ExamChannels, WatchedStudents};
 use application::ports::authz::{Authorizer, SessionRoleStore};
 use application::ports::exams::ExamStore;
 use application::ports::identity::{
     PortError, RevocationCache, SessionDevices, SessionRegistry, SessionStore,
 };
+use application::ports::monitoring::AssignedStudents;
 use application::ports::realtime::{
     BusEvent, BusMessage, BusReceiver, PLATFORM_BROADCAST, TopicBus, WsTickets, tenant_channel,
 };
@@ -29,9 +30,10 @@ use shared::error::{AppError, ErrorCode};
 use time::OffsetDateTime;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{Notify, mpsc, watch};
+use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::frame::{self, Head};
+use super::frame::{self, Head, StaffEvent};
 
 /// Kode tutup WebSocket (RFC 6455; BE §11.2; Q-088, Q-089, Q-090).
 pub(crate) mod close {
@@ -47,6 +49,9 @@ pub(crate) mod close {
 
 /// Jeda antar `progress_batch` per ujian (PRD 7.4).
 const PROGRESS_BATCH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Umur terlama cakupan pengawasan yang dipakai menyaring event (ADR-0036).
+const SUPERVISION_TTL: Duration = Duration::from_secs(15);
 
 type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
 type PendingPort<'a> = Pin<Box<dyn Future<Output = Result<(), PortError>> + Send + 'a>>;
@@ -97,18 +102,32 @@ where
 
 /// [`ExamChannels`] tanpa parameter tipe.
 pub(crate) trait ExamAccess: Send + Sync {
-    fn monitor<'a>(&'a self, ctx: &'a ConnCtx, exam: ExamId) -> Pending<'a, ()>;
+    fn monitor<'a>(&'a self, ctx: &'a ConnCtx, exam: ExamId) -> Pending<'a, WatchedStudents>;
+    fn supervised<'a>(
+        &'a self,
+        ctx: &'a ConnCtx,
+        exam: Option<ExamId>,
+    ) -> Pending<'a, Option<WatchedStudents>>;
     fn joined<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, Vec<ExamId>>;
 }
 
-impl<E, X, A> ExamAccess for ExamChannels<E, X, A>
+impl<E, X, M, A> ExamAccess for ExamChannels<E, X, M, A>
 where
     E: ExamStore,
     X: StudentExamStore,
+    M: AssignedStudents,
     A: Authorizer,
 {
-    fn monitor<'a>(&'a self, ctx: &'a ConnCtx, exam: ExamId) -> Pending<'a, ()> {
+    fn monitor<'a>(&'a self, ctx: &'a ConnCtx, exam: ExamId) -> Pending<'a, WatchedStudents> {
         Box::pin(ExamChannels::monitor(self, ctx, exam))
+    }
+
+    fn supervised<'a>(
+        &'a self,
+        ctx: &'a ConnCtx,
+        exam: Option<ExamId>,
+    ) -> Pending<'a, Option<WatchedStudents>> {
+        Box::pin(ExamChannels::supervised(self, ctx, exam))
     }
 
     fn joined<'a>(&'a self, ctx: &'a ConnCtx) -> Pending<'a, Vec<ExamId>> {
@@ -154,6 +173,8 @@ impl HubConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Outbound {
     Text(Utf8Bytes),
+    /// Isinya ditentukan [`Hub::deliver`] saat dikirim, agar urutannya tetap.
+    Staff(Arc<StaffEvent>),
     /// Tutup setelah pesan sebelumnya terkirim.
     Close(u16),
 }
@@ -178,14 +199,28 @@ pub(crate) struct Registration {
     pub kill: watch::Receiver<Option<u16>>,
 }
 
+/// Cakupan satu ujian (`None`: tanpa ujian) yang terakhir dihitung untuk sebuah koneksi.
+struct Supervised {
+    at: Instant,
+    watched: Option<WatchedStudents>,
+}
+
+impl Supervised {
+    fn is_fresh(&self) -> bool {
+        self.at.elapsed() < SUPERVISION_TTL
+    }
+}
+
 struct Conn {
     ctx: ConnCtx,
     staff: bool,
     tx: mpsc::Sender<Outbound>,
     kill: watch::Sender<Option<u16>>,
     channels: BTreeSet<String>,
-    /// Ujian yang `exam:{eid}:staff`-nya diikuti lewat frame `subscribe`.
-    watching: BTreeSet<ExamId>,
+    /// Ujian yang `exam:{eid}:staff`-nya diikuti lewat frame `subscribe`, dengan siswa yang
+    /// snapshot-nya sudah dimiliki klien.
+    watching: BTreeMap<ExamId, WatchedStudents>,
+    supervised: HashMap<Option<ExamId>, Supervised>,
     /// Evaluasi ulang terbaru; hasil evaluasi yang lebih lama diabaikan.
     recheck: u64,
 }
@@ -201,6 +236,36 @@ impl Conn {
                 }
             }
         }
+    }
+
+    /// Cakupan yang dihitung sebelum ini tidak dipakai lagi.
+    fn outdate(&mut self) -> u64 {
+        self.recheck += 1;
+        self.supervised.clear();
+        self.recheck
+    }
+
+    /// Siswa yang berpindah ruang atau sesi belum ada di snapshot klien: `subscribed` memintanya
+    /// memuat ulang (ADR-0023).
+    fn remember(&mut self, exam: Option<ExamId>, watched: Option<WatchedStudents>) {
+        if let (Some(exam), Some(watched)) = (exam, &watched)
+            && let Some(known) = self.watching.get_mut(&exam)
+            && known != watched
+        {
+            *known = watched.clone();
+            let frame = frame::subscribed(&exam_staff(exam), OffsetDateTime::now_utc());
+            self.push(Outbound::Text(frame.into()));
+        }
+        self.supervised.retain(|_, seen| seen.is_fresh());
+        let at = Instant::now();
+        self.supervised.insert(exam, Supervised { at, watched });
+    }
+
+    /// Tidak lagi boleh mengawasi `exam`; kanalnya dilepas pemanggil.
+    fn revoke(&mut self, exam: ExamId, now: OffsetDateTime) {
+        self.watching.remove(&exam);
+        let error = frame::error(Some(&exam_staff(exam)), ErrorCode::Forbidden, now);
+        self.push(Outbound::Text(error.into()));
     }
 
     /// `true` bila koneksi belum diminta tutup sebelumnya.
@@ -288,9 +353,9 @@ fn internal_tenant(channel: &str) -> Option<&str> {
 
 impl Hub {
     /// `bus`: subscriber Dragonfly node ini; pesannya dibaca [`Hub::run`].
-    pub fn new<T, S, R, G, Z, D, E, X, A, B>(
+    pub fn new<T, S, R, G, Z, D, E, X, M, A, B>(
         realtime: Realtime<T, S, R, G, Z, D>,
-        exams: ExamChannels<E, X, A>,
+        exams: ExamChannels<E, X, M, A>,
         bus: B,
         config: HubConfig,
     ) -> Self
@@ -303,6 +368,7 @@ impl Hub {
         D: SessionDevices + 'static,
         E: ExamStore + 'static,
         X: StudentExamStore + 'static,
+        M: AssignedStudents + 'static,
         A: Authorizer + 'static,
         B: TopicBus + 'static,
     {
@@ -414,7 +480,8 @@ impl Hub {
                     tx,
                     kill: kill_tx,
                     channels: BTreeSet::new(),
-                    watching: BTreeSet::new(),
+                    watching: BTreeMap::new(),
+                    supervised: HashMap::new(),
                     recheck: 0,
                 },
             );
@@ -462,7 +529,8 @@ impl Hub {
             else {
                 return Watch::Closing;
             };
-            let allowed = self.may_monitor(&ctx, exam).await;
+            let watched = self.monitor(&ctx, exam).await;
+            let allowed = watched.is_some();
             let _transition = self.inner.transitions.lock().await;
             {
                 let mut state = self.state();
@@ -473,11 +541,11 @@ impl Hub {
                 if conn.recheck != generation {
                     continue;
                 }
-                if allowed {
-                    conn.watching.insert(exam);
-                } else {
-                    conn.watching.remove(&exam);
-                }
+                match &watched {
+                    Some(watched) => conn.watching.insert(exam, watched.clone()),
+                    None => conn.watching.remove(&exam),
+                };
+                conn.remember(Some(exam), watched);
             }
             let channel = tenant_channel(ctx.tenant, &exam_staff(exam));
             if !allowed {
@@ -514,15 +582,94 @@ impl Hub {
     }
 
     /// Galat evaluasi dianggap penolakan (BE §9.8).
-    async fn may_monitor(&self, ctx: &ConnCtx, exam: ExamId) -> bool {
+    async fn monitor(&self, ctx: &ConnCtx, exam: ExamId) -> Option<WatchedStudents> {
         match self.inner.exams.monitor(ctx, exam).await {
-            Ok(()) => true,
+            Ok(watched) => Some(watched),
             Err(err) => {
                 if !matches!(err, AppError::Forbidden { .. }) {
                     tracing::warn!(error = %err, "pemeriksaan langganan ujian gagal");
                 }
-                false
+                None
             }
+        }
+    }
+
+    /// Siswa `exam` yang kini diawasi koneksi `id`; `None` bila tidak ada. `Err` bila koneksinya
+    /// sudah keluar atau cakupannya tidak dapat dibaca. `fresh`: abaikan hasil yang tersimpan.
+    async fn supervised(
+        &self,
+        id: ConnId,
+        exam: Option<ExamId>,
+        fresh: bool,
+    ) -> Result<Option<WatchedStudents>, ()> {
+        loop {
+            let (ctx, generation) = {
+                let state = self.state();
+                let conn = state.conns.get(&id).ok_or(())?;
+                if let Some(seen) = conn.supervised.get(&exam).filter(|seen| seen.is_fresh())
+                    && !fresh
+                {
+                    return Ok(seen.watched.clone());
+                }
+                (conn.ctx.clone(), conn.recheck)
+            };
+            let watched = self
+                .inner
+                .exams
+                .supervised(&ctx, exam)
+                .await
+                .map_err(|err| {
+                    tracing::warn!(error = %err, "cakupan pengawasan tidak terbaca");
+                })?;
+            let mut state = self.state();
+            let conn = state.conns.get_mut(&id).ok_or(())?;
+            // Otorisasi berubah selama pemeriksaan: hasilnya mungkin sudah usang.
+            if conn.recheck == generation {
+                conn.remember(exam, watched.clone());
+                return Ok(watched);
+            }
+        }
+    }
+
+    /// Frame `event` bagi koneksi `id`; `Ok(None)` bila tidak ada yang perlu dikirim. `Err`: tutup
+    /// koneksi dengan kode ini, sebab event yang tidak dapat diperiksa tidak boleh hilang diam-diam.
+    pub(crate) async fn deliver(
+        &self,
+        id: ConnId,
+        event: &StaffEvent,
+    ) -> Result<Option<Utf8Bytes>, u16> {
+        match self.supervised(id, event.exam(), false).await {
+            Ok(watched) => Ok(event.seen_by(watched.as_ref())),
+            Err(()) => Err(close::NORMAL),
+        }
+    }
+
+    /// Menghitung ulang cakupan langganan ujian pada `ping` klien (ADR-0036): penugasan yang
+    /// berakhir melepas kanalnya. Yang tidak terbaca dibiarkan sampai `ping` berikutnya.
+    pub(crate) async fn refresh(&self, id: ConnId) {
+        let Some((tenant, watching)) = self.state().conns.get(&id).map(|conn| {
+            let watching: Vec<_> = conn.watching.keys().copied().collect();
+            (conn.ctx.tenant, watching)
+        }) else {
+            return;
+        };
+        for exam in watching {
+            if !matches!(self.supervised(id, Some(exam), true).await, Ok(None)) {
+                continue;
+            }
+            let _transition = self.inner.transitions.lock().await;
+            {
+                let mut state = self.state();
+                let Some(conn) = state.conns.get_mut(&id) else {
+                    return;
+                };
+                if !conn.watching.contains_key(&exam) {
+                    continue;
+                }
+                conn.revoke(exam, OffsetDateTime::now_utc());
+            }
+            self.leave(id, [tenant_channel(tenant, &exam_staff(exam))])
+                .await;
         }
     }
 
@@ -608,6 +755,8 @@ impl Hub {
             .then(|| head.as_ref().and_then(Head::session_id))
             .flatten();
         let text = Utf8Bytes::from(message.payload);
+        let staff = StaffEvent::parse(&message.channel, kind, &text).map(Arc::new);
+        let out = staff.map_or(Outbound::Text(text), Outbound::Staff);
         let mut recheck = Vec::new();
         {
             let mut state = self.state();
@@ -621,14 +770,13 @@ impl Hub {
                 let Some(conn) = conns.get_mut(id) else {
                     continue;
                 };
-                conn.push(Outbound::Text(text.clone()));
+                conn.push(out.clone());
                 // Koneksi milik sesi yang dicabut ditutup setelah `force_logout` terkirim (Q-089).
                 if logout == Some(conn.ctx.session.as_uuid()) {
                     conn.push(Outbound::Close(close::NORMAL));
                 }
                 if kind == "authz_changed" {
-                    conn.recheck += 1;
-                    recheck.push((*id, conn.recheck));
+                    recheck.push((*id, conn.outdate()));
                 }
             }
         }
@@ -663,9 +811,9 @@ impl Hub {
             else {
                 continue;
             };
-            let text = Utf8Bytes::from(batch);
+            let batch = Arc::new(batch);
             for conn in members.iter().filter_map(|id| conns.get(id)) {
-                conn.push(Outbound::Text(text.clone()));
+                conn.push(Outbound::Staff(Arc::clone(&batch)));
             }
         }
     }
@@ -696,10 +844,7 @@ impl Hub {
             .conns
             .iter_mut()
             .filter(|(_, conn)| select(conn))
-            .map(|(id, conn)| {
-                conn.recheck += 1;
-                (*id, conn.recheck)
-            })
+            .map(|(id, conn)| (*id, conn.outdate()))
             .collect()
     }
 
@@ -723,7 +868,7 @@ impl Hub {
             .state()
             .conns
             .get(&id)
-            .map(|conn| (conn.ctx.clone(), conn.watching.clone()))
+            .map(|conn| (conn.ctx.clone(), conn.watching.clone().into_keys()))
         else {
             return;
         };
@@ -731,7 +876,8 @@ impl Hub {
         let mut denied = Vec::new();
         if result.is_ok() {
             for exam in watching {
-                if !self.may_monitor(&ctx, exam).await {
+                // Galat evaluasi dianggap penolakan (BE §9.8).
+                if !matches!(self.supervised(id, Some(exam), false).await, Ok(Some(_))) {
                     denied.push(exam);
                 }
             }
@@ -758,10 +904,7 @@ impl Hub {
                     conn.ctx.active_roles = roles;
                     let now = OffsetDateTime::now_utc();
                     for exam in &denied {
-                        conn.watching.remove(exam);
-                        let topic = exam_staff(*exam);
-                        let error = frame::error(Some(&topic), ErrorCode::Forbidden, now);
-                        conn.push(Outbound::Text(error.into()));
+                        conn.revoke(*exam, now);
                     }
                     if staff == conn.staff {
                         None
@@ -828,8 +971,10 @@ impl Hub {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::sync::Mutex as StdMutex;
 
+    use domain::student::StudentId;
     use serde_json::{Value, json};
     use shared::error::UnauthorizedCode;
     use uuid::Uuid;
@@ -894,28 +1039,60 @@ mod tests {
         }
     }
 
-    /// `monitored`: ujian yang boleh diawasi. `gate` menahan jawaban `monitor` sampai izinnya
-    /// tersedia. `joined`: ujian yang sudah dimulai siswa saat menyambung.
+    /// `monitored`: ujian yang boleh diawasi, seluruhnya kecuali siswanya dibatasi di `only`.
+    /// `school`: kejadian tanpa ujian terlihat. `broken`: cakupan tidak terbaca. `asked`: jumlah
+    /// panggilan `supervised`. `gate` menahan jawaban `monitor` sampai izinnya tersedia.
+    /// `joined`: ujian yang sudah dimulai siswa saat menyambung.
     struct FakeExams {
         monitored: StdMutex<BTreeSet<ExamId>>,
         joined: StdMutex<Vec<ExamId>>,
+        only: StdMutex<HashMap<ExamId, HashSet<StudentId>>>,
+        school: StdMutex<bool>,
+        broken: StdMutex<bool>,
+        asked: StdMutex<u32>,
         gate: tokio::sync::Semaphore,
     }
 
+    impl FakeExams {
+        fn watched(&self, exam: ExamId) -> Option<WatchedStudents> {
+            if !self.monitored.lock().unwrap().contains(&exam) {
+                return None;
+            }
+            let only = self.only.lock().unwrap().get(&exam).cloned();
+            Some(only.map_or(WatchedStudents::All, |ids| {
+                WatchedStudents::Only(Arc::new(ids))
+            }))
+        }
+    }
+
     impl ExamAccess for FakeExams {
-        fn monitor<'a>(&'a self, _: &'a ConnCtx, exam: ExamId) -> Pending<'a, ()> {
-            let allowed = self.monitored.lock().unwrap().contains(&exam);
+        fn monitor<'a>(&'a self, _: &'a ConnCtx, exam: ExamId) -> Pending<'a, WatchedStudents> {
+            let watched = self.watched(exam);
             Box::pin(async move {
                 self.gate.acquire().await.unwrap().forget();
-                if allowed {
-                    Ok(())
-                } else {
-                    Err(AppError::Forbidden {
-                        reason: shared::error::DenyReason::Forbidden,
-                        details: Value::Null,
-                    })
-                }
+                watched.ok_or(AppError::Forbidden {
+                    reason: shared::error::DenyReason::Forbidden,
+                    details: Value::Null,
+                })
             })
+        }
+
+        fn supervised<'a>(
+            &'a self,
+            _: &'a ConnCtx,
+            exam: Option<ExamId>,
+        ) -> Pending<'a, Option<WatchedStudents>> {
+            *self.asked.lock().unwrap() += 1;
+            let school = *self.school.lock().unwrap();
+            let result = if *self.broken.lock().unwrap() {
+                Err(AppError::internal("basis data mati"))
+            } else {
+                Ok(match exam {
+                    Some(exam) => self.watched(exam),
+                    None => school.then_some(WatchedStudents::All),
+                })
+            };
+            Box::pin(async move { result })
         }
 
         fn joined<'a>(&'a self, _: &'a ConnCtx) -> Pending<'a, Vec<ExamId>> {
@@ -937,13 +1114,17 @@ mod tests {
         let exams = Arc::new(FakeExams {
             monitored: StdMutex::default(),
             joined: StdMutex::default(),
+            only: StdMutex::default(),
+            school: StdMutex::new(true),
+            broken: StdMutex::default(),
+            asked: StdMutex::default(),
             gate: tokio::sync::Semaphore::new(permits),
         });
         let hub = Hub::with(
             access.clone(),
             exams.clone(),
             bus.clone(),
-            HubConfig::new(8),
+            HubConfig::new(16),
         );
         Rig {
             hub,
@@ -990,6 +1171,21 @@ mod tests {
         let mut out = Vec::new();
         while let Ok(item) = reg.outbound.try_recv() {
             out.push(item);
+        }
+        out
+    }
+
+    /// Isi antrean seperti yang dikirim `conn`.
+    async fn sent(hub: &Hub, reg: &mut Registration) -> Vec<Outbound> {
+        let mut out = Vec::new();
+        for item in drained(reg) {
+            match item {
+                Outbound::Staff(event) => match hub.deliver(reg.id, &event).await {
+                    Ok(text) => out.extend(text.map(Outbound::Text)),
+                    Err(code) => out.push(Outbound::Close(code)),
+                },
+                item => out.push(item),
+            }
         }
         out
     }
@@ -1056,7 +1252,10 @@ mod tests {
             event(t, "authz_changed", "internal", json!({})),
         ));
 
-        assert_eq!(drained(&mut staff), [Outbound::Text(payload.into())]);
+        assert_eq!(
+            sent(&hub, &mut staff).await,
+            [Outbound::Text(payload.into())]
+        );
         assert_eq!(drained(&mut student), [Outbound::Text(user_payload.into())]);
     }
 
@@ -1182,7 +1381,10 @@ mod tests {
         let payload = event(t, "violation", "exam", json!({}));
         rig.hub
             .dispatch(message(staff_topic(t, watched), payload.clone()));
-        assert_eq!(drained(&mut a), [Outbound::Text(payload.clone().into())]);
+        assert_eq!(
+            sent(&rig.hub, &mut a).await,
+            [Outbound::Text(payload.clone().into())]
+        );
 
         rig.hub.unwatch(a.id, watched).await;
         assert!(subscribed(&rig.bus).contains(&staff_topic(t, watched)));
@@ -1257,12 +1459,22 @@ mod tests {
                 .unwrap();
             tokio::time::sleep(Duration::from_millis(50)).await;
             let now = tokio::time::Instant::now();
-            batches.extend(drained(&mut a).iter().map(|out| (now, batch(out))));
+            batches.extend(
+                sent(&rig.hub, &mut a)
+                    .await
+                    .iter()
+                    .map(|out| (now, batch(out))),
+            );
         }
         // Berhenti di antara dua batch, agar bagian berikutnya tidak bertepatan dengan pengiriman.
         tokio::time::sleep(PROGRESS_BATCH_INTERVAL + Duration::from_millis(300)).await;
         let now = tokio::time::Instant::now();
-        batches.extend(drained(&mut a).iter().map(|out| (now, batch(out))));
+        batches.extend(
+            sent(&rig.hub, &mut a)
+                .await
+                .iter()
+                .map(|out| (now, batch(out))),
+        );
         assert!((5..=6).contains(&batches.len()), "{}", batches.len());
         for pair in batches.windows(2) {
             assert!(pair[1].0 - pair[0].0 >= PROGRESS_BATCH_INTERVAL);
@@ -1279,10 +1491,13 @@ mod tests {
         tx.send(BusEvent::Message(progress(t, watched, &[(1, 100)])))
             .unwrap();
         let violation = event(t, "violation", "exam", json!({}));
-        let sent = message(staff_topic(t, watched), violation.clone());
-        tx.send(BusEvent::Message(sent)).unwrap();
+        let urgent = message(staff_topic(t, watched), violation.clone());
+        tx.send(BusEvent::Message(urgent)).unwrap();
         settle().await;
-        assert_eq!(drained(&mut a), [Outbound::Text(violation.into())]);
+        assert_eq!(
+            sent(&rig.hub, &mut a).await,
+            [Outbound::Text(violation.into())]
+        );
 
         // Berhenti berlangganan sebelum batch berikutnya: tidak ada yang terkirim.
         rig.hub.unwatch(a.id, watched).await;
@@ -1317,6 +1532,219 @@ mod tests {
         assert_eq!(error["type"], "error");
         assert_eq!(error["topic"], format!("exam:{lost}:staff"));
         assert_eq!(error["data"], json!({ "code": "forbidden" }));
+    }
+
+    fn student(n: u128) -> StudentId {
+        StudentId::from_uuid(Uuid::from_u128(n))
+    }
+
+    fn values(out: &[Outbound]) -> Vec<Value> {
+        out.iter()
+            .map(|item| {
+                let Outbound::Text(text) = item else {
+                    panic!("{item:?}");
+                };
+                serde_json::from_str(text.as_str()).unwrap()
+            })
+            .collect()
+    }
+
+    /// Pengawas yang hanya mencakup siswa 1 dan 2 di `exam`.
+    async fn room_proctor(rig: &Rig, t: TenantId, exam: ExamId) -> Registration {
+        rig.exams.monitored.lock().unwrap().insert(exam);
+        let only = HashSet::from([student(1), student(2)]);
+        rig.exams.only.lock().unwrap().insert(exam, only);
+        *rig.exams.school.lock().unwrap() = false;
+        *rig.access.roles.lock().unwrap() = vec!["pengawas".to_owned()];
+        let staff = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        assert_eq!(rig.hub.watch(staff.id, exam).await, Watch::Active);
+        staff
+    }
+
+    #[tokio::test]
+    async fn pengawas_ruang_hanya_menerima_kejadian_siswanya_dan_seq_tetap_utuh() {
+        let rig = rig(100);
+        let (t, watched, other) = (tenant(), exam(), exam());
+        let mut staff = room_proctor(&rig, t, watched).await;
+        let id = |n: u128| student(n).to_string();
+        let on_exam = |kind: &str, data: Value| {
+            rig.hub.dispatch(message(
+                staff_topic(t, watched),
+                event(t, kind, "exam", data),
+            ));
+        };
+        on_exam("participant_state", json!({ "student_id": id(1) }));
+        on_exam(
+            "participant_state",
+            json!({ "student_id": id(3), "status": "selesai" }),
+        );
+        on_exam(
+            "device_event",
+            json!({ "kind": "decided", "student_ids": [id(3), id(2)] }),
+        );
+        on_exam(
+            "device_event",
+            json!({ "kind": "decided", "student_ids": [id(3)] }),
+        );
+        on_exam(
+            "system_notice",
+            json!({ "kind": "auto_submit", "count": 4 }),
+        );
+        let on_staff = |kind: &str, data: Value| {
+            rig.hub.dispatch(message(
+                tenant_channel(t, "staff"),
+                event(t, kind, "staff", data),
+            ));
+        };
+        let exam_id = watched.to_string();
+        on_staff(
+            "violation",
+            json!({ "exam_id": exam_id, "student_id": id(2) }),
+        );
+        on_staff(
+            "violation",
+            json!({ "exam_id": exam_id, "student_id": id(4) }),
+        );
+        on_staff(
+            "violation",
+            json!({ "exam_id": other.to_string(), "student_id": id(1) }),
+        );
+        on_staff(
+            "device_event",
+            json!({ "exam_id": null, "student_id": id(1) }),
+        );
+        on_staff("exam_changed", json!({ "exam_id": other.to_string() }));
+
+        let out = values(&sent(&rig.hub, &mut staff).await);
+        let withheld = ("withheld", json!({}));
+        let expected = [
+            ("participant_state", json!({ "student_id": id(1) })),
+            withheld.clone(),
+            (
+                "device_event",
+                json!({ "kind": "decided", "student_ids": [id(2)] }),
+            ),
+            withheld.clone(),
+            withheld.clone(),
+            (
+                "violation",
+                json!({ "exam_id": exam_id, "student_id": id(2) }),
+            ),
+            withheld.clone(),
+            withheld.clone(),
+            withheld,
+            ("exam_changed", json!({ "exam_id": other.to_string() })),
+        ];
+        assert_eq!(out.len(), expected.len());
+        for (frame, (kind, data)) in out.iter().zip(expected) {
+            assert_eq!(
+                (frame["type"].as_str(), &frame["data"]),
+                (Some(kind), &data)
+            );
+            assert_eq!(frame["seq"], 1, "klien tidak mengira ada event hilang");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn progres_siswa_ruang_lain_tidak_dikirim() {
+        let rig = rig(100);
+        let (t, watched) = (tenant(), exam());
+        let mut staff = room_proctor(&rig, t, watched).await;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let running = tokio::spawn(rig.hub.clone().run(Messages(rx)));
+        for rows in [&[(1, 5), (3, 7)][..], &[(3, 8)][..]] {
+            tx.send(BusEvent::Message(progress(t, watched, rows)))
+                .unwrap();
+            tokio::time::sleep(PROGRESS_BATCH_INTERVAL * 2).await;
+        }
+        let out = sent(&rig.hub, &mut staff).await;
+        assert_eq!(out.len(), 1, "batch tanpa siswanya tidak dikirim");
+        assert_eq!(batch(&out[0]), (watched.to_string(), vec![(1, 5)]));
+        running.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cakupan_dihitung_ulang_paling_lama_15_detik_dan_siswa_pindah_memuat_ulang() {
+        let rig = rig(100);
+        let (t, watched) = (tenant(), exam());
+        let mut staff = room_proctor(&rig, t, watched).await;
+        let violation = |n: u128| {
+            let data = json!({ "student_id": student(n).to_string() });
+            rig.hub.dispatch(message(
+                staff_topic(t, watched),
+                event(t, "violation", "exam", data),
+            ));
+        };
+        let kinds = |out: &[Outbound]| -> Vec<String> {
+            let kind = |frame: Value| frame["type"].as_str().unwrap().to_owned();
+            values(out).into_iter().map(kind).collect()
+        };
+        // Siswa 3 masuk ke ruangnya; hasil yang tersimpan masih dipakai.
+        rig.exams
+            .only
+            .lock()
+            .unwrap()
+            .insert(watched, HashSet::from([student(1), student(3)]));
+        violation(3);
+        assert_eq!(kinds(&sent(&rig.hub, &mut staff).await), ["withheld"]);
+        assert_eq!(*rig.exams.asked.lock().unwrap(), 0);
+
+        tokio::time::advance(SUPERVISION_TTL).await;
+        violation(3);
+        violation(2);
+        assert_eq!(
+            kinds(&sent(&rig.hub, &mut staff).await),
+            ["violation", "withheld"]
+        );
+        assert_eq!(
+            *rig.exams.asked.lock().unwrap(),
+            1,
+            "satu kali untuk semuanya"
+        );
+        let refreshed = drained(&mut staff);
+        assert_eq!(kinds(&refreshed), ["subscribed"], "klien memuat ulang");
+
+        // Tanpa perubahan, `ping` tidak meminta muat ulang.
+        rig.hub.refresh(staff.id).await;
+        assert!(drained(&mut staff).is_empty());
+    }
+
+    #[tokio::test]
+    async fn penugasan_berakhir_melepas_kanal_pada_ping_dan_galat_tidak() {
+        let rig = rig(100);
+        let (t, watched) = (tenant(), exam());
+        let mut staff = room_proctor(&rig, t, watched).await;
+        *rig.exams.broken.lock().unwrap() = true;
+        rig.hub.refresh(staff.id).await;
+        assert!(drained(&mut staff).is_empty());
+        assert!(subscribed(&rig.bus).contains(&staff_topic(t, watched)));
+
+        *rig.exams.broken.lock().unwrap() = false;
+        rig.exams.monitored.lock().unwrap().clear();
+        rig.hub.refresh(staff.id).await;
+        let out = values(&drained(&mut staff));
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0]["type"], "error");
+        assert_eq!(out[0]["topic"], format!("exam:{watched}:staff"));
+        assert_eq!(out[0]["data"], json!({ "code": "forbidden" }));
+        assert!(!subscribed(&rig.bus).contains(&staff_topic(t, watched)));
+    }
+
+    #[tokio::test]
+    async fn cakupan_yang_tidak_terbaca_menutup_koneksi() {
+        let rig = rig(100);
+        let t = tenant();
+        let mut staff = rig.hub.register(ctx(t, &["pengawas"])).await.unwrap();
+        *rig.exams.broken.lock().unwrap() = true;
+        let data = json!({ "exam_id": exam().to_string(), "student_id": student(1).to_string() });
+        rig.hub.dispatch(message(
+            tenant_channel(t, "staff"),
+            event(t, "violation", "staff", data),
+        ));
+        assert_eq!(
+            sent(&rig.hub, &mut staff).await,
+            [Outbound::Close(close::NORMAL)]
+        );
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.user_id, s.name, u.username, s.nisn, s.class_id, c.class_code,\n                      (SELECT r.name FROM rooms r\n                        WHERE r.tenant_id = s.tenant_id AND r.id = s.room_id) AS room_name,\n                      (SELECT slot.name FROM exam_session_slots slot\n                        WHERE slot.tenant_id = s.tenant_id\n                          AND slot.id = s.session_slot_id) AS session_slot_name,\n                      p.id AS \"participant_id?\", COALESCE(p.status, 'terjadwal') AS \"status!\",\n                      p.started_at AS \"started_at?\", p.finished_at AS \"finished_at?\",\n                      w.starts_at AS \"starts_at?\", w.ends_at AS \"ends_at?\",\n                      e.duration_minutes, e.late_cut,\n                      exam_extension_minutes(e.tenant_id, e.id, s.session_slot_id, p.id)\n                          AS \"extension_minutes!\"\n                 FROM exams e\n                 JOIN students s ON s.tenant_id = e.tenant_id\n                 JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id\n                 JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id\n                 LEFT JOIN exam_session_windows w\n                   ON w.tenant_id = e.tenant_id AND w.exam_id = e.id\n                  AND w.session_slot_id = s.session_slot_id\n                 LEFT JOIN exam_participants p\n                   ON p.tenant_id = e.tenant_id AND p.exam_id = e.id AND p.student_id = s.id\n                WHERE e.tenant_id = $1 AND e.id = $2\n                  AND (p.started_at IS NOT NULL\n                       OR (s.deleted_at IS NULL AND u.status = 'active'\n                           AND w.starts_at IS NOT NULL\n                           AND (e.religion_filter IS NULL OR e.religion_filter = s.religion)\n                           AND EXISTS (SELECT 1 FROM exam_classes ec\n                                        WHERE ec.tenant_id = e.tenant_id AND ec.exam_id = e.id\n                                          AND ec.class_id = s.class_id)))\n                  AND ($3::uuid IS NULL OR s.class_id = $3)\n                  AND ($4::text IS NULL OR s.name ILIKE $4 OR u.username ILIKE $4\n                       OR s.nisn LIKE $4)\n                ORDER BY c.grade_level, c.class_code COLLATE \"C\", s.name COLLATE natural_sort, s.id",
+  "query": "SELECT s.id, s.user_id, s.name, u.username, s.nisn, s.class_id, c.class_code,\n                      (SELECT r.name FROM rooms r\n                        WHERE r.tenant_id = s.tenant_id AND r.id = s.room_id) AS room_name,\n                      (SELECT slot.name FROM exam_session_slots slot\n                        WHERE slot.tenant_id = s.tenant_id\n                          AND slot.id = s.session_slot_id) AS session_slot_name,\n                      p.id AS \"participant_id?\", COALESCE(p.status, 'terjadwal') AS \"status!\",\n                      p.started_at AS \"started_at?\", p.finished_at AS \"finished_at?\",\n                      w.starts_at AS \"starts_at?\", w.ends_at AS \"ends_at?\",\n                      e.duration_minutes, e.late_cut,\n                      exam_extension_minutes(e.tenant_id, e.id, s.session_slot_id, p.id)\n                          AS \"extension_minutes!\"\n                 FROM exams e\n                 JOIN students s ON s.tenant_id = e.tenant_id\n                 JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id\n                 JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id\n                 LEFT JOIN exam_session_windows w\n                   ON w.tenant_id = e.tenant_id AND w.exam_id = e.id\n                  AND w.session_slot_id = s.session_slot_id\n                 LEFT JOIN exam_participants p\n                   ON p.tenant_id = e.tenant_id AND p.exam_id = e.id AND p.student_id = s.id\n                WHERE e.tenant_id = $1 AND e.id = $2\n                  AND (p.started_at IS NOT NULL\n                       OR (s.deleted_at IS NULL AND u.status = 'active'\n                           AND w.starts_at IS NOT NULL\n                           AND (e.religion_filter IS NULL OR e.religion_filter = s.religion)\n                           AND EXISTS (SELECT 1 FROM exam_classes ec\n                                        WHERE ec.tenant_id = e.tenant_id AND ec.exam_id = e.id\n                                          AND ec.class_id = s.class_id)))\n                  AND ($3::uuid IS NULL OR s.class_id = $3)\n                  AND ($4::text IS NULL OR s.name ILIKE $4 OR u.username ILIKE $4\n                       OR s.nisn LIKE $4)\n                  AND ($5 OR s.session_slot_id = ANY($6) OR s.room_id = ANY($7))\n                ORDER BY c.grade_level, c.class_code COLLATE \"C\", s.name COLLATE natural_sort, s.id",
   "describe": {
     "columns": [
       {
@@ -187,7 +187,10 @@
         "Uuid",
         "Uuid",
         "Uuid",
-        "Text"
+        "Text",
+        "Bool",
+        "UuidArray",
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -211,5 +214,5 @@
       null
     ]
   },
-  "hash": "abe26ccc5de011840bc399c12601b8b29056a041ded0c049379ddf7319970fd0"
+  "hash": "052b75973d07619e021ce0bef764ab06ee7994f6846841e6fe0bd0ba891652e8"
 }

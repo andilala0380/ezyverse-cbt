@@ -2493,7 +2493,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Notifikasi 30 hari terakhir sejak akun pemanggil dibuat.",
+            "description": "Notifikasi 30 hari terakhir sejak akun pemanggil dibuat, tentang siswa yang diawasinya.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8884,6 +8884,7 @@
           "strike_limit",
           "warning_presets",
           "presence_available",
+          "whole_exam",
           "summary",
           "participants"
         ],
@@ -8918,6 +8919,10 @@
               "type": "string"
             },
             "description": "Preset pesan teguran sekolah (SET-06) untuk *Peringatkan*."
+          },
+          "whole_exam": {
+            "type": "boolean",
+            "description": "`false` bila pemanggil hanya mengawasi sebagian sesi atau ruang: `participants` dan\n`summary` berisi bagiannya saja."
           }
         }
       },

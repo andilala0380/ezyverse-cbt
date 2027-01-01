@@ -100,6 +100,8 @@ pub struct ParticipantList {
     pub warning_presets: Vec<String>,
     /// `false`: siswa yang belum mulai tampil `terjadwal` karena presence tidak diketahui.
     pub presence_available: bool,
+    /// `false`: hanya peserta di sesi dan ruang yang ditugaskan kepada pelaku (ADR-0036).
+    pub whole_exam: bool,
     pub summary: StatusSummary,
     pub participants: Vec<MonitoredParticipant>,
 }
@@ -129,7 +131,7 @@ where
         }
     }
 
-    /// Seluruh peserta `exam` yang lolos saringan, dengan ringkasannya.
+    /// Seluruh peserta `exam` di cakupan pelaku yang lolos saringan, dengan ringkasannya.
     pub async fn participants(
         &self,
         who: &Principal,
@@ -141,11 +143,15 @@ where
             .find(who.tenant, exam)
             .await?
             .ok_or_else(|| AppError::not_found(exams::ENTITY))?;
-        self.authorizer
-            .authorize(who, perm::EXAMS_MONITOR, &exams::resource(who, &found))
+        let coverage = self
+            .authorizer
+            .exam_coverage(who, perm::EXAMS_MONITOR, &exams::exam_ref(&found))
             .await?;
         let (query, status) = filter(&input)?;
-        let roster = self.roster.roster(who.tenant, exam, &query).await?;
+        let roster = self
+            .roster
+            .roster(who.tenant, exam, &coverage, &query)
+            .await?;
         let users: Vec<_> = roster.entries.iter().map(|entry| entry.user).collect();
         let online = match self.presence.online(who.tenant, &users).await {
             Ok(online) => Some(online),
@@ -172,6 +178,7 @@ where
             strike_limit: roster.strike_limit,
             warning_presets: roster.warning_presets,
             presence_available: online.is_some(),
+            whole_exam: coverage.is_whole(),
             summary,
             participants,
         })

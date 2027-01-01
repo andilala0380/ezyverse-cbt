@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\"\n                     FROM (SELECT 1 FROM notifications n\n                            WHERE n.tenant_id = $1 AND n.created_at >= $2 AND n.id > $3\n                              AND (n.exam_id = ANY($5)\n                     OR (n.exam_id IS NULL AND $6)\n                     OR EXISTS (SELECT 1 FROM students s\n                                 WHERE s.tenant_id = n.tenant_id AND s.id = n.student_id\n                                   AND ((n.exam_id, s.session_slot_id) IN\n                                            (SELECT * FROM unnest($7::uuid[], $8::uuid[]))\n                                        OR (n.exam_id, s.room_id) IN\n                                            (SELECT * FROM unnest($9::uuid[], $10::uuid[])))))\n                            LIMIT $4) unread",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Int8",
+        "UuidArray",
+        "Bool",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "220c971b544a56f36388ab95a3837821f6a7586d1f6e80ec2d549cceb012755c"
+}

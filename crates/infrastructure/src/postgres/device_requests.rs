@@ -10,6 +10,7 @@ use application::ports::devices::{
     DeviceRequestStore, StudentAccount,
 };
 use application::ports::job_runs::{IdempotentRequest, Replay};
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::device::{
     APPROVAL_VALIDITY, DecisionSkip, DeviceRequestId, DeviceRequestKind, DeviceRequestStatus,
     decidable, is_stale,
@@ -90,6 +91,7 @@ impl DeviceRequestStore for PgDeviceRequests {
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         query: &DeviceRequestQuery,
     ) -> Result<Vec<DeviceRequestRow>, DevicePortError> {
         let after = query.after;
@@ -111,6 +113,7 @@ impl DeviceRequestStore for PgDeviceRequests {
                   AND ($3::boolean IS NULL
                        OR (r.status <> 'pending', r.requested_at, r.id)
                           > ($3, $4::timestamptz, $5::uuid))
+                  AND ($7 OR s.session_slot_id = ANY($8) OR s.room_id = ANY($9))
                 ORDER BY r.status <> 'pending', r.requested_at, r.id
                 LIMIT $6"#,
             tenant.as_uuid(),
@@ -118,7 +121,10 @@ impl DeviceRequestStore for PgDeviceRequests {
             after.map(|key| key.decided),
             after.map(|key| key.requested_at),
             after.map(|key| key.id.as_uuid()),
-            i64::from(query.fetch)
+            i64::from(query.fetch),
+            coverage.is_whole(),
+            &coverage.session_slots(),
+            &coverage.rooms()
         )
         .fetch_all(tx.conn())
         .await
@@ -154,6 +160,7 @@ impl DeviceRequestStore for PgDeviceRequests {
         &self,
         tenant: TenantId,
         decision: &Decision,
+        coverage: &ExamCoverage,
         request: &IdempotentRequest,
         audit: &AuditEntry,
     ) -> Result<DecideOutcome, DevicePortError> {
@@ -166,14 +173,19 @@ impl DeviceRequestStore for PgDeviceRequests {
         // Keputusan lain atas permintaan yang sama menunggu di sini. Urut ID agar dua aksi massal
         // tidak saling mengunci.
         let locked = sqlx::query!(
-            r#"SELECT id, student_id, status, requested_at, clock_timestamp() AS "now!"
-                 FROM device_change_requests
-                WHERE tenant_id = $1 AND exam_id = $2 AND id = ANY($3)
-                ORDER BY id
-                  FOR UPDATE"#,
+            r#"SELECT r.id, r.student_id, r.status, r.requested_at, clock_timestamp() AS "now!"
+                 FROM device_change_requests r
+                 JOIN students s ON s.tenant_id = r.tenant_id AND s.id = r.student_id
+                WHERE r.tenant_id = $1 AND r.exam_id = $2 AND r.id = ANY($3)
+                  AND ($4 OR s.session_slot_id = ANY($5) OR s.room_id = ANY($6))
+                ORDER BY r.id
+                  FOR UPDATE OF r"#,
             tenant.as_uuid(),
             decision.exam.as_uuid(),
-            &ids
+            &ids,
+            coverage.is_whole(),
+            &coverage.session_slots(),
+            &coverage.rooms()
         )
         .fetch_all(tx.conn())
         .await
