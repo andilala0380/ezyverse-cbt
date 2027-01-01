@@ -1,9 +1,9 @@
 //! F2-09.1..F2-09.4: cakupan pengawasan (PRD 3.3, ABAC-05; Q-177 opsi a, ADR-0034), batas waktu
-//! penugasan (ABAC-06), konflik kepentingan (ABAC-07; Q-178 opsi a, ADR-0035), serta isi halaman, event, dan
-//! lonceng menurut ruang atau sesinya (Q-179 opsi a, ADR-0036), dan langkah sekolah menegakkannya
-//! (Q-180 opsi a, ADR-0037). Setiap rute
-//! pengawasan dan langganan `exam:{id}:staff` dicoba di dalam dan di luar penugasan. Teks kebijakannya
-//! diuji rinci di `crates/infrastructure/src/cedar/decision.rs`.
+//! penugasan (ABAC-06), konflik kepentingan (ABAC-07; Q-178 opsi a, ADR-0035), isi halaman, event,
+//! dan lonceng menurut ruang atau sesinya (Q-179 opsi a, ADR-0036), serta langkah sekolah
+//! menegakkannya (Q-180 opsi a, ADR-0037). Setiap rute pengawasan dan langganan `exam:{id}:staff`
+//! dicoba di dalam dan di luar penugasan. Teks kebijakannya diuji rinci di
+//! `crates/infrastructure/src/cedar/decision.rs`.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::access_manage;
 use crate::authz::{Login, login};
-use crate::device_requests::{FIRST, Room, reset, room};
+use crate::device_requests::{FIRST, Room, manual, reset, room};
 use crate::exams::slot;
 use crate::question_packages::{call, id};
 use crate::realtime::{error_frame, open};
@@ -648,6 +648,44 @@ async fn sekolah_menegakkan_penugasan_lalu_mengembalikannya() {
     ws.send_json(subscribe).await;
     until(&mut ws, "subscribed").await;
     assert_eq!(room.permitted(&proctor, &participant).await, all());
+}
+
+/// ADR-0036: kejadian siswa tanpa ujian hari itu sampai ke staf yang mengawasi seluruh sekolah; saat
+/// `assigned_only` ditegakkan hanya ke Operator ke atas.
+#[tokio::test]
+async fn kejadian_tanpa_ujian_untuk_pengawas_seluruh_sekolah() {
+    let room = room().await;
+    let two_days = 2 * 24 * 60;
+    room.window(two_days, two_days + 60).await;
+    let operator = &room.users.operator;
+    let proctor = room.staff_as("authz-proktor").await;
+    let (mut ws, mut all) = (
+        open(room.env(), 1, &proctor.access).await,
+        open(room.env(), 2, &operator.access).await,
+    );
+    let unread = async |who: &Login| room.opened(who, "").await["unread"].clone();
+
+    room.connected(FIRST).await;
+    room.refused("hp", manual(), "account_in_use").await;
+    until(&mut ws, "device_event").await;
+    until(&mut all, "device_event").await;
+    assert_eq!(
+        room.rows("SELECT count(*)::text FROM notifications WHERE exam_id IS NULL")
+            .await,
+        ["1"]
+    );
+    assert_eq!(unread(&proctor).await, 1);
+    assert_eq!(unread(operator).await, 1);
+
+    room.proctor_scope("assigned_only").await;
+    room.enforce("ABAC-05").await;
+    assert_eq!(unread(&proctor).await, 0);
+    assert_eq!(unread(operator).await, 1);
+
+    // Pengawas satu ujian tidak mengawasi seluruh sekolah, apa pun cakupannya.
+    room.proctor_scope("all_exams").await;
+    let who = room.proctor("exam", &room.exam, None).await;
+    assert_eq!(unread(&who).await, 0);
 }
 
 /// *Keluarkan sesi lama* mengikuti ujian siswa saat itu (ADR-0034), bukan ujian yang pernah ia ikuti.

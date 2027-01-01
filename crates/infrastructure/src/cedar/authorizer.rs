@@ -12,12 +12,14 @@ use application::ports::authz::{
 use domain::authz::exam_coverage::ExamCoverage;
 use domain::authz::policy::{ActionGroup, PolicyMode, TENANT_SUSPENDED_POLICY};
 use domain::authz::{ResourceKind, Sensitivity};
+use domain::identity::UserId;
 use domain::tenant::TenantId;
 use serde_json::{Value, json};
 use shared::error::{AppError, DenyReason};
 use shared::metrics::{AUTHZ_DECISIONS_TOTAL, AUTHZ_DIVERGENCES_TOTAL};
 use sqlx::PgPool;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::decision::{DecisionInput, Environment, Evaluation, cover, evaluate};
 use super::{ComposedPolicies, GrantCache, PolicyLibrary};
@@ -343,6 +345,7 @@ impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
         }
         tx.commit().await.map_err(internal)?;
         let mut environment = tenant_environment(state);
+        environment.proctored = proctoring.then(Default::default);
         let school = evaluate(
             &self.engine,
             &policies,
@@ -350,7 +353,10 @@ impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
                 principal: who,
                 permissions: &permissions,
                 action,
-                resource: &Resource::tenant(who.tenant),
+                resource: &Resource {
+                    tenant: who.tenant,
+                    target: Target::Exam(unassigned_exam()),
+                },
                 environment: &environment,
             },
         );
@@ -386,6 +392,18 @@ impl<C: GrantCache> Authorizer for CedarAuthorizer<C> {
         let permissions = self.permissions_in(&mut tx, who, &state).await?;
         tx.commit().await.map_err(internal)?;
         Ok(permissions)
+    }
+}
+
+/// Ujian tanpa pemilik dan tanpa penugasan: diizinkan hanya bagi yang mengawasi seluruh sekolah
+/// (ADR-0036). Izin pengawasan tidak berlaku atas sumber daya `Tenant`.
+fn unassigned_exam() -> ExamRef {
+    ExamRef {
+        id: Uuid::nil(),
+        owner: UserId::from_uuid(Uuid::nil()),
+        status: String::new(),
+        class_id: None,
+        subject_id: None,
     }
 }
 
