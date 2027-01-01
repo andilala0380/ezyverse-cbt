@@ -9,6 +9,8 @@
 //!   E2E `dev/e2e/users.sql` (F0-24), hanya di development.
 //! - `ezcbt-migrator platform-user add|set-role|deactivate`: mengelola pengguna platform lewat
 //!   `DATABASE_PLATFORM_URL` (Q-103); password `add` dari stdin.
+//! - `ezcbt-migrator policy-shadow <tenant_id> <policy_id>`: mengembalikan satu kebijakan satu
+//!   sekolah ke `shadow` lewat `DATABASE_URL` (ADR-0037).
 //! - `ezcbt-migrator cedar-schema`: mencetak skema Cedar dari katalog izin (`cargo xtask
 //!   gen-cedar-schema`). Tanpa konfigurasi.
 //! - `ezcbt-migrator check-policies <dir>`: memeriksa berkas `policies/` (`cargo xtask
@@ -16,6 +18,7 @@
 
 use std::io::Read as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use infrastructure::cedar::{PolicyLibrary, library, schema};
@@ -28,6 +31,7 @@ use sqlx::PgPool;
 enum Command {
     Migrate,
     SeedSystemRoles,
+    PolicyShadow(migrator::policy_shadow::Target),
     DevDeks,
     DevPasswordHash,
 }
@@ -37,6 +41,10 @@ async fn main() -> anyhow::Result<()> {
     let command = match std::env::args().nth(1).as_deref() {
         None => Command::Migrate,
         Some("seed-system-roles") => Command::SeedSystemRoles,
+        Some("policy-shadow") => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            Command::PolicyShadow(migrator::policy_shadow::parse(&args)?)
+        }
         Some("dev-deks") => Command::DevDeks,
         Some("dev-password-hash") => Command::DevPasswordHash,
         Some("cedar-schema") => {
@@ -57,7 +65,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(other) => {
             bail!(
-                "perintah tidak dikenal: {other} (pilihan: seed-system-roles, dev-deks, dev-password-hash, platform-user, cedar-schema, check-policies)"
+                "perintah tidak dikenal: {other} (pilihan: seed-system-roles, policy-shadow, dev-deks, dev-password-hash, platform-user, cedar-schema, check-policies)"
             )
         }
     };
@@ -65,6 +73,7 @@ async fn main() -> anyhow::Result<()> {
     match command {
         Command::Migrate => migrate(&connect(&config).await?).await,
         Command::SeedSystemRoles => seed_system_roles(&config).await,
+        Command::PolicyShadow(target) => policy_shadow(&config, target).await,
         Command::DevDeks => dev_deks(&connect(&config).await?, &config).await,
         Command::DevPasswordHash => dev_password_hash(&config).await,
     }
@@ -95,14 +104,31 @@ async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn seed_system_roles(config: &MigratorConfig) -> anyhow::Result<()> {
+async fn connect_app(config: &MigratorConfig) -> anyhow::Result<PgPool> {
     let url = config
         .app_database_url
         .as_ref()
-        .context("DATABASE_URL wajib diisi untuk seed-system-roles")?;
-    let pool = connect_pool(url.expose(), 1, 0)
+        .context("DATABASE_URL wajib diisi untuk perintah ini")?;
+    connect_pool(url.expose(), 1, 0)
         .await
-        .context("gagal terhubung ke PostgreSQL sebagai ezcbt_app")?;
+        .context("gagal terhubung ke PostgreSQL sebagai ezcbt_app")
+}
+
+async fn policy_shadow(
+    config: &MigratorConfig,
+    target: migrator::policy_shadow::Target,
+) -> anyhow::Result<()> {
+    let library = PolicyLibrary::embedded().context("kebijakan Cedar tidak sah")?;
+    let pool = connect_app(config).await?;
+    println!(
+        "{}",
+        migrator::policy_shadow::run(pool, Arc::new(library), target).await?
+    );
+    Ok(())
+}
+
+async fn seed_system_roles(config: &MigratorConfig) -> anyhow::Result<()> {
+    let pool = connect_app(config).await?;
     let results = migrator::catalog::seed_system_roles_all(&pool)
         .await
         .context("seed peran sistem gagal")?;

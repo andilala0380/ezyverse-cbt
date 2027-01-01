@@ -5,7 +5,6 @@ use std::net::IpAddr;
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::policy::{BASE_POLICY, PolicyMode, is_locked};
-use domain::identity::UserId;
 use domain::tenant::TenantId;
 use serde_json::json;
 use shared::error::{AppError, DenyReason};
@@ -25,7 +24,7 @@ impl From<AuthzPortError> for AppError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetPolicyModeCmd {
     pub tenant: TenantId,
-    pub actor: UserId,
+    pub actor: Actor,
     pub policy_id: String,
     pub mode: PolicyMode,
     pub ip: Option<IpAddr>,
@@ -46,30 +45,39 @@ impl<S: PolicyModeStore, P: EventPublisher> SetPolicyMode<S, P> {
     }
 
     pub async fn execute(&self, cmd: SetPolicyModeCmd) -> Result<(), AppError> {
-        if cmd.policy_id == BASE_POLICY || is_locked(&cmd.policy_id) {
-            return Err(AppError::Forbidden {
-                reason: DenyReason::Forbidden,
-                details: json!({ "policy_id": cmd.policy_id }),
-            });
+        let tenant = cmd.tenant;
+        if set_policy_mode(&self.store, cmd).await? {
+            publish_authz_changed(&self.publisher, tenant).await;
         }
-        let mut audit = AuditEntry::new(Actor::User(cmd.actor), AuditAction::AccessManage, cmd.ip);
-        audit.resource_type = Some("authz_policy".to_owned());
-        audit.resource_id = Some(cmd.policy_id.clone());
-        audit
-            .details
-            .insert("mode".to_owned(), json!(cmd.mode.as_str()));
-        match self
-            .store
-            .set_mode(cmd.tenant, &cmd.policy_id, cmd.mode, &audit)
-            .await?
-        {
-            SetModeOutcome::Updated => {
-                publish_authz_changed(&self.publisher, cmd.tenant).await;
-                Ok(())
-            }
-            SetModeOutcome::Unchanged => Ok(()),
-            SetModeOutcome::UnknownPolicy => Err(AppError::not_found("policy")),
-        }
+        Ok(())
+    }
+}
+
+/// [`SetPolicyMode`] tanpa `authz_changed`, untuk `ezcbt-migrator policy-shadow` yang tidak terhubung
+/// ke Dragonfly (ADR-0037). `false` bila mode itu sudah terpasang.
+pub async fn set_policy_mode<S: PolicyModeStore>(
+    store: &S,
+    cmd: SetPolicyModeCmd,
+) -> Result<bool, AppError> {
+    if cmd.policy_id == BASE_POLICY || is_locked(&cmd.policy_id) {
+        return Err(AppError::Forbidden {
+            reason: DenyReason::Forbidden,
+            details: json!({ "policy_id": cmd.policy_id }),
+        });
+    }
+    let mut audit = AuditEntry::new(cmd.actor, AuditAction::AccessManage, cmd.ip);
+    audit.resource_type = Some("authz_policy".to_owned());
+    audit.resource_id = Some(cmd.policy_id.clone());
+    audit
+        .details
+        .insert("mode".to_owned(), json!(cmd.mode.as_str()));
+    match store
+        .set_mode(cmd.tenant, &cmd.policy_id, cmd.mode, &audit)
+        .await?
+    {
+        SetModeOutcome::Updated => Ok(true),
+        SetModeOutcome::Unchanged => Ok(false),
+        SetModeOutcome::UnknownPolicy => Err(AppError::not_found("policy")),
     }
 }
 
@@ -122,6 +130,7 @@ impl<S: AuthzEpochs, P: EventPublisher> ExpireAssignments<S, P> {
 mod tests {
     use std::sync::Mutex;
 
+    use domain::identity::UserId;
     use uuid::Uuid;
 
     use super::*;
@@ -173,7 +182,7 @@ mod tests {
     fn cmd(policy_id: &str) -> SetPolicyModeCmd {
         SetPolicyModeCmd {
             tenant: tenant(1),
-            actor: UserId::from_uuid(Uuid::from_u128(9)),
+            actor: Actor::User(UserId::from_uuid(Uuid::from_u128(9))),
             policy_id: policy_id.to_owned(),
             mode: PolicyMode::Shadow,
             ip: None,
