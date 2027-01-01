@@ -2028,7 +2028,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Catatan: di semua opsi, halaman pengawasan bagi penugasan ruang atau sesi hanya berisi siswanya (Q-177), dan langganan diperiksa ulang pada `ping` klien tiap 15 detik yang sudah ada, sehingga penugasan yang berakhir berhenti menerima event paling lama 15 detik kemudian. Cara menyaring event per ruang mengubah isi event internal, sehingga membutuhkan ADR-0036.
 - Jawaban: (a) — pemilik produk, 2027-01-01.
 
-## Q-180 · OPEN · 2027-01-01
+## Q-180 · ANSWERED · 2027-01-01
 - Tugas: F2-09.4; memengaruhi E2E alur 7, F2-10.1, dan pilot (syarat naik Tahap B)
 - Dokumen: PRD 3.3 (`proctor_scope`), 3.8 ("minimal satu periode ujian" dalam `shadow` sebelum `enforce`; "Platform dapat mengembalikan satu kebijakan ke `shadow` untuk satu tenant tanpa deploy"), 3.9 (sekolah dapat beralih "kapan saja tanpa bantuan platform"), 9 (`GET/PUT /admin/settings`, `GET/PATCH /admin/access/policies`, `GET /admin/access/divergences`), SET-04, ABAC-04, bagian risiko ("Pengawas terkunci saat ujian berjalan"); FE §9, §19 alur 7; Q-083, Q-098, Q-172; ADR-0034, ADR-0035
 - Pertanyaan: (1) Saat Admin Sekolah memilih `assigned_only`, apakah pengawas tanpa penugasan langsung ditolak, atau dicatat dulu sampai admin menegakkannya? (2) Di mana `proctor_scope` diubah, dan dengan izin apa? (3) Lewat apa platform mengembalikan kebijakan ke `shadow`?
@@ -2048,4 +2048,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
     - **Alur 7** diuji dengan kedua langkah, lalu dikembalikan ke `shadow`.
   - (b) **Satu langkah.** Memilih *Hanya yang ditugaskan* langsung menegakkan ABAC-05, sesuai bunyi alur 7. Lebih sederhana, tetapi tanpa masa percobaan, sehingga bertentangan dengan PRD 3.8. Selebihnya seperti (a).
   - (c) Seperti (a), tetapi sistem menolak `enforce` sebelum kebijakan itu menjalani `shadow` selama jangka tertentu. Lamanya perlu ditentukan pemilik produk.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2027-01-01.
