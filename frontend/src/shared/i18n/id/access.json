@@ -50,6 +50,24 @@
     "state": "Status",
     "unlimited": "Tanpa batas"
   },
+  "divergences": {
+    "action": "Izin",
+    "any_policy": "Semua kebijakan",
+    "at": "Waktu",
+    "empty": "Belum ada yang tercatat.",
+    "note": "Akses yang masih diizinkan sekarang, tetapi akan ditolak bila kebijakannya ditegakkan.",
+    "policies": "Kebijakan",
+    "policy": "Kebijakan",
+    "resource": "Pada",
+    "resources": {
+      "Exam": "Ujian",
+      "Participant": "Peserta",
+      "QuestionPackage": "Paket soal",
+      "Tenant": "Sekolah",
+      "User": "Pengguna"
+    },
+    "title": "Akses yang akan ditolak"
+  },
   "fields": {
     "granted_by": "Diberikan oleh",
     "permission": "Izin",
@@ -68,16 +86,53 @@
   "policies": {
     "default_mode": "Mode bawaan",
     "empty": "Tidak ada kebijakan.",
+    "enforce": "Tegakkan",
+    "enforce_advice": "Catatan hanya memuat akses yang sudah dicoba, sehingga pengguna lain dapat ikut ditolak. Sebaiknya biarkan Dicatat saja selama satu periode ujian lebih dulu.",
+    "enforce_affected": "Akses terbaru yang akan ditolak:",
+    "enforce_affected_user": "{user}: {actions}",
+    "enforce_all_exams": "Cakupan pengawas masih Semua ujian. Kebijakan ini baru menolak setelah cakupannya diubah.",
+    "enforce_description": "{name}. Akses yang melanggar langsung ditolak, juga pada ujian yang sedang berjalan.",
+    "enforce_loading": "Memuat catatan terbaru…",
+    "enforce_none": "Belum ada akses yang tercatat melanggar kebijakan ini.",
+    "enforce_title": "Tegakkan {id}?",
     "id": "Kebijakan",
     "locked": "Terkunci",
     "locked_yes": "Ya",
     "mode": "Mode",
+    "mode_label": "Mode {id}",
     "modes": {
       "enforce": "Ditegakkan",
       "off": "Mati",
-      "shadow": "Bayangan"
+      "shadow": "Dicatat saja"
     },
-    "note": "Mode kebijakan ditampilkan di sini. Mengubah mode akan tersedia pada tahap berikutnya."
+    "name": "Isi",
+    "names": {
+      "ABAC-01": "Hanya data sekolah sendiri",
+      "ABAC-02": "Guru hanya mengubah paket soal, ujian, dan hasil miliknya atau yang dibagikan",
+      "ABAC-03": "Sekolah yang ditangguhkan hanya dapat membaca",
+      "ABAC-04": "Support yang masuk sebagai sekolah tidak dapat mengekspor, menghapus, atau mengubah akses",
+      "ABAC-05": "Pengawasan hanya di ujian, sesi, atau ruang yang ditugaskan",
+      "ABAC-06": "Penugasan ujian hanya berlaku di sekitar jam ujiannya",
+      "ABAC-07": "Pemilik paket soal tidak mengawasi ujian yang memakai paketnya",
+      "BASE": "Izin dari peran"
+    },
+    "note": "Izin selalu ditentukan peran. Kebijakan di bawah mempersempitnya. Mode Dicatat saja belum menolak siapa pun."
+  },
+  "proctor_scope": {
+    "confirm": "Batasi sekarang",
+    "confirm_description": "ABAC-05 sudah ditegakkan, sehingga pengawas dan proktor tanpa penugasan ujian langsung ditolak, juga pada ujian yang sedang berjalan.",
+    "confirm_title": "Batasi pengawas sekarang?",
+    "options": {
+      "all_exams": "Semua ujian",
+      "assigned_only": "Hanya yang ditugaskan"
+    },
+    "states": {
+      "all_exams": "Pengawas dan proktor untuk seluruh sekolah dapat mengawasi semua ujian.",
+      "assigned_enforce": "Ditegakkan: pengawas dan proktor hanya dapat mengawasi ujian, sesi, atau ruang yang ditugaskan.",
+      "assigned_off": "Belum ada yang ditolak dan tidak dicatat, karena mode ABAC-05 Mati.",
+      "assigned_shadow": "Belum ada yang ditolak. Akses di luar penugasan hanya dicatat. Ubah mode ABAC-05 menjadi Ditegakkan untuk mulai menolak."
+    },
+    "title": "Cakupan pengawas"
   },
   "review": {
     "assigned_role": "Peran yang ditugaskan",

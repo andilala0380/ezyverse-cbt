@@ -18,16 +18,16 @@ const MANAGE_TABS = ["roles", "assignments", "constraints", "policies"] as const
 const REVIEW_TABS = ["review", "simulation"] as const;
 type Tab = (typeof MANAGE_TABS)[number] | (typeof REVIEW_TABS)[number];
 
-const PANELS: Record<Tab, () => ReactNode> = {
+const PANELS: Record<Tab, (timeZone: string | undefined) => ReactNode> = {
   roles: () => <RolesTab />,
   assignments: () => <AssignmentsTab />,
   constraints: () => <ConstraintsTab />,
-  policies: () => <PoliciesTab />,
+  policies: (timeZone) => <PoliciesTab timeZone={timeZone} />,
   review: () => <ReviewTab />,
   simulation: () => <SimulationTab />,
 };
 
-export default function AccessControlPage() {
+export default function AccessControlPage({ timeZone }: { timeZone?: string }) {
   const { t } = useTranslation();
   const canManage = useCan("access:manage");
   const canReview = useCan(["access:manage", "access:review"]);
@@ -53,7 +53,7 @@ export default function AccessControlPage() {
           </TabsList>
           {tabs.map((tab) => (
             <TabsContent key={tab} value={tab} className="pt-4">
-              {tab === active ? PANELS[tab]() : null}
+              {tab === active ? PANELS[tab](timeZone) : null}
             </TabsContent>
           ))}
         </Tabs>
