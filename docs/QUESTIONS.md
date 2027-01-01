@@ -2007,7 +2007,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
 - Catatan: di semua opsi, ABAC-06 hanya membatasi penugasan bercakupan ujian, sesi, atau ruang; Operator, Admin Sekolah, dan penugasan sekolah tidak dibatasi waktu. Angkanya dibaca dari `tenant_settings`. ABAC-06 bawaan `shadow`, ABAC-07 bawaan `off`. Opsi (a) menyempitkan bunyi ABAC-06 di PRD, sehingga membutuhkan ADR-0035.
 - Jawaban: (a) — pemilik produk, 2026-12-31.
 
-## Q-179 · OPEN · 2027-01-01
+## Q-179 · ANSWERED · 2027-01-01
 - Tugas: F2-09.3; memengaruhi F2-09.4 (`enforce`, E2E alur 7)
 - Dokumen: PRD 3.2, 3.9 ("pembatasan baru hanya berlaku setelah sekolah mengubah pengaturannya"), PRC-13, NTF-04, NTF-05, NTF-06 ("dengan PRC-13, hanya ke pengawas ujian/ruang terkait"); BE §11.3 (kanal `staff` untuk semua peran staf aktif); ADR-0032 (hak lonceng; syarat cakupan ditambah di F2-09.3), ADR-0033 (penerima event perlu dibatasi), ADR-0034, ADR-0035
 - Pertanyaan: (1) Siapa penerima kartu notifikasi dan isi lonceng: hanya staf yang boleh mengawasi siswa itu, atau tetap semua staf selama sekolah belum memilih `assigned_only`? (2) Apakah kejadian tetap tampil di lonceng pengawas setelah jam penugasannya berakhir? (3) Apakah pengawas satu ruang atau satu sesi menerima *Tindakan Sistem*, yang jumlahnya mencakup seluruh ujian?
@@ -2026,4 +2026,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi staf tanpa `exams:monitor` tetap menerima semuanya selama `proctor_scope = all_exams`, seperti sekarang. Penyaringan bagi mereka baru berlaku setelah `assigned_only` ditegakkan.
   - (c) Seperti (a), tetapi lonceng tetap menampilkan kejadian selama penugasannya masih ada, juga setelah jamnya berakhir, sampai dihapus setelah 30 hari. Tautannya ke Live Monitoring saat itu sudah tertutup.
 - Catatan: di semua opsi, halaman pengawasan bagi penugasan ruang atau sesi hanya berisi siswanya (Q-177), dan langganan diperiksa ulang pada `ping` klien tiap 15 detik yang sudah ada, sehingga penugasan yang berakhir berhenti menerima event paling lama 15 detik kemudian. Cara menyaring event per ruang mengubah isi event internal, sehingga membutuhkan ADR-0036.
-- Jawaban:
+- Jawaban: (a) — pemilik produk, 2027-01-01.
