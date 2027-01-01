@@ -15,7 +15,7 @@ use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
 use fred::interfaces::PubsubInterface as _;
 use infrastructure::dragonfly::DragonflyPublisher;
-use infrastructure::postgres::{PgExams, PgStudentExams};
+use infrastructure::postgres::{PgExams, PgMonitoring, PgStudentExams};
 use serde_json::{Value, json};
 use shared::error::{AppError, ErrorCode};
 use uuid::Uuid;
@@ -172,7 +172,8 @@ async fn ujian_sekolah_lain_ditolak_seperti_ujian_yang_tidak_ada() {
     let pool = room.env().app_pool().await;
     let channels = ExamChannels::new(
         PgExams::new(pool.clone()),
-        PgStudentExams::new(pool),
+        PgStudentExams::new(pool.clone()),
+        PgMonitoring::new(pool),
         AllowAll,
     );
     let other = room

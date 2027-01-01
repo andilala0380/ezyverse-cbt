@@ -13,6 +13,7 @@ use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HOST};
 use axum::http::{Method, Request, StatusCode};
 use domain::audit::{Actor, AuditAction};
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::device::{DecisionSkip, DeviceRequestId};
 use domain::exam::ExamId;
 use domain::identity::UserId;
@@ -516,7 +517,7 @@ async fn reset_login_sebelum_mulai_dan_batas_ujian_serta_sekolah() {
     };
     assert!(
         store
-            .list(other, exam, &all)
+            .list(other, exam, &ExamCoverage::Whole, &all)
             .await
             .expect("daftar")
             .is_empty()
@@ -549,6 +550,7 @@ async fn reset_login_sebelum_mulai_dan_batas_ujian_serta_sekolah() {
                 approve: true,
                 reason: None,
             },
+            &ExamCoverage::Whole,
             &IdempotentRequest {
                 key: Uuid::now_v7(),
                 user: stranger,

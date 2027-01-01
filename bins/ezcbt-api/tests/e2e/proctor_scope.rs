@@ -1,9 +1,11 @@
-//! F2-09.1 dan F2-09.2: cakupan pengawasan (PRD 3.3, ABAC-05; Q-177 opsi a, ADR-0034), batas waktu
-//! penugasan (ABAC-06), dan konflik kepentingan (ABAC-07; Q-178 opsi a, ADR-0035). Setiap rute
+//! F2-09.1..F2-09.3: cakupan pengawasan (PRD 3.3, ABAC-05; Q-177 opsi a, ADR-0034), batas waktu
+//! penugasan (ABAC-06), konflik kepentingan (ABAC-07; Q-178 opsi a, ADR-0035), serta isi halaman, event, dan
+//! lonceng menurut ruang atau sesinya (Q-179 opsi a, ADR-0036). Setiap rute
 //! pengawasan dan langganan `exam:{id}:staff` dicoba di dalam dan di luar penugasan. Teks kebijakannya
 //! diuji rinci di `crates/infrastructure/src/cedar/decision.rs`.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -11,36 +13,35 @@ use uuid::Uuid;
 
 use crate::access_manage;
 use crate::authz::{Login, login};
-use crate::device_requests::{Room, room};
+use crate::device_requests::{FIRST, Room, reset, room};
 use crate::exams::slot;
 use crate::question_packages::{call, id};
-use crate::realtime::open;
-use crate::student_exams::at;
+use crate::realtime::{error_frame, open};
+use crate::student_exams::{self, STUDENT_EXAMS, at};
 use crate::support::A;
+use crate::ws_client::WsClient;
 
-/// Aksi atas satu siswa: penugasan sesi atau ruang sudah berlaku.
-const PER_STUDENT: [&str; 9] = [
-    "end-session",
-    "extend",
-    "force-submit",
-    "force-submit-all",
-    "kick",
-    "reopen",
-    "unblock",
-    "unblock-all",
-    "warn",
-];
-/// Rute atas seluruh ujian: hanya penugasan satu ujian penuh (sampai F2-09.3).
-const WHOLE_EXAM: [&str; 8] = [
+/// Aksi atas satu siswa, dan halaman yang isinya mengikuti penugasan sesi atau ruang (ADR-0036).
+const PER_STUDENT: [&str; 16] = [
     "answers",
     "decide",
     "device-requests",
-    "extend-all",
+    "end-session",
+    "extend",
     "focus-indicators",
+    "force-submit",
+    "force-submit-all",
+    "kick",
     "participants",
+    "reopen",
     "subscribe",
+    "unblock",
+    "unblock-all",
     "violations",
+    "warn",
 ];
+/// Hanya penugasan satu ujian penuh.
+const WHOLE_EXAM: [&str; 1] = ["extend-all"];
 
 fn all() -> BTreeSet<&'static str> {
     PER_STUDENT.into_iter().chain(WHOLE_EXAM).collect()
@@ -48,6 +49,20 @@ fn all() -> BTreeSet<&'static str> {
 
 fn per_student() -> BTreeSet<&'static str> {
     PER_STUDENT.into()
+}
+
+/// Penugasan di ruang atau sesi lain ujian itu: halamannya terbuka, tanpa siswa ini (lihat
+/// [`pengawas_ruang_hanya_melihat_siswanya`]).
+fn pages() -> BTreeSet<&'static str> {
+    BTreeSet::from([
+        "answers",
+        "decide",
+        "device-requests",
+        "focus-indicators",
+        "participants",
+        "subscribe",
+        "violations",
+    ])
 }
 
 /// Tanpa `end-session`: ujian siswa saat itu berakhir bersama jendelanya (Q-157), jadi penugasan ujian
@@ -292,6 +307,25 @@ impl Room {
         id(&reply.body)
     }
 
+    /// Pelanggaran yang dilaporkan browser `student`.
+    async fn leaves_tab(&self, student: &Login) {
+        let path = format!("{STUDENT_EXAMS}/{}/violations", self.exam);
+        let body = json!({
+            "client_event_id": Uuid::now_v7().to_string(),
+            "type": "tab_hidden",
+            "occurred_at": "2026-12-01T08:15:02.120Z",
+        });
+        let reply = call(self.env(), Method::POST, &path, student, Some(body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    }
+
+    async fn page(&self, who: &Login, path: &str) -> Value {
+        let path = format!("/exams/{}/{path}", self.exam);
+        let reply = self.staff(0, who, (Method::GET, &path), None, None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path} {}", reply.body);
+        reply.body
+    }
+
     /// `action|enforce|shadow|kebijakan` tanpa ganda.
     async fn divergences(&self) -> Vec<String> {
         self.rows(
@@ -301,6 +335,187 @@ impl Room {
         )
         .await
     }
+}
+
+/// `kanal|jenis|siswa` semua event yang tiba, tanpa `participant_status` dan `progress_batch`.
+async fn arrived(ws: &mut WsClient) -> Vec<String> {
+    let mut found = Vec::new();
+    while let Some(frame) = ws.recv_within(Duration::from_millis(500)).await {
+        let frame = frame.json();
+        let kind = frame["type"].as_str().expect("type").to_owned();
+        if ["participant_status", "progress_batch"].contains(&kind.as_str()) {
+            continue;
+        }
+        let topic = frame["topic"].as_str().expect("topic");
+        let student = frame["data"]["student_id"].as_str().unwrap_or("-");
+        found.push(format!(
+            "{}|{kind}|{student}",
+            if topic == "staff" { "staff" } else { "exam" }
+        ));
+    }
+    found.sort();
+    found
+}
+
+/// ADR-0036: pengawas Ruang 3 tidak melihat siswa Ruang 4 di halaman, event, maupun lonceng.
+#[tokio::test]
+async fn pengawas_ruang_hanya_melihat_siswanya() {
+    let room = room().await;
+    let env = room.env();
+    let ruang = room.new_room("Ruang 3").await;
+    let lain = room.new_room("Ruang 4").await;
+    let class = room.rows("SELECT class_id::text FROM students").await;
+    let slot = room
+        .rows("SELECT session_slot_id::text FROM students")
+        .await;
+    let mine = student_exams::student(env, "siswa-ruang-3", &class[0], &slot[0]).await;
+    for (username, place) in [("siswa-ruang-3", &ruang), ("siswa-perangkat", &lain)] {
+        sqlx::query(
+            "UPDATE students SET room_id = $2::uuid
+              WHERE user_id = (SELECT id FROM users WHERE username = $1)",
+        )
+        .bind(username)
+        .bind(place)
+        .execute(&mut env.superuser().await)
+        .await
+        .expect("ruang");
+    }
+    let of = |username| {
+        let sql = "SELECT s.id::text FROM students s JOIN users u ON u.id = s.user_id
+                    WHERE u.username = $1";
+        let query = sqlx::query_scalar::<_, String>(sql).bind(username);
+        async {
+            query
+                .fetch_one(&mut env.superuser().await)
+                .await
+                .expect("siswa")
+        }
+    };
+    let (my_id, other_id) = (of("siswa-ruang-3").await, of("siswa-perangkat").await);
+    room.enforce("ABAC-06").await;
+    let who = room.proctor("exam_room", &room.exam, Some(&ruang)).await;
+    let operator = &room.users.operator;
+
+    // Siswa Ruang 4 meminta reset login, lalu keduanya mulai dan meninggalkan tab.
+    room.connected(FIRST).await;
+    room.refused("hp", reset(), "login_reset_pending").await;
+    room.start().await;
+    let started = student_exams::start(env, &mine, &room.exam, &room.token).await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.body);
+    let topic = format!("exam:{}:staff", room.exam);
+    let (mut ws, mut all) = (
+        open(env, 1, &who.access).await,
+        open(env, 2, &operator.access).await,
+    );
+    for ws in [&mut ws, &mut all] {
+        ws.send_json(json!({ "type": "subscribe", "topic": topic }))
+            .await;
+        assert_eq!(ws.recv().await.json()["type"], "subscribed");
+    }
+    room.leaves_tab(&mine).await;
+    room.leaves_tab(&room.student).await;
+    let line = |topic: &str, kind: &str, student: &str| format!("{topic}|{kind}|{student}");
+    assert_eq!(
+        arrived(&mut ws).await,
+        [
+            line("exam", "violation", &my_id),
+            line("exam", "withheld", "-"),
+            line("staff", "violation", &my_id),
+            line("staff", "withheld", "-"),
+        ]
+    );
+    assert!(
+        arrived(&mut all)
+            .await
+            .iter()
+            .all(|row| row.contains("|violation|"))
+    );
+
+    let list = room.page(&who, "participants").await;
+    assert_eq!(list["whole_exam"], false);
+    assert_eq!(list["summary"]["total"], 1);
+    assert_eq!(list["participants"][0]["student_id"], my_id.as_str());
+    let list = room.page(operator, "participants").await;
+    assert_eq!(list["whole_exam"], true);
+    assert_eq!(list["summary"]["total"], 2);
+    let participants = list["participants"].as_array().expect("peserta");
+    for row in participants {
+        let id = row["participant_id"].as_str().expect("sudah mulai");
+        let path = format!("/exams/{}/participants/{id}/answers", room.exam);
+        let reply = room.staff(0, &who, (Method::GET, &path), None, None).await;
+        if row["student_id"] == my_id.as_str() {
+            assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        } else {
+            student_exams::assert_code(&reply, StatusCode::NOT_FOUND, "not_found");
+        }
+    }
+
+    for (path, whole) in [("violations", 3), ("device-requests", 1)] {
+        let items = |body: &Value| body["items"].as_array().expect("items").len();
+        let own = room.page(&who, path).await;
+        assert_eq!(items(&own), usize::from(path == "violations"), "{own}");
+        assert_eq!(items(&room.page(operator, path).await), whole, "{path}");
+    }
+    let request = room
+        .rows("SELECT id::text FROM device_change_requests")
+        .await
+        .remove(0);
+    let decide = format!("/exams/{}/device-requests/decide", room.exam);
+    let key = Uuid::now_v7().to_string();
+    let body = Some(json!({ "request_ids": [request], "approve": true }));
+    let reply = room
+        .staff(0, &who, (Method::POST, &decide), Some(&key), body)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["processed"], json!([]));
+    assert_eq!(reply.body["skipped"][0]["reason"], "not_found");
+
+    let bell = room.opened(&who, "").await;
+    assert_eq!(bell["unread"], 1);
+    assert_eq!(bell["items"][0]["student_id"], my_id.as_str());
+    let bell = room.opened(operator, "").await;
+    let students: BTreeSet<_> = bell["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["student_id"].as_str().expect("siswa"))
+        .collect();
+    assert_eq!(
+        students,
+        BTreeSet::from([my_id.as_str(), other_id.as_str()])
+    );
+    // Guru pembuat ujian tidak mengawasinya: loncengnya kosong, bukan ditolak.
+    let bell = room.opened(&room.users.guru, "").await;
+    assert_eq!((&bell["items"], &bell["unread"]), (&json!([]), &json!(0)));
+
+    // Detail ujian terbuka; ujian lain tidak.
+    let exam = format!("/exams/{}", room.exam);
+    let reply = room.staff(0, &who, (Method::GET, &exam), None, None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // Siswa Ruang 4 pindah ke Ruang 3: `ping` berikutnya meminta layar memuat ulang.
+    room.exec("UPDATE students SET room_id = (SELECT id FROM rooms WHERE name = 'Ruang 3')")
+        .await;
+    ws.send_json(json!({ "type": "ping" })).await;
+    let frame = ws.recv().await.json();
+    assert_eq!(
+        (&frame["type"], &frame["topic"]),
+        (&json!("subscribed"), &json!(topic))
+    );
+    room.leaves_tab(&room.student).await;
+    assert_eq!(
+        arrived(&mut ws).await,
+        [
+            line("exam", "violation", &other_id),
+            line("staff", "violation", &other_id),
+        ]
+    );
+
+    // Jam penugasannya habis: `ping` berikutnya melepas kanal ujiannya.
+    room.window(-180, -70).await;
+    ws.send_json(json!({ "type": "ping" })).await;
+    error_frame(&ws.recv().await, json!(topic), "forbidden");
+    assert_eq!(room.opened(&who, "").await["items"], json!([]));
 }
 
 #[tokio::test]
@@ -337,14 +552,9 @@ async fn penugasan_menentukan_rute_pengawasan_saat_ditegakkan() {
         ("exam", &room.exam, None, all()),
         ("exam", &other_exam, None, BTreeSet::new()),
         ("exam_session", &room.exam, Some(&sesi), per_student()),
-        (
-            "exam_session",
-            &room.exam,
-            Some(&other_slot),
-            BTreeSet::new(),
-        ),
+        ("exam_session", &room.exam, Some(&other_slot), pages()),
         ("exam_room", &room.exam, Some(&ruang), per_student()),
-        ("exam_room", &room.exam, Some(&other_room), BTreeSet::new()),
+        ("exam_room", &room.exam, Some(&other_room), pages()),
     ] {
         let who = room.proctor(scope, exam, part.map(String::as_str)).await;
         let permitted = room.permitted(&who, &participant).await;
