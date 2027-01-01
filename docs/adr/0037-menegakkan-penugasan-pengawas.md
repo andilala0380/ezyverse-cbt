@@ -38,4 +38,4 @@ FE §19 alur 7 menganggap memilih `assigned_only` langsung menutup akses. PRD 3.
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2027-01-01.
