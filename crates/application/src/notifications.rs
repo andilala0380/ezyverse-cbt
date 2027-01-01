@@ -1,5 +1,8 @@
-//! Lonceng notifikasi staf (PRD NTF-02, NTF-05, NTF-06; BE §12; Q-173 opsi a, ADR-0032).
+//! Lonceng notifikasi staf (PRD NTF-02, NTF-05, NTF-06; BE §12; Q-173 opsi a, ADR-0032). Isinya
+//! hanya kejadian siswa yang diawasi pembacanya (Q-179 opsi a, ADR-0036).
 
+use domain::authz::catalog::perm;
+use domain::exam::ExamId;
 use domain::notification::NotificationId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -9,9 +12,9 @@ use shared::pagination::{Page, decode_cursor, page_limit};
 use uuid::Uuid;
 
 use crate::master::Fields;
-use crate::ports::authz::{Principal, SessionRoleStore};
+use crate::ports::authz::{Authorizer, Principal, SessionRoleStore};
 use crate::ports::notifications::{
-    Notification, NotificationInbox, NotificationQuery, NotificationRetention, Viewer,
+    Notification, NotificationInbox, NotificationQuery, NotificationRetention, Viewer, Visibility,
 };
 use crate::realtime::{active_keys, is_staff};
 use crate::session_roles::GetSessionRoles;
@@ -36,17 +39,39 @@ struct NotificationCursor {
     id: u128,
 }
 
-pub struct ReadNotifications<N, Z> {
+pub struct ReadNotifications<N, Z, A> {
     inbox: N,
     roles: GetSessionRoles<Z>,
+    authorizer: A,
 }
 
-impl<N: NotificationInbox, Z: SessionRoleStore> ReadNotifications<N, Z> {
-    pub fn new(inbox: N, roles: Z) -> Self {
+impl<N, Z, A> ReadNotifications<N, Z, A>
+where
+    N: NotificationInbox,
+    Z: SessionRoleStore,
+    A: Authorizer,
+{
+    pub fn new(inbox: N, roles: Z, authorizer: A) -> Self {
         Self {
             inbox,
             roles: GetSessionRoles::new(roles),
+            authorizer,
         }
+    }
+
+    async fn visibility(&self, who: &Principal) -> Result<Visibility, AppError> {
+        let exams = self.inbox.exams(who.tenant).await?;
+        let supervision = self
+            .authorizer
+            .supervision(who, perm::EXAMS_MONITOR, &exams)
+            .await?;
+        let exams = exams.iter().zip(supervision.exams);
+        Ok(Visibility {
+            school: supervision.school,
+            exams: exams
+                .filter_map(|(exam, coverage)| Some((ExamId::from_uuid(exam.id), coverage?)))
+                .collect(),
+        })
     }
 
     /// Syarat yang sama dengan kanal `staff` (BE §11.3): minimal satu peran staf aktif.
@@ -91,7 +116,11 @@ impl<N: NotificationInbox, Z: SessionRoleStore> ReadNotifications<N, Z> {
                 .map(|cursor| NotificationId::from_uuid(Uuid::from_u128(cursor.id))),
             fetch: limit.saturating_add(1),
         };
-        let inbox = self.inbox.list(who.tenant, viewer, query).await?;
+        let visibility = self.visibility(who).await?;
+        let inbox = self
+            .inbox
+            .list(who.tenant, viewer, &visibility, query)
+            .await?;
         let page = Page::from_rows(inbox.items, limit, |item| NotificationCursor {
             id: item.id.as_uuid().as_u128(),
         });

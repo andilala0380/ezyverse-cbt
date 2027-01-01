@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use application::notifications::{ListNotificationsInput, NotificationPage, ReadNotifications};
-use application::ports::authz::SessionRoleStore;
+use application::ports::authz::{Authorizer, SessionRoleStore};
 use application::ports::notifications::{Notification, NotificationInbox};
 use axum::Json;
 use axum::extract::{FromRef, State};
@@ -22,12 +22,12 @@ use crate::query::QueryParams;
 use crate::routing::{RouteTable, get, post};
 
 /// Dependensi rute notifikasi.
-pub struct NotificationState<N, Z> {
-    notifications: Arc<ReadNotifications<N, Z>>,
+pub struct NotificationState<N, Z, A> {
+    notifications: Arc<ReadNotifications<N, Z, A>>,
     authenticator: Authenticator,
 }
 
-impl<N, Z> Clone for NotificationState<N, Z> {
+impl<N, Z, A> Clone for NotificationState<N, Z, A> {
     fn clone(&self) -> Self {
         Self {
             notifications: Arc::clone(&self.notifications),
@@ -36,8 +36,8 @@ impl<N, Z> Clone for NotificationState<N, Z> {
     }
 }
 
-impl<N, Z> NotificationState<N, Z> {
-    pub fn new(notifications: ReadNotifications<N, Z>, authenticator: Authenticator) -> Self {
+impl<N, Z, A> NotificationState<N, Z, A> {
+    pub fn new(notifications: ReadNotifications<N, Z, A>, authenticator: Authenticator) -> Self {
         Self {
             notifications: Arc::new(notifications),
             authenticator,
@@ -45,28 +45,29 @@ impl<N, Z> NotificationState<N, Z> {
     }
 }
 
-impl<N, Z> FromRef<NotificationState<N, Z>> for Authenticator {
-    fn from_ref(state: &NotificationState<N, Z>) -> Self {
+impl<N, Z, A> FromRef<NotificationState<N, Z, A>> for Authenticator {
+    fn from_ref(state: &NotificationState<N, Z, A>) -> Self {
         state.authenticator.clone()
     }
 }
 
 /// Rute `/api/v1/admin/notifications`.
-pub fn routes<N, Z>(state: NotificationState<N, Z>) -> RouteTable
+pub fn routes<N, Z, A>(state: NotificationState<N, Z, A>) -> RouteTable
 where
     N: NotificationInbox + 'static,
     Z: SessionRoleStore + 'static,
+    A: Authorizer + 'static,
 {
     RouteTable::new()
         .register(
             get("/api/v1/admin/notifications")
                 .authenticated()
-                .handler(list_notifications::<N, Z>),
+                .handler(list_notifications::<N, Z, A>),
         )
         .register(
             post("/api/v1/admin/notifications/read")
                 .authenticated()
-                .handler(mark_notifications_read::<N, Z>),
+                .handler(mark_notifications_read::<N, Z, A>),
         )
         .with_state(state)
 }
@@ -198,12 +199,12 @@ pub struct MarkReadRequest {
     security(("bearer" = [])),
     params(PageQuery),
     responses(
-        (status = 200, description = "Notifikasi 30 hari terakhir sejak akun pemanggil dibuat.", body = NotificationListResponse),
+        (status = 200, description = "Notifikasi 30 hari terakhir sejak akun pemanggil dibuat, tentang siswa yang diawasinya.", body = NotificationListResponse),
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa peran staf aktif, `validation_failed`.", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn list_notifications<N: NotificationInbox, Z: SessionRoleStore>(
-    State(state): State<NotificationState<N, Z>>,
+pub async fn list_notifications<N: NotificationInbox, Z: SessionRoleStore, A: Authorizer>(
+    State(state): State<NotificationState<N, Z, A>>,
     principal: Principal,
     Client(client): Client,
     QueryParams(query): QueryParams<PageQuery>,
@@ -228,8 +229,8 @@ pub async fn list_notifications<N: NotificationInbox, Z: SessionRoleStore>(
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa peran staf aktif, `not_found`, `validation_failed`.", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn mark_notifications_read<N: NotificationInbox, Z: SessionRoleStore>(
-    State(state): State<NotificationState<N, Z>>,
+pub async fn mark_notifications_read<N: NotificationInbox, Z: SessionRoleStore, A: Authorizer>(
+    State(state): State<NotificationState<N, Z, A>>,
     principal: Principal,
     Client(client): Client,
     JsonBody(body): JsonBody<MarkReadRequest>,

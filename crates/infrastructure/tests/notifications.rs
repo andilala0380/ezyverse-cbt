@@ -7,10 +7,12 @@ use std::collections::HashSet;
 
 use application::ports::notifications::{
     Inbox, NewNotification, NotificationInbox as _, NotificationLog as _, NotificationQuery,
-    NotificationRetention as _, Viewer,
+    NotificationRetention as _, Viewer, Visibility,
 };
 use application::ports::participants::{ParticipantStore as _, Report, ViolationOutcome};
 use domain::anticheat::ViolationKind;
+use domain::authz::exam_coverage::ExamCoverage;
+use domain::device::DeviceEventKind;
 use domain::exam::ExamId;
 use domain::identity::UserId;
 use domain::notification::{Notice, NotificationId, UNREAD_CAP};
@@ -209,9 +211,22 @@ async fn staff(db: &Db, username: &str) -> UserId {
     UserId::from_uuid(add_user(db, username, "proktor").await)
 }
 
+/// Pengawas seluruh sekolah.
+async fn everything(store: &PgNotifications, tenant: TenantId) -> Visibility {
+    let exams = store.exams(tenant).await.expect("ujian");
+    Visibility {
+        school: true,
+        exams: exams
+            .iter()
+            .map(|exam| (ExamId::from_uuid(exam.id), ExamCoverage::Whole))
+            .collect(),
+    }
+}
+
 async fn read(store: &PgNotifications, tenant: TenantId, viewer: Viewer, fetch: u32) -> Inbox {
+    let visibility = everything(store, tenant).await;
     store
-        .list(tenant, viewer, latest(fetch))
+        .list(tenant, viewer, &visibility, latest(fetch))
         .await
         .expect("lonceng")
 }
@@ -318,7 +333,11 @@ async fn hanya_sejak_akun_dibuat_dan_penanda_baca_tidak_mundur() {
         before: Some(all.items[1].id),
         fetch: 10,
     };
-    let rest = store.list(A, Viewer::Staff(old), next).await.expect("sisa");
+    let visibility = everything(&store, A).await;
+    let rest = store
+        .list(A, Viewer::Staff(old), &visibility, next)
+        .await
+        .expect("sisa");
     assert_eq!(rest.items, all.items[2..]);
     assert_eq!(rest.unread, 4, "hitungan tidak bergantung halaman");
 
@@ -352,6 +371,76 @@ async fn hanya_sejak_akun_dibuat_dan_penanda_baca_tidak_mundur() {
             .await
             .expect("tenant lain")
     );
+}
+
+/// ADR-0036: isi dan hitungannya hanya kejadian siswa yang diawasi pembacanya.
+#[tokio::test]
+async fn hanya_kejadian_siswa_yang_diawasi() {
+    let db = postgres().await;
+    let pool = db.pool().await;
+    let log = PgExpiredExams::new(pool.clone());
+    let store = PgNotifications::new(pool);
+    let viewer = Viewer::Staff(staff(&db, "proktor-1").await);
+    let Fixture { exam, student } = fixture(&db).await;
+    let [slot, room, other] = std::array::from_fn(|_| Uuid::now_v7());
+    db.exec(&format!(
+        "INSERT INTO exam_session_slots (tenant_id, id, name) VALUES ('{A}', '{slot}', 'Sesi 1');
+         INSERT INTO rooms (tenant_id, id, name) VALUES ('{A}', '{room}', 'Ruang 3');
+         UPDATE students SET session_slot_id = '{slot}', room_id = '{room}';"
+    ))
+    .await;
+    let device = |exam| NewNotification {
+        exam,
+        student: Some(student),
+        participant: None,
+        notice: Notice::Device {
+            kind: DeviceEventKind::AccountInUse,
+            device_label: None,
+            previous_device_label: None,
+        },
+    };
+    // 1: siswa di ujiannya; 2: kumpul otomatis ujian itu; 3: siswa tanpa ujian.
+    log.record(A, &device(Some(exam))).await;
+    log.record(A, &auto_submitted(Some(exam), 1)).await;
+    log.record(A, &device(None)).await;
+    let refs = store.exams(A).await.expect("ujian");
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0].id, exam.as_uuid());
+    assert_eq!(store.exams(B).await.expect("B"), []);
+
+    let part = |slots: &[Uuid], rooms: &[Uuid]| ExamCoverage::Parts {
+        session_slots: slots.iter().copied().collect(),
+        rooms: rooms.iter().copied().collect(),
+    };
+    let elsewhere = ExamId::from_uuid(other);
+    for (school, exams, expected) in [
+        (true, vec![(exam, ExamCoverage::Whole)], vec![3, 2, 1]),
+        (false, vec![(exam, ExamCoverage::Whole)], vec![2, 1]),
+        (true, vec![], vec![3]),
+        (false, vec![], vec![]),
+        (false, vec![(exam, part(&[slot], &[]))], vec![1]),
+        (false, vec![(exam, part(&[], &[room]))], vec![1]),
+        (false, vec![(exam, part(&[room], &[slot, other]))], vec![]),
+        // Ruang yang sama di ujian lain tidak ikut.
+        (false, vec![(elsewhere, part(&[slot], &[room]))], vec![]),
+    ] {
+        let visibility = Visibility { school, exams };
+        let inbox = store
+            .list(A, viewer, &visibility, latest(10))
+            .await
+            .expect("lonceng");
+        let found: Vec<_> = inbox
+            .items
+            .iter()
+            .map(|item| match (item.exam, item.student) {
+                (Some(_), Some(_)) => 1,
+                (Some(_), None) => 2,
+                (None, _) => 3,
+            })
+            .collect();
+        assert_eq!(found, expected, "{visibility:?}");
+        assert_eq!(inbox.unread as usize, expected.len(), "{visibility:?}");
+    }
 }
 
 #[tokio::test]

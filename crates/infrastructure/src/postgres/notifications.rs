@@ -1,14 +1,16 @@
 //! `notifications` dan `notification_reads` (PRD NTF-02, NTF-05, NTF-06; ADR-0032) lewat
 //! [`TenantTx`](super::TenantTx).
 
+use application::ports::authz::ExamRef;
 use application::ports::identity::PortError;
 use application::ports::notifications::{
     Inbox, NewNotification, Notification, NotificationInbox, NotificationQuery,
-    NotificationRetention, Viewer,
+    NotificationRetention, Viewer, Visibility,
 };
 use domain::anticheat::ViolationKind;
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::device::DeviceEventKind;
-use domain::exam::ExamId;
+use domain::exam::{DRAFT_STATUS, ExamId};
 use domain::identity::UserId;
 use domain::notification::{Notice, NotificationId, RETENTION, UNREAD_CAP};
 use domain::participant::ParticipantId;
@@ -164,11 +166,72 @@ impl PgNotifications {
     }
 }
 
+/// [`Visibility`] sebagai parameter query; ujian dan bagiannya berpasangan menurut urutan.
+#[derive(Default)]
+struct Seen {
+    whole: Vec<Uuid>,
+    slot_exams: Vec<Uuid>,
+    slots: Vec<Uuid>,
+    room_exams: Vec<Uuid>,
+    rooms: Vec<Uuid>,
+}
+
+impl Seen {
+    fn of(visibility: &Visibility) -> Self {
+        let mut seen = Self::default();
+        for (exam, coverage) in &visibility.exams {
+            let exam = exam.as_uuid();
+            match coverage {
+                ExamCoverage::Whole => seen.whole.push(exam),
+                ExamCoverage::Parts {
+                    session_slots,
+                    rooms,
+                } => {
+                    for slot in session_slots {
+                        seen.slot_exams.push(exam);
+                        seen.slots.push(*slot);
+                    }
+                    for room in rooms {
+                        seen.room_exams.push(exam);
+                        seen.rooms.push(*room);
+                    }
+                }
+            }
+        }
+        seen
+    }
+}
+
 impl NotificationInbox for PgNotifications {
+    async fn exams(&self, tenant: TenantId) -> Result<Vec<ExamRef>, PortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let rows = sqlx::query!(
+            "SELECT id, created_by, subject_id FROM exams
+              WHERE tenant_id = $1 AND deleted_at IS NULL
+                AND id IN (SELECT exam_id FROM notifications WHERE tenant_id = $1)",
+            tenant.as_uuid(),
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ExamRef {
+                id: row.id,
+                owner: UserId::from_uuid(row.created_by),
+                status: DRAFT_STATUS.to_owned(),
+                class_id: None,
+                subject_id: Some(row.subject_id),
+            })
+            .collect())
+    }
+
     async fn list(
         &self,
         tenant: TenantId,
         viewer: Viewer,
+        visibility: &Visibility,
         query: NotificationQuery,
     ) -> Result<Inbox, PortError> {
         let mut tx = self.uow.begin(tenant).await.map_err(port)?;
@@ -191,6 +254,7 @@ impl NotificationInbox for PgNotifications {
             }
         };
         let since = staff.map(|(since, _)| since);
+        let seen = Seen::of(visibility);
         // Subquery, bukan JOIN: ujian dan siswa boleh kosong menurut jenis notifikasinya.
         let rows = sqlx::query!(
             "SELECT n.id, n.created_at, n.kind, n.exam_id, n.student_id, n.participant_id, n.data,
@@ -206,12 +270,26 @@ impl NotificationInbox for PgNotifications {
               WHERE n.tenant_id = $1
                 AND ($2::timestamptz IS NULL OR n.created_at >= $2)
                 AND ($3::uuid IS NULL OR n.id < $3)
+                AND (n.exam_id = ANY($5)
+                     OR (n.exam_id IS NULL AND $6)
+                     OR EXISTS (SELECT 1 FROM students s
+                                 WHERE s.tenant_id = n.tenant_id AND s.id = n.student_id
+                                   AND ((n.exam_id, s.session_slot_id) IN
+                                            (SELECT * FROM unnest($7::uuid[], $8::uuid[]))
+                                        OR (n.exam_id, s.room_id) IN
+                                            (SELECT * FROM unnest($9::uuid[], $10::uuid[])))))
               ORDER BY n.id DESC
               LIMIT $4",
             tenant.as_uuid(),
             since,
             query.before.map(|id| id.as_uuid()),
             i64::from(query.fetch),
+            &seen.whole,
+            visibility.school,
+            &seen.slot_exams,
+            &seen.slots,
+            &seen.room_exams,
+            &seen.rooms,
         )
         .fetch_all(tx.conn())
         .await
@@ -220,13 +298,27 @@ impl NotificationInbox for PgNotifications {
             None => 0,
             Some((since, read_through)) => sqlx::query_scalar!(
                 r#"SELECT count(*) AS "count!"
-                     FROM (SELECT 1 FROM notifications
-                            WHERE tenant_id = $1 AND created_at >= $2 AND id > $3
+                     FROM (SELECT 1 FROM notifications n
+                            WHERE n.tenant_id = $1 AND n.created_at >= $2 AND n.id > $3
+                              AND (n.exam_id = ANY($5)
+                     OR (n.exam_id IS NULL AND $6)
+                     OR EXISTS (SELECT 1 FROM students s
+                                 WHERE s.tenant_id = n.tenant_id AND s.id = n.student_id
+                                   AND ((n.exam_id, s.session_slot_id) IN
+                                            (SELECT * FROM unnest($7::uuid[], $8::uuid[]))
+                                        OR (n.exam_id, s.room_id) IN
+                                            (SELECT * FROM unnest($9::uuid[], $10::uuid[])))))
                             LIMIT $4) unread"#,
                 tenant.as_uuid(),
                 since,
                 read_through,
                 i64::from(UNREAD_CAP),
+                &seen.whole,
+                visibility.school,
+                &seen.slot_exams,
+                &seen.slots,
+                &seen.room_exams,
+                &seen.rooms,
             )
             .fetch_one(tx.conn())
             .await
