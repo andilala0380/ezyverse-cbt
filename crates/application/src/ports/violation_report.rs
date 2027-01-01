@@ -3,6 +3,7 @@
 use std::error::Error as StdError;
 
 use domain::anticheat::{IndicatorKind, ViolationKind};
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::device::{DeviceRequestKind, DeviceRequestStatus};
 use domain::exam::ExamId;
 use domain::master::ClassId;
@@ -120,13 +121,14 @@ pub struct TimelineQuery {
 }
 
 pub trait ViolationReportStore: Send + Sync {
-    /// Kejadian `exam`, urut [`TimelineKey`], paling banyak `query.fetch` baris. Dengan saringan
-    /// kelas atau siswa, tambahan waktu satu sesi hanya ikut bila ada peserta yang cocok di sesi
+    /// Kejadian siswa di `coverage` ujian `exam`, urut [`TimelineKey`], paling banyak `query.fetch`
+    /// baris. Dengan cakupan sebagian, saringan kelas, atau saringan siswa, tambahan waktu satu sesi hanya ikut bila ada peserta yang cocok di sesi
     /// itu.
     fn timeline(
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         query: &TimelineQuery,
     ) -> impl Future<Output = Result<Vec<TimelineEntry>, ViolationReportPortError>> + Send;
 }

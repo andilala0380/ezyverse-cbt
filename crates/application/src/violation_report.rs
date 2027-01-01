@@ -1,6 +1,6 @@
 //! Laporan Pelanggaran satu ujian (PRD AUD-01; Q-175 opsi a).
 //!
-//! - **Izin** `violations:view` pada ujiannya.
+//! - **Izin** `violations:view` pada ujiannya, atau pada sesi atau ruangnya (ADR-0036).
 //! - **Satu linimasa** untuk enam jenis kejadian, terlama lebih dulu; cursor berisi waktu server dan
 //!   ID, sehingga urutannya tetap lintas jenis.
 //! - Pembacanya termasuk Guru, sehingga alamat IP perangkat tidak ikut.
@@ -146,11 +146,15 @@ where
             .find(who.tenant, exam)
             .await?
             .ok_or_else(|| AppError::not_found(exams::ENTITY))?;
-        self.authorizer
-            .authorize(who, perm::VIOLATIONS_VIEW, &exams::resource(who, &found))
+        let coverage = self
+            .authorizer
+            .exam_coverage(who, perm::VIOLATIONS_VIEW, &exams::exam_ref(&found))
             .await?;
         let (query, limit) = query(&input)?;
-        let rows = self.report.timeline(who.tenant, exam, &query).await?;
+        let rows = self
+            .report
+            .timeline(who.tenant, exam, &coverage, &query)
+            .await?;
         Ok(Page::from_rows(rows, limit, TimelineCursor::of))
     }
 }

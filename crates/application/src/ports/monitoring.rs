@@ -1,9 +1,11 @@
 //! Daftar peserta Live Monitoring (PRD PRC-01; Q-161 opsi a, ADR-0025). Implementasi di
 //! `infrastructure`.
 
+use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::future::Future;
 
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::exam::ExamId;
 use domain::exam_time::ExamTime;
 use domain::identity::UserId;
@@ -14,6 +16,7 @@ use domain::scoring::ScoredQuestion;
 use domain::student::StudentId;
 use domain::tenant::TenantId;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::identity::PortError;
 use super::realtime::ParticipantProgress;
@@ -79,12 +82,13 @@ pub struct Roster {
 }
 
 pub trait MonitoringStore: Send + Sync {
-    /// Peserta terdaftar (Q-131) dan siapa pun yang sudah pernah mulai, dengan jumlah query tetap
+    /// Peserta terdaftar (Q-131) dan siapa pun yang sudah pernah mulai di `coverage`, dengan jumlah query tetap
     /// berapa pun pesertanya.
     fn roster(
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         query: &RosterQuery,
     ) -> impl Future<Output = Result<Roster, MonitoringPortError>> + Send;
 }
@@ -104,11 +108,12 @@ pub struct ParticipantAnswers {
 }
 
 pub trait AnswerReviewStore: Send + Sync {
-    /// `None` bila `participant` bukan peserta `exam`.
+    /// `None` bila `participant` bukan peserta `exam` di `coverage`.
     fn answers(
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         participant: ParticipantId,
     ) -> impl Future<Output = Result<Option<ParticipantAnswers>, MonitoringPortError>> + Send;
 }
@@ -121,6 +126,17 @@ pub trait ProgressStore: Send + Sync {
         tenant: TenantId,
         participants: &[ParticipantId],
     ) -> impl Future<Output = Result<Vec<(ExamId, ParticipantProgress)>, MonitoringPortError>> + Send;
+}
+
+/// Siswa menurut sesi dan ruangnya saat ini (ADR-0036).
+pub trait AssignedStudents: Send + Sync {
+    /// Siswa di salah satu `session_slots` atau `rooms`.
+    fn students(
+        &self,
+        tenant: TenantId,
+        session_slots: &[Uuid],
+        rooms: &[Uuid],
+    ) -> impl Future<Output = Result<HashSet<StudentId>, MonitoringPortError>> + Send;
 }
 
 pub trait PresenceReader: Send + Sync {

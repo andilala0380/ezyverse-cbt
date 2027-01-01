@@ -5,9 +5,12 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 
-use application::ports::authz::{Action, Authorizer, EffectivePermissions, Principal, Resource};
+use application::ports::authz::{
+    Action, Authorizer, EffectivePermissions, ExamRef, Principal, Resource,
+};
 use application::ports::violation_report::{TimelineActor, TimelineDetail, TimelineEntry};
 use application::violation_report::{ReadViolationReport, TimelineInput};
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::exam::ExamId;
 use domain::identity::{SessionId, UserId};
 use domain::tenant::TenantId;
@@ -214,10 +217,19 @@ fn events(exam: ExamId, participants: u128, base: u128) -> String {
     )
 }
 
-/// Mengizinkan semua aksi; izinnya diuji di `tests/authz`.
-struct AllowAll;
+/// Mengizinkan semua aksi pada cakupan ini; keputusannya diuji di `cedar::decision`.
+struct Covers(ExamCoverage);
 
-impl Authorizer for AllowAll {
+impl Authorizer for Covers {
+    async fn exam_coverage(
+        &self,
+        _: &Principal,
+        _: Action,
+        _: &ExamRef,
+    ) -> Result<ExamCoverage, AppError> {
+        Ok(self.0.clone())
+    }
+
     async fn authorize(&self, _: &Principal, _: Action, _: &Resource) -> Result<(), AppError> {
         Ok(())
     }
@@ -237,7 +249,7 @@ fn who(tenant: TenantId) -> Principal {
     }
 }
 
-type Report = ReadViolationReport<PgExams, PgViolationReport, AllowAll>;
+type Report = ReadViolationReport<PgExams, PgViolationReport, Covers>;
 
 fn input(kind: &str, class: Option<Uuid>, student: Option<Uuid>) -> TimelineInput {
     TimelineInput {
@@ -289,7 +301,7 @@ async fn enam_jenis_urut_di_setiap_ukuran_halaman_dan_saringan() {
     let report = Report::new(
         PgExams::new(pool.clone()),
         PgViolationReport::new(pool.clone()),
-        AllowAll,
+        Covers(ExamCoverage::Whole),
     );
 
     // 7 (30 menit lalu), 9 (20), 1–6 (10, waktu sama), 8 (5), 10 (2), 11 (1).
@@ -421,4 +433,50 @@ async fn enam_jenis_urut_di_setiap_ukuran_halaman_dan_saringan() {
         .await
         .expect_err("tenant lain");
     assert_eq!(err.code(), ErrorCode::NotFound);
+}
+
+/// ADR-0036: pengawas sesi atau ruang hanya melihat siswanya, dan tambahan waktu sesi siswa itu.
+#[tokio::test]
+async fn cakupan_sebagian_hanya_memuat_siswa_sesi_atau_ruang_itu() {
+    let (_pg, su, pool) = postgres().await;
+    exec(&su, &events(UJIAN, 0x3_0000, 0x5_0000)).await;
+    let (a, ruang, kosong) = (A.as_uuid(), id(0x71), id(0x72));
+    exec(
+        &su,
+        &format!(
+            "INSERT INTO rooms (tenant_id, id, name)
+             VALUES ('{a}', '{ruang}', 'Ruang 3'), ('{a}', '{kosong}', 'Ruang 4');
+             UPDATE students SET room_id = '{ruang}' WHERE id IN ('{}', '{}');",
+            student(3),
+            student(4)
+        ),
+    )
+    .await;
+    for (slots, rooms, class, expected) in [
+        (vec![SESI_1], vec![], None, vec![7, 9, 1, 2, 4, 5, 6]),
+        (vec![SESI_2], vec![], None, vec![3, 8, 10, 11]),
+        (vec![], vec![ruang], None, vec![7, 4]),
+        (vec![], vec![kosong], None, vec![]),
+        (vec![SESI_2], vec![ruang], None, vec![7, 3, 4, 8, 10, 11]),
+        // Saringan dipersempit, bukan diperluas, oleh cakupan.
+        (vec![], vec![ruang], Some(X2), vec![]),
+        (vec![SESI_2], vec![ruang], Some(X1), vec![7, 4]),
+    ] {
+        let coverage = ExamCoverage::Parts {
+            session_slots: slots.iter().copied().collect(),
+            rooms: rooms.iter().copied().collect(),
+        };
+        let report = Report::new(
+            PgExams::new(pool.clone()),
+            PgViolationReport::new(pool.clone()),
+            Covers(coverage),
+        );
+        for limit in [1, 200] {
+            let found = numbers(&report, input("", class, None), limit).await;
+            assert_eq!(
+                found, expected,
+                "{slots:?} {rooms:?} {class:?} limit {limit}"
+            );
+        }
+    }
 }

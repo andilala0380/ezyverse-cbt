@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id, r.kind, r.status, r.student_id, s.name AS student_name, s.nisn,\n                      c.class_code, r.device_label, r.previous_device_label,\n                      host(r.ip) AS ip, r.requested_at, r.decided_at,\n                      (SELECT COALESCE(p.name, u.username)\n                         FROM users u\n                         LEFT JOIN staff_profiles p\n                           ON p.tenant_id = u.tenant_id AND p.user_id = u.id\n                        WHERE u.tenant_id = r.tenant_id AND u.id = r.decided_by) AS decided_by_name,\n                      r.reason, r.expires_at, r.used_at, now() AS \"now!\"\n                 FROM device_change_requests r\n                 JOIN students s ON s.tenant_id = r.tenant_id AND s.id = r.student_id\n                 JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id\n                WHERE r.tenant_id = $1 AND r.exam_id = $2\n                  AND ($3::boolean IS NULL\n                       OR (r.status <> 'pending', r.requested_at, r.id)\n                          > ($3, $4::timestamptz, $5::uuid))\n                ORDER BY r.status <> 'pending', r.requested_at, r.id\n                LIMIT $6",
+  "query": "SELECT r.id, r.kind, r.status, r.student_id, s.name AS student_name, s.nisn,\n                      c.class_code, r.device_label, r.previous_device_label,\n                      host(r.ip) AS ip, r.requested_at, r.decided_at,\n                      (SELECT COALESCE(p.name, u.username)\n                         FROM users u\n                         LEFT JOIN staff_profiles p\n                           ON p.tenant_id = u.tenant_id AND p.user_id = u.id\n                        WHERE u.tenant_id = r.tenant_id AND u.id = r.decided_by) AS decided_by_name,\n                      r.reason, r.expires_at, r.used_at, now() AS \"now!\"\n                 FROM device_change_requests r\n                 JOIN students s ON s.tenant_id = r.tenant_id AND s.id = r.student_id\n                 JOIN classes c ON c.tenant_id = s.tenant_id AND c.id = s.class_id\n                WHERE r.tenant_id = $1 AND r.exam_id = $2\n                  AND ($3::boolean IS NULL\n                       OR (r.status <> 'pending', r.requested_at, r.id)\n                          > ($3, $4::timestamptz, $5::uuid))\n                  AND ($7 OR s.session_slot_id = ANY($8) OR s.room_id = ANY($9))\n                ORDER BY r.status <> 'pending', r.requested_at, r.id\n                LIMIT $6",
   "describe": {
     "columns": [
       {
@@ -183,7 +183,10 @@
         "Bool",
         "Timestamptz",
         "Uuid",
-        "Int8"
+        "Int8",
+        "Bool",
+        "UuidArray",
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -206,5 +209,5 @@
       null
     ]
   },
-  "hash": "18b1ea4c06beda76a0fdb371771ebb104a4c2e48743d9869a7d50dbab3ca3a7c"
+  "hash": "004783dba079b462b1adb6c5ddab80700f7b3e4e9e0e62b2a6f062166a00a1e5"
 }

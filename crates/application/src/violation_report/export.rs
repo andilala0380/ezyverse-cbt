@@ -1,6 +1,7 @@
 //! Ekspor Laporan Pelanggaran ke Excel (PRD AUD-01, AUD-02; Q-176 opsi a).
 //!
-//! - **Izin** `exports:create` dan `violations:view` pada ujiannya; ABAC-04 menolaknya saat
+//! - **Izin** `exports:create` dan `violations:view` pada ujiannya, atau pada sesi atau ruang yang
+//!   sama; ABAC-04 menolaknya saat
 //!   impersonasi.
 //! - **Isi** sama dengan daftarnya untuk saringan yang sama, semua halaman sekaligus.
 //! - **Audit** ditulis sebelum berkas dikirim; gagal mencatat berarti tidak ada berkas.
@@ -16,7 +17,7 @@ use domain::participant::ParticipantStatus;
 use domain::tenant::TenantTimezone;
 use domain::violation_report::TimelineKind;
 use serde_json::json;
-use shared::error::AppError;
+use shared::error::{AppError, DenyReason};
 use time::{Month, OffsetDateTime, PrimitiveDateTime, UtcOffset};
 
 use super::{TimelineInput, query};
@@ -344,12 +345,20 @@ where
             .find(who.tenant, exam)
             .await?
             .ok_or_else(|| AppError::not_found(exams::ENTITY))?;
-        let resource = exams::resource(who, &found);
-        for permission in [perm::EXPORTS_CREATE, perm::VIOLATIONS_VIEW] {
-            self.authorizer
-                .authorize(who, permission, &resource)
-                .await?;
-        }
+        let found_ref = exams::exam_ref(&found);
+        let exported = self
+            .authorizer
+            .exam_coverage(who, perm::EXPORTS_CREATE, &found_ref)
+            .await?;
+        let coverage = self
+            .authorizer
+            .exam_coverage(who, perm::VIOLATIONS_VIEW, &found_ref)
+            .await?
+            .intersection(exported)
+            .ok_or_else(|| AppError::Forbidden {
+                reason: DenyReason::Forbidden,
+                details: json!({ "permission": perm::EXPORTS_CREATE.key }),
+            })?;
         let (filter, _) = query(&TimelineInput {
             kind: input.kind,
             class_id: input.class_id,
@@ -360,7 +369,10 @@ where
             fetch: MAX_ENTRIES + 1,
             ..filter
         };
-        let entries = self.report.timeline(who.tenant, exam, &filter).await?;
+        let entries = self
+            .report
+            .timeline(who.tenant, exam, &coverage, &filter)
+            .await?;
         if entries.len() > MAX_ENTRIES as usize {
             let mut fields = Fields::default();
             fields.push("kind", "too_large");

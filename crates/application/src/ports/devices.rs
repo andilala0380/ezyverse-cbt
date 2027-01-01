@@ -2,6 +2,7 @@
 
 use std::error::Error as StdError;
 
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::device::{DecisionSkip, DeviceRequestId, DeviceRequestKind, DeviceRequestStatus};
 use domain::exam::ExamId;
 use domain::identity::UserId;
@@ -102,21 +103,24 @@ pub struct StudentAccount {
 }
 
 pub trait DeviceRequestStore: Send + Sync {
-    /// Permintaan `exam`, urut [`DeviceRequestKey`], paling banyak `query.fetch` baris.
+    /// Permintaan siswa di `coverage` ujian `exam`, urut [`DeviceRequestKey`], paling banyak `query.fetch` baris.
     fn list(
         &self,
         tenant: TenantId,
         exam: ExamId,
+        coverage: &ExamCoverage,
         query: &DeviceRequestQuery,
     ) -> impl Future<Output = Result<Vec<DeviceRequestRow>, DevicePortError>> + Send;
 
     /// Dalam satu transaksi: mengunci permintaannya, memutuskan yang masih boleh
     /// ([`domain::device::decidable`]), mencatat `audit` bila ada yang diputuskan (dengan
-    /// `details.request_ids`), dan menyimpan jawabannya di kunci idempoten.
+    /// `details.request_ids`), dan menyimpan jawabannya di kunci idempoten. Permintaan siswa di luar
+    /// `coverage` diperlakukan seperti tidak ada.
     fn decide(
         &self,
         tenant: TenantId,
         decision: &Decision,
+        coverage: &ExamCoverage,
         request: &IdempotentRequest,
         audit: &AuditEntry,
     ) -> impl Future<Output = Result<DecideOutcome, DevicePortError>> + Send;

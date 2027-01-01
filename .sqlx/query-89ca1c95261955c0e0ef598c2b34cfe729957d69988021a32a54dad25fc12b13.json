@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1\n                                FROM exam_participants p\n                                JOIN students s ON s.tenant_id = p.tenant_id AND s.id = p.student_id\n                               WHERE p.tenant_id = $1 AND p.exam_id = $2 AND p.id = $3\n                                 AND ($4 OR s.session_slot_id = ANY($5) OR s.room_id = ANY($6)))\n                      AS \"enrolled!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enrolled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "89ca1c95261955c0e0ef598c2b34cfe729957d69988021a32a54dad25fc12b13"
+}

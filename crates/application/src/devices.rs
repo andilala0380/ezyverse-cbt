@@ -14,6 +14,7 @@ use std::collections::HashSet;
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::catalog::perm;
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::device::{DeviceRequestId, DeviceRequestStatus, REJECT_REASON_MAX_CHARS};
 use domain::exam::ExamId;
 use domain::student::StudentId;
@@ -175,15 +176,15 @@ where
         }
     }
 
-    /// Ujian yang ada dan `devices:decide` pelaku mencakupnya.
-    async fn permit(&self, who: &Principal, exam: ExamId) -> Result<(), AppError> {
+    /// Bagian `exam` yang dicakup `devices:decide` pelaku.
+    async fn permit(&self, who: &Principal, exam: ExamId) -> Result<ExamCoverage, AppError> {
         let exam = self
             .exams
             .find(who.tenant, exam)
             .await?
             .ok_or_else(|| AppError::not_found(exams::ENTITY))?;
         self.authorizer
-            .authorize(who, perm::DEVICES_DECIDE, &exams::resource(who, &exam))
+            .exam_coverage(who, perm::DEVICES_DECIDE, &exams::exam_ref(&exam))
             .await
     }
 
@@ -194,7 +195,7 @@ where
         exam: ExamId,
         input: ListDeviceRequestsInput,
     ) -> Result<Page<DeviceRequestRow>, AppError> {
-        self.permit(who, exam).await?;
+        let coverage = self.permit(who, exam).await?;
         let mut fields = Fields::default();
         let after = match input.cursor.as_deref() {
             None => Some(None),
@@ -219,7 +220,10 @@ where
             after,
             fetch: limit.saturating_add(1),
         };
-        let rows = self.requests.list(who.tenant, exam, &query).await?;
+        let rows = self
+            .requests
+            .list(who.tenant, exam, &coverage, &query)
+            .await?;
         Ok(Page::from_rows(rows, limit, DeviceRequestCursor::of))
     }
 
@@ -231,7 +235,7 @@ where
         key: Uuid,
         input: DecideInput,
     ) -> Result<Decided, AppError> {
-        self.permit(who, exam).await?;
+        let coverage = self.permit(who, exam).await?;
         let decision = decision(exam, &input)?;
         let request = IdempotentRequest {
             key,
@@ -254,7 +258,7 @@ where
         }
         match self
             .requests
-            .decide(who.tenant, &decision, &request, &entry)
+            .decide(who.tenant, &decision, &coverage, &request, &entry)
             .await?
         {
             DecideOutcome::Decided { decided, students } => {
@@ -478,6 +482,7 @@ mod tests {
             &self,
             _: TenantId,
             _: ExamId,
+            _: &ExamCoverage,
             _: &DeviceRequestQuery,
         ) -> Result<Vec<DeviceRequestRow>, DevicePortError> {
             Ok(Vec::new())
@@ -487,6 +492,7 @@ mod tests {
             &self,
             _: TenantId,
             decision: &Decision,
+            _: &ExamCoverage,
             request: &IdempotentRequest,
             audit: &AuditEntry,
         ) -> Result<DecideOutcome, DevicePortError> {
