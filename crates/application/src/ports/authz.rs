@@ -8,6 +8,7 @@ use std::net::IpAddr;
 
 use domain::authz::catalog::PermissionDef;
 use domain::authz::constraints::{AssignmentScope, ScopeRefs};
+use domain::authz::exam_coverage::ExamCoverage;
 use domain::authz::policy::PolicyMode;
 use domain::authz::{ResourceKind, RoleId};
 use domain::identity::{SessionId, UserId};
@@ -43,6 +44,14 @@ pub struct ExamRef {
     pub status: String,
     pub class_id: Option<Uuid>,
     pub subject_id: Option<Uuid>,
+}
+
+/// Bagian ujian yang dicakup satu penugasan sesi atau ruang.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExamPartRef {
+    pub exam: ExamRef,
+    pub session_slot_id: Option<Uuid>,
+    pub room_id: Option<Uuid>,
 }
 
 /// Peserta ujian sebagai sumber daya.
@@ -87,6 +96,8 @@ pub enum Target {
     /// Izin tanpa sumber daya tertentu.
     Tenant,
     Exam(ExamRef),
+    /// Satu sesi atau satu ruang ujian, untuk menghitung [`ExamCoverage`] (ADR-0036).
+    ExamPart(ExamPartRef),
     Participant(ParticipantRef),
     QuestionPackage(QuestionPackageRef),
     User(UserRef),
@@ -110,7 +121,7 @@ impl Resource {
     pub fn kind(&self) -> ResourceKind {
         match self.target {
             Target::Tenant => ResourceKind::Tenant,
-            Target::Exam(_) => ResourceKind::Exam,
+            Target::Exam(_) | Target::ExamPart(_) => ResourceKind::Exam,
             Target::Participant(_) => ResourceKind::Participant,
             Target::QuestionPackage(_) => ResourceKind::QuestionPackage,
             Target::User(_) => ResourceKind::User,
@@ -122,6 +133,7 @@ impl Resource {
         match &self.target {
             Target::Tenant => None,
             Target::Exam(exam) => Some(exam.id.to_string()),
+            Target::ExamPart(part) => Some(part.exam.id.to_string()),
             Target::Participant(participant) => Some(participant.id.to_string()),
             Target::QuestionPackage(package) => Some(package.id.to_string()),
             Target::User(user) => Some(user.id.to_string()),
@@ -137,6 +149,13 @@ impl Resource {
                 class_id: exam.class_id,
                 subject_id: exam.subject_id,
                 ..ScopeRefs::default()
+            },
+            Target::ExamPart(part) => ScopeRefs {
+                exam_id: Some(part.exam.id),
+                session_slot_id: part.session_slot_id,
+                room_id: part.room_id,
+                class_id: part.exam.class_id,
+                subject_id: part.exam.subject_id,
             },
             Target::Participant(p) => ScopeRefs {
                 exam_id: Some(p.exam.id),
@@ -203,6 +222,15 @@ impl EffectivePermissions {
     }
 }
 
+/// Hasil [`Authorizer::supervision`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Supervision {
+    /// Izinnya berlaku tanpa ujian tertentu, yaitu bagi siswa yang tidak punya ujian hari itu.
+    pub school: bool,
+    /// Urut seperti `exams` yang ditanyakan; `None` bila ditolak.
+    pub exams: Vec<Option<ExamCoverage>>,
+}
+
 /// Titik keputusan otorisasi (BE §9.6). Gagal tertutup: galat evaluasi menjadi penolakan.
 pub trait Authorizer: Send + Sync {
     /// `Ok(())` bila diizinkan; selain itu `forbidden` (atau `tenant_suspended` bila ABAC-03 yang
@@ -218,6 +246,40 @@ pub trait Authorizer: Send + Sync {
         &self,
         who: &Principal,
     ) -> impl Future<Output = Result<EffectivePermissions, AppError>> + Send;
+
+    /// Bagian `exam` yang dicakup `action`: seluruhnya, atau sesi dan ruang yang ditugaskan kepada
+    /// pelaku (ADR-0036). Galatnya sama dengan [`Authorizer::authorize`], dan dicatat sebagai satu
+    /// keputusan. Bawaannya hanya mengenal ujian utuh.
+    fn exam_coverage(
+        &self,
+        who: &Principal,
+        action: Action,
+        exam: &ExamRef,
+    ) -> impl Future<Output = Result<ExamCoverage, AppError>> + Send {
+        async move {
+            let resource = Resource {
+                tenant: who.tenant,
+                target: Target::Exam(exam.clone()),
+            };
+            self.authorize(who, action, &resource).await?;
+            Ok(ExamCoverage::Whole)
+        }
+    }
+
+    /// [`Authorizer::exam_coverage`] beberapa ujian sekaligus tanpa log keputusan, untuk isi yang
+    /// disaring sistem dan bukan diminta pengguna (ADR-0036). Bawaannya menolak semuanya.
+    fn supervision(
+        &self,
+        _who: &Principal,
+        _action: Action,
+        exams: &[ExamRef],
+    ) -> impl Future<Output = Result<Supervision, AppError>> + Send {
+        let denied = Supervision {
+            school: false,
+            exams: vec![None; exams.len()],
+        };
+        async move { Ok(denied) }
+    }
 }
 
 /// Satu titik keputusan (beserta cache PolicySet-nya) dipakai bersama beberapa kelompok rute.
@@ -236,6 +298,24 @@ impl<T: Authorizer> Authorizer for std::sync::Arc<T> {
         who: &Principal,
     ) -> impl Future<Output = Result<EffectivePermissions, AppError>> + Send {
         T::effective_permissions(self, who)
+    }
+
+    fn exam_coverage(
+        &self,
+        who: &Principal,
+        action: Action,
+        exam: &ExamRef,
+    ) -> impl Future<Output = Result<ExamCoverage, AppError>> + Send {
+        T::exam_coverage(self, who, action, exam)
+    }
+
+    fn supervision(
+        &self,
+        who: &Principal,
+        action: Action,
+        exams: &[ExamRef],
+    ) -> impl Future<Output = Result<Supervision, AppError>> + Send {
+        T::supervision(self, who, action, exams)
     }
 }
 

@@ -4,6 +4,7 @@ pub mod activation;
 pub mod assignment_window;
 pub mod catalog;
 pub mod constraints;
+pub mod exam_coverage;
 pub mod hierarchy;
 pub mod policy;
 

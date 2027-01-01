@@ -93,16 +93,16 @@ pub async fn tenant_state(
     })
 }
 
-/// Jendela sesi dan pemilik paket soal `exam`. Akhir jendela termasuk Tambah Waktu sesinya dan
+/// Jendela sesi dan pemilik paket soal tiap `exams`; ujian tanpa jendela tidak ada di hasilnya. Akhir jendela termasuk Tambah Waktu sesinya dan
 /// Tambah Waktu pribadi: milik `student` (ID peserta atau akunnya), atau yang terpanjang di sesi itu
 /// bila `None`, sehingga pengawas tidak kehilangan ujian selama masih ada siswa yang mengerjakan.
-pub async fn proctored_exam(
+pub async fn proctored_exams(
     tx: &mut TenantTx<'_>,
-    exam: Uuid,
+    exams: &[Uuid],
     student: Option<Uuid>,
-) -> Result<ProctoredExam, sqlx::Error> {
+) -> Result<HashMap<Uuid, ProctoredExam>, sqlx::Error> {
     let rows = sqlx::query!(
-        r#"SELECT w.session_slot_id, w.starts_at, q.owner_id,
+        r#"SELECT w.exam_id, w.session_slot_id, w.starts_at, q.owner_id,
                   w.ends_at + make_interval(mins =>
                       exam_extension_minutes(w.tenant_id, w.exam_id, w.session_slot_id, NULL)
                       + coalesce((SELECT max(personal.minutes)
@@ -120,24 +120,24 @@ pub async fn proctored_exam(
              FROM exam_session_windows w
              JOIN exams e ON e.tenant_id = w.tenant_id AND e.id = w.exam_id
              JOIN question_packages q ON q.tenant_id = e.tenant_id AND q.id = e.package_id
-            WHERE w.tenant_id = $1 AND w.exam_id = $2"#,
+            WHERE w.tenant_id = $1 AND w.exam_id = ANY($2)"#,
         tx.tenant_id().as_uuid(),
-        exam,
+        exams,
         student,
     )
     .fetch_all(tx.conn())
     .await?;
-    Ok(ProctoredExam {
-        package_owner: rows.first().map(|row| UserId::from_uuid(row.owner_id)),
-        windows: rows
-            .into_iter()
-            .map(|row| SessionWindow {
-                session_slot_id: row.session_slot_id,
-                starts_at: row.starts_at,
-                ends_at: row.ends_at,
-            })
-            .collect(),
-    })
+    let mut found: HashMap<Uuid, ProctoredExam> = HashMap::new();
+    for row in rows {
+        let exam = found.entry(row.exam_id).or_default();
+        exam.package_owner = Some(UserId::from_uuid(row.owner_id));
+        exam.windows.push(SessionWindow {
+            session_slot_id: row.session_slot_id,
+            starts_at: row.starts_at,
+            ends_at: row.ends_at,
+        });
+    }
+    Ok(found)
 }
 
 /// Izin efektif sesi `session` milik `user` (BE §9.3, §9.4): grant dari penugasan yang berlaku
