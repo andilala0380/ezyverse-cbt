@@ -2727,6 +2727,11 @@ export interface components {
             summary: components["schemas"]["ParticipantSummaryResponse"];
             /** @description Preset pesan teguran sekolah (SET-06) untuk *Peringatkan*. */
             warning_presets: string[];
+            /**
+             * @description `false` bila pemanggil hanya mengawasi sebagian sesi atau ruang: `participants` dan
+             *     `summary` berisi bagiannya saja.
+             */
+            whole_exam: boolean;
         };
         /** @description Satu wacana. */
         PassageResponse: {
@@ -5538,7 +5543,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Notifikasi 30 hari terakhir sejak akun pemanggil dibuat. */
+            /** @description Notifikasi 30 hari terakhir sejak akun pemanggil dibuat, tentang siswa yang diawasinya. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -13,18 +13,21 @@ export function BulkActions({
   allowed,
   blocked,
   status,
+  wholeExam,
   onChoose,
 }: {
   allowed: readonly Action[];
-  /** Peserta yang diblokir di seluruh ujian. */
+  /** Peserta yang diblokir di daftar. */
   blocked: number;
   /** Kartu yang dipilih: Paksa Kumpul massal ada di *Sedang Ujian*. */
   status: Status | null;
+  /** *Tambah Waktu Semua* mengubah seluruh ujian, jadi hanya bagi yang mencakup semuanya. */
+  wholeExam: boolean;
   onChoose: (choice: BulkChoice) => void;
 }) {
   const { t } = useTranslation();
   const choices: { name: BulkChoice; label: string; shown: boolean }[] = [
-    { name: "extend_time", label: t("monitoring.bulk.extend_time.open"), shown: true },
+    { name: "extend_time", label: t("monitoring.bulk.extend_time.open"), shown: wholeExam },
     {
       name: "unblock",
       label: t("monitoring.bulk.unblock.open", { total: blocked }),

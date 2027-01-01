@@ -288,6 +288,25 @@ describe("MonitoringPage (PRD PRC-01)", () => {
     page.socket.stop();
   });
 
+  it("pengawas sebagian ruang: tanpa Tambah Waktu Semua, event pengganti tidak memuat ulang", async () => {
+    api.listParticipants.mockResolvedValue(
+      sampleResponse([ANI, { ...BUDI, status: "diblokir" }], { whole_exam: false }),
+    );
+    const page = setup();
+    act(() =>
+      useSession.getState().setPermissions(["participants:extend_time", "participants:unblock"]),
+    );
+    await waitFor(() => expect(names()).toHaveLength(2));
+    await page.subscribe();
+    expect(screen.queryByRole("button", { name: "Tambah Waktu Semua" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Buka Semua Blokir (1)" })).toBeTruthy();
+    const loads = api.listParticipants.mock.calls.length;
+    await page.emit("withheld", {});
+    await page.emit("violation", { student_id: "s2", strikes: 4 });
+    expect(api.listParticipants).toHaveBeenCalledTimes(loads);
+    page.socket.stop();
+  });
+
   it("panel perangkat mengikuti device_event dan keputusan pengawas lain (PRC-09)", async () => {
     api.listParticipants.mockResolvedValue(sampleResponse([ANI]));
     api.listPendingDevices.mockResolvedValue([]);

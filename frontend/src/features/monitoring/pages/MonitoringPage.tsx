@@ -151,6 +151,7 @@ function Participants({
         allowed={allowed}
         blocked={roster.participants.filter((row) => row.status === "diblokir").length}
         status={filters.status}
+        wholeExam={roster.wholeExam}
         onChoose={setBulk}
       />
       <div className="flex flex-wrap items-center gap-3">

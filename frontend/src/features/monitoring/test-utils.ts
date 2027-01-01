@@ -36,6 +36,7 @@ export function sampleResponse(
     strike_limit: 5,
     warning_presets: [],
     presence_available: true,
+    whole_exam: true,
     summary: {
       total: 0,
       terjadwal: 0,
