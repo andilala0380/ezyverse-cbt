@@ -121,6 +121,13 @@ cargo run -q -p ezcbt-migrator -- platform-user deactivate ops1
 
 Minimal 2 Super Admin aktif harus tersisa (`cardinality_min_active`).
 
+Bila sebuah sekolah mengunci pengawasnya sendiri, satu kebijakan ABAC-05 s.d. 07 dapat dikembalikan ke
+`shadow` tanpa deploy (ADR-0037). Berlaku pada permintaan berikutnya dan tercatat di audit sekolah itu:
+
+```bash
+cargo run -q -p ezcbt-migrator -- policy-shadow <tenant_id> ABAC-05
+```
+
 ### Menjalankan worker
 
 `ezcbt-worker` menjalankan job latar dari tabel `jobs` dan membuat job dari `job_schedules` (BE §12):

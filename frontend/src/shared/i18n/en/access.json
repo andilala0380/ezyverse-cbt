@@ -50,6 +50,24 @@
     "state": "State",
     "unlimited": "Unlimited"
   },
+  "divergences": {
+    "action": "Permission",
+    "any_policy": "All policies",
+    "at": "Time",
+    "empty": "Nothing recorded yet.",
+    "note": "Access that is still allowed now, but will be denied once the policy is enforced.",
+    "policies": "Policies",
+    "policy": "Policy",
+    "resource": "On",
+    "resources": {
+      "Exam": "Exam",
+      "Participant": "Participant",
+      "QuestionPackage": "Question package",
+      "Tenant": "School",
+      "User": "User"
+    },
+    "title": "Access that would be denied"
+  },
   "fields": {
     "granted_by": "Granted by",
     "permission": "Permission",
@@ -68,16 +86,53 @@
   "policies": {
     "default_mode": "Default mode",
     "empty": "No policies.",
+    "enforce": "Enforce",
+    "enforce_advice": "The log only contains access that was attempted, so other users may be denied too. Keep it on Log only for one exam period first.",
+    "enforce_affected": "Recent access that will be denied:",
+    "enforce_affected_user": "{user}: {actions}",
+    "enforce_all_exams": "Proctor coverage is still All exams. This policy only denies access after you change it.",
+    "enforce_description": "{name}. Access that breaks this rule is denied right away, including in exams that are running.",
+    "enforce_loading": "Loading recent entries…",
+    "enforce_none": "No recorded access breaks this policy yet.",
+    "enforce_title": "Enforce {id}?",
     "id": "Policy",
     "locked": "Locked",
     "locked_yes": "Yes",
     "mode": "Mode",
+    "mode_label": "Mode of {id}",
     "modes": {
       "enforce": "Enforced",
       "off": "Off",
-      "shadow": "Shadow"
+      "shadow": "Log only"
     },
-    "note": "Policy modes are shown here. Changing a mode will be available in a later stage."
+    "name": "What it does",
+    "names": {
+      "ABAC-01": "Only the school's own data",
+      "ABAC-02": "Teachers only change question packages, exams, and results they own or that are shared with them",
+      "ABAC-03": "A suspended school can only read",
+      "ABAC-04": "Support signed in as a school cannot export, delete, or change access",
+      "ABAC-05": "Proctoring only in assigned exams, sessions, or rooms",
+      "ABAC-06": "Exam assignments only apply around the exam's hours",
+      "ABAC-07": "Question package owners do not proctor exams that use their package",
+      "BASE": "Permissions from roles"
+    },
+    "note": "Roles always decide permissions. The policies below narrow them. Log only does not deny anyone yet."
+  },
+  "proctor_scope": {
+    "confirm": "Restrict now",
+    "confirm_description": "ABAC-05 is already enforced, so proctors without an exam assignment are denied right away, including in exams that are running.",
+    "confirm_title": "Restrict proctors now?",
+    "options": {
+      "all_exams": "All exams",
+      "assigned_only": "Assigned only"
+    },
+    "states": {
+      "all_exams": "School-wide proctors can supervise every exam.",
+      "assigned_enforce": "Enforced: proctors can only supervise the exams, sessions, or rooms assigned to them.",
+      "assigned_off": "Nobody is denied and nothing is logged, because ABAC-05 is Off.",
+      "assigned_shadow": "Nobody is denied yet. Access outside an assignment is only logged. Set ABAC-05 to Enforced to start denying it."
+    },
+    "title": "Proctor coverage"
   },
   "review": {
     "assigned_role": "Assigned role",

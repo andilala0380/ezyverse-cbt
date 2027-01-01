@@ -1,13 +1,21 @@
-//! F0-12: sinkronisasi katalog izin ke `permissions` dan `seed-system-roles` untuk semua tenant,
+//! F0-12: sinkronisasi katalog izin ke `permissions` dan `seed-system-roles` untuk semua tenant;
+//! F2-09.4: `policy-shadow` untuk satu tenant (ADR-0037),
 //! dengan PostgreSQL 18 asli lewat testcontainers. Tenant dari seed dev; data sintetis.
 
+use std::sync::Arc;
+
+use application::ports::authz::AuthzEpochs as _;
 use domain::authz::catalog::{PERMISSIONS, SYSTEM_ROLES};
-use infrastructure::postgres::connect_pool;
+use domain::tenant::TenantId;
+use infrastructure::cedar::PolicyLibrary;
+use infrastructure::postgres::{PgAuthzEpochs, connect_pool};
 use migrator::catalog::{CatalogError, SyncReport, seed_system_roles_all, sync_permissions};
+use migrator::policy_shadow::{self, PolicyShadowError, Target};
 use sqlx::{Connection, PgConnection, PgPool};
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use uuid::Uuid;
 
 const SEED_TENANTS: &str = include_str!("../../../dev/seed/001-tenants.sql");
 
@@ -158,4 +166,57 @@ async fn seed_peran_sistem_untuk_semua_tenant_lewat_ezcbt_app() {
         .scalar("SELECT count(*) FROM roles WHERE is_system")
         .await;
     assert_eq!(roles, 16);
+}
+
+#[tokio::test]
+async fn policy_shadow_mengembalikan_satu_kebijakan_satu_tenant() {
+    let db = setup().await;
+    let library = Arc::new(PolicyLibrary::embedded().expect("kebijakan"));
+    db.exec(
+        "INSERT INTO authz_policies (tenant_id, policy_id, mode)
+         SELECT id, policy, 'enforce' FROM tenants, unnest(ARRAY['ABAC-05', 'ABAC-06']) AS policy;",
+    )
+    .await;
+    let tenant = PgAuthzEpochs::new(db.pool("ezcbt_app").await)
+        .tenants()
+        .await
+        .expect("tenant")[0];
+    let run = async |tenant: TenantId, policy: &str| {
+        let target = Target {
+            tenant,
+            policy_id: policy.to_owned(),
+        };
+        policy_shadow::run(db.pool("ezcbt_app").await, Arc::clone(&library), target).await
+    };
+    let enforced = "SELECT count(*) FROM authz_policies WHERE mode = 'enforce'";
+    let epochs = "SELECT sum(authz_epoch)::bigint FROM tenants";
+    let (all, epoch) = (db.scalar(enforced).await, db.scalar(epochs).await);
+
+    // Yang ditolak tidak mengubah apa pun.
+    for policy in ["BASE", "ABAC-01", "ABAC-03"] {
+        let refused = run(tenant, policy).await;
+        assert!(
+            matches!(refused, Err(PolicyShadowError::Locked(_))),
+            "{policy}"
+        );
+    }
+    let unknown = run(tenant, "ABAC-99").await;
+    assert!(matches!(unknown, Err(PolicyShadowError::UnknownPolicy(_))));
+    let nowhere = TenantId::from_uuid(Uuid::from_u128(1));
+    let unknown = run(nowhere, "ABAC-05").await;
+    assert!(matches!(unknown, Err(PolicyShadowError::UnknownTenant(_))));
+    assert_eq!(db.scalar(enforced).await, all);
+    assert_eq!(db.scalar(epochs).await, epoch);
+
+    let done = run(tenant, "ABAC-05").await.expect("shadow");
+    assert!(done.ends_with(": shadow"), "{done}");
+    let again = run(tenant, "ABAC-05").await.expect("sudah shadow");
+    assert!(again.ends_with(": sudah shadow"), "{again}");
+    assert_eq!(db.scalar(enforced).await, all - 1);
+    assert_eq!(db.scalar(epochs).await, epoch + 1);
+    let audited = "SELECT count(*) FROM audit_logs
+                    WHERE action = 'access:manage' AND actor_kind = 'system'
+                      AND resource_id = 'ABAC-05'
+                      AND details = '{\"mode\": \"shadow\", \"previous_mode\": \"enforce\"}'";
+    assert_eq!(db.scalar(audited).await, 1);
 }

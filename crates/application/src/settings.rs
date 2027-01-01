@@ -1,5 +1,5 @@
-//! Pengaturan tenant (PRD PRC-11, SET-02, AUD-02; Q-172 opsi a). Isinya baru sakelar *Kumpulkan
-//! otomatis saat waktu habis*; pengaturan lain menyusul di F3-08.
+//! Pengaturan tenant (PRD PRC-11, 3.3, SET-02, AUD-02; Q-172 opsi a; ADR-0037). Isinya baru sakelar
+//! *Kumpulkan otomatis saat waktu habis* dan cakupan pengawas; pengaturan lain menyusul di F3-08.
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::catalog::perm;
@@ -8,28 +8,32 @@ use shared::error::AppError;
 use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Action, Authorizer, Principal, Resource};
 use crate::ports::auto_submit::{ExpiredExam, ExpiredExams};
+use crate::ports::realtime::{EventPublisher, publish_authz_changed};
 use crate::ports::settings::{SettingsChange, SettingsStore, TenantSettings};
 use crate::ports::tenancy::TenantHostCache;
 
-pub struct ManageSettings<S, E, C, A> {
+pub struct ManageSettings<S, E, C, P, A> {
     store: S,
     expired: E,
     cache: C,
+    publisher: P,
     authorizer: A,
 }
 
-impl<S, E, C, A> ManageSettings<S, E, C, A>
+impl<S, E, C, P, A> ManageSettings<S, E, C, P, A>
 where
     S: SettingsStore,
     E: ExpiredExams,
     C: TenantHostCache,
+    P: EventPublisher,
     A: Authorizer,
 {
-    pub fn new(store: S, expired: E, cache: C, authorizer: A) -> Self {
+    pub fn new(store: S, expired: E, cache: C, publisher: P, authorizer: A) -> Self {
         Self {
             store,
             expired,
             cache,
+            publisher,
             authorizer,
         }
     }
@@ -60,6 +64,9 @@ where
         let saved = self.store.update(who.tenant, change, audit).await?;
         for host in &saved.hosts {
             self.cache.evict(host).await;
+        }
+        if saved.authz_changed {
+            publish_authz_changed(&self.publisher, who.tenant).await;
         }
         Ok(saved.settings)
     }

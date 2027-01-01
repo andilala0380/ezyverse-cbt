@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use domain::audit::Actor;
 use domain::authz::catalog::{PERMISSIONS, PermissionDef, perm, permission};
 use domain::authz::constraints::AssignmentScope;
 use domain::authz::policy::PolicyMode;
@@ -202,7 +203,7 @@ where
         SetPolicyMode::new(self.modes.clone(), self.publisher.clone())
             .execute(SetPolicyModeCmd {
                 tenant: who.tenant,
-                actor: who.user,
+                actor: Actor::User(who.user),
                 policy_id: policy_id.to_owned(),
                 mode,
                 ip: Some(who.client_ip),
@@ -223,7 +224,6 @@ mod tests {
     use std::num::NonZeroU32;
     use std::sync::Mutex;
 
-    use domain::audit::Actor;
     use domain::authz::catalog::SystemRoleDef;
     use domain::identity::{SessionId, UserRole};
     use domain::tenant::TenantId;

@@ -13,6 +13,9 @@ export type AssignBody = S["AssignRequest"];
 export type Scope = S["ScopeResponse"];
 export type Constraints = S["ConstraintsResponse"];
 export type Policy = S["PolicyItem"];
+export type Divergence = S["DivergenceResponse"];
+export type ProctorScope = "all_exams" | "assigned_only";
+export type PolicyMode = "off" | "shadow" | "enforce";
 export type PermissionReview = S["PermissionReviewResponse"];
 export type Holder = S["HolderResponse"];
 export type UserAccess = S["UserAccessResponse"];
@@ -77,6 +80,38 @@ export async function getConstraints() {
 
 export async function listPolicies() {
   return need((await api.GET("/api/v1/admin/access/policies")).data).items;
+}
+
+export async function setPolicyMode(id: string, mode: PolicyMode) {
+  const { data } = await api.PATCH("/api/v1/admin/access/policies/{id}", {
+    params: { path: { id } },
+    body: { mode },
+  });
+  return need(data);
+}
+
+/** Terbaru dulu (Q-083); butuh `access:review`. */
+export async function listDivergences(query: {
+  policy_id?: string;
+  cursor?: string;
+  limit: number;
+}) {
+  const { data } = await api.GET("/api/v1/admin/access/divergences", {
+    params: { query: { ...query, limit: String(query.limit) } },
+  });
+  return need(data);
+}
+
+// `proctor_scope` ada di rute pengaturan sekolah (ADR-0037): dibaca dengan `settings:view`, diubah
+// dengan `settings:security`.
+
+export async function getProctorScope() {
+  return need((await api.GET("/api/v1/admin/settings")).data).proctor_scope;
+}
+
+export async function setProctorScope(scope: ProctorScope) {
+  const { data } = await api.PUT("/api/v1/admin/settings", { body: { proctor_scope: scope } });
+  return need(data).proctor_scope;
 }
 
 export async function reviewPermission(key: string, query: { cursor?: string; limit: number }) {

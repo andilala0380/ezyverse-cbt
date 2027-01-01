@@ -3239,6 +3239,12 @@ export interface components {
              *     dikumpulkan sistem.
              */
             auto_submit_expired: boolean;
+            /**
+             * @description Ujian yang diawasi Pengawas dan Proktor bercakupan sekolah: `all_exams`, atau
+             *     `assigned_only` (hanya ujian, sesi, atau ruang yang ditugaskan; ditegakkan sesuai mode
+             *     ABAC-05).
+             */
+            proctor_scope: string;
         };
         /** @description Satu guru yang dapat dipilih sebagai penerima berbagi. */
         ShareRecipientResponse: {
@@ -3816,6 +3822,8 @@ export interface components {
         /** @description Body `PUT /admin/settings`. Field yang tidak dikirim tidak diubah. */
         UpdateSettingsRequest: {
             auto_submit_expired?: boolean | null;
+            /** @description `all_exams` atau `assigned_only`. */
+            proctor_scope?: string | null;
         };
         /** @description Body `PATCH`. Field yang tidak dikirim tidak diubah. */
         UpdateSlotItemRequest: {

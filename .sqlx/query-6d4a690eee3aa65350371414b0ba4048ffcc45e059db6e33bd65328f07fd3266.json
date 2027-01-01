@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tenant_settings\n                SET auto_submit_expired = $2, proctor_scope = $3, version = version + 1,\n                    updated_at = now()\n              WHERE tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d4a690eee3aa65350371414b0ba4048ffcc45e059db6e33bd65328f07fd3266"
+}

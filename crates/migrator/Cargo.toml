@@ -12,8 +12,8 @@ infrastructure.workspace = true
 shared.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
-uuid.workspace = true
 testcontainers.workspace = true
 tokio.workspace = true

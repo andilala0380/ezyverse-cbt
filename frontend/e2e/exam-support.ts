@@ -87,6 +87,21 @@ export async function releaseStudentB(request: APIRequestContext, exam: Exam): P
   expect(ended.ok(), await ended.text()).toBe(true);
 }
 
+/** Mengembalikan cakupan pengawas sekolah E2E ke bawaan (ADR-0037); tenant-nya dipakai semua tes. */
+export async function resetProctorScope(request: APIRequestContext): Promise<void> {
+  const headers = await signIn(request, ADMIN);
+  const relaxed = await request.patch("/api/v1/admin/access/policies/ABAC-05", {
+    headers,
+    data: { mode: "shadow" },
+  });
+  expect(relaxed.ok(), await relaxed.text()).toBe(true);
+  const scope = await request.put("/api/v1/admin/settings", {
+    headers,
+    data: { proctor_scope: "all_exams" },
+  });
+  expect(scope.ok(), await scope.text()).toBe(true);
+}
+
 export async function startExam(page: Page, exam: Exam, total = TOTAL): Promise<void> {
   // Klien Vite memuat ulang halaman begitu tersambung lagi; build produksi tidak punya soket ini.
   await page.routeWebSocket(/\/\?token=/, () => undefined);

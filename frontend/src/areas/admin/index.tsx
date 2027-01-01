@@ -235,7 +235,7 @@ export default function AdminArea({ title, timeZone }: { title: string; timeZone
               path="access-control"
               element={
                 <Suspense fallback={<Loading />}>
-                  <AccessControlPage />
+                  <AccessControlPage timeZone={timeZone} />
                 </Suspense>
               }
             />

@@ -10197,12 +10197,17 @@
       "SettingsResponse": {
         "type": "object",
         "required": [
-          "auto_submit_expired"
+          "auto_submit_expired",
+          "proctor_scope"
         ],
         "properties": {
           "auto_submit_expired": {
             "type": "boolean",
             "description": "Kumpulkan otomatis saat waktu habis: tiap menit, peserta yang lewat waktu lebih dari 2 menit\ndikumpulkan sistem."
+          },
+          "proctor_scope": {
+            "type": "string",
+            "description": "Ujian yang diawasi Pengawas dan Proktor bercakupan sekolah: `all_exams`, atau\n`assigned_only` (hanya ujian, sesi, atau ruang yang ditugaskan; ditegakkan sesuai mode\nABAC-05)."
           }
         }
       },
@@ -11728,6 +11733,13 @@
               "boolean",
               "null"
             ]
+          },
+          "proctor_scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`all_exams` atau `assigned_only`."
           }
         }
       },
