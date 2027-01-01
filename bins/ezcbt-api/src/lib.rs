@@ -395,6 +395,7 @@ pub fn app(deps: Deps<'_>) -> App {
             PgSettings::new(pool.clone()),
             PgExpiredExams::new(pool.clone()),
             DragonflyHostCache::new(dragonfly.clone(), tenant_host_cache_ttl_secs),
+            DragonflyPublisher::new(dragonfly.clone()),
             Arc::clone(&authorizer),
         ),
         auth.authenticator(),

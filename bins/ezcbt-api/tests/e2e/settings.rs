@@ -1,6 +1,6 @@
-//! F2-06.2: sakelar *Kumpulkan otomatis saat waktu habis* (PRD PRC-11, SET-02, AUD-02; Q-172 opsi
+//! F2-06.2, F2-09.4: sakelar *Kumpulkan otomatis saat waktu habis* (PRD PRC-11, SET-02, AUD-02; Q-172 opsi
 //! a): pratinjau jumlah peserta, audit nilai lama dan baru, versi pengaturan di cache host, tenant
-//! yang ditangguhkan, dan isolasi tenant. Kesamaan pratinjau dengan putaran job diuji di
+//! yang ditangguhkan, dan isolasi tenant; `proctor_scope` (ADR-0037). Kesamaan pratinjau dengan putaran job diuji di
 //! `crates/worker/tests/auto_submit.rs`; matriks peran di `tests/authz`.
 
 use axum::http::{Method, StatusCode};
@@ -60,12 +60,58 @@ impl Room {
     }
 }
 
+fn settings(auto_submit: bool, scope: &str) -> Value {
+    json!({ "auto_submit_expired": auto_submit, "proctor_scope": scope })
+}
+
+/// Hanya perubahan `proctor_scope` yang menentukan izin, sehingga hanya itu yang menaikkan epoch.
+#[tokio::test]
+async fn cakupan_pengawas_tersimpan_diaudit_dan_menaikkan_epoch() {
+    let room = room().await;
+    let epochs = async || {
+        room.rows("SELECT concat_ws('|', right(id::text, 4), authz_epoch) FROM tenants ORDER BY id")
+            .await
+    };
+    let before = epochs().await;
+    for wrong in [json!("semua"), json!(""), json!(true)] {
+        let body = json!({ "proctor_scope": wrong, "auto_submit_expired": true });
+        let reply = room.as_admin(Method::PUT, SETTINGS, Some(body)).await;
+        assert_code(
+            &reply,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_failed",
+        );
+    }
+    room.save(json!({ "auto_submit_expired": true })).await;
+    room.save(json!({ "proctor_scope": "all_exams" })).await;
+    assert_eq!(epochs().await, before);
+
+    let assigned = json!({ "proctor_scope": "assigned_only" });
+    assert_eq!(
+        room.save(assigned.clone()).await,
+        settings(true, "assigned_only")
+    );
+    let after = epochs().await;
+    assert_ne!(after[0], before[0]);
+    assert_eq!(after[1..], before[1..], "tenant lain tidak berubah");
+    room.save(assigned).await;
+    assert_eq!(epochs().await, after);
+
+    let audits = room.setting_audits().await;
+    assert_eq!(audits.len(), 2);
+    assert_eq!(
+        audits[1]["details"],
+        json!({ "proctor_scope": { "from": "all_exams", "to": "assigned_only" } })
+    );
+    assert_eq!(audits[1]["actor"], json!(room.users.admin.user));
+}
+
 #[tokio::test]
 async fn pratinjau_lalu_nyala_dan_mati_tercatat_di_audit() {
     let room = room().await;
     let before = room.stored().await;
-    let off = json!({ "auto_submit_expired": false });
-    let on = json!({ "auto_submit_expired": true });
+    let off = settings(false, "all_exams");
+    let on = settings(true, "all_exams");
     assert_eq!(room.read(SETTINGS).await, off);
 
     // Masih punya waktu: tidak ada yang akan dikumpulkan.
@@ -143,8 +189,5 @@ async fn sekolah_yang_ditangguhkan_hanya_dapat_membaca() {
     assert_code(&reply, StatusCode::FORBIDDEN, "tenant_suspended");
     assert_eq!(room.stored().await, before);
     assert!(room.setting_audits().await.is_empty());
-    assert_eq!(
-        room.read(SETTINGS).await,
-        json!({ "auto_submit_expired": false })
-    );
+    assert_eq!(room.read(SETTINGS).await, settings(false, "all_exams"));
 }

@@ -89,6 +89,14 @@ text_enum!(AuthzError;
     }
 );
 
+text_enum!(AuthzError;
+    /// Ujian yang diawasi penugasan bercakupan sekolah (PRD 3.3; `tenant_settings.proctor_scope`).
+    ProctorScope, "proctor_scope", {
+        AllExams => "all_exams",
+        AssignedOnly => "assigned_only",
+    }
+);
+
 /// Kebijakan dasar RBAC; selalu ditegakkan dan tidak punya mode.
 pub const BASE_POLICY: &str = "BASE";
 

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT auto_submit_expired, proctor_scope FROM tenant_settings\n              WHERE tenant_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "auto_submit_expired",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tenant_settings",
+            "name": "auto_submit_expired"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "proctor_scope",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant_settings",
+            "name": "proctor_scope"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e97b462f0392ca47a22e53dd9191b2dcbd4e7cb1308034bc5d95a09af98e6e14"
+}
