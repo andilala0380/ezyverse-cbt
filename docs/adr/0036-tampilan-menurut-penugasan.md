@@ -41,4 +41,4 @@ Halaman pengawasan dan kanal `exam:{eid}:staff` memeriksa ujian utuh, sehingga p
 
 ## Status
 
-Proposed
+Accepted — disetujui pemilik produk pada 2027-01-01.
