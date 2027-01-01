@@ -2027,3 +2027,25 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi lonceng tetap menampilkan kejadian selama penugasannya masih ada, juga setelah jamnya berakhir, sampai dihapus setelah 30 hari. Tautannya ke Live Monitoring saat itu sudah tertutup.
 - Catatan: di semua opsi, halaman pengawasan bagi penugasan ruang atau sesi hanya berisi siswanya (Q-177), dan langganan diperiksa ulang pada `ping` klien tiap 15 detik yang sudah ada, sehingga penugasan yang berakhir berhenti menerima event paling lama 15 detik kemudian. Cara menyaring event per ruang mengubah isi event internal, sehingga membutuhkan ADR-0036.
 - Jawaban: (a) — pemilik produk, 2027-01-01.
+
+## Q-180 · OPEN · 2027-01-01
+- Tugas: F2-09.4; memengaruhi E2E alur 7, F2-10.1, dan pilot (syarat naik Tahap B)
+- Dokumen: PRD 3.3 (`proctor_scope`), 3.8 ("minimal satu periode ujian" dalam `shadow` sebelum `enforce`; "Platform dapat mengembalikan satu kebijakan ke `shadow` untuk satu tenant tanpa deploy"), 3.9 (sekolah dapat beralih "kapan saja tanpa bantuan platform"), 9 (`GET/PUT /admin/settings`, `GET/PATCH /admin/access/policies`, `GET /admin/access/divergences`), SET-04, ABAC-04, bagian risiko ("Pengawas terkunci saat ujian berjalan"); FE §9, §19 alur 7; Q-083, Q-098, Q-172; ADR-0034, ADR-0035
+- Pertanyaan: (1) Saat Admin Sekolah memilih `assigned_only`, apakah pengawas tanpa penugasan langsung ditolak, atau dicatat dulu sampai admin menegakkannya? (2) Di mana `proctor_scope` diubah, dan dengan izin apa? (3) Lewat apa platform mengembalikan kebijakan ke `shadow`?
+- Fakta:
+  - Alur 7 berbunyi "mengubah `proctor_scope` ke `assigned_only` → pengawas tanpa penugasan kehilangan akses", tetapi dengan ABAC-05 bermode bawaan `shadow` tidak ada yang ditolak (PRD 3.8, ADR-0034).
+  - Selama `all_exams`, ABAC-05 tidak menghasilkan divergensi. Masa percobaannya baru ada setelah `assigned_only` dipilih.
+  - Semua pengawas hasil migrasi v1.6 bercakupan seluruh sekolah. Bila langsung ditegakkan, semuanya kehilangan Live Monitoring saat itu juga, termasuk di tengah ujian.
+  - `PATCH /admin/access/policies/{id}` sudah ada (`access:manage`) tetapi belum dipakai layar. Platform tidak dapat memakainya lewat impersonasi, karena ABAC-04 menolak `access:manage`. PRD 9 tidak punya rute platform untuk ini.
+- Dampak bila salah: sekolah mengunci pengawasnya di tengah ujian, atau mengira pembatasan sudah berlaku padahal baru dicatat.
+- Opsi yang terlihat:
+  - (a) **Dua langkah, di tab *Kebijakan* halaman *Kontrol Akses*.**
+    - **Langkah 1, pilih cakupan.** Kartu *Cakupan pengawas*: *Semua ujian* atau *Hanya yang ditugaskan*. Setelah dipilih, ABAC-05 tetap `shadow`: belum ada yang ditolak, dan kartunya menyatakan itu dengan jelas.
+    - **Langkah 2, tegakkan.** Mode ABAC-05, 06, dan 07 dapat diubah per kebijakan. Menegakkan selalu meminta konfirmasi yang menampilkan divergensi terbaru kebijakan itu: siapa yang akan ditolak dan pada aksi apa. Mengembalikan ke `shadow` atau mematikan langsung berlaku.
+    - **Masa percobaan** satu periode ujian dianjurkan di konfirmasi, tidak dipaksa sistem, karena PRD tidak menulis lamanya.
+    - **Rute.** `proctor_scope` ditambahkan ke `GET/PUT /admin/settings` dengan izin `settings:security`, seperti Q-172. Mode memakai rute yang sudah ada. Keduanya hanya dipegang Admin Sekolah.
+    - **Platform** memakai perintah baru `ezcbt-migrator policy-shadow <tenant> <kebijakan>`, yang hanya dapat mengembalikan ke `shadow` dan tercatat di audit.
+    - **Alur 7** diuji dengan kedua langkah, lalu dikembalikan ke `shadow`.
+  - (b) **Satu langkah.** Memilih *Hanya yang ditugaskan* langsung menegakkan ABAC-05, sesuai bunyi alur 7. Lebih sederhana, tetapi tanpa masa percobaan, sehingga bertentangan dengan PRD 3.8. Selebihnya seperti (a).
+  - (c) Seperti (a), tetapi sistem menolak `enforce` sebelum kebijakan itu menjalani `shadow` selama jangka tertentu. Lamanya perlu ditentukan pemilik produk.
+- Jawaban:
