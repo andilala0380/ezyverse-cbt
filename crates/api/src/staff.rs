@@ -6,6 +6,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use application::accounts::Listed;
+use application::ports::accounts::LoginLocks;
 use application::ports::authz::Authorizer;
 use application::ports::identity::RevocationCache;
 use application::ports::platform::Passwords;
@@ -33,12 +35,12 @@ use crate::query::QueryParams;
 use crate::routing::{RouteTable, delete, get, patch, post};
 
 /// Dependensi rute guru dan staf.
-pub struct StaffState<S, H, R, P, A> {
-    manage: Arc<ManageStaff<S, H, R, P, A>>,
+pub struct StaffState<S, H, R, P, L, A> {
+    manage: Arc<ManageStaff<S, H, R, P, L, A>>,
     authenticator: Authenticator,
 }
 
-impl<S, H, R, P, A> Clone for StaffState<S, H, R, P, A> {
+impl<S, H, R, P, L, A> Clone for StaffState<S, H, R, P, L, A> {
     fn clone(&self) -> Self {
         Self {
             manage: Arc::clone(&self.manage),
@@ -47,8 +49,8 @@ impl<S, H, R, P, A> Clone for StaffState<S, H, R, P, A> {
     }
 }
 
-impl<S, H, R, P, A> StaffState<S, H, R, P, A> {
-    pub fn new(manage: ManageStaff<S, H, R, P, A>, authenticator: Authenticator) -> Self {
+impl<S, H, R, P, L, A> StaffState<S, H, R, P, L, A> {
+    pub fn new(manage: ManageStaff<S, H, R, P, L, A>, authenticator: Authenticator) -> Self {
         Self {
             manage: Arc::new(manage),
             authenticator,
@@ -56,41 +58,42 @@ impl<S, H, R, P, A> StaffState<S, H, R, P, A> {
     }
 }
 
-impl<S, H, R, P, A> FromRef<StaffState<S, H, R, P, A>> for Authenticator {
-    fn from_ref(state: &StaffState<S, H, R, P, A>) -> Self {
+impl<S, H, R, P, L, A> FromRef<StaffState<S, H, R, P, L, A>> for Authenticator {
+    fn from_ref(state: &StaffState<S, H, R, P, L, A>) -> Self {
         state.authenticator.clone()
     }
 }
 
 /// Rute `/api/v1/admin/system-users`.
-pub fn routes<S, H, R, P, A>(state: StaffState<S, H, R, P, A>) -> RouteTable
+pub fn routes<S, H, R, P, L, A>(state: StaffState<S, H, R, P, L, A>) -> RouteTable
 where
     S: StaffStore + 'static,
     H: Passwords + 'static,
     R: RevocationCache + 'static,
     P: EventPublisher + 'static,
+    L: LoginLocks + 'static,
     A: Authorizer + 'static,
 {
     RouteTable::new()
         .register(
             get("/api/v1/admin/system-users")
                 .perm(USERS_VIEW)
-                .handler(list_staff::<S, H, R, P, A>),
+                .handler(list_staff::<S, H, R, P, L, A>),
         )
         .register(
             post("/api/v1/admin/system-users")
                 .perm(USERS_MANAGE)
-                .handler(create_staff::<S, H, R, P, A>),
+                .handler(create_staff::<S, H, R, P, L, A>),
         )
         .register(
             patch("/api/v1/admin/system-users/{id}")
                 .perm(USERS_MANAGE)
-                .handler(update_staff::<S, H, R, P, A>),
+                .handler(update_staff::<S, H, R, P, L, A>),
         )
         .register(
             delete("/api/v1/admin/system-users/{id}")
                 .perm(USERS_MANAGE)
-                .handler(delete_staff::<S, H, R, P, A>),
+                .handler(delete_staff::<S, H, R, P, L, A>),
         )
         .with_state(state)
 }
@@ -162,18 +165,35 @@ impl From<SavedStaff> for SavedStaffResponse {
     }
 }
 
+/// Satu akun di daftar.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListedStaffResponse {
+    #[serde(flatten)]
+    pub staff: StaffResponse,
+    /// Login akun sedang ditolak karena 5 kali salah password; dibuka lewat
+    /// `POST /admin/users/unlock` atau berakhir sendiri 15 menit kemudian.
+    pub login_locked: bool,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct StaffListResponse {
     /// Belum dihapus, urut nama lalu username; akun tanpa nama di akhir.
-    pub items: Vec<StaffResponse>,
+    pub items: Vec<ListedStaffResponse>,
     /// Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis.
     pub next_cursor: Option<String>,
 }
 
-impl From<Page<Staff>> for StaffListResponse {
-    fn from(page: Page<Staff>) -> Self {
+impl From<Page<Listed<Staff>>> for StaffListResponse {
+    fn from(page: Page<Listed<Staff>>) -> Self {
         Self {
-            items: page.items.into_iter().map(StaffResponse::from).collect(),
+            items: page
+                .items
+                .into_iter()
+                .map(|listed| ListedStaffResponse {
+                    staff: listed.account.into(),
+                    login_locked: listed.login_locked,
+                })
+                .collect(),
             next_cursor: page.next_cursor,
         }
     }
@@ -190,6 +210,8 @@ pub struct StaffListQuery {
     pub role: Option<String>,
     /// `true` = hanya akun `active`, `false` = selain itu.
     pub is_active: Option<String>,
+    /// Hanya `true`: akun yang loginnya sedang terkunci karena salah password berulang.
+    pub login_locked: Option<String>,
     /// `next_cursor` halaman sebelumnya.
     pub cursor: Option<String>,
     /// 1 s.d. 100, bawaan 25.
@@ -253,11 +275,11 @@ impl fmt::Debug for UpdateStaffRequest {
     params(StaffListQuery),
     responses(
         (status = 200, description = "Satu halaman akun staf.", body = StaffListResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `users:view`, `validation_failed` (`invalid` untuk `q`, `role`, `is_active`, `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `users:view`, `validation_failed` (`invalid` untuk `q`, `role`, `is_active`, `login_locked`, `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn list_staff<S, H, R, P, A>(
-    State(state): State<StaffState<S, H, R, P, A>>,
+pub async fn list_staff<S, H, R, P, L, A>(
+    State(state): State<StaffState<S, H, R, P, L, A>>,
     principal: Principal,
     Client(client): Client,
     QueryParams(query): QueryParams<StaffListQuery>,
@@ -267,6 +289,7 @@ where
     H: Passwords,
     R: RevocationCache,
     P: EventPublisher,
+    L: LoginLocks,
     A: Authorizer,
 {
     let input = ListStaffInput {
@@ -274,6 +297,7 @@ where
         q: query.q,
         role: query.role,
         is_active: query.is_active,
+        login_locked: query.login_locked,
         cursor: query.cursor,
     };
     let page = state
@@ -295,8 +319,8 @@ where
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk peran `admin_sekolah`; `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `required`, `invalid` untuk `name` dan `role`; `invalid` untuk `password`); `constraint_violation` (`cardinality_max_active`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn create_staff<S, H, R, P, A>(
-    State(state): State<StaffState<S, H, R, P, A>>,
+pub async fn create_staff<S, H, R, P, L, A>(
+    State(state): State<StaffState<S, H, R, P, L, A>>,
     principal: Principal,
     Client(client): Client,
     JsonBody(body): JsonBody<CreateStaffRequest>,
@@ -306,6 +330,7 @@ where
     H: Passwords,
     R: RevocationCache,
     P: EventPublisher,
+    L: LoginLocks,
     A: Authorizer,
 {
     let input = CreateStaffInput {
@@ -334,8 +359,8 @@ where
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk akun berperan terkunci; `not_found` (`user`); `validation_failed` (kode sama dengan `POST`); `constraint_violation` (`self_account`, `primary_admin`, `cardinality_min_active`, `cardinality_max_active`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn update_staff<S, H, R, P, A>(
-    State(state): State<StaffState<S, H, R, P, A>>,
+pub async fn update_staff<S, H, R, P, L, A>(
+    State(state): State<StaffState<S, H, R, P, L, A>>,
     principal: Principal,
     Client(client): Client,
     Path(id): Path<String>,
@@ -346,6 +371,7 @@ where
     H: Passwords,
     R: RevocationCache,
     P: EventPublisher,
+    L: LoginLocks,
     A: Authorizer,
 {
     let input = UpdateStaffInput {
@@ -372,8 +398,8 @@ where
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk akun berperan terkunci; `not_found` (`user`); `constraint_violation` (`self_account`, `primary_admin`, `cardinality_min_active`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn delete_staff<S, H, R, P, A>(
-    State(state): State<StaffState<S, H, R, P, A>>,
+pub async fn delete_staff<S, H, R, P, L, A>(
+    State(state): State<StaffState<S, H, R, P, L, A>>,
     principal: Principal,
     Client(client): Client,
     Path(id): Path<String>,
@@ -383,6 +409,7 @@ where
     H: Passwords,
     R: RevocationCache,
     P: EventPublisher,
+    L: LoginLocks,
     A: Authorizer,
 {
     state

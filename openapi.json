@@ -4104,6 +4104,15 @@
             }
           },
           {
+            "name": "login_locked",
+            "in": "query",
+            "description": "Hanya `true`: akun yang loginnya sedang terkunci karena salah password berulang.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`next_cursor` halaman sebelumnya.",
@@ -4134,7 +4143,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `cursor`, `limit`).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `login_locked`, `cursor`, `limit`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4653,6 +4662,15 @@
             }
           },
           {
+            "name": "login_locked",
+            "in": "query",
+            "description": "Hanya `true`: akun yang loginnya sedang terkunci karena salah password berulang.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`next_cursor` halaman sebelumnya.",
@@ -4683,7 +4701,7 @@
             }
           },
           "default": {
-            "description": "Galat (BE §7.1): `forbidden` tanpa `users:view`, `validation_failed` (`invalid` untuk `q`, `role`, `is_active`, `cursor`, `limit`).",
+            "description": "Galat (BE §7.1): `forbidden` tanpa `users:view`, `validation_failed` (`invalid` untuk `q`, `role`, `is_active`, `login_locked`, `cursor`, `limit`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4879,6 +4897,52 @@
           },
           "default": {
             "description": "Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk akun berperan terkunci; `not_found` (`user`); `validation_failed` (kode sama dengan `POST`); `constraint_violation` (`self_account`, `primary_admin`, `cardinality_min_active`, `cardinality_max_active`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/unlock": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "summary": "Membuka kunci login akun yang 5 kali salah password (AUTH-02). Password tidak berubah.",
+        "operationId": "unlock_accounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockAccountsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Tiap akun di `processed` langsung dapat login lagi; yang lain tercantum di `skipped` tanpa membatalkannya. Kiriman ulang aman: akun yang sudah terbuka dilewati.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockAccountsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `accounts:unlock`; `tenant_suspended`; `validation_failed` (`user_ids`: `required` atau `invalid`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7842,6 +7906,46 @@
           }
         }
       },
+      "ListedStaffResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StaffResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "login_locked"
+            ],
+            "properties": {
+              "login_locked": {
+                "type": "boolean",
+                "description": "Login akun sedang ditolak karena 5 kali salah password; dibuka lewat\n`POST /admin/users/unlock` atau berakhir sendiri 15 menit kemudian."
+              }
+            }
+          }
+        ],
+        "description": "Satu akun di daftar."
+      },
+      "ListedStudentResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StudentResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "login_locked"
+            ],
+            "properties": {
+              "login_locked": {
+                "type": "boolean",
+                "description": "Login siswa sedang ditolak karena 5 kali salah password; dibuka lewat\n`POST /admin/users/unlock` atau berakhir sendiri 15 menit kemudian."
+              }
+            }
+          }
+        ],
+        "description": "Satu siswa di daftar."
+      },
       "LoginRequest": {
         "type": "object",
         "description": "Body `POST /auth/login` (PRD 9, Q-036). Field yang tidak dikirim dianggap kosong.",
@@ -10323,6 +10427,23 @@
           }
         }
       },
+      "SkippedAccount": {
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID akun."
+          },
+          "reason": {
+            "type": "string",
+            "description": "`not_found`, `forbidden` (akun Operator atau Admin Sekolah tanpa `access:manage`), atau\n`not_locked` (tidak sedang terkunci; hitungan percobaannya tidak diubah)."
+          }
+        }
+      },
       "SkippedBulkParticipant": {
         "type": "object",
         "required": [
@@ -10491,7 +10612,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StaffResponse"
+              "$ref": "#/components/schemas/ListedStaffResponse"
             },
             "description": "Belum dihapus, urut nama lalu username; akun tanpa nama di akhir."
           },
@@ -10811,7 +10932,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StudentResponse"
+              "$ref": "#/components/schemas/ListedStudentResponse"
             },
             "description": "Belum dihapus, urut tingkat dan kode kelas lalu nama."
           },
@@ -11519,6 +11640,44 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "UnlockAccountsRequest": {
+        "type": "object",
+        "description": "Akun yang dipilih.",
+        "properties": {
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1–200 ID akun login siswa atau staf (`user_id` siswa, `id` pengguna sistem); ID ganda\ndihitung sekali.",
+            "default": [],
+            "maxItems": 200,
+            "minItems": 1
+          }
+        }
+      },
+      "UnlockAccountsResponse": {
+        "type": "object",
+        "description": "Keduanya urut ID.",
+        "required": [
+          "processed",
+          "skipped"
+        ],
+        "properties": {
+          "processed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedAccount"
+            }
           }
         }
       },

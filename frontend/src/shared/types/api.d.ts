@@ -1133,6 +1133,23 @@ export interface paths {
         patch: operations["update_staff"];
         trace?: never;
     };
+    "/api/v1/admin/users/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Membuka kunci login akun yang 5 kali salah password (AUTH-02). Password tidak berubah. */
+        post: operations["unlock_accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -2310,6 +2327,22 @@ export interface components {
             /** Format: int32 */
             updated: number;
         };
+        /** @description Satu akun di daftar. */
+        ListedStaffResponse: components["schemas"]["StaffResponse"] & {
+            /**
+             * @description Login akun sedang ditolak karena 5 kali salah password; dibuka lewat
+             *     `POST /admin/users/unlock` atau berakhir sendiri 15 menit kemudian.
+             */
+            login_locked: boolean;
+        };
+        /** @description Satu siswa di daftar. */
+        ListedStudentResponse: components["schemas"]["StudentResponse"] & {
+            /**
+             * @description Login siswa sedang ditolak karena 5 kali salah password; dibuka lewat
+             *     `POST /admin/users/unlock` atau berakhir sendiri 15 menit kemudian.
+             */
+            login_locked: boolean;
+        };
         /** @description Body `POST /auth/login` (PRD 9, Q-036). Field yang tidak dikirim dianggap kosong. */
         LoginRequest: {
             /**
@@ -3289,6 +3322,15 @@ export interface components {
             /** @description `allowed`, `no_grant`, atau `policy_forbid`. */
             reason: string;
         };
+        SkippedAccount: {
+            /** @description ID akun. */
+            id: string;
+            /**
+             * @description `not_found`, `forbidden` (akun Operator atau Admin Sekolah tanpa `access:manage`), atau
+             *     `not_locked` (tidak sedang terkunci; hitungan percobaannya tidak diubah).
+             */
+            reason: string;
+        };
         SkippedBulkParticipant: {
             /** @description ID peserta. */
             id: string;
@@ -3358,7 +3400,7 @@ export interface components {
         };
         StaffListResponse: {
             /** @description Belum dihapus, urut nama lalu username; akun tanpa nama di akhir. */
-            items: components["schemas"]["StaffResponse"][];
+            items: components["schemas"]["ListedStaffResponse"][];
             /** @description Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis. */
             next_cursor?: string | null;
         };
@@ -3492,7 +3534,7 @@ export interface components {
         };
         StudentsResponse: {
             /** @description Belum dihapus, urut tingkat dan kode kelas lalu nama. */
-            items: components["schemas"]["StudentResponse"][];
+            items: components["schemas"]["ListedStudentResponse"][];
             /** @description Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis. */
             next_cursor?: string | null;
         };
@@ -3720,6 +3762,20 @@ export interface components {
             /** @description Selalu `Bearer`. */
             token_type: string;
             user: components["schemas"]["UserResponse"];
+        };
+        /** @description Akun yang dipilih. */
+        UnlockAccountsRequest: {
+            /**
+             * @description 1–200 ID akun login siswa atau staf (`user_id` siswa, `id` pengguna sistem); ID ganda
+             *     dihitung sekali.
+             * @default []
+             */
+            user_ids?: string[];
+        };
+        /** @description Keduanya urut ID. */
+        UnlockAccountsResponse: {
+            processed: string[];
+            skipped: components["schemas"]["SkippedAccount"][];
         };
         /** @description Body `PATCH /admin/academic-years/{id}`. Field yang tidak dikirim tidak diubah. */
         UpdateAcademicYearRequest: {
@@ -6619,6 +6675,8 @@ export interface operations {
                 class_id?: string;
                 session_slot_id?: string;
                 room_id?: string;
+                /** @description Hanya `true`: akun yang loginnya sedang terkunci karena salah password berulang. */
+                login_locked?: string;
                 /** @description `next_cursor` halaman sebelumnya. */
                 cursor?: string;
                 /** @description 1 s.d. 100, bawaan 25. */
@@ -6639,7 +6697,7 @@ export interface operations {
                     "application/json": components["schemas"]["StudentsResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `cursor`, `limit`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `login_locked`, `cursor`, `limit`). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -6988,6 +7046,8 @@ export interface operations {
                 role?: string;
                 /** @description `true` = hanya akun `active`, `false` = selain itu. */
                 is_active?: string;
+                /** @description Hanya `true`: akun yang loginnya sedang terkunci karena salah password berulang. */
+                login_locked?: string;
                 /** @description `next_cursor` halaman sebelumnya. */
                 cursor?: string;
                 /** @description 1 s.d. 100, bawaan 25. */
@@ -7008,7 +7068,7 @@ export interface operations {
                     "application/json": components["schemas"]["StaffListResponse"];
                 };
             };
-            /** @description Galat (BE §7.1): `forbidden` tanpa `users:view`, `validation_failed` (`invalid` untuk `q`, `role`, `is_active`, `cursor`, `limit`). */
+            /** @description Galat (BE §7.1): `forbidden` tanpa `users:view`, `validation_failed` (`invalid` untuk `q`, `role`, `is_active`, `login_locked`, `cursor`, `limit`). */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -7144,6 +7204,39 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `users:manage`, atau tanpa `access:manage` untuk akun berperan terkunci; `not_found` (`user`); `validation_failed` (kode sama dengan `POST`); `constraint_violation` (`self_account`, `primary_admin`, `cardinality_min_active`, `cardinality_max_active`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    unlock_accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlockAccountsRequest"];
+            };
+        };
+        responses: {
+            /** @description Tiap akun di `processed` langsung dapat login lagi; yang lain tercantum di `skipped` tanpa membatalkannya. Kiriman ulang aman: akun yang sudah terbuka dilewati. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlockAccountsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `accounts:unlock`; `tenant_suspended`; `validation_failed` (`user_ids`: `required` atau `invalid`). */
             default: {
                 headers: {
                     [name: string]: unknown;

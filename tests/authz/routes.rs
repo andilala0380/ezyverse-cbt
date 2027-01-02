@@ -299,6 +299,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Post,
+        "/api/v1/admin/users/unlock",
+        Expect::Perm("accounts:unlock"),
+    ),
+    (
+        Verb::Post,
         "/api/v1/admin/system-users/import",
         Expect::Perm("users:manage"),
     ),
@@ -1070,6 +1075,14 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 &format!("/api/v1/admin/system-users/{id}"),
                 access,
             )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/users/unlock") => {
+            let id = insert_staff(env).await;
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({ "user_ids": [id] }),
+            ))
             .await
         }
         (

@@ -5,10 +5,12 @@
 use std::fmt;
 use std::sync::Arc;
 
+use application::accounts::Listed;
 use application::master::students::{
     CreateStudentInput, ListStudentsInput, ManageStudents, UpdateStudentInput,
 };
 use application::media_url::MediaUrls;
+use application::ports::accounts::LoginLocks;
 use application::ports::authz::Authorizer;
 use application::ports::students::{CardCredentials, Student, StudentSessions, StudentStore};
 use axum::Json;
@@ -33,13 +35,13 @@ use crate::query::QueryParams;
 use crate::routing::{RouteTable, delete, get, patch, post};
 
 /// Dependensi rute siswa.
-pub struct StudentState<S, C, X, A> {
-    manage: Arc<ManageStudents<S, C, X, A>>,
+pub struct StudentState<S, C, X, L, A> {
+    manage: Arc<ManageStudents<S, C, X, L, A>>,
     authenticator: Authenticator,
     urls: MediaUrls,
 }
 
-impl<S, C, X, A> Clone for StudentState<S, C, X, A> {
+impl<S, C, X, L, A> Clone for StudentState<S, C, X, L, A> {
     fn clone(&self) -> Self {
         Self {
             manage: Arc::clone(&self.manage),
@@ -49,15 +51,16 @@ impl<S, C, X, A> Clone for StudentState<S, C, X, A> {
     }
 }
 
-impl<S, C, X, A> StudentState<S, C, X, A>
+impl<S, C, X, L, A> StudentState<S, C, X, L, A>
 where
     S: StudentStore,
     C: CardCredentials,
     X: StudentSessions,
+    L: LoginLocks,
     A: Authorizer,
 {
     pub fn new(
-        manage: ManageStudents<S, C, X, A>,
+        manage: ManageStudents<S, C, X, L, A>,
         authenticator: Authenticator,
         urls: MediaUrls,
     ) -> Self {
@@ -85,40 +88,41 @@ struct PhotoUrls<'a> {
     now: OffsetDateTime,
 }
 
-impl<S, C, X, A> FromRef<StudentState<S, C, X, A>> for Authenticator {
-    fn from_ref(state: &StudentState<S, C, X, A>) -> Self {
+impl<S, C, X, L, A> FromRef<StudentState<S, C, X, L, A>> for Authenticator {
+    fn from_ref(state: &StudentState<S, C, X, L, A>) -> Self {
         state.authenticator.clone()
     }
 }
 
 /// Rute `/api/v1/admin/students`.
-pub fn routes<S, C, X, A>(state: StudentState<S, C, X, A>) -> RouteTable
+pub fn routes<S, C, X, L, A>(state: StudentState<S, C, X, L, A>) -> RouteTable
 where
     S: StudentStore + 'static,
     C: CardCredentials + 'static,
     X: StudentSessions + 'static,
+    L: LoginLocks + 'static,
     A: Authorizer + 'static,
 {
     RouteTable::new()
         .register(
             get("/api/v1/admin/students")
                 .perm(MASTER_VIEW)
-                .handler(list_students::<S, C, X, A>),
+                .handler(list_students::<S, C, X, L, A>),
         )
         .register(
             post("/api/v1/admin/students")
                 .perm(MASTER_MANAGE)
-                .handler(create_student::<S, C, X, A>),
+                .handler(create_student::<S, C, X, L, A>),
         )
         .register(
             patch("/api/v1/admin/students/{id}")
                 .perm(MASTER_MANAGE)
-                .handler(update_student::<S, C, X, A>),
+                .handler(update_student::<S, C, X, L, A>),
         )
         .register(
             delete("/api/v1/admin/students/{id}")
                 .perm(MASTER_MANAGE)
-                .handler(delete_student::<S, C, X, A>),
+                .handler(delete_student::<S, C, X, L, A>),
         )
         .with_state(state)
 }
@@ -183,21 +187,34 @@ impl StudentResponse {
     }
 }
 
+/// Satu siswa di daftar.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListedStudentResponse {
+    #[serde(flatten)]
+    pub student: StudentResponse,
+    /// Login siswa sedang ditolak karena 5 kali salah password; dibuka lewat
+    /// `POST /admin/users/unlock` atau berakhir sendiri 15 menit kemudian.
+    pub login_locked: bool,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct StudentsResponse {
     /// Belum dihapus, urut tingkat dan kode kelas lalu nama.
-    pub items: Vec<StudentResponse>,
+    pub items: Vec<ListedStudentResponse>,
     /// Kirim sebagai `cursor` untuk halaman berikutnya; `null` bila sudah habis.
     pub next_cursor: Option<String>,
 }
 
 impl StudentsResponse {
-    fn new(page: Page<Student>, photos: &PhotoUrls<'_>) -> Self {
+    fn new(page: Page<Listed<Student>>, photos: &PhotoUrls<'_>) -> Self {
         Self {
             items: page
                 .items
                 .into_iter()
-                .map(|student| StudentResponse::new(student, photos))
+                .map(|listed| ListedStudentResponse {
+                    student: StudentResponse::new(listed.account, photos),
+                    login_locked: listed.login_locked,
+                })
                 .collect(),
             next_cursor: page.next_cursor,
         }
@@ -214,6 +231,8 @@ pub struct StudentListQuery {
     pub class_id: Option<String>,
     pub session_slot_id: Option<String>,
     pub room_id: Option<String>,
+    /// Hanya `true`: akun yang loginnya sedang terkunci karena salah password berulang.
+    pub login_locked: Option<String>,
     /// `next_cursor` halaman sebelumnya.
     pub cursor: Option<String>,
     /// 1 s.d. 100, bawaan 25.
@@ -287,11 +306,11 @@ pub struct UpdateStudentRequest {
     params(StudentListQuery),
     responses(
         (status = 200, description = "Satu halaman siswa.", body = StudentsResponse),
-        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
+        (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:view`, `validation_failed` (`invalid` untuk `q`, `class_id`, `session_slot_id`, `room_id`, `login_locked`, `cursor`, `limit`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn list_students<S, C, X, A>(
-    State(state): State<StudentState<S, C, X, A>>,
+pub async fn list_students<S, C, X, L, A>(
+    State(state): State<StudentState<S, C, X, L, A>>,
     principal: Principal,
     Client(client): Client,
     QueryParams(query): QueryParams<StudentListQuery>,
@@ -300,6 +319,7 @@ where
     S: StudentStore,
     C: CardCredentials,
     X: StudentSessions,
+    L: LoginLocks,
     A: Authorizer,
 {
     let input = ListStudentsInput {
@@ -308,6 +328,7 @@ where
         class_id: query.class_id,
         session_slot_id: query.session_slot_id,
         room_id: query.room_id,
+        login_locked: query.login_locked,
         cursor: query.cursor,
     };
     let who = principal.actor(client.ip);
@@ -327,8 +348,8 @@ where
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `invalid`, `taken` untuk `nisn`; `required`, `invalid` untuk `name` dan `class_id`; `invalid` untuk `religion`, `session_slot_id`, `room_id`, `password`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn create_student<S, C, X, A>(
-    State(state): State<StudentState<S, C, X, A>>,
+pub async fn create_student<S, C, X, L, A>(
+    State(state): State<StudentState<S, C, X, L, A>>,
     principal: Principal,
     Client(client): Client,
     JsonBody(body): JsonBody<CreateStudentRequest>,
@@ -337,6 +358,7 @@ where
     S: StudentStore,
     C: CardCredentials,
     X: StudentSessions,
+    L: LoginLocks,
     A: Authorizer,
 {
     let input = CreateStudentInput {
@@ -371,8 +393,8 @@ where
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`), `validation_failed` (kode sama dengan `POST`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn update_student<S, C, X, A>(
-    State(state): State<StudentState<S, C, X, A>>,
+pub async fn update_student<S, C, X, L, A>(
+    State(state): State<StudentState<S, C, X, L, A>>,
     principal: Principal,
     Client(client): Client,
     Path(id): Path<String>,
@@ -382,6 +404,7 @@ where
     S: StudentStore,
     C: CardCredentials,
     X: StudentSessions,
+    L: LoginLocks,
     A: Authorizer,
 {
     let input = UpdateStudentInput {
@@ -414,8 +437,8 @@ where
         (status = "default", description = "Galat (BE §7.1): `forbidden` tanpa `master:manage`, `not_found` (`student`).", body = crate::openapi::ErrorEnvelope),
     )
 )]
-pub async fn delete_student<S, C, X, A>(
-    State(state): State<StudentState<S, C, X, A>>,
+pub async fn delete_student<S, C, X, L, A>(
+    State(state): State<StudentState<S, C, X, L, A>>,
     principal: Principal,
     Client(client): Client,
     Path(id): Path<String>,
@@ -424,6 +447,7 @@ where
     S: StudentStore,
     C: CardCredentials,
     X: StudentSessions,
+    L: LoginLocks,
     A: Authorizer,
 {
     state

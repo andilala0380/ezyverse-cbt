@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use api::access::{self, AccessState};
 use api::access_manage::{self, ManageState};
+use api::accounts::{self, AccountState};
 use api::answer_review::{self, AnswerReviewState};
 use api::auth::jwt::Tokens;
 use api::auth::routes::{self, AuthState};
@@ -38,6 +39,7 @@ use api::tenancy::TenancyState;
 use api::violation_report::{self, ViolationReportState};
 use api::ws::{self, Hub, HubConfig, WsState};
 use application::access::ManageAccess;
+use application::accounts::UnlockAccounts;
 use application::answer_review::ReviewAnswers;
 use application::devices::ManageDevices;
 use application::exam_channels::ExamChannels;
@@ -84,7 +86,7 @@ use infrastructure::dragonfly::{
 use infrastructure::login_limiter::LoginLimiter;
 use infrastructure::password::PasswordHasher;
 use infrastructure::postgres::{
-    LocalPasswordProvider, PgAcademicYears, PgAuditLog, PgCardCredentials, PgClasses,
+    LocalPasswordProvider, PgAcademicYears, PgAccounts, PgAuditLog, PgCardCredentials, PgClasses,
     PgDeviceRequests, PgExamTypes, PgExams, PgExpiredExams, PgLoginAttempts, PgMediaAssets,
     PgMonitoring, PgNotifications, PgParticipants, PgPassages, PgPlatformAuditLog,
     PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgProctoring,
@@ -217,12 +219,12 @@ pub fn app(deps: Deps<'_>) -> App {
         Arc::clone(&tokens),
     );
 
+    let login_counter = DragonflyLoginCounter::new(dragonfly.clone());
+    let login_limiter =
+        LoginLimiter::new(login_counter.clone(), PgLoginAttempts::new(pool.clone()));
     let auth = AuthState::new(
         LocalPasswordProvider::new(pool.clone(), hasher),
-        LoginLimiter::new(
-            DragonflyLoginCounter::new(dragonfly.clone()),
-            PgLoginAttempts::new(pool.clone()),
-        ),
+        login_limiter.clone(),
         sessions,
         DragonflyRevocations::new(dragonfly.clone()),
         registry.clone(),
@@ -272,6 +274,7 @@ pub fn app(deps: Deps<'_>) -> App {
             PgStudents::new(pool.clone()),
             card_credentials,
             student_sessions.clone(),
+            login_limiter.clone(),
             Arc::clone(&authorizer),
         ),
         auth.authenticator(),
@@ -282,6 +285,14 @@ pub fn app(deps: Deps<'_>) -> App {
             PgStaff::new(pool.clone()),
             staff_passwords,
             notice,
+            login_limiter,
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
+    let account_state = AccountState::new(
+        UnlockAccounts::new(
+            PgAccounts::new(pool.clone(), login_counter),
             Arc::clone(&authorizer),
         ),
         auth.authenticator(),
@@ -496,6 +507,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::students::routes(students))
         .merge(settings::routes(settings_state))
         .merge(staff::routes(staff_state))
+        .merge(accounts::routes(account_state))
         .merge(staff_import::routes(staff_import_state))
         .merge(student_import::routes(student_import_state))
         .merge(photo_import::routes(photo_import_state))
