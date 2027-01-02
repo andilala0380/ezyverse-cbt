@@ -13,6 +13,7 @@ mod subscriber;
 mod tickets;
 mod token_attempts;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use application::ports::identity::RevocationCache;
@@ -174,6 +175,14 @@ pub struct DragonflyLoginCounter {
     client: Client,
 }
 
+/// Kunci per `MGET`, agar satu perintah tidak melewati batas waktunya (Q-035).
+const READ_CHUNK: usize = 1000;
+
+/// Hitungan kegagalan yang mengunci.
+fn is_lock(failures: Option<i64>) -> bool {
+    failures.is_some_and(|n| n >= i64::from(LOGIN_MAX_FAILURES))
+}
+
 impl DragonflyLoginCounter {
     pub fn new(client: Client) -> Self {
         Self { client }
@@ -193,7 +202,7 @@ impl DragonflyLoginCounter {
             .with_options(&fail_fast())
             .get(Self::key(tenant, username))
             .await?;
-        Ok(failures.is_some_and(|n| n >= i64::from(LOGIN_MAX_FAILURES)))
+        Ok(is_lock(failures))
     }
 
     pub async fn record_failure(
@@ -217,6 +226,45 @@ impl DragonflyLoginCounter {
             .with_options(&fail_fast())
             .del(Self::key(tenant, username))
             .await?;
+        Ok(())
+    }
+
+    /// Username yang terkunci di antara `usernames`.
+    pub async fn locked(
+        &self,
+        tenant: TenantId,
+        usernames: &[String],
+    ) -> Result<HashSet<String>, DragonflyError> {
+        let client = self.client.with_options(&fail_fast());
+        let mut locked = HashSet::new();
+        for usernames in usernames.chunks(READ_CHUNK) {
+            let keys: Vec<_> = usernames
+                .iter()
+                .map(|username| Self::key(tenant, username))
+                .collect();
+            let failures: Vec<Option<i64>> = client.mget(keys).await?;
+            locked.extend(
+                usernames
+                    .iter()
+                    .zip(failures)
+                    .filter(|(_, failures)| is_lock(*failures))
+                    .map(|(username, _)| username.clone()),
+            );
+        }
+        Ok(locked)
+    }
+
+    /// Menghapus hitungan semua `usernames`, yang tidak boleh kosong.
+    pub async fn clear_all(
+        &self,
+        tenant: TenantId,
+        usernames: &[String],
+    ) -> Result<(), DragonflyError> {
+        let keys: Vec<_> = usernames
+            .iter()
+            .map(|username| Self::key(tenant, username))
+            .collect();
+        let _: i64 = self.client.with_options(&fail_fast()).del(keys).await?;
         Ok(())
     }
 }

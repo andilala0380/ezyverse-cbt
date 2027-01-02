@@ -1,6 +1,9 @@
 //! Rate limit login (BE §8.5, Q-038): Dragonfly lebih dulu; bila perintah Dragonfly gagal, jatuh
 //! ke tabel `login_attempts` di PostgreSQL (lebih lambat tetapi tetap menegakkan).
 
+use std::collections::HashSet;
+
+use application::ports::accounts::LoginLocks;
 use application::ports::identity::{LoginRateLimiter, PortError};
 use domain::tenant::TenantId;
 
@@ -55,5 +58,27 @@ impl LoginRateLimiter for LoginLimiter {
                 self.postgres.clear(tenant, username).await
             }
         }
+    }
+}
+
+impl LoginLocks for LoginLimiter {
+    async fn locked(
+        &self,
+        tenant: TenantId,
+        usernames: &[String],
+    ) -> Result<HashSet<String>, PortError> {
+        match self.dragonfly.locked(tenant, usernames).await {
+            Ok(locked) => Ok(locked),
+            Err(error) => {
+                fallback(&error);
+                self.postgres.locked(tenant, usernames).await
+            }
+        }
+    }
+
+    async fn all_locked(&self, tenant: TenantId) -> Result<HashSet<String>, PortError> {
+        // Kunci Dragonfly hanya dapat dicari per username, jadi semua username tenant diperiksa.
+        let usernames = self.postgres.usernames(tenant).await?;
+        self.locked(tenant, &usernames).await
     }
 }

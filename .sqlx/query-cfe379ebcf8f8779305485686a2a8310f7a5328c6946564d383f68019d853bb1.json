@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id,\n                      (SELECT s.class_id FROM students s\n                        WHERE s.tenant_id = u.tenant_id AND s.user_id = u.id) AS \"class_id?\"\n                 FROM users u\n                WHERE u.tenant_id = $1 AND u.id = ANY($2)\n                  AND NOT EXISTS (SELECT 1 FROM students s\n                                   WHERE s.tenant_id = u.tenant_id AND s.user_id = u.id\n                                     AND s.deleted_at IS NOT NULL)\n                  AND NOT EXISTS (SELECT 1 FROM staff_profiles sp\n                                   WHERE sp.tenant_id = u.tenant_id AND sp.user_id = u.id\n                                     AND sp.deleted_at IS NOT NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "class_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "cfe379ebcf8f8779305485686a2a8310f7a5328c6946564d383f68019d853bb1"
+}

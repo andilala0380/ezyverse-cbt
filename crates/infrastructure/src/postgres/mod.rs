@@ -2,6 +2,7 @@
 //! (`.sqlx/`). Tipe pool tidak diekspos ke `api` atau `application` (BE §5.4).
 
 pub mod access;
+pub mod accounts;
 mod answers;
 pub mod audit;
 pub mod authz;
@@ -42,6 +43,7 @@ use std::str::FromStr;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
+pub use accounts::PgAccounts;
 pub use audit::{PgAuditLog, PgPlatformAuditLog};
 pub use authz::{PgAuthzEpochs, PgPolicyModeStore};
 pub use auto_submit::PgExpiredExams;

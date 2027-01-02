@@ -373,6 +373,7 @@ impl StudentStore for PgStudents {
                   AND ($3::uuid IS NULL OR s.class_id = $3)
                   AND ($4::uuid IS NULL OR s.session_slot_id = $4)
                   AND ($5::uuid IS NULL OR s.room_id = $5)
+                  AND ($11::text[] IS NULL OR u.username = ANY($11))
                   AND ($6::smallint IS NULL
                        OR (c.grade_level, c.class_code COLLATE "C", s.name COLLATE natural_sort, s.id)
                           > ($6, $7::text COLLATE "C", $8::text COLLATE natural_sort, $9::uuid))
@@ -388,6 +389,7 @@ impl StudentStore for PgStudents {
             after.map(|key| key.name.as_str()),
             after.map(|key| key.id.as_uuid()),
             i64::from(query.fetch),
+            query.usernames.as_deref(),
         )
         .fetch_all(tx.conn())
         .await

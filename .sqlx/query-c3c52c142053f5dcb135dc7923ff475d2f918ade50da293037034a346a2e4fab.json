@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, sp.name AS \"name?\", u.role, u.status, u.is_primary,\n                      u.created_at, u.updated_at\n                 FROM users u\n                 CROSS JOIN LATERAL (\n                     SELECT (SELECT p.name FROM staff_profiles p\n                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id) AS name,\n                            (SELECT p.deleted_at FROM staff_profiles p\n                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id) AS deleted_at\n                 ) sp\n                WHERE u.tenant_id = $1 AND u.role <> $2 AND sp.deleted_at IS NULL\n                  AND ($3::text IS NULL OR sp.name ILIKE $3 OR u.username ILIKE $3)\n                  AND ($4::text IS NULL OR u.role = $4)\n                  AND ($5::bool IS NULL OR (u.status = 'active') = $5)\n                  AND ($6::text IS NULL\n                       OR (sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,\n                           u.username COLLATE \"C\")\n                          > ($7::text IS NULL, COALESCE($7, '') COLLATE natural_sort,\n                             $6 COLLATE \"C\"))\n                ORDER BY sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,\n                         u.username COLLATE \"C\"\n                LIMIT $8",
+  "query": "SELECT u.id, u.username, sp.name AS \"name?\", u.role, u.status, u.is_primary,\n                      u.created_at, u.updated_at\n                 FROM users u\n                 CROSS JOIN LATERAL (\n                     SELECT (SELECT p.name FROM staff_profiles p\n                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id) AS name,\n                            (SELECT p.deleted_at FROM staff_profiles p\n                              WHERE p.tenant_id = u.tenant_id AND p.user_id = u.id) AS deleted_at\n                 ) sp\n                WHERE u.tenant_id = $1 AND u.role <> $2 AND sp.deleted_at IS NULL\n                  AND ($3::text IS NULL OR sp.name ILIKE $3 OR u.username ILIKE $3)\n                  AND ($4::text IS NULL OR u.role = $4)\n                  AND ($5::bool IS NULL OR (u.status = 'active') = $5)\n                  AND ($9::text[] IS NULL OR u.username = ANY($9))\n                  AND ($6::text IS NULL\n                       OR (sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,\n                           u.username COLLATE \"C\")\n                          > ($7::text IS NULL, COALESCE($7, '') COLLATE natural_sort,\n                             $6 COLLATE \"C\"))\n                ORDER BY sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,\n                         u.username COLLATE \"C\"\n                LIMIT $8",
   "describe": {
     "columns": [
       {
@@ -96,7 +96,8 @@
         "Bool",
         "Text",
         "Text",
-        "Int8"
+        "Int8",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -110,5 +111,5 @@
       false
     ]
   },
-  "hash": "334545ce357fabd73324b7bd2eebaa4663ca56d632eee614dd424fec6f4a2842"
+  "hash": "c3c52c142053f5dcb135dc7923ff475d2f918ade50da293037034a346a2e4fab"
 }

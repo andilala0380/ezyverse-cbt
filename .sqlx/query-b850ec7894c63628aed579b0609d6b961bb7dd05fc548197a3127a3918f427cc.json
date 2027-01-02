@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.is_primary\n             FROM users u\n            WHERE u.tenant_id = $1 AND u.id = $2 AND u.role <> $3\n              AND NOT EXISTS (SELECT 1 FROM staff_profiles sp\n                               WHERE sp.tenant_id = u.tenant_id AND sp.user_id = u.id\n                                 AND sp.deleted_at IS NOT NULL)\n              FOR UPDATE OF u",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_primary",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "is_primary"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b850ec7894c63628aed579b0609d6b961bb7dd05fc548197a3127a3918f427cc"
+}
