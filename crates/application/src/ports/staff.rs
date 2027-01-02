@@ -58,6 +58,8 @@ pub struct StaffQuery {
     pub search: Option<String>,
     pub role: Option<UserRole>,
     pub active: Option<bool>,
+    /// Hanya akun dengan username ini; `None` = semua.
+    pub usernames: Option<Vec<String>>,
     pub after: Option<StaffKey>,
     /// Jumlah baris yang diambil (limit + 1).
     pub fetch: u32,

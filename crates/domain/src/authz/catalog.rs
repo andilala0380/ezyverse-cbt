@@ -67,6 +67,7 @@ pub mod perm {
     pub const ACCESS_MANAGE: &PermissionDef = &p("access:manage", Locked, TENANT, ON_TENANT);
     pub const USERS_VIEW: &PermissionDef = &p("users:view", Normal, TENANT, ON_TENANT);
     pub const USERS_MANAGE: &PermissionDef = &p("users:manage", Sensitive, TENANT, ON_TENANT);
+    pub const ACCOUNTS_UNLOCK: &PermissionDef = &p("accounts:unlock", Normal, TENANT, ON_USER);
     pub const MASTER_VIEW: &PermissionDef = &p("master:view", Normal, TENANT, ON_TENANT);
     pub const MASTER_MANAGE: &PermissionDef = &p("master:manage", Normal, TENANT, ON_TENANT);
     /// Sumber dayanya tenant, karena yang dibuat belum ada (Q-117); dipakai juga untuk upload media.
@@ -152,7 +153,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     // Data master, akun, dan kredensial siswa.
     p("master:view", Normal, TENANT, ON_TENANT),
     p("master:manage", Normal, TENANT, ON_TENANT),
-    p("accounts:unlock", Normal, TENANT, ON_USER),
+    *perm::ACCOUNTS_UNLOCK,
     *perm::USERS_VIEW,
     p("credentials:reset", Sensitive, TENANT_CLASS, ON_USER),
     p("credentials:decrypt", Locked, TENANT_CLASS, ON_USER),

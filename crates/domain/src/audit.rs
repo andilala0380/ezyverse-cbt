@@ -57,6 +57,8 @@ text_enum!(AuditError;
         UserCreate => "user:create",
         UserUpdate => "user:update",
         UserDelete => "user:delete",
+        // Buka kunci login siswa atau staf (AUTH-02, Q-181).
+        UserUnlock => "user:unlock",
     }
 );
 
