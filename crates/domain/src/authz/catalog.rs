@@ -70,6 +70,8 @@ pub mod perm {
     pub const ACCOUNTS_UNLOCK: &PermissionDef = &p("accounts:unlock", Normal, TENANT, ON_USER);
     pub const CREDENTIALS_RESET: &PermissionDef =
         &p("credentials:reset", Sensitive, TENANT_CLASS, ON_USER);
+    pub const CREDENTIALS_DECRYPT: &PermissionDef =
+        &p("credentials:decrypt", Locked, TENANT_CLASS, ON_USER);
     pub const MASTER_VIEW: &PermissionDef = &p("master:view", Normal, TENANT, ON_TENANT);
     pub const MASTER_MANAGE: &PermissionDef = &p("master:manage", Normal, TENANT, ON_TENANT);
     /// Sumber dayanya tenant, karena yang dibuat belum ada (Q-117); dipakai juga untuk upload media.
@@ -158,7 +160,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     *perm::ACCOUNTS_UNLOCK,
     *perm::USERS_VIEW,
     *perm::CREDENTIALS_RESET,
-    p("credentials:decrypt", Locked, TENANT_CLASS, ON_USER),
+    *perm::CREDENTIALS_DECRYPT,
     // Pengaturan sekolah, pengguna, kontrol akses, audit.
     *perm::USERS_MANAGE,
     *perm::SETTINGS_VIEW,

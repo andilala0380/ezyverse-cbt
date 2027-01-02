@@ -1,7 +1,10 @@
 //! Password Kartu Login baru untuk satu atau banyak siswa (PRD AUTH-10, 9; Q-182) dengan
 //! `credentials:reset`. Password lama langsung ditolak dan sesi siswa dicabut, kecuali siswa yang
 //! sedang ujian. Password barunya tidak pernah keluar dari sini selain sebagai hash dan ciphertext;
-//! membacanya butuh `credentials:decrypt` (Q-114). Kunci login tidak dibuka (Q-181).
+//! membacanya lewat [`reveal`] dengan `credentials:decrypt` (Q-114). Kunci login tidak dibuka
+//! (Q-181).
+
+pub mod reveal;
 
 use domain::audit::{Actor, AuditAction};
 use domain::authz::catalog::perm;
@@ -12,7 +15,7 @@ use uuid::Uuid;
 
 use crate::master::selected_ids;
 use crate::ports::audit::AuditEntry;
-use crate::ports::authz::{Authorizer, Principal, Resource, Target, UserRef};
+use crate::ports::authz::{Action, Authorizer, Principal, Resource, Target, UserRef};
 use crate::ports::job_runs::IdempotentRequest;
 use crate::ports::proctoring::KickedSessions;
 use crate::ports::student_credentials::{
@@ -55,10 +58,7 @@ where
         key: Uuid,
         student_ids: &[String],
     ) -> Result<ResetDone, AppError> {
-        let ids: Vec<_> = selected_ids("student_ids", student_ids)?
-            .into_iter()
-            .map(StudentId::from_uuid)
-            .collect();
+        let ids = selected_students(student_ids)?;
         let request = IdempotentRequest {
             key,
             user: who.user,
@@ -73,14 +73,10 @@ where
                 skipped.push((id, ResetSkip::NotFound));
                 continue;
             };
-            match self.authorize(who, holder).await {
-                Ok(()) => allowed.push(id),
-                // Alasan lain (tenant ditangguhkan) berlaku untuk seluruh permintaan.
-                Err(AppError::Forbidden {
-                    reason: DenyReason::Forbidden,
-                    ..
-                }) => skipped.push((id, ResetSkip::Forbidden)),
-                Err(err) => return Err(err),
+            if permitted(&self.authorizer, who, perm::CREDENTIALS_RESET, holder).await? {
+                allowed.push(id);
+            } else {
+                skipped.push((id, ResetSkip::Forbidden));
             }
         }
         // Sebelum membuat password: hash argon2id mahal, dan kiriman ulang tidak memakainya.
@@ -118,19 +114,36 @@ where
             }),
         }
     }
+}
 
-    async fn authorize(&self, who: &Principal, holder: &CardHolder) -> Result<(), AppError> {
-        let resource = Resource {
-            tenant: who.tenant,
-            target: Target::User(UserRef {
-                id: holder.user,
-                class_id: Some(holder.class.as_uuid()),
-                exam: None,
-            }),
-        };
-        self.authorizer
-            .authorize(who, perm::CREDENTIALS_RESET, &resource)
-            .await
+fn selected_students(student_ids: &[String]) -> Result<Vec<StudentId>, AppError> {
+    let ids = selected_ids("student_ids", student_ids)?;
+    Ok(ids.into_iter().map(StudentId::from_uuid).collect())
+}
+
+/// Apakah pelaku berhak atas kartu `holder`. Alasan penolakan selain `forbidden` (tenant
+/// ditangguhkan) berlaku untuk seluruh permintaan, sehingga menjadi galat.
+async fn permitted(
+    authorizer: &impl Authorizer,
+    who: &Principal,
+    action: Action,
+    holder: &CardHolder,
+) -> Result<bool, AppError> {
+    let resource = Resource {
+        tenant: who.tenant,
+        target: Target::User(UserRef {
+            id: holder.user,
+            class_id: Some(holder.class.as_uuid()),
+            exam: None,
+        }),
+    };
+    match authorizer.authorize(who, action, &resource).await {
+        Ok(()) => Ok(true),
+        Err(AppError::Forbidden {
+            reason: DenyReason::Forbidden,
+            ..
+        }) => Ok(false),
+        Err(err) => Err(err),
     }
 }
 

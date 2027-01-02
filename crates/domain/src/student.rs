@@ -89,8 +89,9 @@ impl StudentUsername {
     }
 }
 
-/// Password Kartu Login dalam bentuk teks, hanya hidup di memori sejak diterima atau dibuat sampai
-/// di-hash dan dienkripsi (AUTH-10). `Debug` tidak menampilkan isinya.
+/// Password Kartu Login dalam bentuk teks, hanya hidup di memori: sejak diterima atau dibuat sampai
+/// di-hash dan dienkripsi (AUTH-10), atau sejak dibuka sampai dikirim untuk dicetak (ADM-01).
+/// `Debug` tidak menampilkan isinya.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CardPassword(String);
 
@@ -118,6 +119,12 @@ impl CardPassword {
         }
     }
 
+    /// Password yang dibuka kembali dari penyimpanan. Panjangnya tidak diperiksa: password yang
+    /// sudah tersimpan tetap harus bisa dicetak walau aturannya berubah.
+    pub fn stored(password: String) -> Self {
+        Self(password)
+    }
+
     /// Password dari `pick(n)` yang mengembalikan indeks acak `0..n` untuk setiap huruf; sumber
     /// acaknya milik adapter.
     pub fn generate(mut pick: impl FnMut(usize) -> usize) -> Self {
@@ -131,7 +138,7 @@ impl CardPassword {
         Self(password)
     }
 
-    /// Isi password, hanya untuk hash dan enkripsi.
+    /// Isi password, hanya untuk hash, enkripsi, dan jawaban bagi pemegang `credentials:decrypt`.
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -140,6 +147,14 @@ impl CardPassword {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_tersimpan_diterima_apa_adanya_dan_tidak_tampil_di_debug() {
+        let short = CardPassword::stored("abc".to_owned());
+        assert!(CardPassword::parse("abc").is_err());
+        assert_eq!(short.expose(), "abc");
+        assert!(!format!("{short:?}").contains("abc"));
+    }
 
     #[test]
     fn nisn_tepat_sepuluh_digit() {
