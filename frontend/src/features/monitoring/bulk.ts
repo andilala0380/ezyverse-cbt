@@ -31,19 +31,6 @@ export function answeredPercent({ answered, question_count: total }: Participant
   return total > 0 ? Math.min(100, Math.floor((answered / total) * 100)) : 0;
 }
 
-/** ID terbanyak per permintaan (Q-170). */
-export const BATCH_MAX = 200;
-
-export type Batch = { ids: string[]; key: string };
-
-/** Kunci dibuat sekali per potongan, sehingga kiriman ulangnya tidak menindak dua kali. */
-export function batches(ids: readonly string[]): Batch[] {
-  return Array.from({ length: Math.ceil(ids.length / BATCH_MAX) }, (_, n) => ({
-    ids: ids.slice(n * BATCH_MAX, (n + 1) * BATCH_MAX),
-    key: crypto.randomUUID(),
-  }));
-}
-
 export type Named = { id: string; label: string; message: string };
 
 /** Yang dilewati, dengan nama siswanya. */

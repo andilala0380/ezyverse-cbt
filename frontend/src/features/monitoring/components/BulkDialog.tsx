@@ -1,12 +1,11 @@
 // Dialog *Buka Semua Blokir* dan *Paksa Kumpul* massal (PRD PRC-05, PRC-07; Q-170; FE §17): memilih
 // siswa, konfirmasi kedua, lalu hasil beserta nama dan alasan yang dilewati. Daftarnya mengikuti
 // event: siswa yang statusnya berubah hilang dari daftar dan tidak ikut dikirim.
-import { useMutation } from "@tanstack/react-query";
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { errorMessage } from "@/shared/lib/api-client";
-import { BulkResultView } from "@/shared/ui/bulk-action-dialog";
+import { useBatches } from "@/shared/lib/use-batches";
+import { BatchProgressView, BulkResultView } from "@/shared/ui/bulk-action-dialog";
 import { SelectAllButton, useSelection } from "@/shared/ui/bulk-select";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
@@ -21,16 +20,8 @@ import {
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
-import { forceSubmitAll, unblockAll, type Outcome, type Participant } from "../api";
-import {
-  answeredPercent,
-  batches,
-  candidates,
-  named,
-  search,
-  type Batch,
-  type BulkAction,
-} from "../bulk";
+import { forceSubmitAll, unblockAll, type Participant } from "../api";
+import { answeredPercent, candidates, named, search, type BulkAction } from "../bulk";
 
 const SEND = { unblock: unblockAll, force_submit: forceSubmitAll };
 const SURE_ID = "bulk-sure";
@@ -94,31 +85,9 @@ export default function BulkDialog({
   const chosen = rows.filter((row) => selected.has(row.participant_id));
   const [sure, setSure] = useState(false);
 
-  const queue = useRef<Batch[]>([]);
-  const outcome = useRef<Outcome>({ processed: [], skipped: [] });
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const send = useMutation({
-    // Dimulai lagi dari potongan yang gagal, dengan kunci yang sama.
-    mutationFn: async () => {
-      for (let batch = queue.current[0]; batch; batch = queue.current[0]) {
-        const { processed, skipped } = await SEND[action](exam, batch.ids, batch.key);
-        outcome.current = {
-          processed: [...outcome.current.processed, ...processed],
-          skipped: [...outcome.current.skipped, ...skipped],
-        };
-        queue.current.shift();
-        const sent = batch.ids.length;
-        setProgress(({ done, total }) => ({ done: done + sent, total }));
-      }
-      return outcome.current;
-    },
-    onSettled: onChanged,
-  });
-  const start = () => {
-    queue.current = batches(chosen.map((row) => row.participant_id));
-    setProgress({ done: 0, total: chosen.length });
-    send.mutate();
-  };
+  const send = useBatches((batch) => SEND[action](exam, batch.ids, batch.key), onChanged);
+  const processed = send.results?.flatMap((result) => result.processed) ?? [];
+  const skipped = send.results?.flatMap((result) => result.skipped) ?? [];
 
   // Pilihan yang berubah harus diyakini lagi.
   const choose = useCallback(
@@ -131,23 +100,19 @@ export default function BulkDialog({
   const toggle = useCallback((id: string, on: boolean) => choose([id], on), [choose]);
 
   const title = t(`monitoring.bulk.${action}.title`);
-  const body = send.data ? (
+  const body = send.results ? (
     <BulkResultView
       title={title}
       summary={[
-        t(`monitoring.bulk.${action}.done`, { total: send.data.processed.length }),
-        send.data.skipped.length > 0
-          ? t("monitoring.bulk.skipped", { total: send.data.skipped.length })
-          : "",
+        t(`monitoring.bulk.${action}.done`, { total: processed.length }),
+        skipped.length > 0 ? t("monitoring.bulk.skipped", { total: skipped.length }) : "",
       ]
         .join(" ")
         .trim()}
-      skipped={named(send.data.skipped, participants, (reason) =>
-        t(`monitoring.bulk.reason.${reason}`),
-      )}
+      skipped={named(skipped, participants, (reason) => t(`monitoring.bulk.reason.${reason}`))}
       onClose={onClose}
     />
-  ) : send.isIdle ? (
+  ) : !send.started ? (
     <>
       <DialogHeader>
         <DialogTitle className="pr-6">{title}</DialogTitle>
@@ -215,40 +180,26 @@ export default function BulkDialog({
         <Button
           variant={action === "force_submit" ? "destructive" : "default"}
           disabled={!sure || chosen.length === 0}
-          onClick={start}
+          onClick={() => send.start(chosen.map((row) => row.participant_id))}
         >
           {t(`monitoring.actions.${action}`)}
         </Button>
       </DialogFooter>
     </>
   ) : (
-    <>
-      <DialogHeader>
-        <DialogTitle className="pr-6">{title}</DialogTitle>
-        <DialogDescription>
-          {send.isPending
-            ? t("common.bulk.progress", progress)
-            : t("monitoring.bulk.interrupted", progress)}
-        </DialogDescription>
-      </DialogHeader>
-      {send.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(send.error)}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose} disabled={send.isPending}>
-          {t("common.actions.close")}
-        </Button>
-        {send.isPending ? null : (
-          <Button onClick={() => send.mutate()}>{t("common.actions.retry")}</Button>
-        )}
-      </DialogFooter>
-    </>
+    <BatchProgressView
+      title={title}
+      progress={send.progress}
+      pending={send.pending}
+      interrupted={t("monitoring.bulk.interrupted", send.progress)}
+      error={send.error}
+      onRetry={send.resume}
+      onClose={onClose}
+    />
   );
 
   return (
-    <Dialog open onOpenChange={(next) => !next && !send.isPending && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && !send.pending && onClose()}>
       <DialogContent role="alertdialog" className="sm:max-w-lg">
         {body}
       </DialogContent>
