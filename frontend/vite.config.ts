@@ -52,6 +52,20 @@ function examChunkGuard(): Plugin {
 }
 
 /**
+ * Node menutup koneksi yang menganggur 6 detik (bawaan). WebKit Playwright di Windows gagal mengirim
+ * `POST` yang berangkat tepat saat itu, sehingga tes E2E kadang gagal. Hanya server dev.
+ */
+function devKeepAlive(): Plugin {
+  return {
+    name: "ezcbt-dev-keep-alive",
+    apply: "serve",
+    configureServer({ httpServer }) {
+      if (httpServer && "keepAliveTimeout" in httpServer) httpServer.keepAliveTimeout = 65_000;
+    },
+  };
+}
+
+/**
  * Server dev (`pnpm dev`, `pnpm e2e`): `/api` dan `/ws` diteruskan ke ezcbt-api (`make dev-api`)
  * dengan header `Host` tenant seed dev, karena tenant dikenali dari host (BE §5.2).
  */
@@ -74,6 +88,7 @@ export default defineConfig({
   },
   plugins: [
     examChunkGuard(),
+    devKeepAlive(),
     react(),
     tailwindcss(),
     VitePWA({
