@@ -1,6 +1,7 @@
 //! Port identitas dan sesi (BE §5.7, §8). Implementasi di `infrastructure`.
 
 use std::error::Error as StdError;
+use std::fmt;
 use std::future::Future;
 use std::net::IpAddr;
 use std::time::Duration;
@@ -35,11 +36,28 @@ pub struct Account {
     pub status: UserStatus,
 }
 
+/// Hash password yang tersimpan, untuk mengenali password yang diganti setelah dicocokkan. `Debug`
+/// tidak menampilkan isinya.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PasswordStamp(String);
+
+impl PasswordStamp {
+    pub fn new(stored_hash: impl Into<String>) -> Self {
+        Self(stored_hash.into())
+    }
+}
+
+impl fmt::Debug for PasswordStamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PasswordStamp(..)")
+    }
+}
+
 /// Hasil [`IdentityProvider::verify`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verified {
-    /// Password cocok, apa pun status akunnya.
-    Account(Account),
+    /// Password cocok dengan hash itu, apa pun status akunnya.
+    Account(Account, PasswordStamp),
     /// Username ada, password tidak cocok (dicatat di `login_logs`, Q-054).
     WrongPassword(UserId),
     /// Username tidak ada atau akun tanpa password.
@@ -151,6 +169,8 @@ pub enum SessionUpdate {
 /// ADR-0021).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoginDevices {
+    /// Password yang berlaku saat ini. Berbeda dari yang dicocokkan → diganti di tengah login.
+    pub password: Option<PasswordStamp>,
     /// Perangkat sesi terakhir, juga bila siswa sudah keluar akun. `None` bila belum ada sesi
     /// berperangkat atau staf sudah melepasnya (*Keluarkan sesi lama*).
     pub last: Option<LastDevice>,

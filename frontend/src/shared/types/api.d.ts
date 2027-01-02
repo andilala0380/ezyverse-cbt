@@ -975,6 +975,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/students/credentials/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mengganti password Kartu Login siswa dengan password acak (AUTH-10). */
+        post: operations["reset_student_credentials"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/students/import": {
         parameters: {
             query?: never;
@@ -3063,6 +3080,24 @@ export interface components {
              */
             minutes?: number;
         };
+        /** @description Siswa yang dipilih. */
+        ResetStudentCredentialsRequest: {
+            /**
+             * @description 1–200 ID siswa; ID ganda dihitung sekali.
+             * @default []
+             */
+            student_ids?: string[];
+        };
+        /** @description Semuanya urut ID. */
+        ResetStudentCredentialsResponse: {
+            processed: string[];
+            /**
+             * @description Bagian dari `processed` yang tidak dikeluarkan karena sedang mengerjakan ujian. Password
+             *     barunya berlaku pada login berikutnya.
+             */
+            sessions_kept: string[];
+            skipped: components["schemas"]["SkippedStudent"][];
+        };
         /** @description Satu soal seperti di paper peserta, ditambah jawaban dan hasilnya. */
         ReviewedQuestionResponse: components["schemas"]["PaperQuestionResponse"] & {
             /** @description Persis seperti dikirim siswa; `null` bila belum dijawab atau dikosongkan. */
@@ -3355,6 +3390,12 @@ export interface components {
             /** @description ID peserta. */
             id: string;
             /** @description `finished` (sudah `selesai`). */
+            reason: string;
+        };
+        SkippedStudent: {
+            /** @description ID siswa. */
+            id: string;
+            /** @description `not_found` atau `forbidden` (misalnya kelasnya di luar cakupan peran pelaku). */
             reason: string;
         };
         /** @description Satu sesi atau ruang ujian. */
@@ -6731,6 +6772,42 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `master:manage`, `validation_failed` (`required`, `invalid`, `taken` untuk `username`; `invalid`, `taken` untuk `nisn`; `required`, `invalid` untuk `name` dan `class_id`; `invalid` untuk `religion`, `session_slot_id`, `room_id`, `password`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reset_student_credentials: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan isi yang sama dalam 24 jam mengembalikan hasil pertama tanpa mengganti password lagi. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetStudentCredentialsRequest"];
+            };
+        };
+        responses: {
+            /** @description Password lama siswa di `processed` langsung ditolak dan sesinya dicabut, kecuali yang tercantum di `sessions_kept`. Password barunya tidak ada di jawaban; melihatnya butuh `credentials:decrypt`. Siswa di `skipped` tidak berubah dan tidak membatalkan yang lain. Kunci login karena salah password (AUTH-02) tidak dibuka. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetStudentCredentialsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `credentials:reset`; `tenant_suspended`; `validation_failed` (`student_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
             default: {
                 headers: {
                     [name: string]: unknown;

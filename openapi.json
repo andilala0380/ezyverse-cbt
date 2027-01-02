@@ -4204,6 +4204,63 @@
         ]
       }
     },
+    "/api/v1/admin/students/credentials/reset": {
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Mengganti password Kartu Login siswa dengan password acak (AUTH-10).",
+        "operationId": "reset_student_credentials",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID dari klien, mis. `0193a000-0000-7000-8000-000000000001`. Kunci dan isi yang sama dalam 24 jam mengembalikan hasil pertama tanpa mengganti password lagi.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetStudentCredentialsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Password lama siswa di `processed` langsung ditolak dan sesinya dicabut, kecuali yang tercantum di `sessions_kept`. Password barunya tidak ada di jawaban; melihatnya butuh `credentials:decrypt`. Siswa di `skipped` tidak berubah dan tidak membatalkan yang lain. Kunci login karena salah password (AUTH-02) tidak dibuka.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetStudentCredentialsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `credentials:reset`; `tenant_suspended`; `validation_failed` (`student_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/students/import": {
       "post": {
         "tags": [
@@ -9800,6 +9857,52 @@
           }
         }
       },
+      "ResetStudentCredentialsRequest": {
+        "type": "object",
+        "description": "Siswa yang dipilih.",
+        "properties": {
+          "student_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1–200 ID siswa; ID ganda dihitung sekali.",
+            "default": [],
+            "maxItems": 200,
+            "minItems": 1
+          }
+        }
+      },
+      "ResetStudentCredentialsResponse": {
+        "type": "object",
+        "description": "Semuanya urut ID.",
+        "required": [
+          "processed",
+          "skipped",
+          "sessions_kept"
+        ],
+        "properties": {
+          "processed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sessions_kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Bagian dari `processed` yang tidak dikeluarkan karena sedang mengerjakan ujian. Password\nbarunya berlaku pada login berikutnya."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedStudent"
+            }
+          }
+        }
+      },
       "ReviewedQuestionResponse": {
         "allOf": [
           {
@@ -10493,6 +10596,23 @@
           "reason": {
             "type": "string",
             "description": "`finished` (sudah `selesai`)."
+          }
+        }
+      },
+      "SkippedStudent": {
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID siswa."
+          },
+          "reason": {
+            "type": "string",
+            "description": "`not_found` atau `forbidden` (misalnya kelasnya di luar cakupan peran pelaku)."
           }
         }
       },

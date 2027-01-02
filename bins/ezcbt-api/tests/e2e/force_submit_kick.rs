@@ -22,7 +22,7 @@ impl Room {
         self.staff(0, &self.users.operator, to, None, None).await
     }
 
-    async fn paper(&self) -> Reply {
+    pub(crate) async fn paper(&self) -> Reply {
         let path = format!("{STUDENT_EXAMS}/{}/paper", self.exam);
         call(self.env(), Method::GET, &path, &self.student, None).await
     }

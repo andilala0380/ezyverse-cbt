@@ -34,6 +34,7 @@ use api::settings::{self, SettingsState};
 use api::staff::{self, StaffState};
 use api::staff_import::{self, StaffImportState};
 use api::student::{self, StudentExamState};
+use api::student_credentials::{self, StudentCredentialState};
 use api::student_import::{self, StudentImportState};
 use api::tenancy::TenancyState;
 use api::violation_report::{self, ViolationReportState};
@@ -67,6 +68,7 @@ use application::realtime::Realtime;
 use application::settings::ManageSettings;
 use application::staff::ManageStaff;
 use application::staff_import::StartStaffImport;
+use application::student_credentials::ResetCredentials;
 use application::student_exams::TakeExams;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -91,8 +93,9 @@ use infrastructure::postgres::{
     PgMonitoring, PgNotifications, PgParticipants, PgPassages, PgPlatformAuditLog,
     PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgProctoring,
     PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots,
-    PgSessionStore, PgSettings, PgStaff, PgStudentExams, PgStudents, PgSubjects, PgTenantDirectory,
-    PgTenantJobs, PgTenantProvisioner, PgTenantRegistry, PgViolationReport,
+    PgSessionStore, PgSettings, PgStaff, PgStudentCredentials, PgStudentExams, PgStudents,
+    PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
+    PgViolationReport,
 };
 use infrastructure::s3::S3Storage;
 use infrastructure::spreadsheet::{CalamineSheets, XlsxWriterSheets};
@@ -272,7 +275,7 @@ pub fn app(deps: Deps<'_>) -> App {
     let students = StudentState::new(
         ManageStudents::new(
             PgStudents::new(pool.clone()),
-            card_credentials,
+            card_credentials.clone(),
             student_sessions.clone(),
             login_limiter.clone(),
             Arc::clone(&authorizer),
@@ -293,6 +296,15 @@ pub fn app(deps: Deps<'_>) -> App {
     let account_state = AccountState::new(
         UnlockAccounts::new(
             PgAccounts::new(pool.clone(), login_counter),
+            Arc::clone(&authorizer),
+        ),
+        auth.authenticator(),
+    );
+    let student_credential_state = StudentCredentialState::new(
+        ResetCredentials::new(
+            PgStudentCredentials::new(pool.clone()),
+            card_credentials.clone(),
+            student_sessions.clone(),
             Arc::clone(&authorizer),
         ),
         auth.authenticator(),
@@ -508,6 +520,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(settings::routes(settings_state))
         .merge(staff::routes(staff_state))
         .merge(accounts::routes(account_state))
+        .merge(student_credentials::routes(student_credential_state))
         .merge(staff_import::routes(staff_import_state))
         .merge(student_import::routes(student_import_state))
         .merge(photo_import::routes(photo_import_state))

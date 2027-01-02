@@ -3,7 +3,7 @@
 //! transaksi login yang sudah mengunci baris pengguna.
 
 use application::ports::identity::{
-    LastDevice, LoginDevices, LoginExam, LoginStudent, NewDeviceRequest, PortError,
+    LastDevice, LoginDevices, LoginExam, LoginStudent, NewDeviceRequest, PasswordStamp, PortError,
 };
 use domain::device::{DeviceRequest, DeviceRequestId, DeviceRequestStatus};
 use domain::exam::ExamId;
@@ -19,10 +19,11 @@ fn port(err: impl std::error::Error + Send + Sync + 'static) -> PortError {
     PortError::new(err)
 }
 
-/// Keadaan perangkat `user` yang login dari `device`.
+/// Keadaan perangkat `user` yang login dari `device`; `password` dibaca bersama kunci barisnya.
 pub(super) async fn login_devices(
     tx: &mut TenantTx<'_>,
     user: UserId,
+    password: Option<PasswordStamp>,
     device: Option<&str>,
 ) -> Result<LoginDevices, PortError> {
     let last = sqlx::query!(
@@ -56,6 +57,7 @@ pub(super) async fn login_devices(
     .map_err(port)?;
     let Some(row) = student else {
         return Ok(LoginDevices {
+            password,
             last,
             student: None,
         });
@@ -66,6 +68,7 @@ pub(super) async fn login_devices(
         exam.request = latest_request(tx, exam.id, student, device).await?;
     }
     Ok(LoginDevices {
+        password,
         last,
         student: Some(LoginStudent {
             id: student,

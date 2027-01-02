@@ -108,7 +108,7 @@ impl Room {
         self.staff(0, &self.users.operator, to, None, None).await
     }
 
-    async fn student_id(&self) -> String {
+    pub(crate) async fn student_id(&self) -> String {
         self.rows("SELECT id::text FROM students").await.remove(0)
     }
 
