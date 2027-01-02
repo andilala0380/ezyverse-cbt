@@ -50,7 +50,7 @@ export function ResetPasswordDialog({
         ) : null;
       }}
     >
-      {/* Dihapus saat Kartu Login bisa dicetak (F3-06.3). */}
+      {/* Dihapus saat Kartu Login bisa dicetak (F3-06.6). */}
       <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm">
         {t("students.reset_password.not_visible")}
       </p>
