@@ -337,6 +337,7 @@ mod tests {
                 "role_permissions",
                 "roles",
                 "rooms",
+                "school_profiles",
                 "session_active_roles",
                 "sessions",
                 "sod_constraints",
