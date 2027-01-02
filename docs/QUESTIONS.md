@@ -2050,7 +2050,7 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi sistem menolak `enforce` sebelum kebijakan itu menjalani `shadow` selama jangka tertentu. Lamanya perlu ditentukan pemilik produk.
 - Jawaban: (a) — pemilik produk, 2027-01-01.
 
-## Q-181 · OPEN · 2027-01-02
+## Q-181 · ANSWERED · 2027-01-02
 - Tugas: F3-11.1; memengaruhi F3-11.3 (tombol *Buka Kunci* dan tanda akun terkunci) dan F3-09 (kode audit baru)
 - Dokumen: PRD AUTH-02 ("buka kunci per akun, massal, dan untuk akun staf"), 9 (`POST /admin/users/unlock`, tanpa bentuk isi; kolom haknya kunci v1.x), 3.5 (ABAC-03); BE §8.5; katalog izin (`accounts:unlock`, dipegang Operator dan Admin Sekolah); Q-038 (aturan kunci), Q-142 (akun pemegang peran `is_locked` hanya diubah pemegang `access:manage`)
 - Pertanyaan: (1) Akun siapa yang boleh dibuka Operator: semua, atau selain Operator dan Admin Sekolah? (2) Dari mana staf tahu akun mana yang terkunci? (3) Apa bentuk permintaan, batas jumlah, dan hasil untuk akun yang dilewati?
@@ -2069,4 +2069,4 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) Seperti (a), tetapi pemegang `accounts:unlock` boleh membuka semua akun, termasuk Admin Sekolah. Sekolah dengan satu admin tidak perlu menunggu 15 menit, tetapi perlindungan akun admin bergantung pada Operator.
   - (c) Seperti (a), tanpa saringan `login_locked=true`. Lebih kecil, tetapi staf harus mencari akun yang terkunci satu per satu di setiap halaman daftar.
 - Catatan: di semua opsi, Admin Sekolah yang terkunci sendirian tetap menunggu 15 menit kecuali ada pemegang hak lain yang dapat masuk.
-- Jawaban: (diisi pemilik produk)
+- Jawaban: (a) — pemilik produk, 2027-01-02.
