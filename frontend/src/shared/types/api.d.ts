@@ -992,6 +992,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/students/credentials/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Membuka password Kartu Login siswa untuk dicetak (ADM-01). */
+        post: operations["reveal_student_credentials"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/students/import": {
         parameters: {
             query?: never;
@@ -3098,6 +3115,24 @@ export interface components {
             sessions_kept: string[];
             skipped: components["schemas"]["SkippedStudent"][];
         };
+        /** @description Siswa yang password kartunya dibuka. */
+        RevealStudentCredentialsRequest: {
+            /**
+             * @description 1–200 ID siswa; ID ganda dihitung sekali.
+             * @default []
+             */
+            student_ids?: string[];
+        };
+        /** @description Semuanya urut ID. */
+        RevealStudentCredentialsResponse: {
+            credentials: components["schemas"]["RevealedCredential"][];
+            skipped: components["schemas"]["SkippedStudent"][];
+        };
+        /** @description Password Kartu Login seorang siswa. */
+        RevealedCredential: {
+            password: string;
+            student_id: string;
+        };
         /** @description Satu soal seperti di paper peserta, ditambah jawaban dan hasilnya. */
         ReviewedQuestionResponse: components["schemas"]["PaperQuestionResponse"] & {
             /** @description Persis seperti dikirim siswa; `null` bila belum dijawab atau dikosongkan. */
@@ -3395,7 +3430,10 @@ export interface components {
         SkippedStudent: {
             /** @description ID siswa. */
             id: string;
-            /** @description `not_found` atau `forbidden` (misalnya kelasnya di luar cakupan peran pelaku). */
+            /**
+             * @description `not_found`, `forbidden` (misalnya kelasnya di luar cakupan peran pelaku), atau khusus
+             *     `reveal`: `unreadable` (data terenkripsinya rusak, siswa perlu password baru).
+             */
             reason: string;
         };
         /** @description Satu sesi atau ruang ujian. */
@@ -6808,6 +6846,41 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `credentials:reset`; `tenant_suspended`; `validation_failed` (`student_ids`, `Idempotency-Key`: `required` atau `invalid`); `idempotency_conflict` bila kunci sudah dipakai untuk isi lain. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reveal_student_credentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevealStudentCredentialsRequest"];
+            };
+        };
+        responses: {
+            /** @description Password siswa di `credentials`, dengan `Cache-Control: no-store`. Siswa di `skipped` tidak membatalkan yang lain. Setiap kelas yang passwordnya dibuka tercatat di audit log beserta jumlah siswanya, tanpa password. */
+            200: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealStudentCredentialsResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `credentials:decrypt` atau saat impersonasi; `tenant_suspended`; `validation_failed` (`student_ids`: `required` atau `invalid`). */
             default: {
                 headers: {
                     [name: string]: unknown;

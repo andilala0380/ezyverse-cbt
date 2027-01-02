@@ -525,6 +525,16 @@ async fn impersonasi_tercatat_hanya_peran_support_dan_tanpa_tulis() {
         .await;
     assert_eq!(export.status, StatusCode::FORBIDDEN, "{}", export.body);
     assert_eq!(export.body["details"]["permission"], "exports:create");
+    // Begitu juga membuka password Kartu Login (Q-183): seluruh permintaan, bukan per siswa.
+    let reveal = env
+        .send(tenant(
+            Method::POST,
+            "/api/v1/admin/students/credentials/reveal",
+            Some(json!({ "student_ids": [Uuid::now_v7().to_string()] })),
+        ))
+        .await;
+    assert_eq!(reveal.status, StatusCode::FORBIDDEN, "{}", reveal.body);
+    assert_eq!(reveal.body["details"]["permission"], "credentials:decrypt");
     let ticket = env
         .send(tenant(Method::POST, "/api/v1/ws/ticket", None))
         .await;

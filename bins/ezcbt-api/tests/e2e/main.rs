@@ -11,6 +11,7 @@ mod auth;
 mod authz;
 mod bootstrap;
 mod bulk_actions;
+mod card_reveal;
 mod classes;
 mod coded_master;
 mod device_decisions;

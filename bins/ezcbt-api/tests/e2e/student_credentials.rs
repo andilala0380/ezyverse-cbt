@@ -41,12 +41,12 @@ impl Room {
             .await
     }
 
-    async fn reset_password(&self, ids: &[&str]) -> Reply {
+    pub(crate) async fn reset_password(&self, ids: &[&str]) -> Reply {
         self.reset_as(0, &self.users.operator, &key(), ids).await
     }
 
     /// Password di ciphertext, yang terikat pada siswanya.
-    async fn card_password(&self, student: &str) -> String {
+    pub(crate) async fn card_password(&self, student: &str) -> String {
         let plain = dek(self.env(), A)
             .await
             .decrypt_field(&aad(A, student), &ciphertext(self.env(), student).await)
@@ -62,6 +62,60 @@ impl Room {
               WHERE u.username = 'siswa-perangkat'",
         )
         .await
+    }
+
+    /// Guru yang menjadi operator untuk satu kelas lain saja, beserta satu siswa kelas itu.
+    pub(crate) async fn other_class_operator(&self) -> (Login, String) {
+        self.exec(
+            "WITH kelas AS (
+                 INSERT INTO classes (tenant_id, id, class_code, grade_level)
+                 SELECT tenant_id, uuidv7(), 'X-2', 10 FROM users WHERE username = 'authz-guru'
+                 RETURNING tenant_id, id
+             ), akun AS (
+                 INSERT INTO users (tenant_id, id, username, password_hash, role)
+                 SELECT tenant_id, uuidv7(), 'siswa-x2', 'sintetis', 'siswa' FROM kelas
+                 RETURNING id
+             ), siswa AS (
+                 INSERT INTO students (tenant_id, id, user_id, name, class_id, card_password_enc)
+                 SELECT k.tenant_id, uuidv7(), a.id, 'Siswa X-2', k.id,
+                        decode(repeat('01', 40), 'hex')
+                   FROM kelas k, akun a
+             )
+             INSERT INTO user_role_assignments (tenant_id, id, user_id, role_id, scope_type,
+                                                class_id)
+             SELECT u.tenant_id, uuidv7(), u.id, r.id, 'class', k.id
+               FROM kelas k
+               JOIN users u ON u.tenant_id = k.tenant_id AND u.username = 'authz-guru'
+               JOIN roles r ON r.tenant_id = k.tenant_id AND r.key = 'operator'",
+        )
+        .await;
+        let inside = self
+            .rows("SELECT id::text FROM students WHERE name = 'Siswa X-2'")
+            .await
+            .remove(0);
+        let guru = login(self.env(), &self.users.guru.user, "authz-guru").await;
+        (guru, inside)
+    }
+
+    /// Siswa tenant B.
+    pub(crate) async fn foreign_student(&self) -> String {
+        let env = self.env();
+        let account = env.add_user(B, "siswa-b", PASSWORD, "active").await;
+        sqlx::query_scalar(
+            "WITH kelas AS (
+                 INSERT INTO classes (tenant_id, id, class_code, grade_level)
+                 VALUES ($1::uuid, uuidv7(), 'X-1', 10) RETURNING id
+             )
+             INSERT INTO students (tenant_id, id, user_id, name, class_id, card_password_enc)
+             SELECT $1::uuid, uuidv7(), $2::uuid, 'Siswa B', id, decode(repeat('01', 40), 'hex')
+               FROM kelas
+             RETURNING id::text",
+        )
+        .bind(B)
+        .bind(account)
+        .fetch_one(&mut env.superuser().await)
+        .await
+        .expect("siswa B")
     }
 
     async fn reset_audits(&self) -> Vec<String> {
@@ -287,35 +341,8 @@ async fn dragonfly_mati_membatalkan_semuanya() {
 #[tokio::test]
 async fn cakupan_kelas_dan_tenant_lain() {
     let room = room().await;
-    let env = room.env();
     let student = room.student_id().await;
-    // Guru menjadi operator untuk satu kelas lain saja.
-    room.exec(
-        "WITH kelas AS (
-             INSERT INTO classes (tenant_id, id, class_code, grade_level)
-             SELECT tenant_id, uuidv7(), 'X-2', 10 FROM users WHERE username = 'authz-guru'
-             RETURNING tenant_id, id
-         ), akun AS (
-             INSERT INTO users (tenant_id, id, username, password_hash, role)
-             SELECT tenant_id, uuidv7(), 'siswa-x2', 'sintetis', 'siswa' FROM kelas
-             RETURNING id
-         ), siswa AS (
-             INSERT INTO students (tenant_id, id, user_id, name, class_id, card_password_enc)
-             SELECT k.tenant_id, uuidv7(), a.id, 'Siswa X-2', k.id, decode(repeat('01', 40), 'hex')
-               FROM kelas k, akun a
-         )
-         INSERT INTO user_role_assignments (tenant_id, id, user_id, role_id, scope_type, class_id)
-         SELECT u.tenant_id, uuidv7(), u.id, r.id, 'class', k.id
-           FROM kelas k
-           JOIN users u ON u.tenant_id = k.tenant_id AND u.username = 'authz-guru'
-           JOIN roles r ON r.tenant_id = k.tenant_id AND r.key = 'operator'",
-    )
-    .await;
-    let inside = room
-        .rows("SELECT id::text FROM students WHERE name = 'Siswa X-2'")
-        .await
-        .remove(0);
-    let guru = login(env, &room.users.guru.user, "authz-guru").await;
+    let (guru, inside) = room.other_class_operator().await;
     let reply = room.reset_as(0, &guru, &key(), &[&student, &inside]).await;
     assert_eq!(
         done(&reply),
@@ -323,22 +350,7 @@ async fn cakupan_kelas_dan_tenant_lain() {
     );
 
     // Siswa tenant B tidak terlihat dari A dan tidak berubah.
-    let account = env.add_user(B, "siswa-b", PASSWORD, "active").await;
-    let foreign: String = sqlx::query_scalar(
-        "WITH kelas AS (
-             INSERT INTO classes (tenant_id, id, class_code, grade_level)
-             VALUES ($1::uuid, uuidv7(), 'X-1', 10) RETURNING id
-         )
-         INSERT INTO students (tenant_id, id, user_id, name, class_id, card_password_enc)
-         SELECT $1::uuid, uuidv7(), $2::uuid, 'Siswa B', id, decode(repeat('01', 40), 'hex')
-           FROM kelas
-         RETURNING id::text",
-    )
-    .bind(B)
-    .bind(account)
-    .fetch_one(&mut env.superuser().await)
-    .await
-    .expect("siswa B");
+    let foreign = room.foreign_student().await;
     let reply = room.reset_password(&[&foreign]).await;
     assert_eq!(
         done(&reply),

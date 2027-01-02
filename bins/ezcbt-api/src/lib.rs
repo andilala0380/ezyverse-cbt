@@ -69,6 +69,7 @@ use application::settings::ManageSettings;
 use application::staff::ManageStaff;
 use application::staff_import::StartStaffImport;
 use application::student_credentials::ResetCredentials;
+use application::student_credentials::reveal::RevealCardPasswords;
 use application::student_exams::TakeExams;
 use application::student_import::StartStudentImport;
 use application::tenancy::{GetTenantProfile, ResolveTenant};
@@ -307,6 +308,7 @@ pub fn app(deps: Deps<'_>) -> App {
             student_sessions.clone(),
             Arc::clone(&authorizer),
         ),
+        RevealCardPasswords::new(card_credentials.clone(), Arc::clone(&authorizer)),
         auth.authenticator(),
     );
     let staff_import_state = StaffImportState::new(

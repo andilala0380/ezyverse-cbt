@@ -4261,6 +4261,60 @@
         ]
       }
     },
+    "/api/v1/admin/students/credentials/reveal": {
+      "post": {
+        "tags": [
+          "master"
+        ],
+        "summary": "Membuka password Kartu Login siswa untuk dicetak (ADM-01).",
+        "operationId": "reveal_student_credentials",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevealStudentCredentialsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Password siswa di `credentials`, dengan `Cache-Control: no-store`. Siswa di `skipped` tidak membatalkan yang lain. Setiap kelas yang passwordnya dibuka tercatat di audit log beserta jumlah siswanya, tanpa password.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevealStudentCredentialsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `credentials:decrypt` atau saat impersonasi; `tenant_suspended`; `validation_failed` (`student_ids`: `required` atau `invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/students/import": {
       "post": {
         "tags": [
@@ -9903,6 +9957,60 @@
           }
         }
       },
+      "RevealStudentCredentialsRequest": {
+        "type": "object",
+        "description": "Siswa yang password kartunya dibuka.",
+        "properties": {
+          "student_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1–200 ID siswa; ID ganda dihitung sekali.",
+            "default": [],
+            "maxItems": 200,
+            "minItems": 1
+          }
+        }
+      },
+      "RevealStudentCredentialsResponse": {
+        "type": "object",
+        "description": "Semuanya urut ID.",
+        "required": [
+          "credentials",
+          "skipped"
+        ],
+        "properties": {
+          "credentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevealedCredential"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedStudent"
+            }
+          }
+        }
+      },
+      "RevealedCredential": {
+        "type": "object",
+        "description": "Password Kartu Login seorang siswa.",
+        "required": [
+          "student_id",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "student_id": {
+            "type": "string"
+          }
+        }
+      },
       "ReviewedQuestionResponse": {
         "allOf": [
           {
@@ -10612,7 +10720,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "`not_found` atau `forbidden` (misalnya kelasnya di luar cakupan peran pelaku)."
+            "description": "`not_found`, `forbidden` (misalnya kelasnya di luar cakupan peran pelaku), atau khusus\n`reveal`: `unreadable` (data terenkripsinya rusak, siswa perlu password baru)."
           }
         }
       },
