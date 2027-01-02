@@ -83,12 +83,19 @@ async fn progres_sampai_ke_pengawas_tanpa_menaikkan_seq() {
         assert_eq!(row[field], listed[field], "{field}");
     }
 
+    // Jawaban kedua yang tersimpan saat progres sedang dihitung sudah ikut terhitung, lalu pesertanya
+    // dikirim sekali lagi dengan angka yang sama.
+    let quiet = Duration::from_millis(3_500);
+    if let Some(again) = staff.recv_within(quiet).await {
+        assert_eq!(again.json()["data"]["participants"], json!([row]));
+    }
+
     // Versi lama tidak mengubah apa pun, jadi tidak dikirim.
     let stale = room
         .answer(&questions[0], 1, json!("Terlambat."), false)
         .await;
     assert_eq!(stale["applied"], false);
-    assert_eq!(staff.recv_within(Duration::from_millis(3_500)).await, None);
+    assert_eq!(staff.recv_within(quiet).await, None);
     // Mengosongkan jawaban mengurangi angkanya.
     room.answer(&questions[1], 2, Value::Null, false).await;
     let batch = staff.recv().await.json();
