@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE school_profiles\n                SET logo_asset_id = $2, signature_asset_id = $3, updated_at = now()\n              WHERE tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0cfa8602480f26e06c21e35bd75005827bb46360d174fd86bee9a82ba479a260"
+}

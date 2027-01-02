@@ -95,7 +95,6 @@ pub trait ObjectStorage: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewMediaAsset {
     pub id: MediaAssetId,
-    /// `media` untuk media soal, `photos` untuk foto siswa (Q-121).
     pub category: MediaCategory,
     pub format: MediaFormat,
     pub size_bytes: u64,

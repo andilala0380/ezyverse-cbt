@@ -21,6 +21,7 @@ use crate::ports::storage::{
     ByteSource, MediaAsset, MediaAssetStore, NewMediaAsset, ObjectStorage, PutError,
     StoragePortError, StreamError,
 };
+use crate::upload_job::remove_object;
 
 impl From<StoragePortError> for AppError {
     fn from(err: StoragePortError) -> Self {
@@ -86,58 +87,73 @@ impl<S: ObjectStorage, M: MediaAssetStore, A: Authorizer> MediaPermit<'_, S, M, 
         self,
         upload: MediaUpload<B>,
     ) -> Result<MediaAsset, AppError> {
-        let MediaUpload {
-            original_name,
-            mut body,
-        } = upload;
-        let head = sniff(&mut body).await?;
-        if head.is_empty() {
-            return Err(file_rejected("required"));
-        }
-        let format = MediaFormat::detect(&head).ok_or_else(|| file_rejected("type_not_allowed"))?;
-
-        let tenant = self.who.tenant;
-        let id = MediaAssetId::from_uuid(Uuid::now_v7());
-        let key = media::storage_key(tenant, MediaCategory::Media, id, format);
-        let source = Limited {
-            head: Some(head),
-            body,
-            seen: 0,
-        };
-        let size_bytes = match self
-            .upload
-            .storage
-            .put_stream(&key, format.content_type, source)
-            .await
-        {
-            Ok(size) => size,
-            Err(PutError::Source(error)) => return Err(stream_rejected(error)),
-            Err(PutError::Storage(error)) => return Err(error.into()),
-        };
-
-        let asset = NewMediaAsset {
-            id,
+        let accepted = Accepted {
             category: MediaCategory::Media,
-            format,
-            size_bytes,
-            storage_key: key,
-            original_name: media::original_name(original_name.as_deref()),
-            created_by: self.who.user,
+            max_bytes: MAX_MEDIA_BYTES,
+            detect: MediaFormat::detect,
         };
-        match self.upload.assets.insert(tenant, &asset).await {
-            Ok(stored) => Ok(stored),
-            Err(error) => {
-                if let Err(cleanup) = self.upload.storage.delete(&asset.storage_key).await {
-                    tracing::error!(
-                        media_id = %id,
-                        error = %cleanup,
-                        "objek media yatim gagal dihapus"
-                    );
-                }
-                Err(error.into())
-            }
+        let storage = &self.upload.storage;
+        let asset = put_upload(storage, self.who, accepted, upload).await?;
+        let stored = self.upload.assets.insert(self.who.tenant, &asset).await;
+        if stored.is_err() {
+            remove_object(storage, &asset.storage_key).await;
         }
+        Ok(stored?)
     }
+}
+
+/// Berkas yang diterima satu tempat unggah.
+pub(crate) struct Accepted {
+    pub category: MediaCategory,
+    pub max_bytes: u64,
+    /// Format dari byte awal berkas; `None` bila tidak diterima.
+    pub detect: fn(&[u8]) -> Option<MediaFormat>,
+}
+
+/// Memeriksa jenis berkas lalu mengalirkannya ke `tenants/{tenant_id}/{kategori}/{id}.{ext}`.
+/// Pemanggil mencatat hasilnya di `media_assets` dan menghapus objeknya bila pencatatan gagal.
+pub(crate) async fn put_upload<S: ObjectStorage, B: ByteSource>(
+    storage: &S,
+    who: &Principal,
+    accepted: Accepted,
+    upload: MediaUpload<B>,
+) -> Result<NewMediaAsset, AppError> {
+    let MediaUpload {
+        original_name,
+        mut body,
+    } = upload;
+    let Accepted {
+        category,
+        max_bytes,
+        detect,
+    } = accepted;
+    let head = sniff(&mut body, max_bytes).await?;
+    if head.is_empty() {
+        return Err(file_rejected("required"));
+    }
+    let format = detect(&head).ok_or_else(|| file_rejected("type_not_allowed"))?;
+    let id = MediaAssetId::from_uuid(Uuid::now_v7());
+    let key = media::storage_key(who.tenant, category, id, format);
+    let source = Limited {
+        head: Some(head),
+        body,
+        seen: 0,
+        max: max_bytes,
+    };
+    let size_bytes = match storage.put_stream(&key, format.content_type, source).await {
+        Ok(size) => size,
+        Err(PutError::Source(error)) => return Err(stream_rejected(error)),
+        Err(PutError::Storage(error)) => return Err(error.into()),
+    };
+    Ok(NewMediaAsset {
+        id,
+        category,
+        format,
+        size_bytes,
+        storage_key: key,
+        original_name: media::original_name(original_name.as_deref()),
+        created_by: who.user,
+    })
 }
 
 fn stream_rejected(error: StreamError) -> AppError {
@@ -152,14 +168,14 @@ fn stream_rejected(error: StreamError) -> AppError {
 }
 
 /// Membaca chunk awal sampai [`SNIFF_BYTES`] atau akhir berkas.
-async fn sniff<B: ByteSource>(body: &mut B) -> Result<Vec<u8>, AppError> {
+async fn sniff<B: ByteSource>(body: &mut B, max: u64) -> Result<Vec<u8>, AppError> {
     let mut head = Vec::new();
     while head.len() < SNIFF_BYTES {
         match body.next_chunk().await.map_err(stream_rejected)? {
             Some(chunk) => head.extend_from_slice(&chunk),
             None => break,
         }
-        if head.len() as u64 > MAX_MEDIA_BYTES {
+        if head.len() as u64 > max {
             return Err(file_rejected("too_large"));
         }
     }
@@ -167,11 +183,12 @@ async fn sniff<B: ByteSource>(body: &mut B) -> Result<Vec<u8>, AppError> {
 }
 
 /// Mengalirkan chunk awal yang sudah dibaca, lalu sisa body; gagal [`StreamError::TooLarge`]
-/// begitu jumlahnya melewati [`MAX_MEDIA_BYTES`].
+/// begitu jumlahnya melewati `max`.
 struct Limited<B> {
     head: Option<Vec<u8>>,
     body: B,
     seen: u64,
+    max: u64,
 }
 
 impl<B: ByteSource> ByteSource for Limited<B> {
@@ -182,7 +199,7 @@ impl<B: ByteSource> ByteSource for Limited<B> {
         };
         if let Some(chunk) = &chunk {
             self.seen += chunk.len() as u64;
-            if self.seen > MAX_MEDIA_BYTES {
+            if self.seen > self.max {
                 return Err(StreamError::TooLarge);
             }
         }

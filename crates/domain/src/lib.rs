@@ -65,6 +65,7 @@ pub mod photo_import;
 pub mod platform;
 pub mod question_bank;
 pub mod question_import;
+pub mod school_profile;
 pub mod scoring;
 pub mod sheet_import;
 pub mod staff;

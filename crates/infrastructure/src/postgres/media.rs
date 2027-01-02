@@ -98,6 +98,23 @@ impl MediaAssetStore for PgMediaAssets {
     }
 }
 
+/// Soft delete media yang sudah diganti atau dilepas, di dalam transaksi pemanggil (BE §10.5).
+pub(super) async fn soft_delete_media_asset(
+    tx: &mut TenantTx<'_>,
+    tenant: TenantId,
+    id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE media_assets SET deleted_at = now()
+          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+        tenant.as_uuid(),
+        id
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
 /// Mencatat media yang objeknya sudah tersimpan, di dalam transaksi pemanggil.
 pub(super) async fn insert_media_asset(
     tx: &mut TenantTx<'_>,

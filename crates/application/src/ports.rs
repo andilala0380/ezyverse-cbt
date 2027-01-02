@@ -24,6 +24,7 @@ pub mod questions;
 pub mod rbac;
 pub mod realtime;
 pub mod review;
+pub mod school_profile;
 pub mod settings;
 pub mod sheets;
 pub mod staff;

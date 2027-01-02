@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO school_profiles (tenant_id) VALUES ($1)\n         ON CONFLICT (tenant_id) DO UPDATE SET updated_at = school_profiles.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed1a85b73738a291a7104885198b036609abbc9a1879671fa31a17b228760a1f"
+}

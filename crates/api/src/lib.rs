@@ -27,6 +27,7 @@ pub mod question_bank;
 pub mod question_import;
 pub mod router;
 pub mod routing;
+pub mod school_profile;
 pub mod settings;
 pub mod staff;
 pub mod staff_import;

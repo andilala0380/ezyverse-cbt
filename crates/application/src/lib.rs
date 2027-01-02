@@ -26,6 +26,7 @@ pub mod question_bank;
 pub mod rbac;
 pub mod realtime;
 pub mod review;
+pub mod school_profile;
 pub mod session_roles;
 pub mod settings;
 pub(crate) mod sheet_import;

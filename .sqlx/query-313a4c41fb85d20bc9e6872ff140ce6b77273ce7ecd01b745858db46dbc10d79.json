@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE school_profiles\n                SET name = NULLIF($2, (SELECT t.name FROM tenants t WHERE t.id = $1)),\n                    address = $3, city = $4, phone = $5, principal_name = $6, principal_nip = $7,\n                    updated_at = now()\n              WHERE tenant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "313a4c41fb85d20bc9e6872ff140ce6b77273ce7ecd01b745858db46dbc10d79"
+}
