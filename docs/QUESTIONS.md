@@ -2049,3 +2049,24 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (b) **Satu langkah.** Memilih *Hanya yang ditugaskan* langsung menegakkan ABAC-05, sesuai bunyi alur 7. Lebih sederhana, tetapi tanpa masa percobaan, sehingga bertentangan dengan PRD 3.8. Selebihnya seperti (a).
   - (c) Seperti (a), tetapi sistem menolak `enforce` sebelum kebijakan itu menjalani `shadow` selama jangka tertentu. Lamanya perlu ditentukan pemilik produk.
 - Jawaban: (a) — pemilik produk, 2027-01-01.
+
+## Q-181 · OPEN · 2027-01-02
+- Tugas: F3-11.1; memengaruhi F3-11.3 (tombol *Buka Kunci* dan tanda akun terkunci) dan F3-09 (kode audit baru)
+- Dokumen: PRD AUTH-02 ("buka kunci per akun, massal, dan untuk akun staf"), 9 (`POST /admin/users/unlock`, tanpa bentuk isi; kolom haknya kunci v1.x), 3.5 (ABAC-03); BE §8.5; katalog izin (`accounts:unlock`, dipegang Operator dan Admin Sekolah); Q-038 (aturan kunci), Q-142 (akun pemegang peran `is_locked` hanya diubah pemegang `access:manage`)
+- Pertanyaan: (1) Akun siapa yang boleh dibuka Operator: semua, atau selain Operator dan Admin Sekolah? (2) Dari mana staf tahu akun mana yang terkunci? (3) Apa bentuk permintaan, batas jumlah, dan hasil untuk akun yang dilewati?
+- Fakta:
+  - v1.6 punya buka kunci satu akun dan banyak akun. Akun Operator dan Admin hanya dapat dibuka Admin. Daftar akun menampilkan tanda *Terkunci*, dan halaman Pengguna Sistem punya saringan *Terkunci*.
+  - Di v2.0 kunci tidak tersimpan di baris akun. Hitungannya ada di Dragonfly per username, dengan cadangan `login_attempts` di PostgreSQL. `GET /admin/students` dan `GET /admin/system-users` belum menyebut akun yang terkunci.
+  - Kunci berakhir sendiri setelah 15 menit. Membukanya memberi lima percobaan baru, tidak mengubah password.
+  - `accounts:unlock` termasuk penulisan, sehingga ditolak saat sekolah ditangguhkan (ABAC-03).
+- Dampak bila salah: Operator dapat membuka kunci yang melindungi akun Admin Sekolah dari tebakan password; atau staf tidak tahu siapa yang terkunci, sehingga buka kunci massal tidak dapat dipakai.
+- Opsi yang terlihat:
+  - (a) **Seperti v1.6, dengan satu rute.**
+    - **Hak.** `accounts:unlock` membuka akun siswa dan staf. Akun pemegang peran `is_locked` (Operator dan Admin Sekolah) juga butuh `access:manage`, sama dengan Q-142.
+    - **Permintaan.** `{user_ids: [...]}`, 1–200 akun, untuk satu maupun banyak. Jawabannya `{processed, skipped}` seperti tindakan massal lain, dengan alasan `not_found`, `forbidden`, atau `not_locked`. Kiriman ulang aman tanpa `Idempotency-Key`, karena akun yang sudah terbuka hanya dilewati.
+    - **Efek.** Hitungan dihapus di Dragonfly dan di `login_attempts`, sehingga akun langsung dapat login. Setiap akun yang dibuka dicatat di audit dengan pelakunya.
+    - **Tanda terkunci.** `GET /admin/students` dan `GET /admin/system-users` menambah `login_locked` per akun dan saringan `login_locked=true`.
+  - (b) Seperti (a), tetapi pemegang `accounts:unlock` boleh membuka semua akun, termasuk Admin Sekolah. Sekolah dengan satu admin tidak perlu menunggu 15 menit, tetapi perlindungan akun admin bergantung pada Operator.
+  - (c) Seperti (a), tanpa saringan `login_locked=true`. Lebih kecil, tetapi staf harus mencari akun yang terkunci satu per satu di setiap halaman daftar.
+- Catatan: di semua opsi, Admin Sekolah yang terkunci sendirian tetap menunggu 15 menit kecuali ada pemegang hak lain yang dapat masuk.
+- Jawaban: (diisi pemilik produk)
