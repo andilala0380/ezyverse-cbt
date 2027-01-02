@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, password_hash, role, status\n               FROM users WHERE tenant_id = $1 AND username = $2",
+  "query": "SELECT id, username, password_hash, role, status\n                   FROM users WHERE tenant_id = $1 AND username = $2",
   "describe": {
     "columns": [
       {
@@ -73,5 +73,5 @@
       false
     ]
   },
-  "hash": "74309f2b94de1b215468694cc280753ba815bc81e6d12a7fc88192b85826d0e8"
+  "hash": "ef78afb0e54216dbd6031e5f0e213c32f91defede24564b10081693693261816"
 }

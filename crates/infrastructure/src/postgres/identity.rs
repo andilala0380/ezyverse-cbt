@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use application::ports::audit::AuditEntry;
 use application::ports::identity::{
-    Account, IdentityProvider, LoginDevices, LoginLogs, LoginRecord, NewSession, PortError,
-    SessionAdmission, SessionDevices, SessionState, SessionStore, SessionUpdate, Verified,
+    Account, IdentityProvider, LoginDevices, LoginLogs, LoginRecord, NewSession, PasswordStamp,
+    PortError, SessionAdmission, SessionDevices, SessionState, SessionStore, SessionUpdate,
+    Verified,
 };
 use application::ports::notifications::{NewNotification, NotificationLog};
 use domain::audit::LoginOutcome;
@@ -54,58 +55,65 @@ impl IdentityProvider for LocalPasswordProvider {
         username: &str,
         password: &str,
     ) -> Result<Verified, PortError> {
-        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let row = sqlx::query!(
-            r#"SELECT id, username, password_hash, role, status
-               FROM users WHERE tenant_id = $1 AND username = $2"#,
-            tenant.as_uuid(),
-            username
-        )
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(port)?;
-        // Koneksi dilepas sebelum hash berjalan: verifikasi bisa menunggu semaphore.
-        tx.commit().await.map_err(port)?;
-
-        let stored = row.as_ref().and_then(|r| r.password_hash.clone());
-        let verification = self
-            .hasher
-            .verify(password.to_owned(), stored.clone())
+        loop {
+            let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+            let row = sqlx::query!(
+                r#"SELECT id, username, password_hash, role, status
+                   FROM users WHERE tenant_id = $1 AND username = $2"#,
+                tenant.as_uuid(),
+                username
+            )
+            .fetch_optional(tx.conn())
             .await
             .map_err(port)?;
-        let Some(row) = row else {
-            return Ok(Verified::Unknown);
-        };
-        match verification {
-            // Akun tanpa password (OIDC, BE §5.7) tidak pernah cocok dan bukan salah ketik password.
-            Verification::Mismatch if stored.is_none() => return Ok(Verified::Unknown),
-            Verification::Mismatch => {
-                return Ok(Verified::WrongPassword(UserId::from_uuid(row.id)));
-            }
-            Verification::Match => {}
-            Verification::MatchRehashed(new_hash) => {
-                // Hanya mengganti hash bcrypt yang baru saja diverifikasi (BE §8.1 langkah 3).
-                let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-                sqlx::query!(
-                    r#"UPDATE users SET password_hash = $3, updated_at = now()
-                       WHERE tenant_id = $1 AND id = $2 AND password_hash = $4"#,
-                    tenant.as_uuid(),
-                    row.id,
-                    new_hash,
-                    stored
-                )
-                .execute(tx.conn())
+            // Koneksi dilepas sebelum hash berjalan: verifikasi bisa menunggu semaphore.
+            tx.commit().await.map_err(port)?;
+
+            let stored = row.as_ref().and_then(|r| r.password_hash.clone());
+            let verification = self
+                .hasher
+                .verify(password.to_owned(), stored.clone())
                 .await
                 .map_err(port)?;
-                tx.commit().await.map_err(port)?;
-            }
+            // Akun tanpa password (OIDC, BE §5.7) tidak pernah cocok dan bukan salah ketik password.
+            let (Some(row), Some(stored)) = (row, stored) else {
+                return Ok(Verified::Unknown);
+            };
+            let current = match verification {
+                Verification::Mismatch => {
+                    return Ok(Verified::WrongPassword(UserId::from_uuid(row.id)));
+                }
+                Verification::Match => stored,
+                Verification::MatchRehashed(new_hash) => {
+                    // Hanya mengganti hash bcrypt yang baru saja diverifikasi (BE §8.1 langkah 3).
+                    let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+                    let replaced = sqlx::query!(
+                        r#"UPDATE users SET password_hash = $3, updated_at = now()
+                           WHERE tenant_id = $1 AND id = $2 AND password_hash = $4"#,
+                        tenant.as_uuid(),
+                        row.id,
+                        new_hash,
+                        stored
+                    )
+                    .execute(tx.conn())
+                    .await
+                    .map_err(port)?;
+                    tx.commit().await.map_err(port)?;
+                    if replaced.rows_affected() == 0 {
+                        // Login lain lebih dulu menggantinya, atau passwordnya baru diganti.
+                        continue;
+                    }
+                    new_hash
+                }
+            };
+            let account = Account {
+                id: UserId::from_uuid(row.id),
+                username: row.username,
+                role: UserRole::parse(&row.role).map_err(port)?,
+                status: UserStatus::parse(&row.status).map_err(port)?,
+            };
+            return Ok(Verified::Account(account, PasswordStamp::new(current)));
         }
-        Ok(Verified::Account(Account {
-            id: UserId::from_uuid(row.id),
-            username: row.username,
-            role: UserRole::parse(&row.role).map_err(port)?,
-            status: UserStatus::parse(&row.status).map_err(port)?,
-        }))
     }
 }
 
@@ -273,16 +281,21 @@ impl SessionStore for PgSessionStore {
     {
         let mut tx = self.begin(tenant).await?;
         // Login serentak akun yang sama mengantre di sini, di semua node.
-        sqlx::query_scalar!(
-            "SELECT 1 AS one FROM users WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+        let password = sqlx::query_scalar!(
+            "SELECT password_hash FROM users WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
             tenant.as_uuid(),
             session.user_id.as_uuid()
         )
         .fetch_one(tx.conn())
         .await
         .map_err(port)?;
-        let state =
-            devices::login_devices(&mut tx, session.user_id, session.device_id.as_deref()).await?;
+        let state = devices::login_devices(
+            &mut tx,
+            session.user_id,
+            password.map(PasswordStamp::new),
+            session.device_id.as_deref(),
+        )
+        .await?;
         // Galat → transaksi dibatalkan saat `tx` dilepas.
         let (admission, out) = admit(state).await?;
         let used = match admission {

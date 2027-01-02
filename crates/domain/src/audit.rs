@@ -59,6 +59,8 @@ text_enum!(AuditError;
         UserDelete => "user:delete",
         // Buka kunci login siswa atau staf (AUTH-02, Q-181).
         UserUnlock => "user:unlock",
+        // Password Kartu Login baru (AUTH-10, Q-182); tidak memuat passwordnya.
+        CredentialsReset => "credentials:reset",
     }
 );
 

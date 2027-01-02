@@ -20,8 +20,8 @@ use shared::error::{AppError, DenyReason, FieldError, UnauthorizedCode};
 use crate::ports::audit::AuditEntry;
 use crate::ports::identity::{
     Account, ClaimMode, Claimed, ClientInfo, IdentityProvider, LoginDevices, LoginLogs,
-    LoginRateLimiter, LoginRecord, NewDeviceRequest, NewSession, PortError, RevocationCache,
-    SessionAdmission, SessionRegistry, SessionStore, SessionUpdate, Verified,
+    LoginRateLimiter, LoginRecord, NewDeviceRequest, NewSession, PasswordStamp, PortError,
+    RevocationCache, SessionAdmission, SessionRegistry, SessionStore, SessionUpdate, Verified,
 };
 use crate::ports::notifications::{NewNotification, NotificationLog};
 use crate::ports::realtime::{DeviceNotice, Event, EventPublisher};
@@ -196,8 +196,8 @@ where
                 .verify(tenant, &cmd.username, &cmd.password)
                 .await?
         };
-        let account = match verified {
-            Verified::Account(account) => account,
+        let (account, password) = match verified {
+            Verified::Account(account, password) => (account, password),
             Verified::WrongPassword(user) => {
                 self.limiter.record_failure(tenant, &cmd.username).await?;
                 self.log_failure(tenant, &cmd, user, LoginOutcome::InvalidCredentials)
@@ -211,7 +211,7 @@ where
         };
 
         let user = account.id;
-        let result = self.admit(tenant, &cmd, account, issue).await;
+        let result = self.admit(tenant, &cmd, account, &password, issue).await;
         if let Err(err) = &result
             && let Some(outcome) = failure_outcome(err)
             && !(cmd.auto_retry && is_waiting(outcome))
@@ -227,6 +227,7 @@ where
         tenant: TenantId,
         cmd: &LoginCmd,
         account: Account,
+        password: &PasswordStamp,
         issue: impl FnOnce(&Account) -> Result<(NewSessionSecrets, T), AppError> + Send,
     ) -> Result<(Account, T), AppError> {
         // Langkah 4 (Q-029).
@@ -269,10 +270,18 @@ where
             None => self.sessions.create(tenant, &session).await?,
             Some(device) => {
                 // Langkah 5 (BE §8.4). Dragonfly tidak tersedia → galat, login ditolak (Q-040).
-                let admit = |devices| self.check_device(tenant, cmd, &session, &device, devices);
+                let (session, device) = (&session, device.as_str());
+                let admit = |devices: LoginDevices| async move {
+                    // Password yang diganti setelah dicocokkan langsung tidak berlaku (AUTH-10).
+                    if devices.password.as_ref() != Some(password) {
+                        return Err(unauthorized(UnauthorizedCode::InvalidCredentials));
+                    }
+                    self.check_device(tenant, cmd, session, device, devices)
+                        .await
+                };
                 let (revoked, verdict) = self
                     .sessions
-                    .create_exclusive::<_, AppError, _, _>(tenant, &session, admit)
+                    .create_exclusive::<_, AppError, _, _>(tenant, session, admit)
                     .await?;
                 self.notice.send(tenant, account.id, &revoked).await;
                 if let Some(notice) = verdict.notice
@@ -313,7 +322,7 @@ where
             self.registry
                 .claim(tenant, session.user_id, session.id, device, mode)
         };
-        let LoginDevices { last, student } = devices;
+        let LoginDevices { last, student, .. } = devices;
         let (student, exam) = match student {
             Some(mut student) => {
                 let exam = student.exam.take();
@@ -734,6 +743,11 @@ mod tests {
     const PASSWORD: &str = "rahasia-benar";
     const ACCESS_TTL: Duration = Duration::from_secs(60);
 
+    /// Hash yang tersimpan dan dicocokkan `Fake`.
+    fn stamp() -> PasswordStamp {
+        PasswordStamp::new("hash-sekarang")
+    }
+
     fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         m.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -858,7 +872,7 @@ mod tests {
         ) -> Result<Verified, PortError> {
             *lock(&self.verified) += 1;
             Ok(match (username, password) {
-                ("siswa-a", PASSWORD) => Verified::Account(self.account()),
+                ("siswa-a", PASSWORD) => Verified::Account(self.account(), stamp()),
                 ("siswa-a", _) => Verified::WrongPassword(USER),
                 _ => Verified::Unknown,
             })
@@ -928,7 +942,8 @@ mod tests {
             F: FnOnce(LoginDevices) -> Fut + Send,
             Fut: std::future::Future<Output = Result<(SessionAdmission, T), E>> + Send,
         {
-            let devices = lock(&self.devices).clone();
+            let mut devices = lock(&self.devices).clone();
+            devices.password.get_or_insert_with(stamp);
             let (admission, out) = admit(devices).await?;
             lock(&self.admissions).push(admission.clone());
             if matches!(admission, SessionAdmission::Refuse { .. }) {
@@ -1384,6 +1399,7 @@ mod tests {
     fn student(in_progress: Option<bool>, latest: Option<DeviceRequest>) -> Fake {
         let fake = Fake::new(UserStatus::Active);
         *lock(&fake.devices) = LoginDevices {
+            password: None,
             last: Some(LastDevice {
                 id: "perangkat-a".to_owned(),
                 label: Some("Chrome · Windows".to_owned()),
@@ -1467,6 +1483,19 @@ mod tests {
             *lock(&fake.login_failures),
             vec![failure(LoginOutcome::DeviceApprovalPending, "perangkat-b")]
         );
+    }
+
+    /// Password diganti di antara pencocokan dan pembuatan sesi (AUTH-10).
+    #[tokio::test]
+    async fn password_yang_diganti_di_tengah_login_ditolak() {
+        let fake = student(None, None);
+        lock(&fake.devices).password = Some(PasswordStamp::new("hash-baru"));
+        assert_eq!(
+            from_b(&fake, MANUAL).await,
+            Some(ErrorCode::InvalidCredentials)
+        );
+        assert!(lock(&fake.admissions).is_empty());
+        assert_eq!(format!("{:?}", stamp()), "PasswordStamp(..)");
     }
 
     #[tokio::test]

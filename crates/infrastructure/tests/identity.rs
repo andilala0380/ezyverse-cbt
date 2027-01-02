@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use application::ports::identity::{
-    Account, ClientInfo, IdentityProvider, LoginDevices, NewSession, PortError, SessionAdmission,
-    SessionStore, Verified,
+    Account, ClientInfo, IdentityProvider, LoginDevices, NewSession, PasswordStamp, PortError,
+    SessionAdmission, SessionStore, Verified,
 };
 use domain::identity::{SessionId, UserId, UserRole, UserStatus};
 use domain::tenant::TenantId;
@@ -168,9 +168,55 @@ async fn bcrypt_v16_dihash_ulang_ke_argon2id_saat_login_berhasil() {
     assert_eq!(stored().await, Some(rehashed));
 }
 
+/// Dua login pertama yang bersamaan dari akun v1.6: yang kalah menulis hash tetap membawa hash yang
+/// tersimpan, agar tidak dianggap memakai password lama saat sesinya dibuat.
+#[tokio::test]
+async fn login_kembar_akun_v16_membawa_hash_yang_tersimpan() {
+    let db = postgres().await;
+    let bcrypt = bcrypt::hash_with_salt("rahasia-uji", 4, *b"garam-sintetis-1")
+        .expect("bcrypt")
+        .format_for_version(bcrypt::Version::TwoY);
+    add_user(&db, A, "siswa-lama", "siswa").await;
+    db.exec(&format!("UPDATE users SET password_hash = '{bcrypt}'"))
+        .await;
+    let provider = LocalPasswordProvider::new(db.app().await, hasher().await);
+
+    // Kunci baris menahan kedua penulisan hash sampai keduanya selesai mencocokkan bcrypt.
+    let mut blocker = db.superuser().await;
+    let mut tx = blocker.begin().await.expect("transaksi");
+    sqlx::query("SELECT 1 FROM users FOR UPDATE")
+        .execute(&mut *tx)
+        .await
+        .expect("kunci");
+    let waiting = "SELECT count(*)::text FROM pg_stat_activity
+                    WHERE usename = 'ezcbt_app' AND wait_event_type = 'Lock'";
+    let release = async {
+        while db.text(waiting).await.as_deref() != Some("2") {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tx.commit().await.expect("lepas kunci");
+    };
+    let login = || provider.verify(A, "siswa-lama", "rahasia-uji");
+    let both = async { tokio::join!(login(), login(), release) };
+    let (one, two, ()) = tokio::time::timeout(Duration::from_secs(30), both)
+        .await
+        .expect("kedua login menunggu kunci");
+
+    let stored = db
+        .text("SELECT password_hash FROM users")
+        .await
+        .expect("hash");
+    for result in [one, two] {
+        let Verified::Account(_, password) = result.expect("verify") else {
+            panic!("diharapkan cocok");
+        };
+        assert_eq!(password, PasswordStamp::new(stored.clone()));
+    }
+}
+
 fn matched(result: Result<Verified, PortError>) -> Account {
     match result.expect("verify") {
-        Verified::Account(account) => account,
+        Verified::Account(account, _) => account,
         other => panic!("diharapkan cocok: {other:?}"),
     }
 }

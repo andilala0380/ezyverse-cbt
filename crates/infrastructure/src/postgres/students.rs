@@ -7,10 +7,11 @@
 
 use application::ports::audit::AuditEntry;
 use application::ports::storage::NewMediaAsset;
+use application::ports::student_credentials::CardIssuer;
 use application::ports::students::{
-    CardCredentials, CreateStudentOutcome, DeleteStudentOutcome, NewStudent, SetPhotoOutcome,
-    Student, StudentConflict, StudentPatch, StudentPhotos, StudentPortError, StudentQuery,
-    StudentStore, UpdateStudentOutcome, UsernameOwner,
+    CardCredentials, CreateStudentOutcome, DeleteStudentOutcome, NewStudent, SealedCredentials,
+    SetPhotoOutcome, Student, StudentConflict, StudentPatch, StudentPhotos, StudentPortError,
+    StudentQuery, StudentStore, UpdateStudentOutcome, UsernameOwner,
 };
 use domain::audit::{Actor, AuditAction};
 use domain::authz::RoleId;
@@ -33,7 +34,7 @@ use super::authz::bump_epoch;
 use super::media::insert_media_asset;
 use super::rbac::ssd_rules;
 use super::{PgTenantUnitOfWork, TenantTx};
-use crate::crypto::{KeyRing, WrappedDek, card_password_aad};
+use crate::crypto::{Dek, KeyRing, WrappedDek, card_password_aad};
 use crate::password::PasswordHasher;
 
 fn port(err: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> StudentPortError {
@@ -749,6 +750,65 @@ impl PgCardCredentials {
             hasher,
         }
     }
+
+    async fn dek(&self, tenant: TenantId) -> Result<Dek, StudentPortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let row = sqlx::query!(
+            "SELECT dek_wrapped, dek_kek_version FROM tenants WHERE id = $1",
+            tenant.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        let wrapped = WrappedDek {
+            bytes: row.dek_wrapped,
+            kek_version: row.dek_kek_version,
+        };
+        self.keys
+            .unwrap_dek(tenant.as_uuid(), &wrapped)
+            .map_err(port)
+    }
+}
+
+fn encrypt(
+    dek: &Dek,
+    tenant: TenantId,
+    student: StudentId,
+    password: &CardPassword,
+) -> Result<Vec<u8>, StudentPortError> {
+    dek.encrypt_field(
+        &card_password_aad(tenant.as_uuid(), student.as_uuid()),
+        password.expose().as_bytes(),
+    )
+    .map_err(port)
+}
+
+/// Hash yang berjalan bersamaan per permintaan, agar login siswa lain tetap mendapat giliran.
+const ISSUE_LANES: usize = 4;
+
+impl CardIssuer for PgCardCredentials {
+    async fn issue(
+        &self,
+        tenant: TenantId,
+        students: &[StudentId],
+    ) -> Result<Vec<(StudentId, SealedCredentials)>, StudentPortError> {
+        let dek = self.dek(tenant).await?;
+        let lane = async |start: usize| {
+            let mut issued = Vec::new();
+            for &student in students.iter().skip(start).step_by(ISSUE_LANES) {
+                let password = self.generate();
+                let sealed = SealedCredentials {
+                    password_hash: self.hash(&password).await?,
+                    card_password_enc: encrypt(&dek, tenant, student, &password)?,
+                };
+                issued.push((student, sealed));
+            }
+            Ok::<_, StudentPortError>(issued)
+        };
+        let (a, b, c, d) = tokio::try_join!(lane(0), lane(1), lane(2), lane(3))?;
+        Ok([a, b, c, d].concat())
+    }
 }
 
 impl CardCredentials for PgCardCredentials {
@@ -778,30 +838,7 @@ impl CardCredentials for PgCardCredentials {
         student: StudentId,
         password: &CardPassword,
     ) -> Result<Vec<u8>, StudentPortError> {
-        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
-        let row = sqlx::query!(
-            "SELECT dek_wrapped, dek_kek_version FROM tenants WHERE id = $1",
-            tenant.as_uuid()
-        )
-        .fetch_one(tx.conn())
-        .await
-        .map_err(port)?;
-        tx.commit().await.map_err(port)?;
-        let dek = self
-            .keys
-            .unwrap_dek(
-                tenant.as_uuid(),
-                &WrappedDek {
-                    bytes: row.dek_wrapped,
-                    kek_version: row.dek_kek_version,
-                },
-            )
-            .map_err(port)?;
-        dek.encrypt_field(
-            &card_password_aad(tenant.as_uuid(), student.as_uuid()),
-            password.expose().as_bytes(),
-        )
-        .map_err(port)
+        encrypt(&self.dek(tenant).await?, tenant, student, password)
     }
 }
 
