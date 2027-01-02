@@ -2093,3 +2093,26 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tetapi tidak ada sesi yang dicabut, tanpa `sessions_kept`. Sama dengan v1.6, tetapi orang yang masih masuk dengan password lama dapat bertahan sampai 7 hari.
 - Catatan: di semua opsi, siswa belum dapat diberi tahu password barunya lewat aplikasi sampai F3-06.3 selesai. Import siswa yang mengganti password tidak diubah di tugas ini.
 - Jawaban: (a) — pemilik produk, 2027-01-02.
+
+## Q-183 · ANSWERED · 2027-01-02
+- Tugas: F3-06.3; memengaruhi F3-06.6 (cetak Kartu Login) dan F3-11.3 (peringatan "belum bisa dilihat" di dialog *Buat Password Baru*)
+- Dokumen: PRD ADM-01, ADM-03, ADM-05, AUTH-10, 3.3 (`credentials:decrypt`, izin terkunci), ABAC-04, 8, 9 (**rute tidak ada**), 10.2; BE §8.6 ("setiap dekripsi menulis `audit_logs`: siapa, berapa siswa, untuk kelas apa"), §9.9; FE §13 ("memanggil endpoint dekripsi"); katalog izin (cakupan tenant atau kelas); Q-114, Q-176, Q-182
+- Pertanyaan: (1) Apa rute dan bentuk isi untuk membuka password Kartu Login? (2) Apa yang dicatat di audit untuk setiap pembukaan?
+- Fakta:
+  - BE §8.6 dan FE §13 menyebut use case dan endpoint ini, tetapi nama rute, isi permintaan, batas jumlah, dan jawabannya tidak tertulis.
+  - Kartu dicetak untuk banyak kelas sekaligus, per kelas atau per ruang (ADM-03, ADM-05). Satu ruang dapat berisi siswa dari beberapa kelas.
+  - v1.6 menyimpan password sebagai teks biasa dan mengirimnya bersama daftar siswa, sehingga bentuk lamanya tidak dapat dipakai.
+  - Aksi massal akun lain memakai `{student_ids: [...]}`, 1–200 siswa, dengan hasil per siswa (Q-181, Q-182).
+  - `credentials:decrypt` adalah izin terkunci: setiap keputusan yang mengizinkannya tercatat per siswa di `authz_decision_logs` (PRD 3.6), terpisah dari `audit_logs`.
+  - Kebijakan ABAC-04 yang menolak izin ini saat impersonasi sudah ada. ABAC-08 (MFA) baru berlaku di Tahap C.
+- Dampak bila salah: password siswa tersimpan di cache browser atau log; satu panggilan membuka password seluruh sekolah; atau pembukaan password tidak dapat ditelusuri.
+- Opsi yang terlihat:
+  - (a) **Rute sendiri dengan daftar siswa.**
+    - **Permintaan.** `POST /admin/students/credentials/reveal` dengan `{student_ids: [...]}`, 1–200 siswa, izin `credentials:decrypt`. Dipakai `POST` agar daftar siswa tidak ada di URL dan jawabannya tidak disimpan cache. Tanpa `Idempotency-Key`, karena tidak ada data siswa yang berubah. Kelas yang lebih besar atau banyak kelas dikirim per 200 siswa.
+    - **Jawaban.** `{credentials: [{student_id, password}], skipped: [{id, reason}]}` dengan `Cache-Control: no-store`. Alasan `skipped`: `not_found`, `forbidden` (misalnya di luar kelas cakupannya), atau `unreadable` (data terenkripsinya rusak). Siswa yang dilewati tidak menggagalkan yang lain.
+    - **Impersonasi.** Seluruh permintaan ditolak 403.
+    - **Audit.** Satu catatan per kelas untuk setiap permintaan, dengan kode `credentials:decrypt`, kelasnya, dan jumlah siswa yang passwordnya dibuka. Tanpa password. Catatan ditulis lebih dulu; bila gagal, password tidak dikirim.
+  - (b) **Rute per kelas.** `POST /admin/classes/:id/credentials/reveal` tanpa isi; server membuka password semua siswa kelas itu. Audit, impersonasi, dan `no-store` seperti (a). Lebih sederhana untuk cetak per kelas, tetapi cetak per ruang atau satu siswa ikut membuka password siswa lain yang tidak dicetak.
+  - (c) **Digabung ke data cetak F3-06.1.** Password ikut di jawaban data cetak bila pemanggil punya `credentials:decrypt`. Hanya satu panggilan, tetapi rute yang juga dipakai Guru dan Pengawas jadi membawa password, dan tugas ini harus menunggu F3-06.1.
+- Catatan: di semua opsi, tugas ini hanya menambah rute di server. Password baru terlihat di aplikasi setelah halaman cetak Kartu Login (F3-06.6) selesai, dan itu menunggu F3-08.1, F3-06.1, dan F3-06.4.
+- Jawaban: (a) — pemilik produk, 2027-01-02.
