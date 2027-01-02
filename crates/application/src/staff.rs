@@ -17,9 +17,11 @@ use shared::error::AppError;
 use shared::pagination::{Page, decode_cursor};
 use uuid::Uuid;
 
+use crate::accounts::{self, Listed};
 use crate::identity::RevocationNotice;
 use crate::master::Fields;
 use crate::master::students::{DEFAULT_LIMIT, MAX_LIMIT, MAX_SEARCH_CHARS, given};
+use crate::ports::accounts::LoginLocks;
 use crate::ports::audit::AuditEntry;
 use crate::ports::authz::{Action, Authorizer, Principal, Resource};
 use crate::ports::identity::RevocationCache;
@@ -80,6 +82,7 @@ pub struct ListStaffInput {
     pub q: Option<String>,
     pub role: Option<String>,
     pub is_active: Option<String>,
+    pub login_locked: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -167,26 +170,35 @@ pub(crate) fn update_audit(
 
 /// Kelola akun guru dan staf tenant.
 #[derive(Clone)]
-pub struct ManageStaff<S, H, R, P, A> {
+pub struct ManageStaff<S, H, R, P, L, A> {
     store: S,
     passwords: H,
     notice: RevocationNotice<R, P>,
+    locks: L,
     authorizer: A,
 }
 
-impl<S, H, R, P, A> ManageStaff<S, H, R, P, A>
+impl<S, H, R, P, L, A> ManageStaff<S, H, R, P, L, A>
 where
     S: StaffStore,
     H: Passwords,
     R: RevocationCache,
     P: EventPublisher,
+    L: LoginLocks,
     A: Authorizer,
 {
-    pub fn new(store: S, passwords: H, notice: RevocationNotice<R, P>, authorizer: A) -> Self {
+    pub fn new(
+        store: S,
+        passwords: H,
+        notice: RevocationNotice<R, P>,
+        locks: L,
+        authorizer: A,
+    ) -> Self {
         Self {
             store,
             passwords,
             notice,
+            locks,
             authorizer,
         }
     }
@@ -237,7 +249,7 @@ where
         &self,
         who: &Principal,
         input: ListStaffInput,
-    ) -> Result<Page<Staff>, AppError> {
+    ) -> Result<Page<Listed<Staff>>, AppError> {
         self.permit(who, perm::USERS_VIEW).await?;
         let mut fields = Fields::default();
         let search = given(input.q.as_deref()).map(str::to_owned);
@@ -249,6 +261,7 @@ where
         }
         let role = fields.optional("role", input.role.as_deref(), staff_role);
         let active = fields.optional("is_active", input.is_active.as_deref(), str::parse::<bool>);
+        let locked_only = accounts::locked_only(&mut fields, input.login_locked.as_deref());
         let after = fields.optional("cursor", input.cursor.as_deref(), |cursor| {
             decode_cursor::<StaffCursor>(cursor).ok_or(())
         });
@@ -261,6 +274,7 @@ where
             search,
             role: role.flatten(),
             active: active.flatten(),
+            usernames: accounts::locked_usernames(&self.locks, who.tenant, locked_only).await?,
             after: after.flatten().map(|cursor| StaffKey {
                 name: cursor.name,
                 username: cursor.username,
@@ -268,10 +282,11 @@ where
             fetch: limit.saturating_add(1),
         };
         let rows = self.store.list(who.tenant, &query).await?;
-        Ok(Page::from_rows(rows, limit, |staff| StaffCursor {
+        let page = Page::from_rows(rows, limit, |staff| StaffCursor {
             name: staff.name.clone(),
             username: staff.username.clone(),
-        }))
+        });
+        accounts::with_locks(&self.locks, who.tenant, page, |staff| &staff.username).await
     }
 
     /// Akun staf baru dengan profil dan penugasan peran awalnya.

@@ -3,6 +3,7 @@
 mod academic_years;
 mod access_manage;
 mod access_review;
+mod account_unlock;
 mod answer_review;
 mod auth;
 // Suite otorisasi registri rute (BE §18): sumbernya di `tests/authz/`.

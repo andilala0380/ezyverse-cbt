@@ -14,6 +14,8 @@ use shared::pagination::{Page, decode_cursor};
 use uuid::Uuid;
 
 use super::Fields;
+use crate::accounts::{self, Listed};
+use crate::ports::accounts::LoginLocks;
 use crate::ports::authz::{Action, Authorizer, Principal, Resource};
 use crate::ports::students::{
     CardCredentials, CreateStudentOutcome, DeleteStudentOutcome, NewStudent, Student,
@@ -78,6 +80,7 @@ pub struct ListStudentsInput {
     pub class_id: Option<String>,
     pub session_slot_id: Option<String>,
     pub room_id: Option<String>,
+    pub login_locked: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -175,25 +178,28 @@ fn uuid(text: &str) -> Result<Uuid, uuid::Error> {
 
 /// Kelola siswa tenant.
 #[derive(Clone)]
-pub struct ManageStudents<S, C, X, A> {
+pub struct ManageStudents<S, C, X, L, A> {
     store: S,
     credentials: C,
     sessions: X,
+    locks: L,
     authorizer: A,
 }
 
-impl<S, C, X, A> ManageStudents<S, C, X, A>
+impl<S, C, X, L, A> ManageStudents<S, C, X, L, A>
 where
     S: StudentStore,
     C: CardCredentials,
     X: StudentSessions,
+    L: LoginLocks,
     A: Authorizer,
 {
-    pub fn new(store: S, credentials: C, sessions: X, authorizer: A) -> Self {
+    pub fn new(store: S, credentials: C, sessions: X, locks: L, authorizer: A) -> Self {
         Self {
             store,
             credentials,
             sessions,
+            locks,
             authorizer,
         }
     }
@@ -209,7 +215,7 @@ where
         &self,
         who: &Principal,
         input: ListStudentsInput,
-    ) -> Result<Page<Student>, AppError> {
+    ) -> Result<Page<Listed<Student>>, AppError> {
         self.permit(who, perm::MASTER_VIEW).await?;
         let mut fields = Fields::default();
         let search = given(input.q.as_deref()).map(str::to_owned);
@@ -223,6 +229,7 @@ where
         let session_slot_id =
             fields.optional("session_slot_id", input.session_slot_id.as_deref(), uuid);
         let room_id = fields.optional("room_id", input.room_id.as_deref(), uuid);
+        let locked_only = accounts::locked_only(&mut fields, input.login_locked.as_deref());
         let after = match input.cursor.as_deref() {
             None => Some(None),
             Some(cursor) => match decode_cursor::<StudentCursor>(cursor) {
@@ -252,11 +259,13 @@ where
             class_id: class_id.map(ClassId::from_uuid),
             session_slot_id: session_slot_id.map(SessionSlotId::from_uuid),
             room_id: room_id.map(RoomId::from_uuid),
+            usernames: accounts::locked_usernames(&self.locks, who.tenant, locked_only).await?,
             after,
             fetch: limit.saturating_add(1),
         };
         let rows = self.store.list(who.tenant, &query).await?;
-        Ok(Page::from_rows(rows, limit, StudentCursor::of))
+        let page = Page::from_rows(rows, limit, StudentCursor::of);
+        accounts::with_locks(&self.locks, who.tenant, page, |student| &student.username).await
     }
 
     /// Siswa baru beserta akun loginnya. Password Kartu Login tidak dikembalikan (Q-114).
@@ -427,6 +436,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::net::{IpAddr, Ipv4Addr};
     use std::sync::Mutex;
 
@@ -439,6 +449,7 @@ mod tests {
     use super::*;
     use crate::ports::audit::AuditEntry;
     use crate::ports::authz::EffectivePermissions;
+    use crate::ports::identity::PortError;
 
     const TENANT: TenantId = TenantId::from_uuid(Uuid::from_u128(1));
     const ADMIN: UserId = UserId::from_uuid(Uuid::from_u128(2));
@@ -489,6 +500,8 @@ mod tests {
         queries: Mutex<Vec<StudentQuery>>,
         ended: Mutex<Vec<UserId>>,
         rows: Vec<Student>,
+        /// Username yang terkunci.
+        locked: Vec<&'static str>,
         conflicts: Vec<StudentConflict>,
         missing: bool,
         deactivated: bool,
@@ -556,6 +569,24 @@ mod tests {
         ) -> Result<(), AppError> {
             self.ended.lock().unwrap().push(user);
             Ok(())
+        }
+    }
+
+    impl LoginLocks for &Fake {
+        async fn locked(
+            &self,
+            _: TenantId,
+            usernames: &[String],
+        ) -> Result<HashSet<String>, PortError> {
+            Ok(usernames
+                .iter()
+                .filter(|username| self.locked.contains(&username.as_str()))
+                .cloned()
+                .collect())
+        }
+
+        async fn all_locked(&self, _: TenantId) -> Result<HashSet<String>, PortError> {
+            Ok(self.locked.iter().map(|name| (*name).to_owned()).collect())
         }
     }
 
@@ -640,8 +671,8 @@ mod tests {
         }
     }
 
-    fn students(fake: &Fake) -> ManageStudents<&Fake, &Fake, &Fake, &Fake> {
-        ManageStudents::new(fake, fake, fake, fake)
+    fn students(fake: &Fake) -> ManageStudents<&Fake, &Fake, &Fake, &Fake, &Fake> {
+        ManageStudents::new(fake, fake, fake, fake, fake)
     }
 
     fn fields(err: &AppError) -> Vec<(String, String)> {
@@ -964,6 +995,7 @@ mod tests {
                 ListStudentsInput {
                     q: Some("x".repeat(101)),
                     class_id: Some("x".to_owned()),
+                    login_locked: Some("1".to_owned()),
                     cursor: Some("zz".to_owned()),
                     limit: Some(101),
                     ..ListStudentsInput::default()
@@ -976,6 +1008,7 @@ mod tests {
             pairs(&[
                 ("q", "invalid"),
                 ("class_id", "invalid"),
+                ("login_locked", "invalid"),
                 ("cursor", "invalid"),
                 ("limit", "invalid"),
             ])
@@ -1009,5 +1042,28 @@ mod tests {
         assert_eq!(queries[0].fetch, 2);
         assert_eq!(queries[1].fetch, DEFAULT_LIMIT + 1);
         assert_eq!(queries[1].after, Some(student("Ani").key()));
+        assert_eq!(queries[0].usernames, None);
+    }
+
+    #[tokio::test]
+    async fn daftar_menandai_dan_menyaring_siswa_terkunci() {
+        let fake = Fake {
+            rows: vec![student("Ani")],
+            locked: vec!["ani"],
+            ..manager()
+        };
+        let page = students(&fake)
+            .list(
+                &principal(),
+                ListStudentsInput {
+                    login_locked: Some("true".to_owned()),
+                    ..ListStudentsInput::default()
+                },
+            )
+            .await
+            .expect("halaman");
+        assert!(page.items[0].login_locked);
+        let queries = fake.queries.lock().unwrap().clone();
+        assert_eq!(queries[0].usernames, Some(vec!["ani".to_owned()]));
     }
 }

@@ -7,6 +7,8 @@
 //! Profil dibaca lewat subkueri skalar, bukan `LEFT JOIN`: nullability kolom `LEFT JOIN` ditebak
 //! sqlx dari rencana kueri, yang berbeda antar-basis data, sehingga cache `.sqlx` tidak stabil.
 
+use std::collections::HashSet;
+
 use application::ports::audit::AuditEntry;
 use application::ports::rbac::{AssignOutcome, AssignmentValidity, NewAssignment};
 use application::ports::staff::{
@@ -91,6 +93,33 @@ fn username_race(err: &sqlx::Error) -> bool {
     })
 }
 
+/// Akun di antara `users` yang memegang peran `is_locked`: peran akunnya sendiri, atau peran yang
+/// ditugaskan atau diwarisinya (Q-142).
+pub(super) async fn locked_role_holders(
+    tx: &mut TenantTx<'_>,
+    users: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    let holders = sqlx::query_scalar!(
+        "SELECT u.id
+           FROM users u
+          WHERE u.tenant_id = $1 AND u.id = ANY($2)
+            AND (EXISTS (SELECT 1 FROM roles r
+                          WHERE r.tenant_id = u.tenant_id AND r.key = u.role AND r.is_system
+                            AND r.is_locked)
+                 OR EXISTS (SELECT 1 FROM user_role_assignments a
+                              JOIN role_closure c ON c.tenant_id = a.tenant_id
+                                                 AND c.ancestor_id = a.role_id
+                              JOIN roles r ON r.tenant_id = c.tenant_id AND r.id = c.descendant_id
+                             WHERE a.tenant_id = u.tenant_id AND a.user_id = u.id AND r.is_locked
+                               AND (a.valid_until IS NULL OR a.valid_until > now())))",
+        tx.tenant_id().as_uuid(),
+        users
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(holders.into_iter().collect())
+}
+
 /// Akun staf yang belum dihapus dan boleh diubah pemanggil. Kunci RBAC tenant diambil lebih dulu.
 async fn editable(
     tx: &mut TenantTx<'_>,
@@ -99,24 +128,14 @@ async fn editable(
 ) -> Result<Result<bool, StaffRefusal>, sqlx::Error> {
     lock_tenant_rbac(tx).await?;
     let tenant = tx.tenant_id().as_uuid();
-    let Some(account) = sqlx::query!(
-        r#"SELECT u.is_primary,
-                  (EXISTS (SELECT 1 FROM roles r
-                            WHERE r.tenant_id = u.tenant_id AND r.key = u.role AND r.is_system
-                              AND r.is_locked)
-                   OR EXISTS (SELECT 1 FROM user_role_assignments a
-                                JOIN role_closure c ON c.tenant_id = a.tenant_id
-                                                   AND c.ancestor_id = a.role_id
-                                JOIN roles r ON r.tenant_id = c.tenant_id AND r.id = c.descendant_id
-                               WHERE a.tenant_id = u.tenant_id AND a.user_id = u.id AND r.is_locked
-                                 AND (a.valid_until IS NULL OR a.valid_until > now())))
-                    AS "locked_role!"
+    let Some(primary) = sqlx::query_scalar!(
+        "SELECT u.is_primary
              FROM users u
             WHERE u.tenant_id = $1 AND u.id = $2 AND u.role <> $3
               AND NOT EXISTS (SELECT 1 FROM staff_profiles sp
                                WHERE sp.tenant_id = u.tenant_id AND sp.user_id = u.id
                                  AND sp.deleted_at IS NOT NULL)
-              FOR UPDATE OF u"#,
+              FOR UPDATE OF u",
         tenant,
         id.as_uuid(),
         UserRole::Siswa.as_str()
@@ -126,10 +145,10 @@ async fn editable(
     else {
         return Ok(Err(StaffRefusal::NotFound));
     };
-    if account.locked_role && !locked_allowed {
+    if !locked_allowed && !locked_role_holders(tx, &[id.as_uuid()]).await?.is_empty() {
         return Ok(Err(StaffRefusal::LockedRole));
     }
-    Ok(Ok(account.is_primary))
+    Ok(Ok(primary))
 }
 
 /// Peran berkardinalitas yang dipegang `user`, beserta jumlah aktifnya sebelum perubahan.
@@ -242,6 +261,7 @@ impl StaffStore for PgStaff {
                   AND ($3::text IS NULL OR sp.name ILIKE $3 OR u.username ILIKE $3)
                   AND ($4::text IS NULL OR u.role = $4)
                   AND ($5::bool IS NULL OR (u.status = 'active') = $5)
+                  AND ($9::text[] IS NULL OR u.username = ANY($9))
                   AND ($6::text IS NULL
                        OR (sp.name IS NULL, COALESCE(sp.name, '') COLLATE natural_sort,
                            u.username COLLATE "C")
@@ -258,6 +278,7 @@ impl StaffStore for PgStaff {
             after.map(|key| key.username.as_str()),
             after.and_then(|key| key.name.as_deref()),
             i64::from(query.fetch),
+            query.usernames.as_deref(),
         )
         .fetch_all(tx.conn())
         .await

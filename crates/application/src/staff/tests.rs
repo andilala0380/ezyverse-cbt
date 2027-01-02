@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -11,6 +12,7 @@ use time::OffsetDateTime;
 
 use super::*;
 use crate::ports::authz::EffectivePermissions;
+use crate::ports::identity::PortError;
 use crate::ports::platform::PlatformPortError;
 use crate::ports::rbac::AssignOutcome;
 use crate::ports::realtime::Event;
@@ -55,6 +57,8 @@ struct Fake {
     writes: Mutex<Vec<(Option<StaffPatch>, bool, AuditEntry)>>,
     logged_out: Mutex<Vec<(UserId, SessionId)>>,
     rows: Vec<Staff>,
+    /// Username yang terkunci.
+    locked: Vec<&'static str>,
     rejected: Option<CreateStaffOutcome>,
     refusal: Option<StaffRefusal>,
 }
@@ -107,6 +111,24 @@ impl EventPublisher for &Fake {
         if let Event::ForceLogout { user, session } = event {
             self.logged_out.lock().unwrap().push((*user, *session));
         }
+    }
+}
+
+impl LoginLocks for &Fake {
+    async fn locked(
+        &self,
+        _: TenantId,
+        usernames: &[String],
+    ) -> Result<HashSet<String>, PortError> {
+        Ok(usernames
+            .iter()
+            .filter(|username| self.locked.contains(&username.as_str()))
+            .cloned()
+            .collect())
+    }
+
+    async fn all_locked(&self, _: TenantId) -> Result<HashSet<String>, PortError> {
+        Ok(self.locked.iter().map(|name| (*name).to_owned()).collect())
     }
 }
 
@@ -192,9 +214,9 @@ fn manager(allow: &[&'static str]) -> Fake {
     }
 }
 
-fn staff(fake: &Fake) -> ManageStaff<&Fake, &Fake, &Fake, &Fake, &Fake> {
+fn staff(fake: &Fake) -> ManageStaff<&Fake, &Fake, &Fake, &Fake, &Fake, &Fake> {
     let notice = RevocationNotice::new(fake, fake, Duration::from_secs(60));
-    ManageStaff::new(fake, fake, notice, fake)
+    ManageStaff::new(fake, fake, notice, fake, fake)
 }
 
 fn input(role: &str) -> CreateStaffInput {
@@ -492,6 +514,7 @@ async fn daftar_bersaringan_dengan_cursor() {
                 q: Some(" a ".to_owned()),
                 role: Some("guru".to_owned()),
                 is_active: Some("true".to_owned()),
+                login_locked: None,
                 cursor: None,
                 limit: Some(2),
             },
@@ -516,6 +539,7 @@ async fn daftar_bersaringan_dengan_cursor() {
             search: Some("a".to_owned()),
             role: Some(UserRole::Guru),
             active: Some(true),
+            usernames: None,
             after: None,
             fetch: 3,
         }
@@ -540,6 +564,7 @@ async fn saringan_tidak_sah_ditolak() {
                 q: Some("x".repeat(101)),
                 role: Some("siswa".to_owned()),
                 is_active: Some("ya".to_owned()),
+                login_locked: Some("false".to_owned()),
                 cursor: Some("rusak".to_owned()),
                 limit: Some(101),
             },
@@ -552,9 +577,39 @@ async fn saringan_tidak_sah_ditolak() {
             ("q", "invalid"),
             ("role", "invalid"),
             ("is_active", "invalid"),
+            ("login_locked", "invalid"),
             ("cursor", "invalid"),
             ("limit", "invalid")
         ])
     );
     assert!(fake.queries.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn daftar_menandai_dan_menyaring_akun_terkunci() {
+    let fake = Fake {
+        rows: vec![row(Some("Ani"), "ani"), row(Some("Budi"), "budi")],
+        locked: vec!["budi"],
+        ..manager(&["users:view"])
+    };
+    let page = staff(&fake)
+        .list(
+            &principal(),
+            ListStaffInput {
+                login_locked: Some("true".to_owned()),
+                ..ListStaffInput::default()
+            },
+        )
+        .await
+        .expect("daftar");
+    let marks: Vec<_> = page
+        .items
+        .iter()
+        .map(|listed| (listed.account.username.as_str(), listed.login_locked))
+        .collect();
+    assert_eq!(marks, [("ani", false), ("budi", true)]);
+    assert_eq!(
+        fake.queries.lock().unwrap()[0].usernames,
+        Some(vec!["budi".to_owned()])
+    );
 }

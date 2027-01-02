@@ -1,6 +1,7 @@
 //! Repository identitas (BE §8): `users`, `sessions`, `login_attempts`, `login_logs`, semuanya lewat
 //! [`TenantTx`].
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
@@ -410,6 +411,37 @@ impl NotificationLog for PgSessionStore {
     }
 }
 
+/// Username yang terkunci di `login_attempts`, di antara `usernames`.
+pub(super) async fn locked_attempts(
+    tx: &mut TenantTx<'_>,
+    usernames: &[String],
+) -> Result<HashSet<String>, sqlx::Error> {
+    let locked = sqlx::query_scalar!(
+        "SELECT username FROM login_attempts
+          WHERE tenant_id = $1 AND username = ANY($2) AND locked_until > now()",
+        tx.tenant_id().as_uuid(),
+        usernames
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(locked.into_iter().collect())
+}
+
+/// Menghapus hitungan `usernames` di `login_attempts`.
+pub(super) async fn clear_attempts(
+    tx: &mut TenantTx<'_>,
+    usernames: &[String],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM login_attempts WHERE tenant_id = $1 AND username = ANY($2)",
+        tx.tenant_id().as_uuid(),
+        usernames
+    )
+    .execute(tx.conn())
+    .await
+    .map(|_| ())
+}
+
 /// Cadangan rate limit login di `login_attempts` saat Dragonfly tidak tersedia (BE §8.5, Q-038).
 #[derive(Clone)]
 pub struct PgLoginAttempts {
@@ -437,6 +469,32 @@ impl PgLoginAttempts {
         .map_err(port)?;
         tx.commit().await.map_err(port)?;
         Ok(locked == Some(true))
+    }
+
+    /// Username yang terkunci di antara `usernames`.
+    pub async fn locked(
+        &self,
+        tenant: TenantId,
+        usernames: &[String],
+    ) -> Result<HashSet<String>, PortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let locked = locked_attempts(&mut tx, usernames).await.map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(locked)
+    }
+
+    /// Username semua akun tenant.
+    pub async fn usernames(&self, tenant: TenantId) -> Result<Vec<String>, PortError> {
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let usernames = sqlx::query_scalar!(
+            "SELECT username FROM users WHERE tenant_id = $1",
+            tenant.as_uuid()
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(usernames)
     }
 
     /// Kegagalan di luar jendela memulai hitungan baru; kegagalan ke-5 mengunci.

@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod access_manage;
+pub mod accounts;
 pub mod answer_review;
 pub mod auth;
 pub mod bootstrap;

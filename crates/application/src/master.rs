@@ -7,9 +7,12 @@
 //! diperiksa. Galat masukan dikumpulkan per field sebagai `validation_failed` (`required`,
 //! `invalid`, `taken`).
 
+use std::collections::BTreeSet;
+
 use domain::authz::catalog::perm;
 use domain::master::{AcademicYearId, AcademicYearName, AcademicYearPeriod, parse_date};
 use shared::error::{AppError, FieldError};
+use shared::pagination::MAX_LIMIT;
 use time::Date;
 use uuid::Uuid;
 
@@ -116,6 +119,21 @@ pub(crate) fn field(name: &str, code: &str) -> AppError {
     let mut fields = Fields::default();
     fields.push(name, code);
     AppError::validation(fields.0)
+}
+
+/// ID yang dipilih untuk tindakan massal: 1–[`MAX_LIMIT`], tanpa ganda dan urut, sehingga pilihan
+/// yang sama selalu sama.
+pub(crate) fn selected_ids(name: &str, texts: &[String]) -> Result<BTreeSet<Uuid>, AppError> {
+    let ids: Option<BTreeSet<_>> = texts
+        .iter()
+        .map(|text| Uuid::parse_str(text.trim()).ok())
+        .collect();
+    let most = usize::try_from(MAX_LIMIT).unwrap_or(usize::MAX);
+    match ids {
+        Some(ids) if ids.is_empty() => Err(field(name, "required")),
+        Some(ids) if ids.len() <= most => Ok(ids),
+        _ => Err(field(name, "invalid")),
+    }
 }
 
 /// Kelola tahun ajaran: lihat dengan `master:view`, ubah dengan `master:manage`.

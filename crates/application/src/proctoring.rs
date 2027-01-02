@@ -19,8 +19,6 @@
 //!   alasannya tanpa membatalkan yang lain. Kiriman ulang dengan kunci yang sama mendapat hasil
 //!   pertama dan tidak mengirim event lagi.
 
-use std::collections::BTreeSet;
-
 use domain::authz::catalog::perm;
 use domain::exam::ExamId;
 use domain::exam_time::{EXTENSION_MAX_MINUTES, EXTENSION_REASON_MAX_CHARS};
@@ -28,11 +26,10 @@ use domain::participant::{BulkAction, BulkSkip, MonitorStatus, ParticipantId, Pa
 use domain::warning::WARNING_MAX_CHARS;
 use serde_json::json;
 use shared::error::{AppError, ConflictCode, DenyReason};
-use shared::pagination::MAX_LIMIT;
 use uuid::Uuid;
 
 use crate::exams;
-use crate::master::Fields;
+use crate::master::{Fields, selected_ids};
 use crate::ports::authz::{Action, Authorizer, ParticipantRef, Principal, Resource, Target};
 use crate::ports::exams::{Exam, ExamStore};
 use crate::ports::job_runs::IdempotentRequest;
@@ -144,24 +141,6 @@ fn extension(
         minutes,
         reason: reason.map(str::to_owned),
     })
-}
-
-/// Peserta yang dipilih, tanpa ganda dan urut ID: pilihan yang sama selalu ber-hash sama.
-fn selected(texts: &[String]) -> Result<BTreeSet<ParticipantId>, AppError> {
-    let ids: Option<BTreeSet<_>> = texts
-        .iter()
-        .map(|text| Uuid::parse_str(text.trim()).ok())
-        .map(|id| id.map(ParticipantId::from_uuid))
-        .collect();
-    let most = usize::try_from(MAX_LIMIT).unwrap_or(usize::MAX);
-    let mut fields = Fields::default();
-    match ids {
-        Some(ids) if (1..=most).contains(&ids.len()) => return Ok(ids),
-        Some(ids) if ids.is_empty() => fields.push("participant_ids", "required"),
-        _ => fields.push("participant_ids", "invalid"),
-    }
-    fields.finish()?;
-    Err(AppError::internal("pilihan peserta lolos tanpa isi"))
 }
 
 #[derive(Clone)]
@@ -394,7 +373,10 @@ where
         participant_ids: &[String],
     ) -> Result<BulkDone, AppError> {
         let found = self.exam(who, exam).await?;
-        let ids: Vec<_> = selected(participant_ids)?.into_iter().collect();
+        let ids: Vec<_> = selected_ids("participant_ids", participant_ids)?
+            .into_iter()
+            .map(ParticipantId::from_uuid)
+            .collect();
         let proctored = self.store.participants(who.tenant, exam, &ids).await?;
         let (permission, status) = match action {
             BulkAction::Unblock => (perm::PARTICIPANTS_UNBLOCK, ParticipantStatus::Berlangsung),

@@ -80,6 +80,8 @@ pub struct StudentQuery {
     pub class_id: Option<ClassId>,
     pub session_slot_id: Option<SessionSlotId>,
     pub room_id: Option<RoomId>,
+    /// Hanya siswa dengan username ini; `None` = semua.
+    pub usernames: Option<Vec<String>>,
     pub after: Option<StudentKey>,
     /// Jumlah baris yang diambil (halaman + 1).
     pub fetch: u32,
