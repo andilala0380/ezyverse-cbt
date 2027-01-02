@@ -957,6 +957,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/school-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profil sekolah dan kepala sekolah. */
+        get: operations["get_school_profile"];
+        /**
+         * Mengganti isian teks profil. Gambar tidak berubah. Perubahannya masuk audit dengan nilai lama dan
+         *     baru.
+         */
+        put: operations["update_school_profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/school-profile/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Memasang atau mengganti logo sekolah: satu gambar png, jpg, atau webp, maks. 2 MB. Jenis diperiksa
+         *     dari isi berkas.
+         */
+        put: operations["put_school_logo"];
+        post?: never;
+        /** Menghapus logo sekolah. Tanpa logo, tidak ada yang berubah. */
+        delete: operations["delete_school_logo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/school-profile/signature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Memasang atau mengganti tanda tangan atau stempel kepala sekolah, dengan syarat berkas yang sama
+         *     dengan logo.
+         */
+        put: operations["put_principal_signature"];
+        post?: never;
+        /** Menghapus tanda tangan kepala sekolah. Tanpa tanda tangan, tidak ada yang berubah. */
+        delete: operations["delete_principal_signature"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/students": {
         parameters: {
             query?: never;
@@ -3240,6 +3303,20 @@ export interface components {
              */
             generated_password?: string | null;
         };
+        /** @description Isian selain `name` berupa teks kosong bila belum diisi. */
+        SchoolProfileResponse: {
+            address: string;
+            city: string;
+            /** @description URL bertanda tangan yang berlaku 60 menit; `null` bila belum ada logo. */
+            logo_url?: string | null;
+            /** @description Nama sekolah di kop: nama yang terdaftar di platform sampai sekolah menyimpan nama lain. */
+            name: string;
+            phone: string;
+            principal_name: string;
+            principal_nip: string;
+            /** @description Tanda tangan atau stempel kepala sekolah, seperti `logo_url`. */
+            signature_url?: string | null;
+        };
         /**
          * @description Cakupan penugasan baru (PRD 3.3; Q-140), sebentuk dengan `ScopeResponse`: `exam` butuh
          *     `exam_id`, `exam_session` juga `session_slot_id`, `exam_room` juga `room_id`, `class` butuh
@@ -3953,6 +4030,24 @@ export interface components {
             content?: string;
             /** @description Wajib, 1–200 karakter setelah dipangkas. */
             title?: string;
+        };
+        /**
+         * @description Body `PUT /admin/settings/school-profile`: semua isian wajib dikirim; teks kosong mengosongkan
+         *     isian selain `name`. Spasi di kedua ujung dibuang.
+         */
+        UpdateSchoolProfileRequest: {
+            /** @description Paling panjang 300 karakter. */
+            address: string;
+            /** @description Paling panjang 100 karakter. */
+            city: string;
+            /** @description 1–200 karakter. */
+            name: string;
+            /** @description Paling panjang 30 karakter. */
+            phone: string;
+            /** @description Paling panjang 150 karakter. */
+            principal_name: string;
+            /** @description NIP atau nomor lain, paling panjang 30 karakter. */
+            principal_nip: string;
         };
         /** @description Body `PUT /admin/settings`. Field yang tidak dikirim tidak diubah. */
         UpdateSettingsRequest: {
@@ -6736,6 +6831,188 @@ export interface operations {
                 };
             };
             /** @description Galat (BE §7.1): `forbidden` tanpa `settings:security`, `tenant_suspended`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_school_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Profil sekolah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolProfileResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:view`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    update_school_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSchoolProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Profil sesudah diubah. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolProfileResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`, `validation_failed` (`required` untuk `name`; `invalid` untuk isian yang terlalu panjang atau memuat karakter kontrol). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_school_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["MediaUploadForm"];
+            };
+        };
+        responses: {
+            /** @description Profil dengan logo baru. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolProfileResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_school_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Logo terhapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_principal_signature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["MediaUploadForm"];
+            };
+        };
+        responses: {
+            /** @description Profil dengan tanda tangan baru. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolProfileResponse"];
+                };
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_principal_signature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tanda tangan terhapus. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`. */
             default: {
                 headers: {
                     [name: string]: unknown;

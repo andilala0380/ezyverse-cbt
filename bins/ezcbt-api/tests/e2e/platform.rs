@@ -535,6 +535,11 @@ async fn impersonasi_tercatat_hanya_peran_support_dan_tanpa_tulis() {
         .await;
     assert_eq!(reveal.status, StatusCode::FORBIDDEN, "{}", reveal.body);
     assert_eq!(reveal.body["details"]["permission"], "credentials:decrypt");
+    // Profil sekolah hanya diubah staf sekolah (Q-184).
+    let logo = "/api/v1/admin/settings/school-profile/logo";
+    let logo = env.send(tenant(Method::DELETE, logo, None)).await;
+    assert_eq!(logo.status, StatusCode::FORBIDDEN, "{}", logo.body);
+    assert_eq!(logo.body["details"]["permission"], "settings:update");
     let ticket = env
         .send(tenant(Method::POST, "/api/v1/ws/ticket", None))
         .await;

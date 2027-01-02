@@ -78,6 +78,14 @@ fn multipart(parts: &[Part<'_>]) -> Vec<u8> {
     body
 }
 
+/// Header `Content-Type` dan body multipart dengan satu berkas di field `file`.
+pub(crate) fn multipart_file(data: &[u8]) -> (String, Vec<u8>) {
+    (
+        format!("multipart/form-data; boundary={BOUNDARY}"),
+        multipart(&[file("gambar.png", "image/png", data)]),
+    )
+}
+
 fn upload_request(who: &Login, body: Vec<u8>) -> Request<Body> {
     Request::builder()
         .method(Method::POST)
@@ -107,7 +115,7 @@ fn rejected(reply: &Reply) -> Value {
     reply.body["details"]["fields"].clone()
 }
 
-fn file_code(reply: &Reply) -> String {
+pub(crate) fn file_code(reply: &Reply) -> String {
     let fields = rejected(reply);
     assert_eq!(fields[0]["field"], "file", "{fields}");
     fields[0]["code"].as_str().expect("code").to_owned()

@@ -40,7 +40,7 @@ async fn prepared(role: UserRole) -> (Env, Login) {
     (env, who)
 }
 
-async fn fetch(
+pub(crate) async fn fetch(
     env: &Env,
     host: &str,
     url: &str,

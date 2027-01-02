@@ -4062,6 +4062,232 @@
         ]
       }
     },
+    "/api/v1/admin/settings/school-profile": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Profil sekolah dan kepala sekolah.",
+        "operationId": "get_school_profile",
+        "responses": {
+          "200": {
+            "description": "Profil sekolah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolProfileResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:view`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Mengganti isian teks profil. Gambar tidak berubah. Perubahannya masuk audit dengan nilai lama dan\nbaru.",
+        "operationId": "update_school_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSchoolProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Profil sesudah diubah.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolProfileResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`, `validation_failed` (`required` untuk `name`; `invalid` untuk isian yang terlalu panjang atau memuat karakter kontrol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/settings/school-profile/logo": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Memasang atau mengganti logo sekolah: satu gambar png, jpg, atau webp, maks. 2 MB. Jenis diperiksa\ndari isi berkas.",
+        "operationId": "put_school_logo",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Profil dengan logo baru.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolProfileResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Menghapus logo sekolah. Tanpa logo, tidak ada yang berubah.",
+        "operationId": "delete_school_logo",
+        "responses": {
+          "204": {
+            "description": "Logo terhapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/settings/school-profile/signature": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Memasang atau mengganti tanda tangan atau stempel kepala sekolah, dengan syarat berkas yang sama\ndengan logo.",
+        "operationId": "put_principal_signature",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Profil dengan tanda tangan baru.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolProfileResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`, `validation_failed` (`required`, `too_large`, `type_not_allowed` untuk `file`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Menghapus tanda tangan kepala sekolah. Tanpa tanda tangan, tidak ada yang berubah.",
+        "operationId": "delete_principal_signature",
+        "responses": {
+          "204": {
+            "description": "Tanda tangan terhapus."
+          },
+          "default": {
+            "description": "Galat (BE §7.1): `forbidden` tanpa `settings:update`, `tenant_suspended`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/students": {
       "get": {
         "tags": [
@@ -10258,6 +10484,53 @@
         ],
         "description": "Akun setelah dibuat atau diubah."
       },
+      "SchoolProfileResponse": {
+        "type": "object",
+        "description": "Isian selain `name` berupa teks kosong bila belum diisi.",
+        "required": [
+          "name",
+          "address",
+          "city",
+          "phone",
+          "principal_name",
+          "principal_nip"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL bertanda tangan yang berlaku 60 menit; `null` bila belum ada logo."
+          },
+          "name": {
+            "type": "string",
+            "description": "Nama sekolah di kop: nama yang terdaftar di platform sampai sekolah menyimpan nama lain."
+          },
+          "phone": {
+            "type": "string"
+          },
+          "principal_name": {
+            "type": "string"
+          },
+          "principal_nip": {
+            "type": "string"
+          },
+          "signature_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tanda tangan atau stempel kepala sekolah, seperti `logo_url`."
+          }
+        }
+      },
       "ScopeRequest": {
         "type": "object",
         "description": "Cakupan penugasan baru (PRD 3.3; Q-140), sebentuk dengan `ScopeResponse`: `exam` butuh\n`exam_id`, `exam_session` juga `session_slot_id`, `exam_room` juga `room_id`, `class` butuh\n`class_id`, `subject` butuh `subject_id`; `tenant` tanpa rujukan.",
@@ -12108,6 +12381,44 @@
           "title": {
             "type": "string",
             "description": "Wajib, 1–200 karakter setelah dipangkas."
+          }
+        }
+      },
+      "UpdateSchoolProfileRequest": {
+        "type": "object",
+        "description": "Body `PUT /admin/settings/school-profile`: semua isian wajib dikirim; teks kosong mengosongkan\nisian selain `name`. Spasi di kedua ujung dibuang.",
+        "required": [
+          "name",
+          "address",
+          "city",
+          "phone",
+          "principal_name",
+          "principal_nip"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Paling panjang 300 karakter."
+          },
+          "city": {
+            "type": "string",
+            "description": "Paling panjang 100 karakter."
+          },
+          "name": {
+            "type": "string",
+            "description": "1–200 karakter."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Paling panjang 30 karakter."
+          },
+          "principal_name": {
+            "type": "string",
+            "description": "Paling panjang 150 karakter."
+          },
+          "principal_nip": {
+            "type": "string",
+            "description": "NIP atau nomor lain, paling panjang 30 karakter."
           }
         }
       },

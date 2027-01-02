@@ -465,6 +465,36 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Get,
+        "/api/v1/admin/settings/school-profile",
+        Expect::Perm("settings:view"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/settings/school-profile",
+        Expect::Perm("settings:update"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/settings/school-profile/logo",
+        Expect::Perm("settings:update"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/settings/school-profile/logo",
+        Expect::Perm("settings:update"),
+    ),
+    (
+        Verb::Put,
+        "/api/v1/admin/settings/school-profile/signature",
+        Expect::Perm("settings:update"),
+    ),
+    (
+        Verb::Delete,
+        "/api/v1/admin/settings/school-profile/signature",
+        Expect::Perm("settings:update"),
+    ),
+    (
+        Verb::Get,
         "/api/v1/admin/exams/{id}/device-requests",
         Expect::Perm("devices:decide"),
     ),
@@ -886,6 +916,16 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             ))
             .await
         }
+        (Verb::Put, "/api/v1/admin/settings/school-profile") => {
+            env.send(json_body(
+                request(route.verb, route.path, access),
+                &json!({
+                    "name": "Sekolah Uji Otorisasi", "address": "", "city": "", "phone": "",
+                    "principal_name": "", "principal_nip": "",
+                }),
+            ))
+            .await
+        }
         (Verb::Post, "/api/v1/admin/academic-years") => {
             env.send(json_body(
                 request(route.verb, route.path, access),
@@ -1180,7 +1220,12 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
             )))
             .await
         }
-        (Verb::Post, "/api/v1/admin/media") => {
+        (Verb::Post, "/api/v1/admin/media")
+        | (
+            Verb::Put,
+            "/api/v1/admin/settings/school-profile/logo"
+            | "/api/v1/admin/settings/school-profile/signature",
+        ) => {
             // PNG 1×1 sintetis; Garage asli dari `setup_with_storage`.
             let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
             let mut body = b"--batas-authz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();

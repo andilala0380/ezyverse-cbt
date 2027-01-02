@@ -30,6 +30,7 @@ use api::question_bank::{self, PackageState, QuestionState};
 use api::question_import::{self, QuestionImportState};
 use api::router::router;
 use api::routing::{Gate, RouteInfo};
+use api::school_profile::{self, SchoolProfileState};
 use api::settings::{self, SettingsState};
 use api::staff::{self, StaffState};
 use api::staff_import::{self, StaffImportState};
@@ -65,6 +66,7 @@ use application::question_bank::packages::ManagePackages;
 use application::question_bank::passages::ManagePassages;
 use application::question_bank::questions::ManageQuestions;
 use application::realtime::Realtime;
+use application::school_profile::ManageSchoolProfile;
 use application::settings::ManageSettings;
 use application::staff::ManageStaff;
 use application::staff_import::StartStaffImport;
@@ -93,9 +95,9 @@ use infrastructure::postgres::{
     PgDeviceRequests, PgExamTypes, PgExams, PgExpiredExams, PgLoginAttempts, PgMediaAssets,
     PgMonitoring, PgNotifications, PgParticipants, PgPassages, PgPlatformAuditLog,
     PgPlatformIdentity, PgPlatformUsers, PgPolicyModeStore, PgPool, PgProctoring,
-    PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms, PgSessionRoleStore, PgSessionSlots,
-    PgSessionStore, PgSettings, PgStaff, PgStudentCredentials, PgStudentExams, PgStudents,
-    PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
+    PgQuestionPackages, PgQuestions, PgRbacStore, PgRooms, PgSchoolProfile, PgSessionRoleStore,
+    PgSessionSlots, PgSessionStore, PgSettings, PgStaff, PgStudentCredentials, PgStudentExams,
+    PgStudents, PgSubjects, PgTenantDirectory, PgTenantJobs, PgTenantProvisioner, PgTenantRegistry,
     PgViolationReport,
 };
 use infrastructure::s3::S3Storage;
@@ -362,6 +364,15 @@ pub fn app(deps: Deps<'_>) -> App {
         ),
         auth.authenticator(),
     );
+    let school_profile_state = SchoolProfileState::new(
+        ManageSchoolProfile::new(
+            PgSchoolProfile::new(pool.clone()),
+            storage.clone(),
+            Arc::clone(&authorizer),
+        ),
+        media_urls.clone(),
+        auth.authenticator(),
+    );
     let media_state = MediaState::new(
         UploadMedia::new(
             storage.clone(),
@@ -520,6 +531,7 @@ pub fn app(deps: Deps<'_>) -> App {
         .merge(master::slots::room_routes(rooms))
         .merge(master::students::routes(students))
         .merge(settings::routes(settings_state))
+        .merge(school_profile::routes(school_profile_state))
         .merge(staff::routes(staff_state))
         .merge(accounts::routes(account_state))
         .merge(student_credentials::routes(student_credential_state))
