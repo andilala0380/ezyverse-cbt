@@ -9,7 +9,9 @@ import { DEVICE_A, deviceContext, expectAccessible } from "./support";
 const LIMIT = 5;
 const warning = (page: Page) => page.getByRole("alertdialog", { name: "Peringatan pelanggaran" });
 const blur = (page: Page) => page.evaluate("window.dispatchEvent(new Event('blur'))");
-const inFullscreen = (page: Page) => page.evaluate<boolean>("document.fullscreenElement !== null");
+/** Browser masuk dan keluar layar penuh secara asinkron, jadi keadaannya ditunggu. */
+const expectFullscreen = (page: Page, expected: boolean) =>
+  expect.poll(() => page.evaluate<boolean>("document.fullscreenElement !== null")).toBe(expected);
 
 /** Status jawaban server untuk setiap indikasi yang dikirim halaman. */
 function indicators(page: Page): number[] {
@@ -32,7 +34,7 @@ test("pelanggaran berulang sampai batas sekolah → diblokir dan keluar ke dafta
   await page.getByRole("radio").nth(1).click();
 
   const supported = await page.evaluate<boolean>("document.fullscreenEnabled");
-  expect(await inFullscreen(page)).toBe(supported);
+  await expectFullscreen(page, supported);
   for (let strike = 1; strike < LIMIT; strike++) {
     if (strike === 1 && supported) await page.evaluate("document.exitFullscreen()");
     else await blur(page);
@@ -43,12 +45,12 @@ test("pelanggaran berulang sampai batas sekolah → diblokir dan keluar ke dafta
     }
     await page.getByRole("button", { name: "Kembali" }).click();
     await expect(warning(page)).toBeHidden();
-    expect(await inFullscreen(page)).toBe(supported);
+    await expectFullscreen(page, supported);
   }
   await blur(page);
   await expect(page).toHaveURL(/\/exam$/);
   await expect(page.getByText("Ujian diblokir. Hubungi pengawas untuk membukanya.")).toBeVisible();
-  expect(await inFullscreen(page)).toBe(false);
+  await expectFullscreen(page, false);
   await page.getByRole("tab", { name: /^Berlangsung/ }).click();
   await expect(page.getByRole("article", { name: exam.title })).toContainText("Diblokir");
   // Browser biasa tidak dituduh memakai ekstensi pemalsu fokus.
