@@ -270,6 +270,8 @@ test("templat Word yang diunduh dapat diimpor", async ({ page, request, browserN
   await openPackage(page, name);
   const dialog = page.getByRole("dialog", { name: "Import soal" });
   await page.getByRole("button", { name: "Import soal" }).click();
+  // Dialog dimuat setelah diklik; tanpa ditunggu, ia dapat muncul di tengah penilaian kontras.
+  await expect(dialog).toBeVisible();
   await expectAccessible(page);
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Unduh templat Word" }).click();
