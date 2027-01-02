@@ -60,7 +60,7 @@ pub mod perm {
     use super::{
         AUTHORING, EXAM_OWNED, EXAM_READ, Locked, Normal, ON_EXAM, ON_PACKAGE, ON_PARTICIPANT,
         ON_PARTICIPANT_OR_EXAM, ON_TENANT, ON_USER, PROCTORING, PermissionDef, Sensitive, TENANT,
-        p,
+        TENANT_CLASS, p,
     };
 
     pub const ACCESS_REVIEW: &PermissionDef = &p("access:review", Normal, TENANT, ON_TENANT);
@@ -68,6 +68,8 @@ pub mod perm {
     pub const USERS_VIEW: &PermissionDef = &p("users:view", Normal, TENANT, ON_TENANT);
     pub const USERS_MANAGE: &PermissionDef = &p("users:manage", Sensitive, TENANT, ON_TENANT);
     pub const ACCOUNTS_UNLOCK: &PermissionDef = &p("accounts:unlock", Normal, TENANT, ON_USER);
+    pub const CREDENTIALS_RESET: &PermissionDef =
+        &p("credentials:reset", Sensitive, TENANT_CLASS, ON_USER);
     pub const MASTER_VIEW: &PermissionDef = &p("master:view", Normal, TENANT, ON_TENANT);
     pub const MASTER_MANAGE: &PermissionDef = &p("master:manage", Normal, TENANT, ON_TENANT);
     /// Sumber dayanya tenant, karena yang dibuat belum ada (Q-117); dipakai juga untuk upload media.
@@ -155,7 +157,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     p("master:manage", Normal, TENANT, ON_TENANT),
     *perm::ACCOUNTS_UNLOCK,
     *perm::USERS_VIEW,
-    p("credentials:reset", Sensitive, TENANT_CLASS, ON_USER),
+    *perm::CREDENTIALS_RESET,
     p("credentials:decrypt", Locked, TENANT_CLASS, ON_USER),
     // Pengaturan sekolah, pengguna, kontrol akses, audit.
     *perm::USERS_MANAGE,

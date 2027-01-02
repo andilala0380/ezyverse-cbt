@@ -31,6 +31,7 @@ pub mod settings;
 pub(crate) mod sheet_import;
 pub mod staff;
 pub mod staff_import;
+pub mod student_credentials;
 pub mod student_exams;
 pub mod student_import;
 pub mod tenancy;

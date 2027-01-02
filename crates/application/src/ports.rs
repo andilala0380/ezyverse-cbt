@@ -28,6 +28,7 @@ pub mod settings;
 pub mod sheets;
 pub mod staff;
 pub mod storage;
+pub mod student_credentials;
 pub mod student_exams;
 pub mod students;
 pub mod tenancy;
