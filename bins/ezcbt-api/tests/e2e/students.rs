@@ -136,7 +136,7 @@ fn access_token(reply: &Reply) -> String {
 }
 
 /// DEK tenant, dibuka dengan KEK uji.
-async fn dek(env: &Env, tenant: &str) -> Dek {
+pub(crate) async fn dek(env: &Env, tenant: &str) -> Dek {
     let (bytes, kek_version): (Vec<u8>, i32) =
         sqlx::query_as("SELECT dek_wrapped, dek_kek_version FROM tenants WHERE id = $1::uuid")
             .bind(tenant)
@@ -151,7 +151,7 @@ async fn dek(env: &Env, tenant: &str) -> Dek {
         .expect("buka DEK")
 }
 
-async fn ciphertext(env: &Env, student: &str) -> Vec<u8> {
+pub(crate) async fn ciphertext(env: &Env, student: &str) -> Vec<u8> {
     sqlx::query_scalar("SELECT card_password_enc FROM students WHERE id = $1::uuid")
         .bind(student)
         .fetch_one(&mut env.superuser().await)
@@ -159,7 +159,7 @@ async fn ciphertext(env: &Env, student: &str) -> Vec<u8> {
         .expect("ciphertext")
 }
 
-fn aad(tenant: &str, student: &str) -> Vec<u8> {
+pub(crate) fn aad(tenant: &str, student: &str) -> Vec<u8> {
     card_password_aad(
         Uuid::parse_str(tenant).expect("uuid"),
         Uuid::parse_str(student).expect("uuid"),

@@ -304,6 +304,11 @@ const CASES: &[(Verb, &str, Expect)] = &[
     ),
     (
         Verb::Post,
+        "/api/v1/admin/students/credentials/reset",
+        Expect::Perm("credentials:reset"),
+    ),
+    (
+        Verb::Post,
         "/api/v1/admin/system-users/import",
         Expect::Perm("users:manage"),
     ),
@@ -1075,6 +1080,15 @@ async fn run(env: &Env, route: &RouteInfo, who: Option<&Login>) -> Outcome {
                 &format!("/api/v1/admin/system-users/{id}"),
                 access,
             )))
+            .await
+        }
+        (Verb::Post, "/api/v1/admin/students/credentials/reset") => {
+            let id = insert_student(env).await;
+            env.send(json_body(
+                request(route.verb, route.path, access)
+                    .header("Idempotency-Key", Uuid::now_v7().to_string()),
+                &json!({ "student_ids": [id] }),
+            ))
             .await
         }
         (Verb::Post, "/api/v1/admin/users/unlock") => {

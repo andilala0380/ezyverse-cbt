@@ -32,6 +32,7 @@ pub mod staff;
 pub mod staff_import;
 mod stream;
 pub mod student;
+pub mod student_credentials;
 pub mod student_import;
 pub mod tenancy;
 pub mod upload;

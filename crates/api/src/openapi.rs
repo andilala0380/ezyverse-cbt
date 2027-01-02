@@ -125,6 +125,7 @@ impl Modify for BearerAuth {
         crate::staff::update_staff,
         crate::staff::delete_staff,
         crate::accounts::unlock_accounts,
+        crate::student_credentials::reset_student_credentials,
         crate::staff_import::import_staff,
         crate::student_import::import_students,
         crate::photo_import::import_photos,
