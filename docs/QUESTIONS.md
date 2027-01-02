@@ -2070,3 +2070,26 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) Seperti (a), tanpa saringan `login_locked=true`. Lebih kecil, tetapi staf harus mencari akun yang terkunci satu per satu di setiap halaman daftar.
 - Catatan: di semua opsi, Admin Sekolah yang terkunci sendirian tetap menunggu 15 menit kecuali ada pemegang hak lain yang dapat masuk.
 - Jawaban: (a) — pemilik produk, 2027-01-02.
+
+## Q-182 · OPEN · 2027-01-02
+- Tugas: F3-11.2; memengaruhi F3-11.3 (isi dialog *Buat Password Baru*) dan F3-06.6 (cetak Kartu Login)
+- Dokumen: PRD AUTH-10 ("password lama langsung tidak berlaku"), AUTH-04, AUTH-07, 9 (`POST /admin/students/credentials/reset`, tanpa bentuk isi; `Idempotency-Key` wajib pada aksi massal); BE §8.4, §8.6; katalog izin (`credentials:reset`, cakupan tenant atau kelas); Q-114 (password tidak pernah ada di respons), Q-142 (mengganti password staf mencabut semua sesinya), Q-181 (bentuk aksi massal akun)
+- Pertanyaan: (1) Apa yang terjadi pada sesi siswa yang sedang aktif saat passwordnya diganti, termasuk siswa yang sedang ujian? (2) Apa bentuk permintaan, batas jumlah, dan hasil untuk siswa yang dilewati?
+- Fakta:
+  - v1.6 hanya mengganti password. Sesi yang sudah terbuka tetap berjalan, juga saat ujian. Password baru tampil sekali di respons, dan paling banyak 3.000 siswa per permintaan.
+  - Di v2.0 mengganti password staf mencabut semua sesinya. Import siswa yang mengganti password belum mencabut sesi.
+  - Satu sesi siswa dapat bertahan sampai 7 hari. Orang yang masuk dengan password lama tetap di dalam selama sesinya tidak dicabut.
+  - Mencabut sesi siswa juga melepas perangkat ujiannya, sama dengan *Keluarkan sesi lama*. Status ujian dan jawaban yang sudah tersimpan tidak berubah, tetapi siswa harus masuk lagi dengan password baru.
+  - Password baru hanya dapat dibaca lewat `credentials:decrypt` (F3-06.3, belum dibuat), bukan dari respons rute ini (Q-114).
+- Dampak bila salah: satu klik massal saat ujian mengeluarkan satu kelas yang belum memegang password baru; atau orang yang memakai akun siswa dengan password lama tetap masuk berhari-hari.
+- Opsi yang terlihat:
+  - (a) **Sesi berakhir, kecuali siswa yang sedang ujian.**
+    - **Sesi.** Semua sesi siswa dicabut. Siswa dengan ujian berstatus berlangsung atau diblokir (batas yang sama dengan AUTH-04) tetap masuk, tetapi password lamanya ditolak pada login berikutnya. Pengawas tetap dapat memakai *Keluarkan sesi lama* untuk siswa itu.
+    - **Permintaan.** `{student_ids: [...]}`, 1–200 siswa, untuk satu maupun banyak, dengan `Idempotency-Key` wajib: kiriman ulang dengan kunci yang sama tidak membuat password lagi. Password selalu dibuat server dengan aturan Q-114.
+    - **Hasil.** `{processed, skipped, sessions_kept}`. Alasan `skipped`: `not_found` atau `forbidden` (misalnya di luar kelas cakupannya). `sessions_kept` berisi siswa di `processed` yang sesinya dibiarkan karena sedang ujian. Password tidak ada di respons.
+    - **Kunci login.** Tidak dibuka. Itu tetap lewat *Buka Kunci* dengan `accounts:unlock` (Q-181).
+    - **Audit.** Satu catatan per siswa dengan kode `credentials:reset`, tanpa password.
+  - (b) Seperti (a), tetapi sesi siswa yang sedang ujian juga dicabut, tanpa `sessions_kept`. Aturannya paling sederhana dan paling ketat, tetapi siswa yang sedang ujian terhenti sampai menerima password barunya.
+  - (c) Seperti (a), tetapi tidak ada sesi yang dicabut, tanpa `sessions_kept`. Sama dengan v1.6, tetapi orang yang masih masuk dengan password lama dapat bertahan sampai 7 hari.
+- Catatan: di semua opsi, siswa belum dapat diberi tahu password barunya lewat aplikasi sampai F3-06.3 selesai. Import siswa yang mengganti password tidak diubah di tugas ini.
+- Jawaban:
