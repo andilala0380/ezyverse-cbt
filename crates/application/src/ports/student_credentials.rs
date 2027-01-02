@@ -1,11 +1,12 @@
-//! Password Kartu Login baru (PRD AUTH-10; Q-182). Implementasi di `infrastructure`.
+//! Password Kartu Login: membuat yang baru (PRD AUTH-10; Q-182) dan membuka yang tersimpan (ADM-01;
+//! Q-183). Implementasi di `infrastructure`.
 
 use std::collections::HashMap;
 use std::future::Future;
 
 use domain::identity::{SessionId, UserId};
 use domain::master::ClassId;
-use domain::student::StudentId;
+use domain::student::{CardPassword, StudentId};
 use domain::tenant::TenantId;
 use shared::error::AppError;
 
@@ -42,6 +43,41 @@ impl ResetSkip {
             .into_iter()
             .find(|reason| reason.as_str() == text)
     }
+}
+
+/// Password Kartu Login yang masih terenkripsi beserta pemiliknya.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedCard {
+    pub holder: CardHolder,
+    pub password: Vec<u8>,
+}
+
+/// Alasan password siswa yang dipilih tidak dibuka.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevealSkip {
+    /// Tidak ada di tenant ini atau sudah dihapus.
+    NotFound,
+    /// Di luar hak pelaku, misalnya kelas di luar cakupannya.
+    Forbidden,
+    /// Data terenkripsinya rusak; siswa perlu password baru.
+    Unreadable,
+}
+
+impl RevealSkip {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::Forbidden => "forbidden",
+            Self::Unreadable => "unreadable",
+        }
+    }
+}
+
+/// Password yang dibuka; semuanya urut ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RevealDone {
+    pub credentials: Vec<(StudentId, CardPassword)>,
+    pub skipped: Vec<(StudentId, RevealSkip)>,
 }
 
 /// Hasil yang juga disimpan untuk kiriman ulang; semuanya urut ID. Tidak memuat password.
@@ -82,6 +118,31 @@ pub trait CardIssuer: Send + Sync {
         tenant: TenantId,
         students: &[StudentId],
     ) -> impl Future<Output = Result<Vec<(StudentId, SealedCredentials)>, StudentPortError>> + Send;
+}
+
+/// Password Kartu Login yang tersimpan (BE §8.6).
+pub trait CardVault: Send + Sync {
+    /// Kartu siswa di antara `ids` yang ada di tenant dan belum dihapus.
+    fn sealed(
+        &self,
+        tenant: TenantId,
+        ids: &[StudentId],
+    ) -> impl Future<Output = Result<HashMap<StudentId, SealedCard>, StudentPortError>> + Send;
+
+    /// Membuka password `cards`. Kartu yang datanya rusak tidak ada di hasil; kunci tenant yang
+    /// tidak dapat dibuka adalah galat.
+    fn open(
+        &self,
+        tenant: TenantId,
+        cards: &[(StudentId, SealedCard)],
+    ) -> impl Future<Output = Result<HashMap<StudentId, CardPassword>, StudentPortError>> + Send;
+
+    /// Menulis semua `entries` atau tidak sama sekali.
+    fn record(
+        &self,
+        tenant: TenantId,
+        entries: &[AuditEntry],
+    ) -> impl Future<Output = Result<(), StudentPortError>> + Send;
 }
 
 pub trait StudentCredentialStore: Send + Sync {

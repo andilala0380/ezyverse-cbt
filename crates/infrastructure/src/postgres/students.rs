@@ -7,7 +7,7 @@
 
 use application::ports::audit::AuditEntry;
 use application::ports::storage::NewMediaAsset;
-use application::ports::student_credentials::CardIssuer;
+use application::ports::student_credentials::{CardHolder, CardIssuer, CardVault, SealedCard};
 use application::ports::students::{
     CardCredentials, CreateStudentOutcome, DeleteStudentOutcome, NewStudent, SealedCredentials,
     SetPhotoOutcome, Student, StudentConflict, StudentPatch, StudentPhotos, StudentPortError,
@@ -25,7 +25,7 @@ use domain::student_import::ImportLookups;
 use domain::tenant::TenantId;
 use serde_json::json;
 use sqlx::PgPool;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -784,6 +784,14 @@ fn encrypt(
     .map_err(port)
 }
 
+/// `None` bila ciphertext-nya rusak atau bukan milik siswa ini. Sebabnya sengaja tidak diteruskan:
+/// galat UTF-8 membawa isi yang sudah terbuka.
+fn decrypt(dek: &Dek, tenant: TenantId, student: StudentId, sealed: &[u8]) -> Option<CardPassword> {
+    let aad = card_password_aad(tenant.as_uuid(), student.as_uuid());
+    let plain = dek.decrypt_field(&aad, sealed).ok()?;
+    String::from_utf8(plain).ok().map(CardPassword::stored)
+}
+
 /// Hash yang berjalan bersamaan per permintaan, agar login siswa lain tetap mendapat giliran.
 const ISSUE_LANES: usize = 4;
 
@@ -808,6 +816,76 @@ impl CardIssuer for PgCardCredentials {
         };
         let (a, b, c, d) = tokio::try_join!(lane(0), lane(1), lane(2), lane(3))?;
         Ok([a, b, c, d].concat())
+    }
+}
+
+impl CardVault for PgCardCredentials {
+    async fn sealed(
+        &self,
+        tenant: TenantId,
+        ids: &[StudentId],
+    ) -> Result<HashMap<StudentId, SealedCard>, StudentPortError> {
+        let ids: Vec<_> = ids.iter().map(StudentId::as_uuid).collect();
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        let rows = sqlx::query!(
+            "SELECT id, user_id, class_id, card_password_enc FROM students
+              WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
+            tenant.as_uuid(),
+            &ids
+        )
+        .fetch_all(tx.conn())
+        .await
+        .map_err(port)?;
+        tx.commit().await.map_err(port)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let card = SealedCard {
+                    holder: CardHolder {
+                        user: UserId::from_uuid(row.user_id),
+                        class: ClassId::from_uuid(row.class_id),
+                    },
+                    password: row.card_password_enc,
+                };
+                (StudentId::from_uuid(row.id), card)
+            })
+            .collect())
+    }
+
+    async fn open(
+        &self,
+        tenant: TenantId,
+        cards: &[(StudentId, SealedCard)],
+    ) -> Result<HashMap<StudentId, CardPassword>, StudentPortError> {
+        if cards.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let dek = self.dek(tenant).await?;
+        let mut opened = HashMap::with_capacity(cards.len());
+        for (student, card) in cards {
+            match decrypt(&dek, tenant, *student, &card.password) {
+                Some(password) => {
+                    opened.insert(*student, password);
+                }
+                None => tracing::warn!(student_id = %student, "password Kartu Login rusak"),
+            }
+        }
+        Ok(opened)
+    }
+
+    async fn record(
+        &self,
+        tenant: TenantId,
+        entries: &[AuditEntry],
+    ) -> Result<(), StudentPortError> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.uow.begin(tenant).await.map_err(port)?;
+        for entry in entries {
+            insert_audit_entry(&mut tx, entry).await.map_err(port)?;
+        }
+        tx.commit().await.map_err(port)
     }
 }
 

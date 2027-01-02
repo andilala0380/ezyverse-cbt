@@ -61,6 +61,8 @@ text_enum!(AuditError;
         UserUnlock => "user:unlock",
         // Password Kartu Login baru (AUTH-10, Q-182); tidak memuat passwordnya.
         CredentialsReset => "credentials:reset",
+        // Password Kartu Login dibuka untuk dicetak (ADM-01, Q-183); tidak memuat passwordnya.
+        CredentialsDecrypt => "credentials:decrypt",
     }
 );
 
