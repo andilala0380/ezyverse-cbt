@@ -2116,3 +2116,27 @@ Q-001 s.d. Q-006 disalin dari TASKLIST.md §1 saat F0-01. Field yang tidak terca
   - (c) **Digabung ke data cetak F3-06.1.** Password ikut di jawaban data cetak bila pemanggil punya `credentials:decrypt`. Hanya satu panggilan, tetapi rute yang juga dipakai Guru dan Pengawas jadi membawa password, dan tugas ini harus menunggu F3-06.1.
 - Catatan: di semua opsi, tugas ini hanya menambah rute di server. Password baru terlihat di aplikasi setelah halaman cetak Kartu Login (F3-06.6) selesai, dan itu menunggu F3-08.1, F3-06.1, dan F3-06.4.
 - Jawaban: (a) — pemilik produk, 2027-01-02.
+
+## Q-184 · ANSWERED · 2027-01-02
+- Tugas: F3-08.1; memengaruhi F3-06.1 (kop dan data cetak), F3-08.3 (halaman *Profil Sekolah*), SET-07 (logo login)
+- Dokumen: PRD SET-01, ADM-06, ADM-07, SEC-006, 9 (hanya `GET /admin/school-profile` dan `GET/PUT /admin/settings`; **rute ubah profil dan unggah gambar tidak ada**); BE §14 (kategori `media`, `signatures`); skema `tenants` dan `tenant_settings` (tidak ada kolom alamat, kota, telepon, kepala sekolah, logo); Q-033, Q-121
+- Pertanyaan: (1) Apa rute untuk membaca dan mengubah profil serta mengunggah logo dan tanda tangan? (2) Apa isi dan batas tiap isian? (3) Apakah Admin Sekolah boleh mengubah nama sekolah? (4) Format dan ukuran gambar apa yang diterima?
+- Fakta:
+  - SET-01 menyebut nama, logo, alamat, kota, telepon, nama dan NIP kepala sekolah, serta tanda tangan atau stempel. Batas panjang dan isian wajib tidak tertulis.
+  - v1.6 juga menyimpan kecamatan, provinsi, email, dan situs web. Gambarnya PNG, JPG, atau WEBP, paling besar 2 MB; logo juga boleh SVG. SVG ditolak di v2.0 (SEC-006).
+  - Nama sekolah ada di `tenants.name` dan hanya bisa diubah dari konsol platform. Tabel itu tidak punya RLS, jadi aplikasi sekolah sengaja hanya diberi hak baca.
+  - `POST /admin/media` butuh izin membuat soal dan menerima berkas sampai 100 MB, termasuk audio dan video.
+  - Foto siswa paling besar 2 MB (Q-121). Gambar dibuka lewat URL bertanda tangan yang berlaku 60 menit dan hanya di host sekolah pemiliknya (BE §14).
+  - `settings:update` adalah izin sensitif, terpisah dari `settings:security`.
+- Dampak bila salah: tanda tangan kepala sekolah terbaca pihak yang tidak berhak; dokumen resmi tercetak dengan nama sekolah yang salah; atau hak ubah tabel `tenants` membuka jalan mengubah data sekolah lain.
+- Opsi yang terlihat:
+  - (a) **Rute profil sendiri; nama untuk dokumen dapat diubah sekolah.**
+    - **Rute.** `GET` dan `PUT /admin/settings/school-profile`, dengan izin `settings:view` dan `settings:update`. Gambar lewat `PUT` dan `DELETE /admin/settings/school-profile/logo` serta `/signature`, satu berkas per permintaan, izin `settings:update`. `GET /admin/school-profile` yang terbatas tetap dikerjakan di F3-06.1.
+    - **Isian.** Nama sekolah (wajib, 1–200 karakter), alamat (sampai 300), kota (sampai 100), telepon (sampai 30), nama kepala sekolah (sampai 150), dan NIP (sampai 30, teks bebas karena sekolah swasta bisa memakai nomor lain). Selain nama sekolah, semua boleh kosong. Isian v1.6 yang tidak ada di SET-01 tidak dibawa.
+    - **Nama sekolah.** Nama di profil dipakai di kop dokumen cetak dan Excel berkop (RES-07); nilai awalnya nama yang terdaftar di platform. Nama terdaftar itu, yang tampil di halaman login dan konsol, tidak ikut berubah.
+    - **Gambar.** PNG, JPG, atau WEBP, paling besar 2 MB, diperiksa dari isi berkas. Logo disimpan di kategori `media`, tanda tangan di `signatures`. Gambar lama ditandai terhapus saat diganti.
+    - **Audit.** Kode `settings:update`, dengan nilai lama dan baru untuk teks; untuk gambar hanya dicatat diganti atau dihapus.
+    - **Logo login.** `logo_url` di `bootstrap` tetap `null`; logo di halaman login dikerjakan bersama SET-07.
+  - (b) **Seperti (a), tetapi nama sekolah hanya bisa dibaca.** Kop selalu memakai nama yang terdaftar di platform. Hanya ada satu nama, tetapi salah ketik di kop harus diperbaiki lewat admin platform, dan "nama" di SET-01 tidak dapat diubah sekolah.
+  - (c) **Digabung ke `GET/PUT /admin/settings`, gambar lewat `POST /admin/media`.** Tanpa rute baru, tetapi pengunggah logo harus punya izin membuat soal, batasnya 100 MB, tanda tangan tersimpan bersama media soal, dan rute yang sama butuh dua izin berbeda.
+- Jawaban: (a) — pemilik produk, 2027-01-02.
