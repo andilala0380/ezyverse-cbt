@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE students s SET card_password_enc = n.sealed, updated_at = now()\n           FROM unnest($2::uuid[], $3::bytea[]) AS n(id, sealed)\n          WHERE s.tenant_id = $1 AND s.id = n.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "ByteaArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9459559a508e44701e18fe4103dacfd7e904e51e80edb9858c5cb691720b0318"
+}
