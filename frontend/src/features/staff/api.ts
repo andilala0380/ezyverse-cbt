@@ -4,12 +4,17 @@ import { multipart, type Upload } from "@/shared/lib/import-job";
 import type { components } from "@/shared/types/api";
 
 type Schemas = components["schemas"];
-export type Staff = Schemas["StaffResponse"];
+export type Staff = Schemas["ListedStaffResponse"];
 export type SavedStaff = Schemas["SavedStaffResponse"];
 export type CreateStaffBody = Schemas["CreateStaffRequest"];
 export type UpdateStaffBody = Schemas["UpdateStaffRequest"];
 
-export type StaffFilter = { q?: string; role?: string; is_active?: string };
+export type StaffFilter = {
+  q?: string;
+  role?: string;
+  is_active?: string;
+  login_locked?: string;
+};
 
 function need<T>(data: T | undefined): T {
   if (data === undefined) throw new Error("respons kosong");

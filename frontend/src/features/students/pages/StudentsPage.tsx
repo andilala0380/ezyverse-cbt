@@ -1,6 +1,7 @@
 // Halaman Siswa (PRD MST-01..03, MST-05, MST-10; Q-144 opsi a): pencarian, saringan, dan cursor dari
 // server; tambah, ubah, aktifkan/nonaktifkan, hapus, aksi massal, serta import Excel dan ZIP foto.
-// Akses halaman `master:view`; tombol ubah hanya untuk `master:manage`.
+// Akses halaman `master:view`; tombol ubah untuk `master:manage`, *Buka Kunci* untuk
+// `accounts:unlock` (AUTH-02), dan *Buat Password Baru* untuk `credentials:reset` (AUTH-10).
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,8 +18,10 @@ import {
   AccountConfirmDialog,
   AccountRowActions,
   AccountStatusBadge,
+  LockedFilter,
   type AccountAction,
 } from "@/shared/ui/account-actions";
+import { AccountUnlockDialog } from "@/shared/ui/account-batch-dialog";
 import { BulkSelectControls, useRowSelection } from "@/shared/ui/bulk-select";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
@@ -28,6 +31,7 @@ import { Input } from "@/shared/ui/input";
 import { SearchableSelect } from "@/shared/ui/searchable-select";
 
 import { deleteStudent, importPhotos, importStudents, updateStudent, type Student } from "../api";
+import { ResetPasswordDialog } from "../components/ResetPasswordDialog";
 import { StudentFormDialog } from "../components/StudentFormDialog";
 import { studentKeys, useStudentOptions, useStudents } from "../queries";
 
@@ -39,6 +43,8 @@ type Dialog =
   | { kind: "edit"; student: Student }
   | { kind: "single"; action: AccountAction; student: Student }
   | { kind: "bulk"; action: AccountAction }
+  | { kind: "unlock"; students: readonly Student[] }
+  | { kind: "reset"; students: readonly Student[] }
   | { kind: "import" }
   | { kind: "photos" };
 
@@ -51,6 +57,8 @@ const dialogs = {
     student,
   }),
   bulk: (action: AccountAction): Dialog => ({ kind: "bulk", action }),
+  unlock: (students: readonly Student[]): Dialog => ({ kind: "unlock", students }),
+  reset: (students: readonly Student[]): Dialog => ({ kind: "reset", students }),
   import: (): Dialog => ({ kind: "import" }),
   photos: (): Dialog => ({ kind: "photos" }),
 };
@@ -68,10 +76,14 @@ export default function StudentsPage() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const canManage = useCan("master:manage");
+  const canUnlock = useCan("accounts:unlock");
+  const canReset = useCan("credentials:reset");
+  const canAct = canManage || canUnlock || canReset;
   const pager = useCursorPager();
   const options = useStudentOptions();
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [locked, setLocked] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const close = () => setDialog(null);
   const q = useDebounced(search.trim());
@@ -83,12 +95,13 @@ export default function StudentsPage() {
     class_id: filters.class_id ?? undefined,
     session_slot_id: filters.session_slot_id ?? undefined,
     room_id: filters.room_id ?? undefined,
+    login_locked: locked ? "true" : undefined,
     pageSize: pager.pageSize,
     cursor: pager.cursor,
   });
   const rows = list.data?.items ?? NO_ROWS;
   const selection = useRowSelection(rows);
-  const filtered = Boolean(q) || FILTERS.some((name) => filters[name]);
+  const filtered = Boolean(q) || locked || FILTERS.some((name) => filters[name]);
 
   // Halaman yang menjadi kosong (misalnya setelah hapus massal) kembali ke awal.
   const emptyPage = list.isSuccess && rows.length === 0 && pager.canPrev;
@@ -161,26 +174,52 @@ export default function StudentsPage() {
       }),
       col.accessor("status", {
         header: () => t("students.fields.status"),
-        cell: ({ getValue }) => <AccountStatusBadge status={getValue()} />,
+        cell: ({ row }) => (
+          <AccountStatusBadge status={row.original.status} locked={row.original.login_locked} />
+        ),
       }),
-      ...(canManage
+      ...(canAct
         ? [
             col.display({
               id: "actions",
               header: () => <span className="sr-only">{t("common.accounts.column")}</span>,
-              cell: ({ row }) => (
+              cell: ({ row: { original: student } }) => (
                 <AccountRowActions
-                  name={labelOf(row.original)}
-                  status={row.original.status}
-                  onEdit={() => setDialog(dialogs.edit(row.original))}
-                  onAction={(action) => setDialog(dialogs.single(action, row.original))}
+                  name={labelOf(student)}
+                  status={student.status}
+                  manage={
+                    canManage
+                      ? {
+                          onEdit: () => setDialog(dialogs.edit(student)),
+                          onAction: (action) => setDialog(dialogs.single(action, student)),
+                        }
+                      : null
+                  }
+                  extra={[
+                    ...(canUnlock && student.login_locked
+                      ? [
+                          {
+                            label: t("common.accounts.unlock.action"),
+                            onSelect: () => setDialog(dialogs.unlock([student])),
+                          },
+                        ]
+                      : []),
+                    ...(canReset
+                      ? [
+                          {
+                            label: t("students.reset_password.action"),
+                            onSelect: () => setDialog(dialogs.reset([student])),
+                          },
+                        ]
+                      : []),
+                  ]}
                 />
               ),
             }),
           ]
         : []),
     ]);
-  }, [t, canManage, selection]);
+  }, [t, canManage, canUnlock, canReset, canAct, selection]);
 
   const filterOptions = {
     class_id: (options.classes.data ?? []).map((item) => ({
@@ -260,13 +299,40 @@ export default function StudentsPage() {
             className="w-full sm:w-44"
           />
         ))}
+        <LockedFilter
+          checked={locked}
+          onChange={(on) => {
+            setLocked(on);
+            pager.reset();
+          }}
+        />
       </div>
-      {canManage ? (
+      {canAct ? (
         <BulkSelectControls selection={selection} visibleIds={rows.map((row) => row.id)}>
-          <AccountBulkButtons
-            disabled={selection.items.length === 0}
-            onAction={(action) => setDialog(dialogs.bulk(action))}
-          />
+          {canUnlock ? (
+            <Button
+              variant="outline"
+              disabled={selection.items.length === 0}
+              onClick={() => setDialog(dialogs.unlock(selection.items))}
+            >
+              {t("common.accounts.unlock.action")}
+            </Button>
+          ) : null}
+          {canReset ? (
+            <Button
+              variant="outline"
+              disabled={selection.items.length === 0}
+              onClick={() => setDialog(dialogs.reset(selection.items))}
+            >
+              {t("students.reset_password.action")}
+            </Button>
+          ) : null}
+          {canManage ? (
+            <AccountBulkButtons
+              disabled={selection.items.length === 0}
+              onAction={(action) => setDialog(dialogs.bulk(action))}
+            />
+          ) : null}
         </BulkSelectControls>
       ) : null}
       <DataTable
@@ -310,6 +376,30 @@ export default function StudentsPage() {
           }}
           onDone={(result) => {
             selection.setMany(result.processed, false);
+            void refresh();
+          }}
+          onClose={close}
+        />
+      ) : null}
+      {dialog?.kind === "unlock" ? (
+        <AccountUnlockDialog
+          items={dialog.students.map((row) => ({ id: row.user_id, label: labelOf(row) }))}
+          onChanged={(users) => {
+            const opened = dialog.students.filter((row) => users.includes(row.user_id));
+            selection.setMany(
+              opened.map((row) => row.id),
+              false,
+            );
+            void refresh();
+          }}
+          onClose={close}
+        />
+      ) : null}
+      {dialog?.kind === "reset" ? (
+        <ResetPasswordDialog
+          items={dialog.students.map((row) => ({ id: row.id, label: labelOf(row) }))}
+          onChanged={(processed) => {
+            selection.setMany(processed, false);
             void refresh();
           }}
           onClose={close}

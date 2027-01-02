@@ -1,11 +1,11 @@
-// E2E F1-15.2: halaman Siswa dan Guru & Staf terhadap backend dev nyata, termasuk ezcbt-worker
-// untuk job import. Setiap jalan memakai nama unik dan menghapus data buatannya.
+// E2E F1-15.2 dan F3-11.3: halaman Siswa dan Guru & Staf terhadap backend dev nyata, termasuk
+// ezcbt-worker untuk job import. Setiap jalan memakai nama unik dan menghapus data buatannya.
 import { Buffer } from "node:buffer";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import JSZip from "jszip";
 
-import { ADMIN, DEVICE_A, deviceContext, expectAccessible, login } from "./support";
+import { ADMIN, DEVICE_A, DEVICE_B, deviceContext, expectAccessible, login } from "./support";
 
 const run = Date.now().toString(36);
 
@@ -78,6 +78,18 @@ async function openTab(page: Page, tab: string): Promise<void> {
   await expect(page.getByRole("tabpanel", { name: tab }).getByRole("table")).toBeVisible();
 }
 
+/** Buat kelas di Data Master, lalu buka halaman Siswa. */
+async function createClass(page: Page, kelas: string): Promise<void> {
+  await page.getByRole("link", { name: "Data Master" }).click();
+  await openTab(page, "Kelas");
+  await page.getByRole("button", { name: "Tambah", exact: true }).click();
+  await page.getByLabel(/Kode/).fill(kelas);
+  await page.getByLabel(/Tingkat/).fill("10");
+  await page.getByRole("button", { name: "Simpan" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("link", { name: "Siswa", exact: true }).click();
+}
+
 /** Hapus satu data master buatan tes. */
 async function deleteMaster(page: Page, tab: string, name: string): Promise<void> {
   await openTab(page, tab);
@@ -94,14 +106,7 @@ test("siswa: tambah dengan ruang baru, import Excel, lalu hapus massal", async (
   const kelas = `E2E-${run}`.toUpperCase();
 
   // Kelas dibuat di Data Master lebih dulu; hanya sesi dan ruang yang dapat diketik di form siswa.
-  await page.getByRole("link", { name: "Data Master" }).click();
-  await openTab(page, "Kelas");
-  await page.getByRole("button", { name: "Tambah", exact: true }).click();
-  await page.getByLabel(/Kode/).fill(kelas);
-  await page.getByLabel(/Tingkat/).fill("10");
-  await page.getByRole("button", { name: "Simpan" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("link", { name: "Siswa", exact: true }).click();
+  await createClass(page, kelas);
   await expectAccessible(page);
 
   await page.getByRole("button", { name: "Tambah siswa" }).click();
@@ -163,5 +168,81 @@ test("guru: password buatan server tampil sekali, lalu akun dihapus", async ({ b
   await expect(generated.getByText(`${run}-guru`)).toBeVisible();
   await generated.getByRole("button", { name: "Selesai" }).click();
   await deleteAll(page, 1);
+  await page.context().close();
+});
+
+test("siswa: kunci login dibuka, lalu password baru menggantikan yang lama", async ({
+  browser,
+}) => {
+  const page = await openAdmin(browser, "Siswa");
+  const kelas = `E2E-K-${run}`.toUpperCase();
+  const username = `${run}-kunci`;
+  const password = `sandi-${run}`;
+  await createClass(page, kelas);
+  await page.getByRole("button", { name: "Tambah siswa" }).click();
+  const form = page.getByRole("dialog", { name: "Tambah siswa" });
+  await form.getByLabel("Nama", { exact: true }).fill("Siswa Uji Kunci");
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Kelas").fill(kelas);
+  await page.getByRole("option", { name: kelas }).click();
+  await form.getByRole("button", { name: "Simpan" }).click();
+  await expect(form).toHaveCount(0);
+
+  const context = await deviceContext(browser, DEVICE_B);
+  const siswa = await context.newPage();
+  await siswa.goto("/login");
+  /** Kirim form login; hasilnya status HTTP. */
+  const signIn = async (attempt: string): Promise<number> => {
+    await siswa.getByLabel("Username").fill(username);
+    await siswa.getByLabel("Password", { exact: true }).fill(attempt);
+    const answered = siswa.waitForResponse((reply) => reply.url().endsWith("/api/v1/auth/login"));
+    await siswa.getByRole("button", { name: "Masuk" }).click();
+    return (await answered).status();
+  };
+  for (let n = 0; n < 5; n += 1) await signIn(`salah-${n}`);
+  // Terkunci: password yang benar pun ditolak.
+  expect(await signIn(password)).toBe(403);
+  await expect(siswa.getByText(/^Akun terkunci sementara/)).toBeVisible();
+
+  await page.getByRole("searchbox").fill(username);
+  await page.getByRole("checkbox", { name: "Hanya yang terkunci" }).click();
+  const row = page.getByRole("row", { name: username });
+  await expect(row.getByText("Terkunci")).toBeVisible();
+  await expectAccessible(page);
+  await row.getByRole("button", { name: /^Aksi untuk/ }).click();
+  await page.getByRole("menuitem", { name: "Buka Kunci" }).click();
+  const unlock = page.getByRole("alertdialog");
+  await expectAccessible(page);
+  await unlock.getByRole("button", { name: "Buka Kunci" }).click();
+  await expect(unlock.getByText("1 berhasil, 0 dilewati.")).toBeVisible();
+  await unlock.getByRole("button", { name: "Tutup" }).last().click();
+  await expect(row).toHaveCount(0);
+
+  expect(await signIn(password)).toBe(200);
+  await expect(siswa).toHaveURL(/\/exam$/);
+
+  await page.getByRole("checkbox", { name: "Hanya yang terkunci" }).click();
+  await row.getByRole("button", { name: /^Aksi untuk/ }).click();
+  await page.getByRole("menuitem", { name: "Buat Password Baru" }).click();
+  const reset = page.getByRole("alertdialog");
+  await expectAccessible(page);
+  await reset.getByRole("button", { name: "Buat Password Baru" }).click();
+  await expect(reset.getByText("1 berhasil, 0 dilewati.")).toBeVisible();
+  await expectAccessible(page);
+  await reset.getByRole("button", { name: "Tutup" }).last().click();
+
+  // Siswa langsung dikeluarkan dan password lamanya ditolak.
+  const ended = siswa.getByRole("alertdialog");
+  await expect(ended).toContainText("Sesi berakhir");
+  await ended.getByRole("button", { name: "Masuk kembali" }).click();
+  await expect(siswa).toHaveURL(/\/login$/);
+  expect(await signIn(password)).toBe(401);
+  await expect(siswa.getByText("Username atau password salah.")).toBeVisible();
+  await context.close();
+
+  await deleteAll(page, 1);
+  await page.getByRole("link", { name: "Data Master" }).click();
+  await deleteMaster(page, "Kelas", kelas);
   await page.context().close();
 });

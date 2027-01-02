@@ -24,13 +24,27 @@
       "description": "Deleted accounts are signed out immediately and cannot be restored. Their usernames cannot be used again."
     },
     "edit": "Edit",
+    "locked": "Locked",
+    "only_locked": "Locked only",
     "open": "Actions for {name}",
     "result_summary": "{processed} succeeded, {skipped} skipped.",
     "result_title": "Result",
+    "skip_reason": {
+      "forbidden": "You do not have permission for this account.",
+      "not_found": "The account no longer exists.",
+      "not_locked": "Not locked now."
+    },
     "status": {
       "active": "Active",
       "blocked_violation": "Blocked",
       "inactive": "Inactive"
+    },
+    "unlock": {
+      "action": "Unlock",
+      "bulk_check": "I am sure I want to unlock {total, plural, one {this account} other {these # accounts}}.",
+      "bulk_title": "Unlock {total, plural, one {# account} other {# accounts}}?",
+      "confirm_title": "Unlock {name}?",
+      "description": "Sign-in locks after 5 wrong passwords. Once unlocked, the account owner can try again right away. The password does not change."
     }
   },
   "actions": {
@@ -44,6 +58,7 @@
   },
   "bulk": {
     "column": "Select",
+    "interrupted": "Stopped after {done} of {total}. Trying again continues with the rest; nothing is processed twice.",
     "open": "Select Multiple",
     "progress": "Processing {done} of {total}. Do not close this page.",
     "search": "Search the selected items",

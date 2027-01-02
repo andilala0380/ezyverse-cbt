@@ -16,11 +16,14 @@ const api = vi.hoisted(() => ({
   deleteStudent: vi.fn(),
   importStudents: vi.fn(),
   importPhotos: vi.fn(),
+  resetPasswords: vi.fn(),
   listClasses: vi.fn(),
   listSlots: vi.fn(),
   createSlot: vi.fn(),
 }));
 vi.mock("../api", () => api);
+const accounts = vi.hoisted(() => ({ unlockAccounts: vi.fn() }));
+vi.mock("@/shared/lib/accounts", () => accounts);
 
 const TIMES = { created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" };
 
@@ -39,6 +42,7 @@ const student = (over: Partial<Student> = {}): Student => ({
   room_name: null,
   status: "active",
   photo_url: null,
+  login_locked: false,
   ...TIMES,
   ...over,
 });
@@ -216,4 +220,112 @@ describe("StudentsPage (MST-01, MST-05, MST-10, Q-144)", () => {
       expect.objectContaining({ q: "an", cursor: "k2", limit: 100 }),
     ]);
   });
+});
+
+const menuOf = async (name: string) => {
+  fireEvent.click(await screen.findByRole("button", { name: `Aksi untuk ${name}` }));
+  return screen.findByRole("menu");
+};
+const itemsOf = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+
+describe("Buka Kunci dan Buat Password Baru (AUTH-02, AUTH-10, Q-181, Q-182)", () => {
+  const locked = student({
+    id: "p2",
+    user_id: "u2",
+    username: "budi",
+    name: "Budi",
+    login_locked: true,
+  });
+
+  it("akun terkunci terlihat dan dapat disaring; yang lain tidak punya menu", async () => {
+    open([student(), locked], "accounts:unlock");
+    expect(
+      within(await screen.findByRole("row", { name: /budi/ })).getByText("Terkunci"),
+    ).toBeTruthy();
+    expect(screen.getAllByText("Terkunci")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Aksi untuk Ani (ani)" })).toBeNull();
+    expect(itemsOf(await menuOf("Budi (budi)"))).toEqual(["Buka Kunci"]);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hanya yang terkunci" }));
+    await waitFor(() =>
+      expect(api.listStudents).toHaveBeenLastCalledWith(
+        expect.objectContaining({ login_locked: "true" }),
+      ),
+    );
+  });
+
+  it("Buka Kunci mengirim ID akun login, bukan ID siswa", async () => {
+    open([locked], "accounts:unlock");
+    accounts.unlockAccounts.mockResolvedValue({ processed: ["u2"], skipped: [] });
+    fireEvent.click(within(await menuOf("Budi (budi)")).getByRole("menuitem"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Buka kunci Budi (budi)?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Buka Kunci" }));
+    expect(await within(dialog).findByText("1 berhasil, 0 dilewati.")).toBeTruthy();
+    expect(accounts.unlockAccounts).toHaveBeenCalledWith(["u2"]);
+    await waitFor(() => expect(api.listStudents).toHaveBeenCalledTimes(2));
+  });
+
+  it("password baru: akibatnya dijelaskan, yang sedang ujian disebutkan", async () => {
+    open([student(), locked], "credentials:reset");
+    api.resetPasswords.mockResolvedValue({
+      processed: ["p2"],
+      skipped: [],
+      sessions_kept: ["p2"],
+    });
+    const menu = await menuOf("Budi (budi)");
+    expect(itemsOf(menu)).toEqual(["Buat Password Baru"]);
+    fireEvent.click(within(menu).getByRole("menuitem"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/^Password lama langsung ditolak/)).toBeTruthy();
+    expect(within(dialog).getByText(/belum bisa dilihat di aplikasi/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Buat Password Baru" }));
+    expect(await within(dialog).findByText(/^Siswa berikut sedang mengerjakan ujian/)).toBeTruthy();
+    expect(within(dialog).getByText("Budi (budi)")).toBeTruthy();
+    expect(api.resetPasswords).toHaveBeenCalledWith(["p2"], expect.any(String));
+  });
+
+  it("massal: konfirmasi berjumlah, lalu lanjut dari potongan yang gagal dengan kunci sama", async () => {
+    const many = Array.from({ length: 201 }, (_, n) =>
+      student({ id: `s${n}`, user_id: `a${n}`, username: `siswa${n}`, name: `Siswa ${n}` }),
+    );
+    open(many, "credentials:reset");
+    api.resetPasswords
+      .mockImplementationOnce((ids: string[]) =>
+        Promise.resolve({ processed: ids, skipped: [], sessions_kept: [] }),
+      )
+      .mockRejectedValueOnce(new Error("jaringan putus"))
+      .mockResolvedValueOnce({
+        processed: [],
+        skipped: [{ id: "s200", reason: "forbidden" }],
+        sessions_kept: [],
+      });
+    fireEvent.click(await screen.findByRole("button", { name: "Pilih Banyak" }));
+    // Aksi ubah akun tidak ditawarkan tanpa `master:manage`.
+    for (const name of ["Aktifkan", "Nonaktifkan", "Hapus", "Buka Kunci"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pilih semua hasil (201)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Buat Password Baru" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Buat password baru untuk 201 siswa?",
+    });
+    const confirm = within(dialog).getByRole("button", { name: "Buat Password Baru" });
+    expect(confirm).toHaveProperty("disabled", true);
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /mengganti password 201 siswa/ }));
+    fireEvent.click(confirm);
+
+    expect(await within(dialog).findByText(/^Terhenti setelah 200 dari 201\./)).toBeTruthy();
+    // Yang sudah selesai tidak terpilih lagi.
+    expect(screen.getByText("1 terpilih")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Coba lagi" }));
+    expect(await within(dialog).findByText("200 berhasil, 1 dilewati.")).toBeTruthy();
+    expect(within(dialog).getByText("Anda tidak berwenang atas akun ini.")).toBeTruthy();
+    const calls = api.resetPasswords.mock.calls as [string[], string][];
+    expect(calls.map(([ids]) => ids.length)).toEqual([200, 1, 1]);
+    expect(calls[2]).toEqual(calls[1]);
+    expect(calls[1]?.[1]).not.toBe(calls[0]?.[1]);
+  }, 20_000);
 });

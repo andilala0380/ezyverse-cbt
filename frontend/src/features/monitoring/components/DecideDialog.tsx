@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
 import { errorMessage } from "@/shared/lib/api-client";
+import { BATCH_MAX } from "@/shared/lib/bulk";
 import { zodResolver } from "@/shared/lib/form";
 import { BulkResultView } from "@/shared/ui/bulk-action-dialog";
 import { Dialog, DialogContent } from "@/shared/ui/dialog";
@@ -15,7 +16,6 @@ import { toast } from "@/shared/ui/toast";
 
 import { REASON_MAX } from "../actions";
 import { decideDevices, type DeviceRequest, type Outcome } from "../api";
-import { BATCH_MAX } from "../bulk";
 import { rejectSchema } from "../devices";
 import { useKeyOf, useSubmit } from "../submit";
 

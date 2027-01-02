@@ -27,6 +27,19 @@ function reasonOf(error: unknown): string {
   return error instanceof ApiError ? error.code : "internal_error";
 }
 
+/** ID terbanyak per permintaan massal server (Q-170). */
+export const BATCH_MAX = 200;
+
+export type Batch = { ids: string[]; key: string };
+
+/** Kunci dibuat sekali per potongan, sehingga kiriman ulangnya tidak menindak dua kali. */
+export function batches(ids: readonly string[]): Batch[] {
+  return Array.from({ length: Math.ceil(ids.length / BATCH_MAX) }, (_, n) => ({
+    ids: ids.slice(n * BATCH_MAX, (n + 1) * BATCH_MAX),
+    key: crypto.randomUUID(),
+  }));
+}
+
 export async function runEach(
   ids: readonly string[],
   action: (id: string) => Promise<unknown>,

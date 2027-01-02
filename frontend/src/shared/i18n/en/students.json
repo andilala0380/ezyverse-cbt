@@ -56,6 +56,15 @@
     "open": "Import photos",
     "title": "Import student photos"
   },
+  "reset_password": {
+    "action": "Create New Password",
+    "bulk_check": "I am sure I want to replace the {total, plural, one {password of this student} other {passwords of these # students}}.",
+    "bulk_title": "Create new passwords for {total, plural, one {# student} other {# students}}?",
+    "confirm_title": "Create a new password for {name}?",
+    "description": "The old password stops working immediately and students are signed out, except those taking an exam. The new password is random.",
+    "not_visible": "For now, new passwords cannot be viewed in the app. If students need their passwords now, set them yourself with the password column in Import Excel.",
+    "sessions_kept": "These students are taking an exam, so they were not signed out. They use the new password the next time they sign in."
+  },
   "search": "Search name, username, or NISN",
   "title": "Students"
 }
