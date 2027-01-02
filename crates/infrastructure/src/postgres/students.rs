@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use super::audit::insert_audit_entry;
 use super::authz::bump_epoch;
-use super::media::insert_media_asset;
+use super::media::{insert_media_asset, soft_delete_media_asset};
 use super::rbac::ssd_rules;
 use super::{PgTenantUnitOfWork, TenantTx};
 use crate::crypto::{Dek, KeyRing, WrappedDek, card_password_aad};
@@ -718,15 +718,9 @@ impl StudentPhotos for PgStudents {
         .await
         .map_err(port)?;
         if let Some(old) = current {
-            sqlx::query!(
-                "UPDATE media_assets SET deleted_at = now()
-                 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
-                t,
-                old
-            )
-            .execute(tx.conn())
-            .await
-            .map_err(port)?;
+            soft_delete_media_asset(&mut tx, tenant, old)
+                .await
+                .map_err(port)?;
         }
         tx.commit().await.map_err(port)?;
         Ok(SetPhotoOutcome::Set)

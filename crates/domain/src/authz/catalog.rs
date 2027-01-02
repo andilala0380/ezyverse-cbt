@@ -119,6 +119,7 @@ pub mod perm {
     pub const STUDENTS_END_SESSION: &PermissionDef =
         &p("students:end_session", Normal, PROCTORING, ON_USER);
     pub const SETTINGS_VIEW: &PermissionDef = &p("settings:view", Normal, TENANT, ON_TENANT);
+    pub const SETTINGS_UPDATE: &PermissionDef = &p("settings:update", Sensitive, TENANT, ON_TENANT);
     pub const SETTINGS_SECURITY: &PermissionDef =
         &p("settings:security", Locked, TENANT, ON_TENANT);
 }
@@ -164,7 +165,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     // Pengaturan sekolah, pengguna, kontrol akses, audit.
     *perm::USERS_MANAGE,
     *perm::SETTINGS_VIEW,
-    p("settings:update", Sensitive, TENANT, ON_TENANT),
+    *perm::SETTINGS_UPDATE,
     *perm::SETTINGS_SECURITY,
     *perm::ACCESS_REVIEW,
     *perm::ACCESS_MANAGE,

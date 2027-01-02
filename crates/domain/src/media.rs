@@ -19,10 +19,12 @@ text_enum!(MediaError;
 );
 
 text_enum!(MediaError;
-    /// Kategori kunci objek (BE §14; Q-121): media soal atau foto siswa.
+    /// Kategori kunci objek (BE §14; Q-121, Q-184): media soal dan logo sekolah, foto siswa, atau
+    /// tanda tangan kepala sekolah.
     MediaCategory, "category", {
         Media => "media",
         Photos => "photos",
+        Signatures => "signatures",
     }
 );
 
@@ -82,13 +84,14 @@ impl MediaFormat {
         FORMATS.iter().copied().find(|format| format.ext == ext)
     }
 
-    /// Format foto siswa dari byte awal berkas: hanya jpg, png, webp (Q-121).
+    /// Format foto siswa, logo, atau tanda tangan dari byte awal berkas: hanya jpg, png, webp
+    /// (Q-121, Q-184).
     pub fn detect_photo(head: &[u8]) -> Option<Self> {
         Self::detect(head).filter(|format| PHOTO_EXTS.contains(&format.ext))
     }
 }
 
-/// Ekstensi foto siswa yang diterima (Q-121).
+/// Ekstensi yang diterima [`MediaFormat::detect_photo`].
 pub const PHOTO_EXTS: [&str; 3] = ["jpg", "png", "webp"];
 
 /// Kunci objek media: `tenants/{tenant_id}/{kategori}/{id}.{ext}` (BE §14).
@@ -297,7 +300,11 @@ mod tests {
         for kind in [MediaKind::Image, MediaKind::Audio, MediaKind::Video] {
             assert_eq!(MediaKind::parse(kind.as_str()), Ok(kind));
         }
-        for category in [MediaCategory::Media, MediaCategory::Photos] {
+        for category in [
+            MediaCategory::Media,
+            MediaCategory::Photos,
+            MediaCategory::Signatures,
+        ] {
             assert_eq!(MediaCategory::parse(category.as_str()), Ok(category));
         }
     }

@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, address, city, phone, principal_name, principal_nip, logo_asset_id,\n                signature_asset_id\n           FROM school_profiles WHERE tenant_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "city",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "phone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "phone"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "principal_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "principal_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "principal_nip",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "principal_nip"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "logo_asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "logo_asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "signature_asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "school_profiles",
+            "name": "signature_asset_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "a68c7ea5b813f6d43444d27f7dba4852e7f08dc3a8fcd0016390d1e7ada72443"
+}
