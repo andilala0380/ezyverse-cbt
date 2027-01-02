@@ -56,6 +56,15 @@
     "open": "Import foto",
     "title": "Import foto siswa"
   },
+  "reset_password": {
+    "action": "Buat Password Baru",
+    "bulk_check": "Saya yakin ingin mengganti password {total, plural, one {# siswa} other {# siswa}} ini.",
+    "bulk_title": "Buat password baru untuk {total, plural, one {# siswa} other {# siswa}}?",
+    "confirm_title": "Buat password baru untuk {name}?",
+    "description": "Password lama langsung ditolak dan siswa dikeluarkan, kecuali yang sedang mengerjakan ujian. Password baru dibuat acak.",
+    "not_visible": "Untuk sementara, password baru belum bisa dilihat di aplikasi. Kalau password harus dibagikan ke siswa sekarang, tentukan sendiri lewat kolom password di Import Excel.",
+    "sessions_kept": "Siswa berikut sedang mengerjakan ujian, jadi tidak dikeluarkan. Password barunya dipakai saat login berikutnya."
+  },
   "search": "Cari nama, username, atau NISN",
   "title": "Siswa"
 }

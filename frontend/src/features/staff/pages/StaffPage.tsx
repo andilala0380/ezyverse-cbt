@@ -1,6 +1,7 @@
 // Halaman Guru & Staf (PRD MST-08, MST-10, SET-05; Q-109, Q-142, Q-144 opsi a): pencarian, saringan,
 // dan cursor dari server; tambah, ubah nama, ganti password, aktifkan/nonaktifkan, hapus, aksi
-// massal, dan import Excel. Akses halaman `users:view`; tombol ubah hanya untuk `users:manage`.
+// massal, dan import Excel. Akses halaman `users:view`; tombol ubah untuk `users:manage`, *Buka
+// Kunci* untuk `accounts:unlock` (AUTH-02).
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,14 +19,15 @@ import {
   AccountConfirmDialog,
   AccountRowActions,
   AccountStatusBadge,
+  LockedFilter,
   type AccountAction,
 } from "@/shared/ui/account-actions";
+import { AccountUnlockDialog } from "@/shared/ui/account-batch-dialog";
 import { Badge } from "@/shared/ui/badge";
 import { BulkSelectControls, useRowSelection } from "@/shared/ui/bulk-select";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { DataTable, dataColumns } from "@/shared/ui/data-table";
-import { DropdownMenuItem } from "@/shared/ui/dropdown-menu";
 import { ImportDialog, type ImportSpec } from "@/shared/ui/import-dialog";
 import { Input } from "@/shared/ui/input";
 import { OptionSelect } from "@/shared/ui/option-select";
@@ -53,6 +55,7 @@ type Dialog =
   | { kind: "generated"; username: string; password: string }
   | { kind: "single"; action: AccountAction; staff: Staff }
   | { kind: "bulk"; action: AccountAction }
+  | { kind: "unlock"; staff: readonly Staff[] }
   | { kind: "import" };
 
 const dialogs = {
@@ -61,6 +64,7 @@ const dialogs = {
   password: (staff: Staff): Dialog => ({ kind: "password", staff }),
   single: (action: AccountAction, staff: Staff): Dialog => ({ kind: "single", action, staff }),
   bulk: (action: AccountAction): Dialog => ({ kind: "bulk", action }),
+  unlock: (staff: readonly Staff[]): Dialog => ({ kind: "unlock", staff }),
   import: (): Dialog => ({ kind: "import" }),
 };
 
@@ -72,11 +76,14 @@ export default function StaffPage() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const canManage = useCan("users:manage");
+  const canUnlock = useCan("accounts:unlock");
+  const canAct = canManage || canUnlock;
   const selfId = useLoadedMe()?.user.id;
   const pager = useCursorPager();
   const [search, setSearch] = useState("");
   const [role, setRole] = useState(ALL);
   const [active, setActive] = useState(ALL);
+  const [locked, setLocked] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const close = () => setDialog(null);
   const q = useDebounced(search.trim());
@@ -86,12 +93,13 @@ export default function StaffPage() {
     q: q || undefined,
     role: role === ALL ? undefined : role,
     is_active: active === ALL ? undefined : active,
+    login_locked: locked ? "true" : undefined,
     pageSize: pager.pageSize,
     cursor: pager.cursor,
   });
   const rows = list.data?.items ?? NO_ROWS;
   const selection = useRowSelection(rows);
-  const filtered = Boolean(q) || role !== ALL || active !== ALL;
+  const filtered = Boolean(q) || role !== ALL || active !== ALL || locked;
 
   // Halaman yang menjadi kosong (misalnya setelah hapus massal) kembali ke awal.
   const emptyPage = list.isSuccess && rows.length === 0 && pager.canPrev;
@@ -169,9 +177,11 @@ export default function StaffPage() {
       }),
       col.accessor("status", {
         header: () => t("staff.fields.status"),
-        cell: ({ getValue }) => <AccountStatusBadge status={getValue()} />,
+        cell: ({ row }) => (
+          <AccountStatusBadge status={row.original.status} locked={row.original.login_locked} />
+        ),
       }),
-      ...(canManage
+      ...(canAct
         ? [
             col.display({
               id: "actions",
@@ -183,20 +193,40 @@ export default function StaffPage() {
                     name={labelOf(staff)}
                     status={staff.status}
                     isProtected={staff.is_primary || staff.id === selfId}
-                    onEdit={() => setDialog(dialogs.edit(staff))}
-                    onAction={(action) => setDialog(dialogs.single(action, staff))}
-                  >
-                    <DropdownMenuItem onClick={() => setDialog(dialogs.password(staff))}>
-                      {t("staff.password.action")}
-                    </DropdownMenuItem>
-                  </AccountRowActions>
+                    manage={
+                      canManage
+                        ? {
+                            onEdit: () => setDialog(dialogs.edit(staff)),
+                            onAction: (action) => setDialog(dialogs.single(action, staff)),
+                          }
+                        : null
+                    }
+                    extra={[
+                      ...(canManage
+                        ? [
+                            {
+                              label: t("staff.password.action"),
+                              onSelect: () => setDialog(dialogs.password(staff)),
+                            },
+                          ]
+                        : []),
+                      ...(canUnlock && staff.login_locked
+                        ? [
+                            {
+                              label: t("common.accounts.unlock.action"),
+                              onSelect: () => setDialog(dialogs.unlock([staff])),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                 );
               },
             }),
           ]
         : []),
     ]);
-  }, [t, canManage, selection, selfId]);
+  }, [t, canManage, canUnlock, canAct, selection, selfId]);
 
   const roleOptions = [
     { value: ALL, label: t("staff.filter.all_roles") },
@@ -266,13 +296,31 @@ export default function StaffPage() {
           }}
           className="w-full sm:w-44"
         />
+        <LockedFilter
+          checked={locked}
+          onChange={(on) => {
+            setLocked(on);
+            pager.reset();
+          }}
+        />
       </div>
-      {canManage ? (
+      {canAct ? (
         <BulkSelectControls selection={selection} visibleIds={rows.map((row) => row.id)}>
-          <AccountBulkButtons
-            disabled={selection.items.length === 0}
-            onAction={(action) => setDialog(dialogs.bulk(action))}
-          />
+          {canUnlock ? (
+            <Button
+              variant="outline"
+              disabled={selection.items.length === 0}
+              onClick={() => setDialog(dialogs.unlock(selection.items))}
+            >
+              {t("common.accounts.unlock.action")}
+            </Button>
+          ) : null}
+          {canManage ? (
+            <AccountBulkButtons
+              disabled={selection.items.length === 0}
+              onAction={(action) => setDialog(dialogs.bulk(action))}
+            />
+          ) : null}
         </BulkSelectControls>
       ) : null}
       <DataTable
@@ -328,6 +376,16 @@ export default function StaffPage() {
           }}
           onDone={(result) => {
             selection.setMany(result.processed, false);
+            void refresh();
+          }}
+          onClose={close}
+        />
+      ) : null}
+      {dialog?.kind === "unlock" ? (
+        <AccountUnlockDialog
+          items={dialog.staff.map((row) => ({ id: row.id, label: labelOf(row) }))}
+          onChanged={(processed) => {
+            selection.setMany(processed, false);
             void refresh();
           }}
           onClose={close}

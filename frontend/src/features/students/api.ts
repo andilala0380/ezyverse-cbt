@@ -5,7 +5,7 @@ import { multipart, type Upload } from "@/shared/lib/import-job";
 import type { components } from "@/shared/types/api";
 
 type Schemas = components["schemas"];
-export type Student = Schemas["StudentResponse"];
+export type Student = Schemas["ListedStudentResponse"];
 export type SchoolClass = Schemas["ClassResponse"];
 export type SlotItem = Schemas["SlotItemResponse"];
 export type CreateStudentBody = Schemas["CreateStudentRequest"];
@@ -19,6 +19,7 @@ export type StudentFilter = {
   class_id?: string;
   session_slot_id?: string;
   room_id?: string;
+  login_locked?: string;
 };
 
 function need<T>(data: T | undefined): T {
@@ -45,6 +46,15 @@ export async function updateStudent(id: string, body: UpdateStudentBody) {
 
 export async function deleteStudent(id: string) {
   await api.DELETE("/api/v1/admin/students/{id}", path(id));
+}
+
+/** Password Kartu Login baru (AUTH-10); `key` yang sama tidak menggantinya dua kali. */
+export async function resetPasswords(students: string[], key: string) {
+  const { data } = await api.POST("/api/v1/admin/students/credentials/reset", {
+    params: { header: { "Idempotency-Key": key } },
+    body: { student_ids: students },
+  });
+  return need(data);
 }
 
 export async function importStudents(upload: Upload) {

@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   importStaff: vi.fn(),
 }));
 vi.mock("../api", () => api);
+const accounts = vi.hoisted(() => ({ unlockAccounts: vi.fn() }));
+vi.mock("@/shared/lib/accounts", () => accounts);
 
 const staff = (over: Partial<Staff> = {}): Staff => ({
   id: "u2",
@@ -26,6 +28,7 @@ const staff = (over: Partial<Staff> = {}): Staff => ({
   role: "guru",
   status: "active",
   is_primary: false,
+  login_locked: false,
   created_at: "2026-12-01T00:00:00Z",
   updated_at: "2026-12-01T00:00:00Z",
   ...over,
@@ -147,5 +150,25 @@ describe("StaffPage (MST-08, SET-05, Q-142, Q-144)", () => {
     expect(
       await within(dialog).findByText("Harus ada minimal satu Admin Sekolah yang aktif."),
     ).toBeTruthy();
+  });
+
+  it("Buka Kunci tanpa users:manage; penolakan server ditampilkan (AUTH-02, Q-181)", async () => {
+    open(
+      [staff(), staff({ id: "u3", username: "kepala", name: "Kepala", login_locked: true })],
+      "accounts:unlock",
+    );
+    accounts.unlockAccounts.mockResolvedValue({
+      processed: [],
+      skipped: [{ id: "u3", reason: "forbidden" }],
+    });
+    const menu = await openMenu("Kepala (kepala)");
+    expect(screen.queryByRole("button", { name: "Aksi untuk Budi Santoso (budi)" })).toBeNull();
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Buka Kunci"]);
+    fireEvent.click(items[0] as HTMLElement);
+    const dialog = await screen.findByRole("alertdialog", { name: "Buka kunci Kepala (kepala)?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Buka Kunci" }));
+    expect(await within(dialog).findByText("Anda tidak berwenang atas akun ini.")).toBeTruthy();
+    expect(accounts.unlockAccounts).toHaveBeenCalledWith(["u3"]);
   });
 });

@@ -24,13 +24,27 @@
       "description": "Akun yang dihapus langsung keluar dan tidak dapat dikembalikan. Username-nya tidak bisa dipakai lagi."
     },
     "edit": "Ubah",
+    "locked": "Terkunci",
+    "only_locked": "Hanya yang terkunci",
     "open": "Aksi untuk {name}",
     "result_summary": "{processed} berhasil, {skipped} dilewati.",
     "result_title": "Hasil aksi",
+    "skip_reason": {
+      "forbidden": "Anda tidak berwenang atas akun ini.",
+      "not_found": "Akunnya sudah tidak ada.",
+      "not_locked": "Tidak sedang terkunci."
+    },
     "status": {
       "active": "Aktif",
       "blocked_violation": "Diblokir",
       "inactive": "Nonaktif"
+    },
+    "unlock": {
+      "action": "Buka Kunci",
+      "bulk_check": "Saya yakin ingin membuka kunci {total, plural, one {# akun} other {# akun}} ini.",
+      "bulk_title": "Buka kunci {total, plural, one {# akun} other {# akun}}?",
+      "confirm_title": "Buka kunci {name}?",
+      "description": "Login terkunci setelah 5 kali salah password. Setelah dibuka, pemilik akun bisa langsung mencoba lagi. Password-nya tidak berubah."
     }
   },
   "actions": {
@@ -44,6 +58,7 @@
   },
   "bulk": {
     "column": "Pilih",
+    "interrupted": "Terhenti setelah {done} dari {total}. Coba lagi melanjutkan sisanya; tidak ada yang diproses dua kali.",
     "open": "Pilih Banyak",
     "progress": "Memproses {done} dari {total}. Jangan tutup halaman ini.",
     "search": "Cari di daftar terpilih",
